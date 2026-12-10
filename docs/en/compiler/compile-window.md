@@ -133,6 +133,8 @@ Each compiler still uses its own thread setting, so the maps share the processor
 
 From a command line (no editor window): `hammerpro --batch-compile [--jobs N|auto] [--preset draft|normal|final] [--copy|--no-copy] [--beside|--no-beside] [--ram-cap MB] [--summary FILE] [--settings FILE] map.vmf...` uses the same settings, compilers and scheduler, never starts the game, prints the summary and exits with 0 when every map compiled. `--settings` reads another settings file (never written). MCP: `set_compile_options` takes `parallel_jobs` and `parallel_ram_cap_mb`; compiler steps take `exclusive_gpu`.
 
+A batch can also use other PCs of the network and rented cloud machines: see [Compile workers](compile-workers.md).
+
 ## Tips
 
 - Iterate with **Draft** plus **Smart recompile**: moving an entity recompiles entities only, in seconds.

@@ -1,5 +1,7 @@
 mod background;
 mod batch;
+pub mod workers;
+pub mod workers_ui;
 mod compilers;
 mod compilers_ui;
 mod devaddon;
@@ -41,7 +43,7 @@ pub use compilers_ui::{
     settings_page_ui as compilers_settings_ui, valve_flag_text, valve_group_text, valve_managed_text,
 };
 pub(crate) use notices::notice_text;
-pub use batch::{BatchEvent, BatchJob, BatchReport, RowStatus as BatchStatus, parallel_jobs_ui, run_batch};
+pub use batch::{BatchEvent, BatchJob, BatchReport, RowStatus as BatchStatus, parallel_jobs_ui, run_batch, run_batch_with};
 pub use options_ui::{compile_options_ui, effective_step_flags, rad_file_ui};
 pub use plan::content_args as compile_content_args;
 pub(crate) use plan::{PrepInput, prepare};

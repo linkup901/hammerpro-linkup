@@ -459,6 +459,8 @@ pub struct CompileSettings {
     pub parallel_jobs: u32,
     /// CSEET: in a parallel batch, start no more maps while their estimated memory would pass this (MB, 0: no cap).
     pub parallel_ram_cap_mb: u32,
+    /// CSEET: where a batch compiles: this PC, other PCs of the network, cloud machines.
+    pub workers: super::WorkerSettings,
     #[serde(skip)]
     pub target: Option<String>,
     #[serde(skip)]
@@ -536,6 +538,7 @@ impl Default for CompileSettings {
             compiler_by_game: BTreeMap::new(),
             parallel_jobs: 1,
             parallel_ram_cap_mb: 0,
+            workers: super::WorkerSettings::default(),
         }
     }
 }

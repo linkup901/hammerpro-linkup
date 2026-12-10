@@ -43,6 +43,7 @@ mod app;
 mod autosave;
 mod batch;
 mod batch_compile_cli;
+mod worker_cli;
 mod blender;
 mod bspc_cli;
 mod bspc_game;
@@ -462,6 +463,10 @@ fn main() -> eframe::Result<()> {
         let args: Vec<String> = std::env::args().skip(2).collect();
         std::process::exit(batch_compile_cli::run(&args));
     }
+    if std::env::args().nth(1).as_deref() == Some(worker_cli::ARG) {
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        std::process::exit(worker_cli::run(&args));
+    }
     if std::env::args().nth(1).as_deref() == Some(batch::IMPORT_ARG) {
         let args: Vec<String> = std::env::args().skip(2).collect();
         std::process::exit(batch::run_cli(&args));
@@ -528,6 +533,8 @@ fn main() -> eframe::Result<()> {
             Ok(Box::new(app::HammerProApp::new(cc, cli, log_rx)))
         }),
     );
+    // CSEET compile workers: no rented cloud machine outlives the app.
+    hp_workers::vast::destroy_all_live();
     if let Err(e) = &result
         && !WINDOW_STARTED.load(std::sync::atomic::Ordering::Acquire)
         && fallback_from.is_none()

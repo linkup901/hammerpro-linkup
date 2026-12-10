@@ -285,7 +285,29 @@ pub fn run_jobs<T: Send>(
     cancel: &AtomicBool,
     work: impl Fn(&JobSpec, usize) -> T + Sync,
 ) -> Vec<(usize, Option<T>)> {
-    let slots = slots.max(1);
+    run_jobs_on(jobs, &vec![1; slots.max(1)], &|_| true, ram_cap_mb, cancel, work)
+}
+
+/// The free slot a job goes to: the strongest one still usable (ties: the lowest index).
+pub fn pick_slot(busy: &[bool], strengths: &[u64], usable: &dyn Fn(usize) -> bool) -> Option<usize> {
+    (0..busy.len())
+        .filter(|&i| !busy[i] && usable(i))
+        .max_by(|&a, &b| strengths.get(a).cmp(&strengths.get(b)).then(b.cmp(&a)))
+}
+
+/// CSEET compile workers: [`run_jobs`] over slots of different strengths (this PC's slots, then other machines).
+/// Jobs go longest-first and each takes the strongest free slot, so big maps land on the strongest machines and
+/// small maps fill the gaps. A slot for which `usable` turns false (a worker that dropped out, a cloud machine that
+/// is done) takes no more jobs.
+pub fn run_jobs_on<T: Send>(
+    jobs: Vec<JobSpec>,
+    strengths: &[u64],
+    usable: &(dyn Fn(usize) -> bool + Sync),
+    ram_cap_mb: u64,
+    cancel: &AtomicBool,
+    work: impl Fn(&JobSpec, usize) -> T + Sync,
+) -> Vec<(usize, Option<T>)> {
+    let slots = strengths.len().max(1);
     let state: Mutex<RunState<T>> =
         Mutex::new((Scheduler::new(jobs, slots, ram_cap_mb), vec![false; slots], Vec::new()));
     let changed = Condvar::new();
@@ -305,10 +327,17 @@ pub fn run_jobs<T: Send>(
                                 changed.notify_all();
                                 return;
                             }
-                            if let Some(job) = g.0.next() {
-                                let slot = g.1.iter().position(|b| !*b).unwrap_or(0);
+                            if let Some(slot) = pick_slot(&g.1, strengths, usable)
+                                && let Some(job) = g.0.next()
+                            {
                                 g.1[slot] = true;
                                 break (job, slot);
+                            }
+                            if !g.0.is_done() && g.0.running() == 0 && (0..g.1.len()).all(|i| !usable(i)) {
+                                // No slot left at all: the jobs that did not start are not run.
+                                let dropped = g.0.drain_pending();
+                                g.2.extend(dropped.into_iter().map(|id| (id, None)));
+                                continue;
                             }
                             g = changed
                                 .wait_timeout(g, Duration::from_millis(200))
@@ -518,5 +547,59 @@ mod tests {
         );
         assert!(t.contains("big ") && t.contains("1m05s") && t.contains("tiny"), "{t}");
         assert!(t.contains("wall clock: 1m10s"), "{t}");
+    }
+}
+
+#[cfg(test)]
+mod worker_slot_tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+
+    fn spec(id: usize, weight: u64) -> JobSpec {
+        JobSpec { id, weight, work_dir: format!("w{id}").into(), output: format!("o{id}").into(), ram_mb: 0 }
+    }
+
+    #[test]
+    fn the_strongest_free_slot_is_picked() {
+        let s = [10, 50, 30];
+        assert_eq!(pick_slot(&[false, false, false], &s, &|_| true), Some(1));
+        assert_eq!(pick_slot(&[false, true, false], &s, &|_| true), Some(2));
+        assert_eq!(pick_slot(&[false, false, false], &s, &|i| i != 1), Some(2));
+        assert_eq!(pick_slot(&[true, true, true], &s, &|_| true), None);
+    }
+
+    #[test]
+    fn the_biggest_map_goes_to_the_strongest_machine() {
+        let jobs = vec![spec(0, 10), spec(1, 1000), spec(2, 100)];
+        let placed = std::sync::Mutex::new(Vec::new());
+        // One slot each: slot 1 is the strongest.
+        let r = run_jobs_on(jobs, &[5, 100, 20], &|_| true, 0, &AtomicBool::new(false), |j, slot| {
+            placed.lock().unwrap().push((j.id, slot));
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        });
+        assert_eq!(r.len(), 3);
+        let placed = placed.into_inner().unwrap();
+        assert!(placed.contains(&(1, 1)), "{placed:?}");
+    }
+
+    #[test]
+    fn a_dead_slot_takes_no_more_jobs() {
+        let jobs: Vec<JobSpec> = (0..6).map(|i| spec(i, 10)).collect();
+        let dead = AtomicBool::new(false);
+        let r = run_jobs_on(
+            jobs,
+            &[1, 100],
+            &|i| i == 0 || !dead.load(Ordering::Relaxed),
+            0,
+            &AtomicBool::new(false),
+            |_, slot| {
+                if slot == 1 {
+                    dead.store(true, Ordering::Relaxed);
+                }
+                slot
+            },
+        );
+        assert_eq!(r.len(), 6);
+        assert_eq!(r.iter().filter(|(_, s)| *s == Some(1)).count(), 1, "slot 1 ran one job then died");
     }
 }

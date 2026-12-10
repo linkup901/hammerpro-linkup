@@ -20,6 +20,7 @@ egui = { workspace = true, features = ["monochrome_emoji_fonts"] }
 glam.workspace = true
 log.workspace = true
 hp-compile.workspace = true
+hp-workers.workspace = true
 hp-raytrace = { path = "../hp-raytrace" }
 hp-light = { path = "../hp-light" }
 crossbeam-channel.workspace = true

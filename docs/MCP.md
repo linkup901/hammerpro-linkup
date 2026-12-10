@@ -397,7 +397,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 
 <!-- BEGIN TOOL LIST: generated from the registry, see tools_help.rs -->
 
-453 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
+463 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
 
 ### Help
 
@@ -1065,6 +1065,21 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 | Tool | What it does | Arguments |
 |---|---|---|
 | `get_discord_status` | The state of the Discord Rich Presence: status (connected, connecting, discord_not_running, refused, disabled, no_application_id, bad_application_id, off in automated runs) with its text as shown in Settings > Discord, the application ID in use (Hammer Pro's own one unless the setting discord.application_id replaces it) and the details and state lines sent to Discord. The options themselves are the discord.* settings (get_settings, set_setting). | none |
+
+### Compile workers
+
+| Tool | What it does | Arguments |
+|---|---|---|
+| `list_workers` | The machines a batch compile uses (Settings > Compile > Workers): use_this_pc, the other PCs of the network (lan_enabled, each worker's address, enabled flag and last known state: online, busy, offline, refused, starting, disabled, unknown, with its name, cores, slots, the map it compiles and its last error), the shared password file (its path only; the password is never shown), and the cloud settings (enabled, the API key file and SSH key file paths and whether they exist, spending cap per batch, machines at most, price limit per hour). offline_only tells whether workers are off by the network guard. get_worker_status checks the workers now. | none |
+| `add_worker` | Adds another PC that runs hammerpro --worker (host or host:port, default port 27960), turns the network workers on and checks it at once (state, name, cores, slots). It must use the same password file (list_workers gives its path). | `address`*: text; `name`: text |
+| `remove_worker` | Removes a network worker from the list (by its address). | `address`*: text |
+| `set_workers` | Changes the workers settings: use_this_pc, lan_enabled, password_file, cloud_enabled, cloud_api_key_file (a file holding the Vast API key; only its path is stored), cloud_ssh_key_file (SSH private key, .pub beside it), cloud_cap_usd (spending cap per batch), cloud_max_machines, cloud_max_dph (price limit per hour), cloud_min_cores, cloud_prefer_countries. Returns list_workers. | `cloud_api_key_file`: text; `cloud_cap_usd`: number 0.1 to 100.0; `cloud_enabled`: true or false; `cloud_max_dph`: number 0.05 to 5.0; `cloud_max_machines`: integer 1 to 16; `cloud_min_cores`: integer 1 to 256; `cloud_prefer_countries`: list of text; `cloud_ssh_key_file`: text; `lan_enabled`: true or false; `password_file`: text; `use_this_pc`: true or false |
+| `discover_workers` | Asks the network for workers (UDP broadcast; workers started with --lan answer) for `seconds` (default 2) and lists them. With add true they are added to the list. | `add`: true or false; `seconds`: number 0.2 to 10.0 |
+| `get_worker_status` | Checks every enabled network worker now (connects, proves the password both ways, asks how busy it is) and returns each one's state, plus the cloud machines of a running batch and the batch itself (see get_batch_status). | none |
+| `estimate_cloud_batch` | Asks Vast.ai for offers and estimates what compiling these maps on rented machines would cost: one machine per map, the biggest maps first, within the cap and the machine limit (maps over the cap stay on this PC). Nothing is rented. Returns the rows (map, offer, minutes, $), the total and a confirm_token: pass it to dispatch_batch within 15 minutes to rent. | `maps`*: list of text |
+| `dispatch_batch` | Starts a batch compile of these maps on this PC and the workers (as File > Run > Batch compile), in the background: biggest maps to the strongest machines, small ones fill the gaps; a worker that drops out has its map compiled here; packing, copies into the game folder and cubemaps stay here. The cloud is used only with confirm_token from estimate_cloud_batch. One batch at a time. Poll get_batch_status; cancel_batch stops it (cloud machines are destroyed). | `bsp_beside_vmf`: true or false; `confirm_token`: text; `copy_to_maps`: true or false; `jobs`: integer 0 to 8; `local_only`: true or false; `maps`*: list of text; `preset`: one of draft, normal, final |
+| `get_batch_status` | The batch of dispatch_batch: each map's state (waiting, the step and fraction, done with its time, failed with the reason, cancelled), what the workers said (renting, setup), and once done the summary (where each map ran) and the cloud report (instance ids, seconds, $/h, estimated and billed spend, instances still listed). | none |
+| `cancel_batch` | Stops the running batch: maps not started are dropped, running ones stop, cloud machines are destroyed. | none |
 
 ### Light files
 

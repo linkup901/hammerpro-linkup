@@ -50,6 +50,7 @@ hp-fgd.workspace = true
 hp-fs.workspace = true
 hp-vmt.workspace = true
 hp-compile.workspace = true
+hp-workers.workspace = true
 hp-bsp.workspace = true
 hp-bspc.workspace = true
 hp-mdl.workspace = true

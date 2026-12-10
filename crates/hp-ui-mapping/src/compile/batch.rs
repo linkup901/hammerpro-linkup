@@ -12,6 +12,7 @@ use hp_compile::parallel::{self, JobSpec, SummaryRow};
 
 use super::plan::{self, PrepInput};
 use super::snapshot::{self, used_assets};
+use super::workers::{self, Pool};
 use crate::util::{fmt_duration_ms, icon_title};
 
 const MAX_VMF_BYTES: u64 = 1024 * 1024 * 1024;
@@ -61,11 +62,25 @@ pub(crate) struct BatchDialog {
     pick: Option<Receiver<Option<Vec<PathBuf>>>>,
     copy_to_maps: bool,
     summary: Option<String>,
+    /// CSEET compile workers: the cloud estimate being asked, then waiting for a yes.
+    estimating: Option<Receiver<Result<workers::Confirmed, String>>>,
+    confirm: Option<Result<workers::Confirmed, String>>,
+    /// What the workers said while the batch runs (renting, setup).
+    messages: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 impl Default for BatchDialog {
     fn default() -> Self {
-        Self { rows: Vec::new(), worker: None, pick: None, copy_to_maps: true, summary: None }
+        Self {
+            rows: Vec::new(),
+            worker: None,
+            pick: None,
+            copy_to_maps: true,
+            summary: None,
+            estimating: None,
+            confirm: None,
+            messages: Arc::default(),
+        }
     }
 }
 
@@ -101,6 +116,16 @@ impl BatchDialog {
     }
 
     fn poll(&mut self, state: &mut AppState) {
+        if let Some(rx) = &self.estimating {
+            match rx.try_recv() {
+                Ok(r) => {
+                    self.confirm = Some(r);
+                    self.estimating = None;
+                }
+                Err(TryRecvError::Disconnected) => self.estimating = None,
+                Err(TryRecvError::Empty) => {}
+            }
+        }
         if let Some(rx) = &self.pick {
             match rx.try_recv() {
                 Ok(picked) => {
@@ -160,6 +185,26 @@ impl BatchDialog {
                 state.settings_dirty = true;
             }
         });
+        let wset = &state.settings.compile.workers;
+        if wset.any_remote() {
+            let mut parts = Vec::new();
+            if wset.use_this_pc {
+                parts.push(t!("compile.workers.this_pc").to_owned());
+            }
+            if wset.lan_enabled {
+                parts.push(tf!("compile.workers.n_lan", wset.lan.iter().filter(|w| w.enabled).count()));
+            }
+            if wset.cloud.enabled {
+                parts.push(tf!("compile.workers.cloud_up_to", wset.cloud.max_machines, format!("{:.2}", wset.cloud.cap_usd)));
+            }
+            ui.label(RichText::new(tf!("compile.workers.summary", parts.join(" + "))).weak());
+        }
+        if running {
+            let msgs = self.messages.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(last) = msgs.last() {
+                ui.label(RichText::new(last.as_str()).weak());
+            }
+        }
         ui.separator();
         let mut remove = None;
         let below = if self.summary.is_some() { 150.0 } else { 40.0 };
@@ -227,16 +272,72 @@ impl BatchDialog {
             );
         }
         ui.separator();
+        let mut start: Option<Option<workers::Confirmed>> = None;
+        if let Some(c) = &self.confirm {
+            let mut close = false;
+            ui.group(|ui| match c {
+                Ok(c) => {
+                    ui.label(tf!(
+                        "compile.workers.estimate",
+                        format!("{:.2}", c.estimate.total_usd),
+                        c.estimate.machines,
+                        format!("{:.2}", c.estimate.cap_usd)
+                    ));
+                    if !c.estimate.over_cap.is_empty() {
+                        ui.label(RichText::new(tf!("compile.workers.stay_here", c.estimate.over_cap.join(", "))).weak());
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(c.estimate.machines > 0, egui::Button::new(t!("compile.workers.confirm"))).clicked() {
+                            start = Some(Some(workers::Confirmed { estimate: c.estimate.clone(), offers: c.offers.clone() }));
+                        }
+                        if ui.button(t!("compile.workers.no_cloud")).clicked() {
+                            start = Some(None);
+                        }
+                        if ui.button(t!("common.cancel")).clicked() {
+                            close = true;
+                        }
+                    });
+                }
+                Err(e) => {
+                    ui.label(RichText::new(e.as_str()).color(theme::error()));
+                    ui.horizontal(|ui| {
+                        if ui.button(t!("compile.workers.no_cloud")).clicked() {
+                            start = Some(None);
+                        }
+                        if ui.button(t!("common.cancel")).clicked() {
+                            close = true;
+                        }
+                    });
+                }
+            });
+            if close {
+                self.confirm = None;
+            }
+        }
+        if let Some(cloud) = start {
+            self.confirm = None;
+            self.run(ui.ctx(), state, cloud);
+        }
         ui.horizontal(|ui| {
             if running {
                 if ui.button(format!("⏹ {}", t!("common.cancel"))).clicked() {
                     self.cancel();
                 }
+            } else if self.estimating.is_some() {
+                ui.spinner();
+                ui.label(t!("compile.workers.estimating"));
             } else if ui
-                .add_enabled(!self.rows.is_empty(), egui::Button::new(format!("▶ {}", t!("compile.batch.run"))))
+                .add_enabled(
+                    !self.rows.is_empty() && self.confirm.is_none(),
+                    egui::Button::new(format!("▶ {}", t!("compile.batch.run"))),
+                )
                 .clicked()
             {
-                self.run(ui.ctx(), state);
+                if state.settings.compile.workers.cloud.enabled {
+                    self.estimate(ui.ctx(), state);
+                } else {
+                    self.run(ui.ctx(), state, None);
+                }
             }
             ui.label(RichText::new(tf!("compile.batch.count", self.rows.len())).weak());
         });
@@ -260,7 +361,31 @@ impl BatchDialog {
         }
     }
 
-    fn run(&mut self, ctx: &egui::Context, state: &AppState) {
+    /// Asks Vast for prices for the maps to compile (nothing is rented); the answer waits for a yes.
+    fn estimate(&mut self, ctx: &egui::Context, state: &AppState) {
+        let jobs: Vec<BatchJob> = self
+            .rows
+            .iter()
+            .filter(|r| !matches!(r.status, RowStatus::Done { .. }))
+            .map(|r| BatchJob { vmf: r.vmf.clone(), preset: r.preset })
+            .collect();
+        let cloud = state.settings.compile.workers.cloud.clone();
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        let spawned = std::thread::Builder::new().name("hp-compile-cloud-estimate".into()).spawn(move || {
+            let r = workers::cloud_estimate(&cloud, &workers::map_costs(&jobs))
+                .map(|(estimate, offers)| workers::Confirmed { estimate, offers });
+            let _ = tx.send(r);
+            ctx.request_repaint();
+        });
+        if spawned.is_ok() {
+            self.estimating = Some(rx);
+        }
+    }
+
+    fn run(&mut self, ctx: &egui::Context, state: &AppState, cloud: Option<workers::Confirmed>) {
+        self.messages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+        let messages = Arc::clone(&self.messages);
         for r in &mut self.rows {
             if !matches!(r.status, RowStatus::Done { .. }) {
                 r.status = RowStatus::Waiting;
@@ -298,7 +423,15 @@ impl BatchDialog {
                     fwd_repaint.request_repaint();
                 }
             });
-            let report = run_batch(&jobs, &settings, root, fs, &c2, &inner_tx, Some(&repaint));
+            let report = if settings.workers.any_remote() {
+                let say = move |m: String| {
+                    log::info!("workers: {m}");
+                    messages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(m);
+                };
+                workers::run_batch_on_workers(&jobs, &settings, root, fs, &c2, &inner_tx, Some(&repaint), cloud, &say).batch
+            } else {
+                run_batch(&jobs, &settings, root, fs, &c2, &inner_tx, Some(&repaint))
+            };
             log::info!("batch compile ({} at once):\n{}", report.jobs, report.summary);
             let _ = inner_tx.send(BatchEvent::Summary(report.summary));
             drop(inner_tx);
@@ -336,13 +469,16 @@ pub(crate) fn parallel_combo(ui: &mut Ui, s: &mut CompileSettings, salt: &str) -
 
 /// The Parallel jobs choice and the memory cap, without a label (Settings > Compile).
 pub fn parallel_jobs_ui(ui: &mut Ui, s: &mut CompileSettings) {
-    ui.horizontal_wrapped(|ui| {
-        parallel_combo(ui, s, "hp_settings_parallel");
-        ui.add_enabled_ui(s.parallel_jobs != 1, |ui| {
-            ui.label(t!("compile.parallel_ram_cap"));
-            ui.add(egui::DragValue::new(&mut s.parallel_ram_cap_mb).range(0..=1_048_576).speed(256.0).suffix(" MB"))
-                .on_hover_text(t!("compile.parallel_ram_cap_tip"));
+    ui.vertical(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            parallel_combo(ui, s, "hp_settings_parallel");
+            ui.add_enabled_ui(s.parallel_jobs != 1, |ui| {
+                ui.label(t!("compile.parallel_ram_cap"));
+                ui.add(egui::DragValue::new(&mut s.parallel_ram_cap_mb).range(0..=1_048_576).speed(256.0).suffix(" MB"))
+                    .on_hover_text(t!("compile.parallel_ram_cap_tip"));
+            });
         });
+        super::workers_ui::workers_section(ui, s);
     });
 }
 
@@ -366,6 +502,11 @@ fn preset_name(p: CompilePresetSetting) -> &'static str {
         CompilePresetSetting::Final => t!("compile.preset.final"),
         CompilePresetSetting::Custom => t!("compile.preset.custom"),
     }
+}
+
+/// CSEET compile workers: the last successful compile time of a map here, ms.
+pub(crate) fn last_compile_time(vmf: &Path) -> Option<u64> {
+    last_compile_ms(vmf)
 }
 
 fn last_compile_ms(vmf: &Path) -> Option<u64> {
@@ -427,9 +568,48 @@ pub fn run_batch(
     tx: &Sender<BatchEvent>,
     repaint: Option<&egui::Context>,
 ) -> BatchReport {
+    run_batch_with(jobs, settings, root, fs, cancel, tx, repaint, &Pool::default())
+}
+
+/// CSEET compile workers: [`run_batch`] with the slots of other machines besides this PC's (see
+/// [`super::workers`]). Big maps go to the strongest slots; a worker that drops out has its map compiled here.
+#[allow(clippy::too_many_arguments)]
+pub fn run_batch_with(
+    jobs: &[BatchJob],
+    settings: &CompileSettings,
+    root: Option<PathBuf>,
+    fs: Option<hp_fs::GameFs>,
+    cancel: &AtomicBool,
+    tx: &Sender<BatchEvent>,
+    repaint: Option<&egui::Context>,
+    pool: &Pool,
+) -> BatchReport {
     let t0 = std::time::Instant::now();
     let specs = job_specs(jobs, settings);
-    let slots = parallel::resolve_jobs(settings.parallel_jobs).min(jobs.len().max(1));
+    let local_slots = if settings.workers.use_this_pc || pool.is_empty() {
+        parallel::resolve_jobs(settings.parallel_jobs).min(jobs.len().max(1))
+    } else {
+        0
+    };
+    let local_strength = hp_workers::WorkerInfo::local("", u32::try_from(local_slots.max(1)).unwrap_or(1)).strength();
+    // With This PC off, one slot here still takes the maps no worker is left for (drop-outs, used-up cloud machines).
+    let fallback = usize::from(local_slots == 0);
+    let strengths: Vec<u64> = std::iter::repeat_n(local_strength, local_slots)
+        .chain(pool.slots.iter().map(|s| s.strength))
+        .chain(std::iter::repeat_n(0, fallback))
+        .collect();
+    let slots = strengths.len().max(1);
+    let remote_end = local_slots + pool.slots.len();
+    let usable = |i: usize| {
+        if i < local_slots {
+            true
+        } else if i < remote_end {
+            pool.usable(i - local_slots)
+        } else {
+            (0..pool.slots.len()).all(|k| !pool.usable(k))
+        }
+    };
+    let ran_on: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(vec![String::new(); jobs.len()]);
     let mut notes = Vec::new();
     if slots > 1 {
         for (a, b, why) in parallel::conflicts(&specs) {
@@ -445,14 +625,15 @@ pub fn run_batch(
         }
     }
     let gates = (slots > 1).then(hp_compile::Gates::new);
-    let results = parallel::run_jobs(specs, slots, u64::from(settings.parallel_ram_cap_mb), cancel, |spec, slot| {
+    let results = parallel::run_jobs_on(specs, &strengths, &usable, u64::from(settings.parallel_ram_cap_mb), cancel, |spec, slot| {
         let job = &jobs[spec.id];
         if cancel.load(Ordering::Relaxed) {
             return (RowStatus::Cancelled, None);
         }
         let mut s = settings.clone();
         plan::apply_preset(&mut s, job.preset);
-        let ctx = JobCtx { slot, gates: gates.clone(), tx, row: spec.id, repaint };
+        let remote = slot.checked_sub(local_slots).filter(|k| *k < pool.slots.len()).map(|k| (pool, k));
+        let ctx = JobCtx { slot, gates: gates.clone(), tx, row: spec.id, repaint, remote, ran_on: Some(&ran_on) };
         let (status, log) = compile_one(&job.vmf, s, root.clone(), fs.clone(), cancel, &ctx);
         let _ = tx.send(BatchEvent::Row(spec.id, status.clone()));
         if let Some(r) = repaint {
@@ -494,7 +675,23 @@ pub fn run_batch(
             SummaryRow { map: map_label(&j.vmf), result, ms }
         })
         .collect();
-    let mut summary = format!("{} map(s), {} at once\n", jobs.len(), slots);
+    let ran_on = ran_on.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let rows: Vec<SummaryRow> = rows
+        .into_iter()
+        .zip(&ran_on)
+        .map(|(mut r, on)| {
+            if !on.is_empty() {
+                r.result = format!("{} [{on}]", r.result);
+            }
+            r
+        })
+        .collect();
+    notes.extend(pool.notes.iter().cloned());
+    let mut summary = if pool.is_empty() {
+        format!("{} map(s), {} at once\n", jobs.len(), slots)
+    } else {
+        format!("{} map(s), {} at once ({} here, {} on other machines)\n", jobs.len(), slots, local_slots, pool.slots.len())
+    };
     for n in &notes {
         summary.push_str(n);
         summary.push('\n');
@@ -518,6 +715,10 @@ struct JobCtx<'a> {
     tx: &'a Sender<BatchEvent>,
     row: usize,
     repaint: Option<&'a egui::Context>,
+    /// CSEET compile workers: the pool and the slot of it this job runs on (None: this PC).
+    remote: Option<(&'a Pool, usize)>,
+    /// Where each job ran ("" for this PC), for the summary.
+    ran_on: Option<&'a std::sync::Mutex<Vec<String>>>,
 }
 
 fn compile_one(
@@ -553,6 +754,8 @@ fn compile_one(
         Err(e) => return (RowStatus::Failed(e.to_string()), None),
     };
     let (materials, models) = used_assets(&map);
+    let for_worker = cx.remote.map(|_| (materials.clone(), models.clone()));
+    let fs_for_worker = cx.remote.and_then(|_| fs.clone());
     let dir = &target.build_dir;
     if let Err(e) = std::fs::create_dir_all(dir) {
         return (RowStatus::Failed(format!("{}: {e}", dir.display())), None);
@@ -607,6 +810,25 @@ fn compile_one(
         }
     };
     snapshot::publish_bsp_step(&mut plan, &target, &output_settings);
+    if let (Some((pool, k)), Some((materials, models))) = (cx.remote, &for_worker) {
+        match remote_half(&mut plan, &map, fs_for_worker.as_ref(), target.source.as_deref(), (materials, models), pool, k, cancel, cx, &mut write_log) {
+            RemoteResult::Done => {
+                if let Some(r) = cx.ran_on
+                    && let Some(slot) = pool.slots.get(k)
+                {
+                    let mut g = r.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    g[cx.row].clone_from(&slot.label);
+                }
+            }
+            RemoteResult::Local => {}
+            RemoteResult::Stop(status) => return (status, Some(log_path)),
+        }
+        if plan.enabled_steps().next().is_none() {
+            let ms = u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX);
+            write_log(&format!("finished: success=true (on a worker) ms={ms}"));
+            return (RowStatus::Done { ms }, Some(log_path));
+        }
+    }
     if cx.gates.is_some() {
         plan.gates = hp_compile::SharedGates(cx.gates.clone());
     }
@@ -676,12 +898,115 @@ fn compile_one(
     }
 }
 
+enum RemoteResult {
+    /// The worker compiled it; the rest of the plan runs here.
+    Done,
+    /// Compile here (cannot be sent, or the worker dropped out).
+    Local,
+    /// Stop with this status (failed or cancelled on the worker).
+    Stop(RowStatus),
+}
+
+#[allow(clippy::too_many_arguments)]
+fn remote_half(
+    plan: &mut hp_compile::CompilePlan,
+    map: &hp_vmf::Map,
+    fs: Option<&hp_fs::GameFs>,
+    source: Option<&Path>,
+    (materials, models): (&[String], &[String]),
+    pool: &Pool,
+    k: usize,
+    cancel: &AtomicBool,
+    cx: &JobCtx<'_>,
+    write_log: &mut dyn FnMut(&str),
+) -> RemoteResult {
+    let Some(slot) = pool.slots.get(k) else { return RemoteResult::Local };
+    let built = match workers::build_job(plan, map, fs, source, materials, models) {
+        Ok(b) => b,
+        Err(e) => {
+            write_log(&format!("worker {}: {e}; compiling on this PC", slot.label));
+            return RemoteResult::Local;
+        }
+    };
+    write_log(&format!(
+        "worker {} ({}): {} file(s), {:.1} MB",
+        slot.label,
+        slot.kind,
+        built.job.files.len(),
+        built.bytes as f64 / 1_048_576.0
+    ));
+    let send = |step: String, fraction: f32| {
+        let _ = cx.tx.send(BatchEvent::Row(cx.row, RowStatus::Running { step, fraction }));
+        if let Some(r) = cx.repaint {
+            r.request_repaint_after(hp_app::widgets::PROGRESS_REPAINT);
+        }
+    };
+    let steps = built.remote_steps.len().max(1) as f32;
+    let mut current = 0usize;
+    let out_dir = plan.vmf_path.parent().map_or_else(|| PathBuf::from("."), |d| d.join("worker_out"));
+    let _ = std::fs::remove_dir_all(&out_dir);
+    let label = slot.label.clone();
+    let mut on_event = |ev: hp_workers::client::RemoteEvent| match ev {
+        hp_workers::client::RemoteEvent::Uploading { files, bytes } => {
+            write_log(&format!("worker {label}: uploading {files} new file(s), {:.1} MB", bytes as f64 / 1_048_576.0));
+            send(tf!("compile.workers.uploading", label), 0.0);
+        }
+        hp_workers::client::RemoteEvent::Started => write_log(&format!("worker {label}: started")),
+        hp_workers::client::RemoteEvent::Step(name) => {
+            write_log(&format!("== {name} (on {label}) =="));
+            send(format!("{label}: {name}"), current as f32 / steps);
+            current += 1;
+        }
+        hp_workers::client::RemoteEvent::Log(line) => write_log(&line),
+        hp_workers::client::RemoteEvent::Progress(f) => {
+            send(format!("{label}"), (current.saturating_sub(1) as f32 + f) / steps);
+        }
+    };
+    let r = workers::run_on(slot, &built, &out_dir, cancel, &mut on_event);
+    match r {
+        Ok(o) if o.cancelled => {
+            pool.finished(k);
+            RemoteResult::Stop(RowStatus::Cancelled)
+        }
+        Ok(o) if o.success => {
+            pool.finished(k);
+            match workers::apply_outcome(plan, &built, &o) {
+                Ok(()) => {
+                    write_log(&format!("worker {}: done in {:.1} s; the rest runs on this PC", slot.label, o.total_ms as f64 / 1000.0));
+                    RemoteResult::Done
+                }
+                Err(e) => {
+                    write_log(&format!("worker {}: {e}; compiling on this PC", slot.label));
+                    RemoteResult::Local
+                }
+            }
+        }
+        Ok(o) => {
+            pool.finished(k);
+            let _ = workers::apply_outcome(&mut plan.clone(), &built, &o);
+            write_log(&format!("worker {}: the compile failed (leaked={})", slot.label, o.leaked));
+            RemoteResult::Stop(RowStatus::Failed(if o.leaked {
+                t!("compile.batch.leaked").to_owned()
+            } else {
+                tf!("compile.workers.failed_on", slot.label)
+            }))
+        }
+        Err(e) => {
+            pool.mark_dead(k, &e.to_string());
+            pool.finished(k);
+            write_log(&format!("worker {}: {e}; compiling on this PC", slot.label));
+            send(t!("compile.workers.redo_local").to_owned(), 0.0);
+            RemoteResult::Local
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn cx<'a>(tx: &'a Sender<BatchEvent>, ctx: &'a egui::Context) -> JobCtx<'a> {
-        JobCtx { slot: 0, gates: None, tx, row: 0, repaint: Some(ctx) }
+        JobCtx { slot: 0, gates: None, tx, row: 0, repaint: Some(ctx), remote: None, ran_on: None }
     }
 
     #[test]
