@@ -178,6 +178,7 @@ fn fix_problems(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
                 .collect::<Result<_, _>>()?,
         ),
     };
+    let visgroup = a.opt_str("fixed_visgroup", MAX_NAME)?.map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);
     let given = usize::from(all) + usize::from(!codes.is_empty()) + usize::from(indices.is_some());
     if given != 1 {
         return Err("give exactly one of all, codes or indices".to_owned());
@@ -201,7 +202,6 @@ fn fix_problems(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     if fixable.is_empty() {
         return Ok(ToolResult::json(json!({ "fixed": 0, "note": "nothing fixable among these problems" })));
     }
-    let visgroup = a.opt_str("fixed_visgroup", MAX_NAME)?.map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);
     let n = edit(state, "fix_problems", |doc| doc.fix_problems_into(&fixable, visgroup.as_deref()))?;
     state.runtime.health.recheck = true;
     let mut out = json!({ "fixed": n, "asked": fixable.len() });
@@ -268,6 +268,7 @@ fn review_visgroup(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         return Err("code is empty".to_owned());
     }
     let include_ignored = a.opt_bool("include_ignored")?.unwrap_or(false);
+    let asked = a.opt_str("name", MAX_NAME)?.map(str::trim).filter(|n| !n.is_empty()).map(str::to_owned);
     let (problems, source) = current_problems(state);
     let rt = &state.runtime.health;
     let chosen: Vec<Problem> = problems
@@ -278,10 +279,7 @@ fn review_visgroup(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     if chosen.is_empty() {
         return Ok(ToolResult::json(json!({ "problems": 0, "source": source, "note": "no problem has this code" })));
     }
-    let name = match a.opt_str("name", MAX_NAME)?.map(str::trim).filter(|n| !n.is_empty()) {
-        Some(n) => n.to_owned(),
-        None => hp_editor::review::default_review_visgroup(chosen[0].code),
-    };
+    let name = asked.unwrap_or_else(|| hp_editor::review::default_review_visgroup(chosen[0].code));
     let (id, added) = edit(state, "review_visgroup", |doc| doc.review_visgroup(&chosen, &name))?;
     let members = state.doc.visgroup_members(id).len();
     Ok(ToolResult::json(json!({

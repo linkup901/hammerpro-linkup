@@ -409,3 +409,160 @@ fn fit_supports_puts_every_leg_down_or_says_why() {
     assert!(r["fit"]["max_gap"].as_f64().unwrap() > 1.5, "{r}");
     assert!(r["fit_note"].as_str().unwrap().contains("cannot all touch"), "{r}");
 }
+
+#[test]
+fn drop_to_ground_moves_only_the_given_props_in_one_step() {
+    let m = "models/hp_test/drop_crate.mdl";
+    pin_shape(m, 0, crate_shape(m));
+    let mut s = hp_app::testing::test_state();
+    let high = prop(&mut s, m, [-100.0, 0.0, 30.0]);
+    let other = prop(&mut s, m, [100.0, -100.0, 40.0]);
+    let sunk = prop(&mut s, m, [100.0, 100.0, 0.0]);
+    let close = prop(&mut s, m, [-100.0, 100.0, 3.3]);
+    let before = s.doc.history_len();
+    let r = ok(&mut s, "drop_to_ground", json!({ "ids": [high, sunk, close, 1] }));
+    assert_eq!(r["props"], 3, "{r}");
+    assert_eq!((r["lowered"].as_u64(), r["lifted"].as_u64()), (Some(1), Some(1)), "{r}");
+    assert_eq!(s.doc.history_len().0, before.0 + 1, "one undo step");
+    assert!(near(origin(&s, high).z, 3.0) && near(origin(&s, sunk).z, 3.0));
+    assert!(near(origin(&s, close).z, 3.3), "within the tolerance");
+    assert!(near(origin(&s, other).z, 40.0), "not given: not moved");
+    let r = ok(&mut s, "drop_to_ground", json!({ "ids": [close], "tolerance": 0.1 }));
+    assert_eq!(r["lowered"], 1, "{r}");
+    assert!(near(origin(&s, close).z, 3.0));
+    s.doc.undo();
+    s.doc.undo();
+    assert!(near(origin(&s, high).z, 30.0));
+    // With nothing to drop: no step.
+    let r = ok(&mut s, "drop_to_ground", json!({ "ids": [1] }));
+    assert_eq!(r["props"], 0, "{r}");
+}
+
+#[test]
+fn the_grounding_tolerance_setting_drives_the_live_check() {
+    let m = "models/hp_test/tol_crate.mdl";
+    pin_shape(m, 0, crate_shape(m));
+    let mut s = hp_app::testing::test_state();
+    prop(&mut s, m, [0.0, 0.0, 4.0]);
+    let count = |s: &AppState| {
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let p = super::run_map_scan(super::prepare_map_scan(s), None, &cancel).expect("scan");
+        p.iter().filter(|p| p.code == "floating_object").count()
+    };
+    assert_eq!(count(&s), 1, "1 unit gap, default 0.5");
+    s.settings.placement.ground_tolerance = 2.0;
+    assert_eq!(count(&s), 0, "within 2 units");
+}
+
+#[test]
+fn review_visgroup_and_model_inventory_tools() {
+    let m = "models/hp_test/review_crate.mdl";
+    pin_shape(m, 0, crate_shape(m));
+    let mut s = hp_app::testing::test_state();
+    // Its own map path: the remembered placement scan of this test is not reused by other tests' maps.
+    s.doc.set_path(Some(std::path::PathBuf::from("review_visgroup_tools_test.vmf")));
+    let f = prop(&mut s, m, [-100.0, 0.0, 30.0]);
+    prop(&mut s, m, [100.0, 0.0, 3.0]);
+    let r = ok(&mut s, "review_visgroup", json!({ "code": "floating_object" }));
+    assert_eq!(r["visgroup"], "MUST CHECK GROUND", "{r}");
+    assert_eq!(r["added"], 1, "{r}");
+    let id = r["visgroup_id"].as_u64().unwrap() as u32;
+    assert_eq!(s.doc.visgroup_members(id), [hp_editor::ObjRef::Entity(f as u32)]);
+    let r = ok(&mut s, "review_visgroup", json!({ "code": "floating_*", "name": "Ground pass 2" }));
+    assert_eq!(r["visgroup"], "Ground pass 2", "{r}");
+    let r = ok(&mut s, "review_visgroup", json!({ "code": "no_such_check" }));
+    assert_eq!(r["problems"], 0, "{r}");
+    let r = ok(&mut s, "model_inventory", json!({ "entities": true }));
+    assert_eq!(r["content_checked"], false, "{r}");
+    assert_eq!(r["prop_static"], 2, "{r}");
+    assert_eq!(r["missing"], 0, "not checked is not missing: {r}");
+    let row = r["rows"].as_array().unwrap().iter().find(|x| x["model"] == m).expect("row").clone();
+    assert_eq!(row["count"], 2);
+    assert_eq!(row["status"], "not_checked");
+    assert_eq!(row["entities"].as_array().unwrap().len(), 2);
+    let r = ok(&mut s, "model_inventory", json!({ "only": "missing" }));
+    assert_eq!(r["total"], 0, "{r}");
+}
+
+/// Grounding and model inventory on a real map with its game content mounted from the user's settings:
+/// `CSEET_GROUND_VMF=<copy.vmf> [CSEET_GROUND_SETTINGS=<settings.toml>] [CSEET_GROUND_OUT=<dir>]
+/// cargo test --release -p hammerpro ground_on_vmf -- --ignored --nocapture`. Reads the VMF only; writes the
+/// CSV, and a review copy with the MUST CHECK GROUND visgroup and the selected-free drop, to CSEET_GROUND_OUT.
+#[test]
+#[ignore]
+fn ground_on_vmf() {
+    let Some(path) = std::env::var_os("CSEET_GROUND_VMF") else { return };
+    let path = std::path::PathBuf::from(path);
+    let settings_path = std::env::var_os("CSEET_GROUND_SETTINGS").map(std::path::PathBuf::from).unwrap_or_else(|| {
+        std::path::PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join("HammerPro/settings.toml")
+    });
+    let settings = hp_app::settings::Settings::load_or_default(&settings_path);
+    let profile = settings.game.active_profile().expect("a game in the settings");
+    let opts = hp_fs::MountOptions {
+        extra_game_dirs: settings.game.extra_game_dirs.clone(),
+        ..hp_fs::MountOptions::default()
+    };
+    let fs = hp_fs::GameFs::for_game(&profile, &opts).expect("mount");
+    eprintln!("mounted {} sources for {}", fs.sources().len(), profile.name);
+    let mut s = hp_app::testing::test_state_with_assets(hp_app::testing::MockAssets::with_fs(fs.clone()));
+    s.settings.game = settings.game.clone();
+    s.settings.health = settings.health.clone();
+    let text = std::fs::read_to_string(&path).expect("vmf");
+    s.doc = hp_editor::Document::from_map(hp_vmf::parse(&text).expect("parse"));
+    let t = std::time::Instant::now();
+    let inv = hp_app::model_inventory::for_state(&s);
+    eprintln!(
+        "inventory in {} ms: {} models, {} instances, {} prop_static in {} models (limit {}), {} missing, {} not checked, {} prop_static without $staticprop",
+        t.elapsed().as_millis(),
+        inv.rows.len(),
+        inv.instances(),
+        inv.static_props(),
+        inv.static_models(),
+        inv.static_limit,
+        inv.missing(),
+        inv.not_checked(),
+        inv.static_rejected()
+    );
+    for r in inv.rows.iter().filter(|r| r.status == hp_app::model_inventory::ModelStatus::Missing) {
+        eprintln!("  missing {} x{}", r.model.path, r.model.count);
+    }
+    for r in inv.rows.iter().filter(|r| r.static_rejected() > 0) {
+        eprintln!("  no $staticprop {} x{}", r.model.path, r.model.static_count);
+    }
+    for tol in [0.5, 2.0, 8.0] {
+        s.settings.placement.ground_tolerance = tol;
+        let t = std::time::Instant::now();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let job = super::prepare_map_scan(&s);
+        let cands = job.candidates();
+        let p = super::run_map_scan(job, Some(&fs), &cancel).expect("scan");
+        let floating = p.iter().filter(|p| p.code == "floating_object").count();
+        let sunk = p.iter().filter(|p| p.code == "sunk_object").count();
+        eprintln!(
+            "grounding, tolerance {tol}: {cands} props checked, {floating} floating, {sunk} sunk ({} ms)",
+            t.elapsed().as_millis()
+        );
+    }
+    s.settings.placement.ground_tolerance = 0.5;
+    super::place_scan::scan_now(&mut s);
+    let floating: Vec<hp_editor::Problem> =
+        s.runtime.health.placement.iter().filter(|p| p.code == "floating_object").cloned().collect();
+    let Some(out) = std::env::var_os("CSEET_GROUND_OUT").map(std::path::PathBuf::from) else { return };
+    std::fs::create_dir_all(&out).expect("out dir");
+    let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+    std::fs::write(out.join(format!("{stem}_models.csv")), inv.to_csv()).expect("csv");
+    if floating.is_empty() {
+        return;
+    }
+    let (_, added) = s.doc.review_visgroup(&floating, "MUST CHECK GROUND").expect("visgroup");
+    let props: Vec<hp_editor::ObjRef> = floating.iter().flat_map(|p| p.objects.first().copied()).take(5).collect();
+    let r = super::drop_to_ground(&mut s, &props, 0.5, "Drop to ground").expect("drop");
+    eprintln!(
+        "review copy: {added} props in MUST CHECK GROUND; Drop to ground on {} of them: {} lowered, {} lifted",
+        props.len(),
+        r.floating,
+        r.sunk
+    );
+    let saved = hp_vmf::write(&s.doc.to_map());
+    std::fs::write(out.join(format!("{stem}_ground_review.vmf")), saved).expect("write review copy");
+}
