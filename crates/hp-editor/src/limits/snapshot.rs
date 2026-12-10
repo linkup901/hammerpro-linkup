@@ -82,6 +82,11 @@ pub struct SideRec {
     pub luxels: u32,
     pub points: [DVec3; 3],
     pub contents: u32,
+    /// CSEET: raw face settings used by the audit-port checks.
+    pub lightmap_scale: i32,
+    pub uaxis: TexAxis,
+    pub vaxis: TexAxis,
+    pub disp_power: u8,
 }
 
 #[derive(Clone, Debug)]
@@ -309,6 +314,10 @@ fn solid_draft(n: &SolidNode) -> Draft<'_> {
             luxels: face.map_or(0, |f| face_luxels(&f.vertices, s)),
             points: s.plane,
             contents: s.compile_contents(),
+            lightmap_scale: s.lightmap_scale,
+            uaxis: s.uaxis.clone(),
+            vaxis: s.vaxis.clone(),
+            disp_power: s.disp.as_ref().map_or(0, |d| d.power.min(255) as u8),
         });
         materials.push(name);
     }

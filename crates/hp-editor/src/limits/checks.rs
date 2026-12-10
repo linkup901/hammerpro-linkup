@@ -333,11 +333,11 @@ fn faces_objects(faces: &[FaceRef]) -> Vec<ObjRef> {
     faces.iter().filter(|f| seen.insert(f.solid)).map(|f| ObjRef::Solid(f.solid)).collect()
 }
 
-fn problem(severity: Severity, code: &'static str, message: String, objects: Vec<ObjRef>, fixable: bool) -> Problem {
+pub(crate) fn problem(severity: Severity, code: &'static str, message: String, objects: Vec<ObjRef>, fixable: bool) -> Problem {
     Problem::new(severity, code, message, objects, fixable)
 }
 
-fn face_problem(
+pub(crate) fn face_problem(
     severity: Severity,
     code: &'static str,
     message: String,
@@ -413,6 +413,10 @@ pub fn check_snapshot(snap: &MapSnapshot, k: &dyn CheckKnowledge, opts: &CheckOp
     check_water_rules(snap, &mut mats, &mut out);
     check_fades_and_fog(snap, &mut out);
     check_nodraw_slivers(snap, &mut mats, &mut out);
+    super::audit_ports::check_lightmap_scales(snap, &mut mats, &mut out);
+    super::audit_ports::check_texture_seams(snap, &mut mats, &mut out);
+    super::audit_ports::check_disp_power_seams(snap, &mut out);
+    super::audit_ports::check_changelevels(snap, &mut out);
     out.sort_by_key(|p| std::cmp::Reverse(p.severity));
     out
 }
