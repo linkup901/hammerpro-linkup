@@ -47,6 +47,13 @@ impl Bsp {
         if let Ok(ents) = self.entities() {
             out.push(LimitUsage { name: "entities", used: ents.len() as u64, max: limits::ENTITIES.max() });
         }
+        let mut lengths = [0u64; 64];
+        for (l, len) in lengths.iter_mut().enumerate() {
+            if let Ok(info) = self.lump_info(l) {
+                *len = info.uncompressed_len().map_or(u64::from(info.len), u64::from);
+            }
+        }
+        out.push(LimitUsage { name: "hunk", used: crate::hunk::hunk_use(&lengths).total(), max: limits::HUNK.sdk });
         for (l, name) in [(lump::LIGHTING, "lightmaps"), (lump::LIGHTING_HDR, "lightmaps_hdr")] {
             if let Ok(info) = self.lump_info(l) {
                 let len = info.uncompressed_len().map_or(u64::from(info.len), u64::from);

@@ -37,10 +37,11 @@ pub enum Limit {
     Edges,
     Surfedges,
     Edicts,
+    Hunk,
 }
 
 impl Limit {
-    pub const ALL: [Limit; 19] = [
+    pub const ALL: [Limit; 20] = [
         Limit::Brushes,
         Limit::BrushSides,
         Limit::Planes,
@@ -60,6 +61,7 @@ impl Limit {
         Limit::Edges,
         Limit::Surfedges,
         Limit::Edicts,
+        Limit::Hunk,
     ];
 
     pub fn id(self) -> &'static str {
@@ -83,6 +85,7 @@ impl Limit {
             Limit::Edges => "edges",
             Limit::Surfedges => "surfedges",
             Limit::Edicts => "edicts",
+            Limit::Hunk => "hunk",
         }
     }
 
@@ -111,11 +114,12 @@ impl Limit {
             Limit::Edges => l::EDGES,
             Limit::Surfedges => l::SURFEDGES,
             Limit::Edicts => l::EDICTS,
+            Limit::Hunk => l::HUNK,
         }
     }
 
     pub fn is_bytes(self) -> bool {
-        matches!(self, Limit::Lightmaps | Limit::LightmapsHdr)
+        matches!(self, Limit::Lightmaps | Limit::LightmapsHdr | Limit::Hunk)
     }
 }
 
@@ -144,6 +148,10 @@ impl LimitProfile {
     pub fn max(self, limit: Limit) -> u64 {
         if self == LimitProfile::PlusPlus && limit == Limit::Entities {
             return 65_536;
+        }
+        if limit == Limit::Hunk {
+            // The hunk is a 32-bit SDK 2013 engine limit: every profile but Garry's Mod's.
+            return if matches!(self, LimitProfile::Gmod32 | LimitProfile::Gmod64) { 0 } else { limit.table().sdk };
         }
         let l = limit.table();
         if self == LimitProfile::Stock { l.sdk } else { l.gmod }
@@ -418,5 +426,14 @@ mod tests {
         // worldspawn + prop_dynamic + light + the unknown class (counted, to err high)
         assert_eq!(edict_estimate(names.into_iter()), 4);
         assert_eq!(LimitProfile::Stock.max(Limit::Edicts), 2_048);
+    }
+
+    #[test]
+    fn hunk_limit_only_outside_gmod() {
+        assert_eq!(LimitProfile::Stock.max(Limit::Hunk), 27_700_000);
+        assert_eq!(LimitProfile::PlusPlus.max(Limit::Hunk), 27_700_000);
+        assert_eq!(LimitProfile::Gmod64.max(Limit::Hunk), 0);
+        let u = exact_limits(&[("hunk", 30_000_000)], LimitProfile::Stock);
+        assert_eq!(limit_problems(&u)[0].code, "limit_exceeded");
     }
 }
