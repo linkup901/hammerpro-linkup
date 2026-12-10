@@ -209,4 +209,5 @@ pub(super) const TR: TrTable = &[
     ),
     ("shell.undo.extrude_face", "Extrude face", "Extrusion de face"),
     ("shell.undo.nodraw_hidden_faces", "Nodraw hidden faces", "Nodraw sur les faces cachées"),
+    ("shell.undo.auto_nodraw", "Auto nodraw", "Nodraw automatique"),
 ];
