@@ -297,11 +297,13 @@ impl DerivedProducer for OverlayProducer {
                 (!frags.is_empty()).then(|| fragments_mesh(&frags, kind.render_order(), *tex, *material, *color));
             (*id, mesh)
         };
-        let meshes: Vec<(Id, Option<ObjectMesh>)> = if jobs.len() >= PARALLEL_OVERLAYS {
-            jobs.par_iter().map(mesh_of).collect()
-        } else {
-            jobs.iter().map(mesh_of).collect()
-        };
+        let meshes: Vec<(Id, Option<ObjectMesh>)> = hp_sched::ui(|| {
+            if jobs.len() >= PARALLEL_OVERLAYS {
+                jobs.par_iter().map(mesh_of).collect()
+            } else {
+                jobs.iter().map(mesh_of).collect()
+            }
+        });
         for (id, mesh) in meshes {
             match mesh {
                 Some(mesh) => out.upsert.push(DerivedObject {

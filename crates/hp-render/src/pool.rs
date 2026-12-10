@@ -12,6 +12,9 @@ fn pool() -> Option<&'static rayon::ThreadPool> {
 }
 
 pub fn run<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    if hp_sched::on_ui_thread() {
+        return hp_sched::ui(f);
+    }
     match pool() {
         Some(p) if rayon::current_thread_index().is_none() || p.current_thread_index().is_some() => p.install(f),
         _ => f(),

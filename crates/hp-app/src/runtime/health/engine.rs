@@ -295,7 +295,8 @@ impl Engine {
             return out;
         }
         self.building = Some(want);
-        let Some(snap) = self.builder.step(doc, SLICE) else {
+        let builder = &mut self.builder;
+        let Some(snap) = hp_sched::ui(|| builder.step(doc, SLICE)) else {
             out.busy = true;
             return out;
         };

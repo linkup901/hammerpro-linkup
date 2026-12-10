@@ -878,9 +878,10 @@ impl HammerProApp {
             }
             self.phases.mark(Phase::Tool);
             let opts = self.state.scene_options();
-            let AppState { assets, doc, gfx, .. } = &mut self.state;
+            let AppState { assets, doc, gfx, cameras, .. } = &mut self.state;
             if let Some(gfx) = gfx.as_mut() {
                 let _span = hp_app::runtime::Span::new("scene_sync");
+                assets.set_stream_focus(cameras.cam3d.pos.to_array());
                 let start = Instant::now();
                 assets.sync_scene(doc, gfx, &opts);
                 self.last_sync = start.elapsed();

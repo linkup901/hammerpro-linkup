@@ -506,10 +506,12 @@ impl AssetManager {
             budget += g.vertices;
             chosen.push((g, *target));
         }
-        let skinned: Vec<SkinnedGroup> = chosen
-            .par_iter()
-            .map(|(g, target)| (g.id, *target, skin_group(g, target.0, target.1, (now - g.born).max(0.0) as f32)))
-            .collect();
+        let skinned: Vec<SkinnedGroup> = hp_sched::ui(|| {
+            chosen
+                .par_iter()
+                .map(|(g, target)| (g.id, *target, skin_group(g, target.0, target.1, (now - g.born).max(0.0) as f32)))
+                .collect()
+        });
         let mut updated = 0;
         for (id, target, result) in skinned {
             let Some(key) = a.ids.get(&id).cloned() else { continue };

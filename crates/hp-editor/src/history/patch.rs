@@ -258,11 +258,13 @@ impl Snapshot {
             let patch = solid_patch(old, base)?;
             Some((*id, patch))
         };
-        let patches: Vec<(Id, SolidPatch)> = if solid_ids.len() >= PAR_MIN {
-            solid_ids.par_iter().filter_map(make).collect()
-        } else {
-            solid_ids.iter().filter_map(make).collect()
-        };
+        let patches: Vec<(Id, SolidPatch)> = hp_sched::ui(|| {
+            if solid_ids.len() >= PAR_MIN {
+                solid_ids.par_iter().filter_map(make).collect()
+            } else {
+                solid_ids.iter().filter_map(make).collect()
+            }
+        });
         let mut dropped = Vec::with_capacity(patches.len());
         for (id, patch) in patches {
             if let Some(Some(node)) = self.solids.swap_remove(&id) {
@@ -293,11 +295,13 @@ impl Snapshot {
             let solid = apply_solid(base.solid.clone(), &patch);
             Some((id, SolidNode::build(solid, base.owner, base.order)))
         };
-        let nodes: Vec<(Id, SolidNode)> = if patches.len() >= PAR_MIN {
-            patches.into_par_iter().filter_map(build).collect()
-        } else {
-            patches.into_iter().filter_map(build).collect()
-        };
+        let nodes: Vec<(Id, SolidNode)> = hp_sched::ui(|| {
+            if patches.len() >= PAR_MIN {
+                patches.into_par_iter().filter_map(build).collect()
+            } else {
+                patches.into_iter().filter_map(build).collect()
+            }
+        });
         for (id, node) in nodes {
             self.solids.insert(id, Some(node));
         }

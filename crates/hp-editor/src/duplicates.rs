@@ -238,31 +238,33 @@ fn contained(solids: &[SolidInfo<'_>], skip: &std::collections::HashSet<Id>) -> 
             }
         }
     }
-    let mut out: Vec<(Id, Id)> = solids
-        .par_iter()
-        .enumerate()
-        .filter(|(_, s)| usable(s) && !skip.contains(&s.id))
-        .filter_map(|(i, s)| {
-            let c = s.bounds.center();
-            let key = (cell(c.x), cell(c.y), cell(c.z));
-            grid.get(&key)
-                .into_iter()
-                .flatten()
-                .chain(large.iter())
-                .copied()
-                .find(|&j| {
-                    let o = &solids[j];
-                    j != i
-                        && o.owner == s.owner
-                        && o.class == s.class
-                        && o.shape != s.shape
-                        && (o.volume > s.volume || (o.volume == s.volume && o.id < s.id))
-                        && o.bounds.expand(INSIDE_EPS).contains_aabb(&s.bounds)
-                        && inside(s.geom, o.geom)
-                })
-                .map(|j| (solids[j].id, s.id))
-        })
-        .collect();
+    let mut out: Vec<(Id, Id)> = hp_sched::ui(|| {
+        solids
+            .par_iter()
+            .enumerate()
+            .filter(|(_, s)| usable(s) && !skip.contains(&s.id))
+            .filter_map(|(i, s)| {
+                let c = s.bounds.center();
+                let key = (cell(c.x), cell(c.y), cell(c.z));
+                grid.get(&key)
+                    .into_iter()
+                    .flatten()
+                    .chain(large.iter())
+                    .copied()
+                    .find(|&j| {
+                        let o = &solids[j];
+                        j != i
+                            && o.owner == s.owner
+                            && o.class == s.class
+                            && o.shape != s.shape
+                            && (o.volume > s.volume || (o.volume == s.volume && o.id < s.id))
+                            && o.bounds.expand(INSIDE_EPS).contains_aabb(&s.bounds)
+                            && inside(s.geom, o.geom)
+                    })
+                    .map(|j| (solids[j].id, s.id))
+            })
+            .collect()
+    });
     out.sort_unstable_by_key(|(_, inner)| *inner);
     out
 }

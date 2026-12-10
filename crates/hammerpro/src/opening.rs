@@ -92,7 +92,14 @@ struct Preparing {
     remaining: Option<std::collections::VecDeque<hp_app::runtime::PreloadResource>>,
     approved: bool,
     listing: Option<std::sync::mpsc::Receiver<(Document, Vec<hp_app::runtime::PreloadResource>)>>,
+    since: Instant,
+    manifest_waited: bool,
 }
+
+/// How long an open waits for its models, materials and particles to preload before the map is shown anyway.
+/// What is still loading then streams in while the user works (models show their stand-in until ready), so a
+/// large map never sits behind a loading screen.
+const PRELOAD_WAIT: Duration = Duration::from_millis(1500);
 
 pub fn is_map_file(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("map"))
@@ -121,7 +128,7 @@ struct LoadOut {
 fn open_pool() -> Option<&'static rayon::ThreadPool> {
     static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
     POOL.get_or_init(|| {
-        hp_sched::builder("hp-open", hp_sched::foreground_threads(), hp_sched::Level::BelowNormal)
+        hp_sched::builder("hp-open", hp_sched::foreground_threads(), hp_sched::Level::Normal)
             .build()
             .map_err(|e| log::warn!("cannot make the open thread pool: {e}"))
             .ok()
@@ -328,8 +335,14 @@ mod tests {
         let mut opener = Opener::default();
         opener.start(&path, OpenKind::Map, EditMark::of(&current), None);
         let loaded = opener.wait(Duration::from_secs(30)).unwrap();
-        opener.preparing =
-            Some(Preparing { loaded, remaining: Some(Default::default()), approved: false, listing: None });
+        opener.preparing = Some(Preparing {
+            loaded,
+            remaining: Some(Default::default()),
+            approved: false,
+            listing: None,
+            since: Instant::now(),
+            manifest_waited: false,
+        });
         assert!(opener.is_loading());
         assert_eq!(opener.loading().map(|(path, _)| path.to_owned()), Some(path));
         opener.cancel();
@@ -456,13 +469,32 @@ pub struct Bench {
     open: Option<crate::timing::OpenReport>,
     drawn: Option<Instant>,
     done: bool,
+    started: Instant,
+    worst_frame: Duration,
+    frames_over_100: u32,
+    frames: u32,
+}
+
+/// Seconds the open benchmark keeps measuring frames after the first draw, even once loading settled
+/// (`HP_BENCH_HOLD_SECS`, default 0).
+fn bench_hold() -> Duration {
+    Duration::from_secs(std::env::var("HP_BENCH_HOLD_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
 }
 
 const BENCH_SETTLE_TIMEOUT: Duration = Duration::from_secs(120);
 
 impl Bench {
     pub fn new(map: PathBuf) -> Self {
-        Self { map, open: None, drawn: None, done: false }
+        Self {
+            map,
+            open: None,
+            drawn: None,
+            done: false,
+            started: Instant::now(),
+            worst_frame: Duration::ZERO,
+            frames_over_100: 0,
+            frames: 0,
+        }
     }
 
     pub fn map(&self) -> &Path {
@@ -475,7 +507,14 @@ const MAX_OPEN_QUEUE: usize = 32;
 impl crate::app::HammerProApp {
     pub(crate) fn start_open(&mut self, ctx: &egui::Context, path: &Path, kind: OpenKind, target: OpenTarget) {
         if let Some(held) = self.opener.take_held(path, &kind) {
-            self.opener.preparing = Some(Preparing { loaded: held, remaining: None, approved: true, listing: None });
+            self.opener.preparing = Some(Preparing {
+                loaded: held,
+                remaining: None,
+                approved: true,
+                listing: None,
+                since: Instant::now(),
+                manifest_waited: false,
+            });
             self.open_target = Some(target);
             self.update_open_status();
             return;
@@ -526,7 +565,14 @@ impl crate::app::HammerProApp {
             if loaded.result.is_err() {
                 self.finish_open(loaded);
             } else {
-                self.opener.preparing = Some(Preparing { loaded, remaining: None, approved: false, listing: None });
+                self.opener.preparing = Some(Preparing {
+                    loaded,
+                    remaining: None,
+                    approved: false,
+                    listing: None,
+                    since: Instant::now(),
+                    manifest_waited: false,
+                });
             }
         }
         self.poll_resource_preload(ctx);
@@ -547,6 +593,10 @@ impl crate::app::HammerProApp {
         use hp_app::runtime::{PreloadResult, ResourceLoading};
         let Some(preparing) = self.opener.preparing.as_mut() else { return };
         if !self.state.assets.preload_manifest_ready() {
+            if preparing.since.elapsed() >= PRELOAD_WAIT && !preparing.manifest_waited {
+                preparing.manifest_waited = true;
+                log::info!("open: still waiting for the game content to mount before preloading");
+            }
             ctx.request_repaint_after(Duration::from_millis(25));
             return;
         }
@@ -560,7 +610,8 @@ impl crate::app::HammerProApp {
                 let repaint = ctx.clone();
                 let spawned = std::thread::Builder::new().name("hp-preload-list".into()).spawn(move || {
                     let list =
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lister(&doc))).unwrap_or_default();
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hp_sched::urgent(|| lister(&doc))))
+                            .unwrap_or_default();
                     let _ = tx.send((doc, list));
                     repaint.request_repaint();
                 });
@@ -573,6 +624,11 @@ impl crate::app::HammerProApp {
                 match rx.try_recv() {
                     Ok((doc, resources)) => {
                         preparing.listing = None;
+                        log::info!(
+                            "open: {} resources to preload, listed {} ms after the map was read",
+                            resources.len(),
+                            crate::timing::ms(preparing.since.elapsed())
+                        );
                         if let Ok(slot) = preparing.loaded.result.as_mut() {
                             *slot = doc;
                         }
@@ -595,6 +651,7 @@ impl crate::app::HammerProApp {
                 Some(ResourceLoading { total: resources.len().saturating_add(1), ..Default::default() });
             resources.into()
         });
+        let since = preparing.since;
         let progress = self.state.runtime.startup.resources.as_mut().expect("resource progress");
         let started = Instant::now();
         let attempts = remaining.len();
@@ -623,7 +680,17 @@ impl crate::app::HammerProApp {
                 }
             }
         }
+        if !remaining.is_empty() && since.elapsed() >= PRELOAD_WAIT {
+            log::info!(
+                "open: {} of {} resources still loading after {} ms; the map opens now and they stream in",
+                remaining.len(),
+                progress.total.saturating_sub(1),
+                crate::timing::ms(since.elapsed()),
+            );
+            remaining.clear();
+        }
         if remaining.is_empty() {
+            log::info!("open: resources preloaded {} ms after the map was read", crate::timing::ms(since.elapsed()));
             progress.installing = true;
             progress.installed_frame = self.state.frame.index;
             let preparing = self.opener.preparing.take().expect("prepared document");
@@ -741,6 +808,16 @@ impl crate::app::HammerProApp {
                 );
             }
         }
+        if let Some(bench) = &mut self.bench
+            && !bench.done
+            && bench.started.elapsed() < Duration::from_secs(60)
+        {
+            bench.frames += 1;
+            bench.worst_frame = bench.worst_frame.max(frame_time);
+            if frame_time > Duration::from_millis(100) {
+                bench.frames_over_100 += 1;
+            }
+        }
         self.bench_tick(ctx);
     }
 
@@ -756,14 +833,14 @@ impl crate::app::HammerProApp {
         let mounting = matches!(self.state.assets.status(), hp_app::state::AssetStatus::Mounting);
         let busy = mounting || self.state.assets.pending_work() > 0;
         let timed_out = drawn.elapsed() > BENCH_SETTLE_TIMEOUT;
-        if busy && !timed_out {
+        if (busy || drawn.elapsed() < bench_hold()) && !timed_out {
             return;
         }
         let Some(open) = &bench.open else { return };
         let stats = self.state.doc.stats();
         let settled = if timed_out { "timeout".to_owned() } else { crate::timing::ms(drawn.elapsed()).to_string() };
         println!(
-            "bench-open map={} bytes={} solids={} faces={} entities={} {} {} sync_ms={} longest_frame_ms={} settled_after_draw_ms={}",
+            "bench-open map={} bytes={} solids={} faces={} entities={} {} {} sync_ms={} longest_frame_ms={} settled_after_draw_ms={} frames_60s={} worst_frame_ms={} frames_over_100ms={}",
             open.name,
             open.bytes,
             stats.solids,
@@ -774,6 +851,9 @@ impl crate::app::HammerProApp {
             crate::timing::ms(open.sync),
             crate::timing::ms(open.longest_frame),
             settled,
+            bench.frames,
+            crate::timing::ms(bench.worst_frame),
+            bench.frames_over_100,
         );
         bench.done = true;
     }

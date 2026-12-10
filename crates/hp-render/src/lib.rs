@@ -4047,9 +4047,9 @@ impl Renderer {
         let spawned = std::thread::Builder::new().name("hp-render-pipelines".to_owned()).spawn(move || {
             for (slot, samples) in order {
                 let started = std::time::Instant::now();
-                let set = PipelineSet::new(&device, &shared, samples);
+                let set = hp_sched::urgent(|| PipelineSet::new(&device, &shared, samples));
                 if slot == order[0].0 {
-                    pipelines::ShadowPipelines::prewarm(&device, &shared);
+                    hp_sched::urgent(|| pipelines::ShadowPipelines::prewarm(&device, &shared));
                 }
                 let ms = started.elapsed().as_secs_f64() * 1000.0;
                 if tx.send(PrewarmedSet { slot, samples, ms, set }).is_err() {
