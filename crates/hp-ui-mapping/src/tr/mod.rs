@@ -3,6 +3,7 @@ use hp_app::i18n::TrTable;
 pub mod areaportals;
 pub mod array;
 pub mod autovis;
+pub mod budget;
 pub mod compile;
 pub mod compile_stats;
 pub mod compilers;
@@ -49,6 +50,7 @@ pub const TABLES: &[(&str, TrTable)] = &[
     ("pointfile", pointfile::TR),
     ("cordons", cordons::TR),
     ("portals", portals::TR),
+    ("budget", budget::TR),
     ("areaportals", areaportals::TR),
     ("release", release::TR),
     ("scatter", scatter::TR),

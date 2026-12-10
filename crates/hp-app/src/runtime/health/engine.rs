@@ -23,7 +23,7 @@ use crate::state::{AssetStatus, AssetsApi};
 const SLICE: Duration = Duration::from_millis(3);
 const MATERIAL_POLL: Duration = Duration::from_millis(1000);
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct CheckResult {
     pub serial: u64,
     pub problems: Vec<Problem>,
