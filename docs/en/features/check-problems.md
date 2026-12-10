@@ -62,13 +62,15 @@ Messages at the top tell you when the map is being checked, when the leak check 
 | Redundant objects | duplicate brush, brush inside a brush, stacked duplicate entity (see [Redundant brushwork](#redundant-brushwork)) |
 | Placement | floating object, sunk object, overlapping objects (opt in), measured on the real meshes of the props (see [Placement on real shapes](real-shape-placement.md#check-for-problems)) |
 | Limits and leaks | limit close, limit exceeded (the compile will fail), edict budget, leak, leak check incomplete, func_detail candidate |
+| Map integrity (CSEET) | unused solid plane (a face whose plane lies outside its solid and builds no polygon: the solid is not the convex shape its planes describe), broken dispinfo (a row array without `(2^power + 1)^2` values, or values that are not numbers), displacement start off corner (`startposition` more than 1 unit from every corner of its face), parent loop (entities parented to each other in a circle), ambiguous parent (a `parentname` that several entities share). See [Map integrity](#map-integrity) |
+| Terrain (CSEET) | visible terrain tiling (Info): see [Terrain tiling](#terrain-tiling) |
 
 ### Automatic fixes
 
 | Problem | Fix |
 | --- | --- |
 | invalid solid | Delete the invalid solids |
-| duplicate object id, duplicate face id | Give new ids to the duplicates |
+| duplicate object id, duplicate face id | **Repair ids** (CSEET): give new ids to the duplicates and move the overlay and cubemap face references with them, in one undo step (see [Map integrity](#map-integrity)) |
 | missing output target | Remove the broken outputs |
 | empty brush entity | Delete the empty brush entities |
 | broken displacement | Turn the broken displacements back into plain faces |
@@ -88,8 +90,24 @@ Messages at the top tell you when the map is being checked, when the leak check 
 | floating object | Drop the prop onto the surface below (stacked props move together with **Fix all**); see also **Drop to ground** in [Placement on real shapes](real-shape-placement.md) |
 | sunk object | Lift the prop so it rests on the surface (16 units at most) |
 | overlapping objects | Push the prop out of the other object by the shortest way (16 units at most) |
+| unused solid plane (CSEET) | Remove the faces that build no polygon (only when the solid keeps 4 faces and stays valid) |
+| displacement start off corner (CSEET) | Move the start position to the nearest corner of the face |
+| parent loop (CSEET) | Clear the `parentname` of the first entity of the loop |
+| visible terrain tiling (CSEET) | Rotate and offset the texture at random (see [Terrain tiling](#terrain-tiling)); left out of **Fix all** |
 
 Every fix is an undo step: `Ctrl+Z` brings the map back.
+
+## Map integrity
+
+CSEET (from the Map Audit Tool). Hammer Pro already reported duplicate object and face ids, invalid solids (fewer than 4 faces, no volume, planes that are not numbers or do not close), broken displacements and outputs or parents aimed at names that do not exist; these checks were not doubled. CSEET adds the unused solid plane, broken dispinfo, displacement start off corner, parent loop and ambiguous parent checks listed above, and the **Repair ids** fix.
+
+**Repair ids** is the fix of **duplicate face id** and **duplicate object id** (both run the same repair, one undo step named "Repair ids"). It keeps the first face, entity or group of each id in file order and gives the others unused ids. Faces are referenced by id from the `sides` lists of `info_overlay`, `info_overlay_transition` and `env_cubemap`, so a reference to a duplicated face id now has two candidates: Hammer Pro keeps the one whose face is nearest to the entity (its `BasisOrigin`, else its `origin`) and rewrites the list when that is a renumbered face. Brush entities and groups keep their members. Solids with duplicate ids are already renumbered when the map is loaded (the **ids renumbered** information).
+
+## Terrain tiling
+
+CSEET (from the Map Audit Tool). An Info problem for a large stretch of world displacements (at least 8 neighbouring faces sharing corners, and at least 2048 x 2048 units of face area) that use the same material with the same texture axes, scale and offset, with the texture lined up on the displacement grid (its U axis along a face edge). The texture then repeats in step with the grid and the tiling reads as a pattern. Tool, water and missing materials are left out. Rotate or offset the texture, or paint blend variation with a blend material.
+
+The fix rotates the texture 15 to 75 degrees (either way) about the common centre of the faces and offsets it at random. Faces with the same material and alignment get the same change, so the texture stays continuous across the seams they share. It is one undo step ("Vary terrain texture"), a new one each time you press **Fix**, and **Fix all** leaves it out (as does the MCP `fix_problems` with `all`; name the code `terrain_tiling` to fix it there).
 
 ## Breakable glass
 

@@ -205,3 +205,119 @@ fn a_dispinfo_the_editor_cannot_read_is_reported_and_removed() {
     assert!(doc.fix_problem(&p).expect("fix"));
     assert!(doc.scene().solid(2).expect("solid").solid.sides[0].extra_blocks.is_empty());
 }
+
+#[test]
+fn integrity_checks_and_fixes() {
+    let mut doc = Document::new_empty();
+    // A 3 x 3 field of displacements with one material and one texture alignment.
+    let mut tops = Vec::new();
+    for i in 0..3 {
+        for j in 0..3 {
+            let min = DVec3::new(f64::from(i) * 1024.0, f64::from(j) * 1024.0, -64.0);
+            let id = doc
+                .create_solid(box_sides(min, min + DVec3::new(1024.0, 1024.0, 64.0), "NATURE/GRASS"), Owner::World)
+                .expect("ground");
+            tops.push(FaceRef::new(id, 0));
+        }
+    }
+    assert_eq!(doc.create_displacements(&tops, 2).expect("disp"), 9);
+    // A solid with an extra plane that builds no face.
+    let mut sides = box_sides(DVec3::new(0.0, 0.0, 512.0), DVec3::new(64.0, 64.0, 576.0), "DEV/DEV_MEASUREGENERIC01");
+    let mut extra = sides[0].clone();
+    for p in &mut extra.plane {
+        p.z += 100.0;
+    }
+    sides.push(extra);
+    let loose = doc.create_solid(sides, Owner::World).expect("loose");
+    // Two entities parented to each other, and one parented to a shared name.
+    let kv = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+    let a = doc
+        .create_point_entity("info_target", DVec3::ZERO, &[kv("targetname", "a"), kv("parentname", "b")])
+        .expect("a");
+    let b = doc
+        .create_point_entity("info_target", DVec3::ZERO, &[kv("targetname", "b"), kv("parentname", "a")])
+        .expect("b");
+    doc.create_point_entity("info_target", DVec3::ZERO, &[kv("targetname", "twin")]).expect("t1");
+    doc.create_point_entity("info_target", DVec3::ZERO, &[kv("targetname", "twin")]).expect("t2");
+    let child = doc.create_point_entity("info_target", DVec3::ZERO, &[kv("parentname", "twin")]).expect("child");
+    // One displacement whose start position is off its corners.
+    let mut s = doc.scene().solid(tops[0].solid).expect("s").solid.clone();
+    s.sides[0].disp.as_mut().expect("disp").start_position += DVec3::new(300.0, 0.0, 0.0);
+    doc.update_solid(tops[0].solid, s);
+
+    let p = doc.check_problems(None);
+    let tiling = find(&p, "terrain_tiling").expect("tiling");
+    assert_eq!(tiling.severity, Severity::Info);
+    assert_eq!(tiling.faces.len(), 9);
+    assert!(tiling.manual_fix_only());
+    assert_eq!(find(&p, "solid_unused_plane").expect("plane").faces, vec![FaceRef::new(loose, 6)]);
+    let cycle = find(&p, "parent_cycle").expect("cycle");
+    assert_eq!(cycle.objects.len(), 2);
+    assert!(cycle.objects.contains(&ObjRef::Entity(a)) && cycle.objects.contains(&ObjRef::Entity(b)));
+    assert_eq!(find(&p, "parent_ambiguous").expect("ambiguous").objects, vec![ObjRef::Entity(child)]);
+    assert_eq!(find(&p, "disp_start_mismatch").expect("start").faces, vec![tops[0]]);
+    assert!(find(&p, "disp_info_mismatch").is_none());
+
+    let chosen: Vec<Problem> = p
+        .iter()
+        .filter(|x| matches!(x.code, "solid_unused_plane" | "parent_cycle" | "disp_start_mismatch" | "terrain_tiling"))
+        .cloned()
+        .collect();
+    assert_eq!(doc.fix_problems(&chosen).expect("fix"), 4);
+    let after = doc.check_problems(None);
+    for code in ["solid_unused_plane", "parent_cycle", "disp_start_mismatch", "terrain_tiling"] {
+        assert!(find(&after, code).is_none(), "{code} still reported");
+    }
+    assert_eq!(doc.scene().solid(loose).expect("loose").solid.sides.len(), 6);
+    assert!(doc.undo());
+    assert!(find(&doc.check_problems(None), "terrain_tiling").is_some());
+}
+/// CSEET real-map runner for the integrity checks: `CSEET_INTEG_VMF=<copy.vmf> cargo test --release -p hp-editor
+/// integrity_on_vmf -- --ignored --nocapture`. Reads the VMF only, prints one line per check, then runs Repair ids
+/// in memory and prints what it did (nothing is written).
+#[test]
+#[ignore]
+fn integrity_on_vmf() {
+    let Some(path) = std::env::var_os("CSEET_INTEG_VMF") else { return };
+    let text = std::fs::read_to_string(&path).expect("vmf");
+    let mut doc = Document::from_map(hp_vmf::parse(&text).expect("parse"));
+    let t = std::time::Instant::now();
+    let p = doc.check_problems(None);
+    println!("checks took {:.0} ms, {} problems", t.elapsed().as_secs_f64() * 1e3, p.len());
+    for code in [
+        "renumbered_ids",
+        "duplicate_object_id",
+        "duplicate_side_id",
+        "invalid_solid",
+        "solid_unused_plane",
+        "disp_not_quad",
+        "disp_info_mismatch",
+        "disp_start_mismatch",
+        "missing_output_target",
+        "missing_target",
+        "parent_cycle",
+        "parent_ambiguous",
+        "overlay_missing_faces",
+        "terrain_tiling",
+    ] {
+        let found: Vec<&Problem> = p.iter().filter(|x| x.code == code).collect();
+        let objects: usize = found.iter().map(|x| x.objects.len()).sum();
+        let faces: usize = found.iter().map(|x| x.faces.len()).sum();
+        println!("CHECK {code}: problems={} objects={objects} faces={faces}", found.len());
+        for x in
+            found.iter().filter(|x| matches!(x.code, "terrain_tiling" | "parent_cycle" | "parent_ambiguous")).take(6)
+        {
+            println!("    {}", x.message);
+        }
+    }
+    let r = doc.repair_ids().expect("repair");
+    let after = doc.check_problems(None);
+    println!(
+        "REPAIR sides={} objects={} references={} left_dup_side={} left_dup_obj={}",
+        r.sides,
+        r.objects,
+        r.references,
+        after.iter().any(|x| x.code == "duplicate_side_id"),
+        after.iter().any(|x| x.code == "duplicate_object_id"),
+    );
+}

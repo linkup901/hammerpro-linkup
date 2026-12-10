@@ -102,6 +102,8 @@ pub struct SolidRec {
     pub dup_planes: Box<[u16]>,
     pub bad_axes: Box<[u16]>,
     pub disp_bad: Box<[u16]>,
+    /// CSEET: displacement faces whose dispinfo does not match their face or power.
+    pub disp_mismatch: Box<[(u16, super::integrity::DispMismatch)]>,
     pub volume: f64,
     pub bevels: u8,
     pub axial: bool,
@@ -285,6 +287,7 @@ fn solid_draft(n: &SolidNode) -> Draft<'_> {
     let mut dup_planes = Vec::new();
     let mut bad_axes = Vec::new();
     let mut disp_bad = Vec::new();
+    let mut disp_mismatch = Vec::new();
     let mut recs = Vec::with_capacity(sides.len());
     let mut materials = Vec::with_capacity(sides.len());
     for (i, (s, p)) in sides.iter().zip(&planes).enumerate() {
@@ -302,6 +305,8 @@ fn solid_draft(n: &SolidNode) -> Draft<'_> {
             || crate::ops::disp::unreadable_disp(s)
         {
             disp_bad.push(i as u16);
+        } else if let Some(m) = super::integrity::disp_mismatch(s, face) {
+            disp_mismatch.push((i as u16, m));
         }
         let name = normalize_material(&s.material);
         let mut th = FastHasher::default();
@@ -353,6 +358,7 @@ fn solid_draft(n: &SolidNode) -> Draft<'_> {
         dup_planes: dup_planes.into_boxed_slice(),
         bad_axes: bad_axes.into_boxed_slice(),
         disp_bad: disp_bad.into_boxed_slice(),
+        disp_mismatch: disp_mismatch.into_boxed_slice(),
         volume: if geom.valid { geom.volume() } else { 0.0 },
         bevels: if geom.valid { bevels } else { 0 },
         axial: geom.valid && axial,
