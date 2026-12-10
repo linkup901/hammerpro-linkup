@@ -787,4 +787,109 @@ pub const TR: TrTable = &[
         "Cannot fill the review visgroup: {0}",
         "Impossible de remplir le visgroup de vérification : {0}",
     ),
+    (
+        "problems.kind.changelevel_target_missing",
+        "next map missing",
+        "map suivante absente",
+    ),
+    (
+        "problems.kind.changelevel_target_no_landmark",
+        "landmark missing in next map",
+        "landmark absent de la map suivante",
+    ),
+    (
+        "problems.kind.changelevel_no_reverse",
+        "no changelevel back",
+        "pas de changelevel retour",
+    ),
+    (
+        "problems.kind.changelevel_landmark_angles",
+        "landmark angles differ",
+        "angles du landmark différents",
+    ),
+    (
+        "problems.kind.fog_farz_beyond_fog",
+        "drawn past opaque fog",
+        "dessiné au-delà du brouillard opaque",
+    ),
+    (
+        "problems.kind.prop_fade_beyond_fog",
+        "prop fades after the fog end",
+        "prop qui disparaît après la fin du brouillard",
+    ),
+    (
+        "problems.kind.fogged_out_drawn",
+        "fogged out but drawn",
+        "dans le brouillard mais dessiné",
+    ),
+    (
+        "problems.kind.fog_controller_missing",
+        "missing fog controller",
+        "contrôleur de brouillard absent",
+    ),
+    (
+        "problems.kind.fog_volume_sky_differs",
+        "fog volume differs from sky fog",
+        "volume de brouillard différent du ciel",
+    ),
+    (
+        "problems.changelevel_target_missing",
+        "trigger_changelevel {0} leads to \"{1}\", but there is no such VMF in the folder of this map",
+        "Le trigger_changelevel {0} mène à « {1} », mais ce VMF est absent du dossier de cette map",
+    ),
+    (
+        "problems.changelevel_target_no_landmark",
+        "trigger_changelevel {0}: the next map \"{1}\" has no info_landmark named \"{2}\"",
+        "trigger_changelevel {0} : la map suivante « {1} » n'a aucun info_landmark nommé « {2} »",
+    ),
+    (
+        "problems.changelevel_no_reverse",
+        "\"{1}\" has no trigger_changelevel back to this map with the landmark \"{2}\" (fine for a one-way transition)",
+        "« {1} » n'a aucun trigger_changelevel de retour vers cette map avec le landmark « {2} » (normal pour une transition à sens unique)",
+    ),
+    (
+        "problems.changelevel_landmark_angles",
+        "The info_landmark \"{2}\" has other angles in \"{1}\"",
+        "L'info_landmark « {2} » a d'autres angles dans « {1} »",
+    ),
+    (
+        "problems.fog_farz_beyond_fog",
+        "env_fog_controller {0}: the fog hides everything from {1} units, but Far Z Clip is {2}: objects past the fog are still drawn. Set Far Z Clip to {3}",
+        "env_fog_controller {0} : le brouillard cache tout à partir de {1} unités, mais Far Z Clip vaut {2} : les objets au-delà sont encore dessinés. Réglez Far Z Clip sur {3}",
+    ),
+    (
+        "problems.prop_fade_beyond_fog",
+        "{0} props fade out farther than the fog end ({1}): they are drawn fully fogged. Fade them from {2} to {3}",
+        "{0} props disparaissent plus loin que la fin du brouillard ({1}) : ils sont dessinés entièrement dans le brouillard. Faites-les disparaître de {2} à {3}",
+    ),
+    (
+        "problems.fogged_out_drawn",
+        "{0} props and {1} brushes are farther than the fog end ({2}) from every player start and landmark: fully fogged but still drawn. Fade the props from {3} to {4}; Far Z Clip culls the brushes",
+        "{0} props et {1} brushes sont plus loin que la fin du brouillard ({2}) de chaque départ de joueur et landmark : entièrement dans le brouillard mais dessinés. Faites disparaître les props de {3} à {4} ; Far Z Clip élimine les brushes",
+    ),
+    (
+        "problems.fog_controller_missing",
+        "Entities use the fog controller \"{0}\", but no env_fog_controller has that name",
+        "Des entités utilisent le contrôleur de brouillard « {0} », mais aucun env_fog_controller ne porte ce nom",
+    ),
+    (
+        "problems.fog_volume_sky_differs",
+        "env_fog_controller {0} (used by fog volumes or triggers) differs from the 3D skybox fog (sky_camera {1}) in: {2}. The horizon may show a seam while it is active",
+        "env_fog_controller {0} (utilisé par des volumes de brouillard ou des triggers) diffère du brouillard de la skybox 3D (sky_camera {1}) sur : {2}. L'horizon peut montrer une jointure quand il est actif",
+    ),
+    (
+        "problems.fix.fog_farz_beyond_fog",
+        "Set Far Z Clip to the fog end",
+        "Régler Far Z Clip sur la fin du brouillard",
+    ),
+    (
+        "problems.fix.prop_fade_beyond_fog",
+        "Fade these props out at the fog end",
+        "Faire disparaître ces props à la fin du brouillard",
+    ),
+    (
+        "problems.fix.fogged_out_drawn",
+        "Fade these props out at the fog end",
+        "Faire disparaître ces props à la fin du brouillard",
+    ),
 ];

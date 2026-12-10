@@ -1,0 +1,175 @@
+# CSEET guided tours. Each [[track]] is one tutorial, each [[track.step]] one callout.
+#
+#   id       stable id (progress is saved under it; do not rename a shipped one)
+#   target   widget anchor to spotlight (see hp_app::anchors). Optional: no target = a centred card.
+#            A step whose target is not on screen is skipped.
+#   open     what to open before the step: "overlays_panel", "problems", "settings:<page id>". Optional.
+#   requires feature hook that must be registered (hp_app::tour::register_feature). Without it the step
+#            shows `missing` instead, or is skipped when there is no `missing` text.
+#   title, body, missing: { en = "...", fr = "...", ru = "..." }. A missing language falls back to en.
+#   {key:Action}  in a text is replaced by the current shortcut of that action id (e.g. {key:toggle_grid_3d}).
+#
+# A copy of this file named tours.toml in the Hammer Pro settings folder replaces the built-in one.
+
+[[track]]
+id = "hammerpp"
+title = { en = "Coming from Hammer++", fr = "Vous venez de Hammer++", ru = "Переход с Hammer++" }
+summary = { en = "Where everything is, the extra lines and buttons, compiling and your shortcuts.", fr = "Où tout se trouve, les lignes et boutons en plus, la compilation et vos raccourcis.", ru = "Где что находится, лишние линии и кнопки, компиляция и ваши горячие клавиши." }
+
+[[track.step]]
+id = "welcome"
+title = { en = "Welcome, Hammer++ user", fr = "Bienvenue, utilisateur de Hammer++", ru = "Добро пожаловать, пользователь Hammer++" }
+body = { en = "Hammer Pro keeps the Hammer layout: four views, the same tools on the left, the same menus. This tour shows what is different. Next and Back move, Skip ends the tour.", fr = "Hammer Pro garde la disposition de Hammer : quatre vues, les mêmes outils à gauche, les mêmes menus. Cette visite montre ce qui change. Suivant et Retour pour avancer, Passer pour quitter.", ru = "Hammer Pro сохраняет раскладку Hammer: четыре вида, те же инструменты слева, те же меню. Этот тур покажет отличия. «Далее» и «Назад» листают шаги, «Пропустить» завершает тур." }
+
+[[track.step]]
+id = "views"
+target = "viewports"
+title = { en = "The views", fr = "Les vues", ru = "Виды" }
+body = { en = "Top, front, side and 3D, as in Hammer. F2 to F5 still pick a view; Shift+Z maximises the one under the mouse.", fr = "Dessus, face, côté et 3D, comme dans Hammer. F2 à F5 choisissent toujours une vue ; Maj+Z agrandit celle sous la souris.", ru = "Сверху, спереди, сбоку и 3D, как в Hammer. F2..F5 по-прежнему выбирают вид; Shift+Z разворачивает вид под курсором." }
+
+[[track.step]]
+id = "lines"
+target = "menu.view"
+title = { en = "All those extra lines", fr = "Toutes ces lignes en plus", ru = "Все эти лишние линии" }
+body = { en = "Hammer Pro draws more than Hammer++: I/O arrows, path lines, radii, problem highlights. View > Show / hide lists every one with a checkbox and what it means.", fr = "Hammer Pro dessine plus que Hammer++ : flèches E/S, lignes de chemins, rayons, faces à problème. Affichage > Afficher / masquer les liste toutes avec une case et leur sens.", ru = "Hammer Pro рисует больше, чем Hammer++: стрелки ввода-вывода, линии путей, радиусы, подсветку проблем. «Вид > Показать / скрыть» перечисляет всё это с флажками и пояснениями." }
+
+[[track.step]]
+id = "panel"
+target = "overlays.panel"
+open = "overlays_panel"
+title = { en = "What's on screen", fr = "Ce qui est affiché", ru = "Что на экране" }
+body = { en = "Untick what you don't want. Groups go from entity lines to diagnostics. The shortcut, when there is one, is shown on the right.", fr = "Décochez ce que vous ne voulez pas. Les groupes vont des lignes d'entités aux diagnostics. Le raccourci, s'il existe, est à droite.", ru = "Снимите флажки с ненужного. Группы идут от линий сущностей до диагностики. Горячая клавиша, если есть, показана справа." }
+
+[[track.step]]
+id = "hpp_defaults"
+target = "overlays.hammerpp_defaults"
+open = "overlays_panel"
+title = { en = "One click back to Hammer++", fr = "Retour à Hammer++ en un clic", ru = "Как в Hammer++ одним щелчком" }
+body = { en = "Hammer++ defaults shows what Hammer++ shows at start and hides the Hammer Pro extras. You can tick them back one by one later.", fr = "Réglages de Hammer++ affiche ce que Hammer++ affiche au démarrage et masque les ajouts de Hammer Pro. Vous pourrez les recocher un par un.", ru = "«Как в Hammer++» показывает то, что Hammer++ показывает при запуске, и скрывает дополнения Hammer Pro. Потом их можно включить по одному." }
+
+[[track.step]]
+id = "buttons"
+target = "toolbar"
+title = { en = "Fewer buttons", fr = "Moins de boutons", ru = "Меньше кнопок" }
+body = { en = "Right-click the toolbar or the tool palette to hide buttons, or turn them off in View > Panels. View > Panels > Reset toolbar brings them all back.", fr = "Clic droit sur la barre d'outils ou la palette pour masquer des boutons, ou désactivez-les dans Affichage > Panneaux. Réinitialiser la barre d'outils les remet tous.", ru = "Щёлкните правой кнопкой по панели инструментов или палитре, чтобы скрыть кнопки, или отключите их в «Вид > Панели». «Сбросить панель инструментов» вернёт всё." }
+
+[[track.step]]
+id = "layout_presets"
+target = "layout.presets"
+title = { en = "Hammer and Hammer++ layouts", fr = "Dispositions Hammer et Hammer++", ru = "Раскладки Hammer и Hammer++" }
+body = { en = "Window > Layout has presets that look like Hammer and Hammer++, with an option to show only the Hammer++ features.", fr = "Fenêtre > Disposition propose des dispositions comme Hammer et Hammer++, avec une option pour n'afficher que les fonctions de Hammer++.", ru = "В «Окно > Раскладка» есть раскладки как в Hammer и Hammer++ и параметр «только функции Hammer++»." }
+
+[[track.step]]
+id = "tools"
+target = "tool_palette"
+title = { en = "Same tools, a few more", fr = "Les mêmes outils, et quelques autres", ru = "Те же инструменты и ещё несколько" }
+body = { en = "Selection, camera, entity, block, texture, decal, overlay, clip, vertex and path are where they were. The new ones (spline, knife, edge loop, road) are below them.", fr = "Sélection, caméra, entité, bloc, texture, décalque, overlay, découpe, sommets et chemin sont à leur place. Les nouveaux (spline, couteau, boucle, route) sont en dessous.", ru = "Выделение, камера, сущность, блок, текстура, декаль, оверлей, разрез, вершины и путь на своих местах. Новые (сплайн, нож, петля, дорога) ниже." }
+
+[[track.step]]
+id = "compile"
+target = "menu.file"
+title = { en = "Compiling", fr = "Compiler", ru = "Компиляция" }
+body = { en = "File > Run Map ({key:run_map}) opens the compile window as in Hammer. The differences: compiles run in the background and the log is checked for leaks and limits.", fr = "Fichier > Lancer la map ({key:run_map}) ouvre la fenêtre de compilation comme dans Hammer. Différences : la compilation tourne en arrière-plan et le journal est vérifié (fuites, limites).", ru = "«Файл > Запустить карту» ({key:run_map}) открывает окно компиляции, как в Hammer. Отличия: компиляция идёт в фоне, а журнал проверяется на утечки и лимиты." }
+
+[[track.step]]
+id = "shortcuts"
+target = "menu.help"
+title = { en = "Your shortcuts", fr = "Vos raccourcis", ru = "Ваши горячие клавиши" }
+body = { en = "The Hammer++ keys work: {key:tool_select} select, {key:tool_block} block, {key:tool_clip} clip, {key:tool_vertex} vertex, P toggles the 3D grid ({key:toggle_grid_3d}). Help > Keyboard shortcuts lists all of them and lets you rebind any.", fr = "Les touches de Hammer++ marchent : {key:tool_select} sélection, {key:tool_block} bloc, {key:tool_clip} découpe, {key:tool_vertex} sommets, P grille 3D ({key:toggle_grid_3d}). Aide > Raccourcis clavier les liste et permet de les changer.", ru = "Клавиши Hammer++ работают: {key:tool_select} выделение, {key:tool_block} блок, {key:tool_clip} разрез, {key:tool_vertex} вершины, P сетка 3D ({key:toggle_grid_3d}). «Справка > Горячие клавиши» показывает все и позволяет их переназначить." }
+
+[[track.step]]
+id = "done"
+title = { en = "That's it", fr = "C'est tout", ru = "Вот и всё" }
+body = { en = "Help > Tutorials has two more tours: what's new in Hammer Pro, and how to turn things off.", fr = "Aide > Tutoriels propose deux autres visites : les nouveautés de Hammer Pro, et comment tout désactiver.", ru = "В «Справка > Обучение» есть ещё два тура: новое в Hammer Pro и как всё отключить." }
+
+[[track]]
+id = "whats_new"
+title = { en = "What's new: Hammer Pro and the Map Audit Tool features", fr = "Nouveautés : Hammer Pro et les fonctions du Map Audit Tool", ru = "Что нового: Hammer Pro и функции Map Audit Tool" }
+summary = { en = "Problems window, live checks, auto-nodraw, player view, smart ground, transitions, budget, mesh tools, spline.", fr = "Fenêtre Problèmes, vérifications en direct, nodraw auto, vue joueur, sol intelligent, transitions, budget, maillage, spline.", ru = "Окно проблем, проверки на лету, автоматический nodraw, вид игрока, умная земля, переходы, бюджет, инструменты сетки, сплайн." }
+
+[[track.step]]
+id = "problems"
+target = "menu.map"
+open = "problems"
+title = { en = "Problems window", fr = "Fenêtre Problèmes", ru = "Окно проблем" }
+body = { en = "Map > Check for problems ({key:check_problems}) lists errors and warnings. Click one to go there; many have a Fix button.", fr = "Carte > Vérifier les problèmes ({key:check_problems}) liste erreurs et avertissements. Cliquez pour y aller ; beaucoup ont un bouton Corriger.", ru = "«Карта > Проверить проблемы» ({key:check_problems}) показывает ошибки и предупреждения. Щелчок переносит к месту; у многих есть кнопка «Исправить»." }
+
+[[track.step]]
+id = "live_checks"
+target = "status_bar"
+title = { en = "Live checks", fr = "Vérifications en direct", ru = "Проверки на лету" }
+body = { en = "Checks run while you edit, on spare CPU cores. The status bar shows the count; the Checks and automation settings choose which run.", fr = "Les vérifications tournent pendant l'édition, sur les cœurs libres. La barre d'état affiche le nombre ; les réglages Vérifications et automatisation choisissent lesquelles.", ru = "Проверки идут во время правки на свободных ядрах. Строка состояния показывает их число; настройки «Проверки и автоматизация» задают, какие запускать." }
+
+[[track.step]]
+id = "auto_nodraw"
+target = "menu.tools"
+title = { en = "Auto-nodraw", fr = "Nodraw automatique", ru = "Автоматический nodraw" }
+body = { en = "Tools > Nodraw on hidden faces puts nodraw on faces nobody can see. Slivers it cannot cover are highlighted pink.", fr = "Outils > Nodraw sur les faces cachées met du nodraw sur les faces invisibles. Les bandes qu'il ne peut couvrir sont surlignées en rose.", ru = "«Инструменты > Nodraw на скрытых гранях» ставит nodraw на невидимые грани. Полоски, которые нельзя закрыть, подсвечиваются розовым." }
+
+[[track.step]]
+id = "player_view"
+target = "viewports"
+title = { en = "Player view", fr = "Vue joueur", ru = "Вид игрока" }
+body = { en = "{key:toggle_player_view} walks the 3D view at player height with collisions, to check what a player really sees.", fr = "{key:toggle_player_view} parcourt la vue 3D à hauteur de joueur avec collisions, pour voir ce que voit vraiment un joueur.", ru = "{key:toggle_player_view} позволяет ходить в 3D-виде на высоте игрока со столкновениями и видеть то, что видит игрок." }
+
+[[track.step]]
+id = "smart_ground"
+target = "menu.tools"
+title = { en = "Smart ground", fr = "Sol intelligent", ru = "Умная земля" }
+body = { en = "Fit to ground ({key:fit_to_ground}) drops props and entities onto brushes and displacements and tilts them to the slope.", fr = "Poser au sol ({key:fit_to_ground}) pose props et entités sur les brushes et déplacements et les incline selon la pente.", ru = "«Посадить на землю» ({key:fit_to_ground}) опускает пропы и сущности на браши и дисплейсменты и наклоняет их по склону." }
+
+[[track.step]]
+id = "transitions"
+target = "menu.map"
+title = { en = "Transitions", fr = "Transitions", ru = "Переходы" }
+body = { en = "The Transitions tab checks changelevel pairs against the next map: landmarks, the shared area and the mod map order.", fr = "L'onglet Transitions vérifie les paires changelevel avec la map suivante : landmarks, zone commune et ordre des maps du mod.", ru = "Вкладка «Переходы» сверяет пары changelevel со следующей картой: ориентиры, общую область и порядок карт мода." }
+
+[[track.step]]
+id = "budget"
+target = "status_bar"
+title = { en = "Budget meter", fr = "Jauge de budget", ru = "Шкала бюджета" }
+body = { en = "The budget meter in the status bar shows how close the map is to engine limits. Click it for the popup with each limit.", fr = "La jauge de budget de la barre d'état montre la proximité des limites du moteur. Cliquez pour le détail de chaque limite.", ru = "Шкала бюджета в строке состояния показывает, насколько карта близка к лимитам движка. Щелчок открывает список лимитов." }
+
+[[track.step]]
+id = "mesh"
+target = "tool_palette"
+title = { en = "Mesh tools", fr = "Outils de maillage", ru = "Инструменты сетки" }
+body = { en = "Knife, edge loop, bevel and extrude edit brushes like a modeller. Results stay valid convex brushes.", fr = "Couteau, boucle, biseau et extrusion éditent les brushes comme un modeleur. Le résultat reste des brushes convexes valides.", ru = "Нож, петля, фаска и выдавливание правят браши как в 3D-редакторе. Результат остаётся корректными выпуклыми брашами." }
+
+[[track.step]]
+id = "spline"
+target = "menu.tools"
+title = { en = "Spline", fr = "Spline", ru = "Сплайн" }
+body = { en = "Tools > Curves and roads > Spline tool lays pipes, fences and roads along a curve, then bakes them to brushes or props.", fr = "Outils > Courbes et routes > Outil spline pose tuyaux, clôtures et routes sur une courbe, puis les convertit en brushes ou props.", ru = "«Инструменты > Кривые и дороги > Сплайн» прокладывает трубы, заборы и дороги по кривой и запекает их в браши или пропы." }
+
+[[track]]
+id = "turn_off"
+title = { en = "Turning things off", fr = "Tout désactiver", ru = "Как всё отключить" }
+summary = { en = "Quiet mode, offline-only mode, the checks settings and hints.", fr = "Mode discret, mode hors ligne, réglages des vérifications et astuces.", ru = "Тихий режим, только офлайн, настройки проверок и подсказки." }
+
+[[track.step]]
+id = "quiet"
+requires = "quiet_mode"
+title = { en = "Quiet mode", fr = "Mode discret", ru = "Тихий режим" }
+body = { en = "Quiet mode hides popups, toasts and hints while you work.", fr = "Le mode discret masque fenêtres, notifications et astuces pendant le travail.", ru = "Тихий режим скрывает всплывающие окна, уведомления и подсказки во время работы." }
+missing = { en = "For a quiet editor today: Hammer++ defaults in View > Show / hide, and No hints in the same window.", fr = "Pour un éditeur discret dès maintenant : Réglages de Hammer++ dans Affichage > Afficher / masquer, et Pas d'astuces dans la même fenêtre.", ru = "Чтобы редактор стал тише уже сейчас: «Как в Hammer++» в «Вид > Показать / скрыть» и «Без подсказок» в том же окне." }
+
+[[track.step]]
+id = "offline"
+requires = "offline_mode"
+title = { en = "Offline-only mode", fr = "Mode hors ligne", ru = "Только офлайн" }
+body = { en = "Offline-only mode stops every network use: updates, Discord, team mapping and downloads.", fr = "Le mode hors ligne coupe tout usage du réseau : mises à jour, Discord, travail en équipe et téléchargements.", ru = "Режим «только офлайн» отключает всю работу с сетью: обновления, Discord, совместное картостроение и загрузки." }
+missing = { en = "Offline-only mode comes with the network security update.", fr = "Le mode hors ligne arrive avec la mise à jour de sécurité réseau.", ru = "Режим «только офлайн» появится с обновлением сетевой безопасности." }
+
+[[track.step]]
+id = "checks"
+open = "settings:automation"
+title = { en = "Checks and automation", fr = "Vérifications et automatisation", ru = "Проверки и автоматизация" }
+body = { en = "These settings turn live checks off or pick which ones run. Problems are still found when you ask (Map > Check for problems).", fr = "Ces réglages coupent les vérifications en direct ou choisissent lesquelles tournent. Les problèmes restent trouvés sur demande (Carte > Vérifier les problèmes).", ru = "Здесь проверки на лету отключаются или выбираются. Проблемы по-прежнему ищутся по запросу («Карта > Проверить проблемы»)." }
+
+[[track.step]]
+id = "hints"
+target = "overlays.no_hints"
+open = "overlays_panel"
+title = { en = "No more hints", fr = "Plus d'astuces", ru = "Больше никаких подсказок" }
+body = { en = "No hints stops the small first-time notes about overlays. Show hints again brings them back.", fr = "Pas d'astuces arrête les petites notes de première fois sur les overlays. Réafficher les astuces les remet.", ru = "«Без подсказок» отключает короткие заметки об оверлеях при первом появлении. «Показать подсказки снова» возвращает их." }

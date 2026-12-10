@@ -737,6 +737,7 @@ fn game_session(ctx: &Ctx<'_>, tools: &hp_compile::ToolPaths, staged: &Path) -> 
             continue_on_error: false,
             action: StepAction::Run,
             workdir: None,
+            resource: Default::default(),
         });
         let original = if *pass == Pass::Nav { Some(set_session_entities(staged, true)?) } else { None };
         let mut tail = session::LogTail::new(&log_path);

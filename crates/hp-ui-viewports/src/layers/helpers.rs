@@ -55,9 +55,25 @@ fn sphere_lines(view: &ViewInfo, s: &HelperSphere, alpha: f32, out: &mut Vec<Ove
     }
 }
 
-fn geometry_lines(view: &ViewInfo, g: &HelperGeometry, alpha: f32, out: &mut Vec<OverlayLine>) {
-    for l in &g.lines {
-        out.push(OverlayLine { a: f3(l.a), b: f3(l.b), color: rgba(l.color, alpha) });
+/// Which parts of the helper geometry are drawn (View > Show / hide: target and parent lines, radii).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+struct Parts {
+    lines: bool,
+    spheres: bool,
+}
+
+impl Parts {
+    const ALL: Parts = Parts { lines: true, spheres: true };
+}
+
+fn geometry_lines(view: &ViewInfo, g: &HelperGeometry, alpha: f32, parts: Parts, out: &mut Vec<OverlayLine>) {
+    if parts.lines {
+        for l in &g.lines {
+            out.push(OverlayLine { a: f3(l.a), b: f3(l.b), color: rgba(l.color, alpha) });
+        }
+    }
+    if !parts.spheres {
+        return;
     }
     for s in &g.spheres {
         sphere_lines(view, s, alpha, out);
@@ -149,6 +165,8 @@ struct HelpersLayer {
     relevance_gen: u64,
     enabled: bool,
     scope_all: bool,
+    parts: Parts,
+    path_lines: bool,
 }
 
 impl HelpersLayer {
@@ -179,6 +197,9 @@ impl OverlayLayer for HelpersLayer {
     fn prepare(&mut self, state: &AppState) {
         self.enabled = state.settings.view.show_helpers && state.settings.helpers.show_editor_objects;
         self.scope_all = self.enabled && state.settings.helpers.helper_scope == HelperScope::All;
+        let o = &state.settings.overlays;
+        self.parts = Parts { lines: o.helper_lines, spheres: o.radius_spheres };
+        self.path_lines = o.path_lines;
         if !self.enabled {
             self.selected.clear();
             self.side_faces.clear();
@@ -262,7 +283,7 @@ impl OverlayLayer for HelpersLayer {
         if !self.enabled {
             return;
         }
-        geometry_lines(view, &self.selected, 1.0, &mut out.lines_on_top);
+        geometry_lines(view, &self.selected, 1.0, self.parts, &mut out.lines_on_top);
         for h in &self.selected.handles {
             out.points.push(OverlayPoint { pos: f3(h.pos), color: HANDLE_COLOR, size_px: 7.0 });
         }
@@ -275,11 +296,13 @@ impl OverlayLayer for HelpersLayer {
 
     fn retained_version(&self, _state: &AppState, view: &ViewInfo) -> Option<u64> {
         let all_empty = !self.scope_all || self.all.lines.is_empty() && self.all.spheres.is_empty();
-        if !self.enabled || all_empty && self.links.lines.is_empty() {
+        if !self.enabled || all_empty && (!self.path_lines || self.links.lines.is_empty()) {
             return None;
         }
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.all_version.hash(&mut h);
+        self.parts.hash(&mut h);
+        self.path_lines.hash(&mut h);
         view.kind.hash(&mut h);
         Some(h.finish())
     }
@@ -289,9 +312,9 @@ impl OverlayLayer for HelpersLayer {
             return;
         }
         if self.scope_all {
-            geometry_lines(view, &self.all, 0.85, &mut out.lines);
-        } else {
-            geometry_lines(view, &self.links, 0.85, &mut out.lines);
+            geometry_lines(view, &self.all, 0.85, self.parts, &mut out.lines);
+        } else if self.path_lines {
+            geometry_lines(view, &self.links, 0.85, Parts::ALL, &mut out.lines);
         }
     }
 

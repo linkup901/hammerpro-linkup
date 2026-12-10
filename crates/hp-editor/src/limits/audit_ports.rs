@@ -313,6 +313,56 @@ pub(crate) fn check_changelevels(snap: &MapSnapshot, out: &mut Vec<Problem>) {
     }
 }
 
+/// Transition sync, paired part: a changelevel whose next map (a confirmed neighbour in the map order) is
+/// missing, has no landmark of that name, has no changelevel back, or turns the landmark.
+pub(crate) fn check_changelevel_pairs(
+    snap: &MapSnapshot,
+    k: &dyn super::checks::CheckKnowledge,
+    out: &mut Vec<Problem>,
+) {
+    let Some(this) = k.transition_map() else { return };
+    let here = crate::transition::MapSummary::from_entities(
+        snap.entities.iter().map(|r| &r.entity).filter(|e| !snap.hidden_entities.contains(&e.id)),
+    );
+    for i in crate::transition::pair_issues(Some(this), &here, &|m| k.paired_map(m)) {
+        let (sev, msg) = match i.code {
+            "changelevel_target_missing" => (
+                Severity::Warning,
+                format!(
+                    "trigger_changelevel {} leads to \"{}\", but there is no {}.vmf in the folder of this map",
+                    i.changelevel,
+                    i.map,
+                    crate::transition::map_key(&i.map)
+                ),
+            ),
+            "changelevel_target_no_landmark" => (
+                Severity::Warning,
+                format!(
+                    "trigger_changelevel {}: the next map \"{}\" has no info_landmark named \"{}\"",
+                    i.changelevel, i.map, i.landmark
+                ),
+            ),
+            "changelevel_no_reverse" => (
+                Severity::Info,
+                format!(
+                    "\"{}\" has no trigger_changelevel back to this map with the landmark \"{}\" (fine for a one-way transition)",
+                    i.map, i.landmark
+                ),
+            ),
+            _ => (
+                Severity::Info,
+                format!("The info_landmark \"{}\" has other angles in \"{}\"", i.landmark, i.map),
+            ),
+        };
+        let mut objs = vec![ObjRef::Entity(i.changelevel)];
+        objs.extend(i.landmark_id.map(ObjRef::Entity));
+        out.push(
+            problem(sev, i.code, msg, objs, false)
+                .with_args(vec![i.changelevel.to_string(), i.map.clone(), i.landmark.clone()]),
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

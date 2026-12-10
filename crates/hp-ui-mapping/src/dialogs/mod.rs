@@ -7,6 +7,7 @@ mod paste;
 mod pointfile;
 mod problems;
 mod transform;
+mod transitions;
 
 use hp_app::AppState;
 
@@ -26,6 +27,7 @@ pub struct MapDialogs {
     array: array::ArrayDialog,
     goto: goto::GotoDialog,
     map_info: mapinfo::MapInfoDialog,
+    transition_prompt: transitions::TransitionPrompt,
     packages: Vec<Box<dyn MapDialog>>,
 }
 
@@ -38,6 +40,7 @@ impl Default for MapDialogs {
             array: array::ArrayDialog::default(),
             goto: goto::GotoDialog::default(),
             map_info: mapinfo::MapInfoDialog::default(),
+            transition_prompt: transitions::TransitionPrompt::default(),
             packages: crate::package_dialogs(),
         }
     }
@@ -55,6 +58,7 @@ impl MapDialogs {
         self.array.show(ctx, state);
         self.goto.show(ctx, state);
         self.map_info.show(ctx, state);
+        self.transition_prompt.show(ctx, state);
         for dialog in &mut self.packages {
             dialog.show(ctx, state);
         }

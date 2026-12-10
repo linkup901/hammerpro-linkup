@@ -42,6 +42,17 @@ pub fn compile_options_ui() -> Option<CompileOptionsUi> {
     COMPILE_OPTIONS_UI.get().copied()
 }
 
+static PARALLEL_JOBS_UI: std::sync::OnceLock<CompileOptionsUi> = std::sync::OnceLock::new();
+
+/// CSEET: the Parallel jobs row of Settings > Compile (batch compiles).
+pub fn set_parallel_jobs_ui(ui: CompileOptionsUi) {
+    let _ = PARALLEL_JOBS_UI.set(ui);
+}
+
+pub fn parallel_jobs_ui() -> Option<CompileOptionsUi> {
+    PARALLEL_JOBS_UI.get().copied()
+}
+
 pub type CompilersUi = fn(&mut egui::Ui, &mut AppState);
 
 static COMPILERS_UI: std::sync::OnceLock<CompilersUi> = std::sync::OnceLock::new();

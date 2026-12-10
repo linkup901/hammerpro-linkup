@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod automation;
+pub mod anchors;
 pub mod checks;
 pub mod chrome;
 pub mod console;
@@ -31,7 +32,10 @@ pub mod strings;
 pub mod testing;
 pub mod theme;
 pub mod tool;
+pub mod tour;
+pub mod transition_sync;
 pub mod view;
+pub mod view_overlays;
 pub mod vtf_external;
 pub mod widgets;
 

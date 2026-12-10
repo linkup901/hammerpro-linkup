@@ -85,6 +85,8 @@ pub(crate) struct Knowledge {
     pub answers: Arc<Mutex<AssetAnswers>>,
     pub deps_cache: Arc<DepsCache>,
     pub instance_names: Arc<Vec<String>>,
+    /// CSEET: the confirmed neighbour maps of the open map (transition sync).
+    pub transitions: Option<Arc<crate::transition_sync::TransitionKnowledge>>,
 }
 
 fn normalize(name: &str) -> String {
@@ -216,6 +218,14 @@ impl CheckKnowledge for Knowledge {
     fn extra_target_names(&self) -> &[String] {
         &self.instance_names
     }
+
+    fn transition_map(&self) -> Option<&str> {
+        self.transitions.as_ref().map(|t| t.this_map.as_str())
+    }
+
+    fn paired_map(&self, map: &str) -> hp_editor::transition::Paired {
+        self.transitions.as_ref().map_or(hp_editor::transition::Paired::Unknown, |t| t.lookup(map))
+    }
 }
 
 #[cfg(test)]
@@ -269,6 +279,7 @@ mod tests {
             answers: Arc::default(),
             deps_cache: Arc::new(DepsCache::new()),
             instance_names: Arc::new(vec!["a-door".to_owned()]),
+            transitions: None,
         };
         assert_eq!(k.extra_target_names(), ["a-door".to_owned()]);
         assert_eq!(k.class_exists("Func_Door"), Some(true));

@@ -86,7 +86,7 @@ fn registry() -> &'static RwLock<Registry> {
     static REG: OnceLock<RwLock<Registry>> = OnceLock::new();
     REG.get_or_init(|| {
         let mut map = HashMap::with_capacity(2048);
-        let tables = [&crate::strings::TR, &crate::raytracing_ui::TR];
+        let tables = [&crate::strings::TR, &crate::raytracing_ui::TR, &crate::view_overlays::TR, &crate::tour::TR];
         for table in tables.into_iter().chain(crate::actions::TABLES) {
             for &(k, en, fr) in table.iter() {
                 map.insert(k, (en, fr));

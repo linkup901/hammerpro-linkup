@@ -124,6 +124,7 @@ New to Hammer Pro? Read [Installation](getting-started/installation.md), [Game s
 | --- | --- |
 | [Check for problems](features/check-problems.md) | Problems and fixes, live checks, limits, map information, func_detail suggestions. |
 | [Checks and automation](features/checks-automation.md) | Turn each check on or off, its severity and when it runs, background task intervals, Quiet mode, default tool levels. |
+| [Transition sync](features/transition-sync.md) | Changelevel pairs, compare and copy the landmark area with the next map, mod map order, full fog visibility. |
 | [Leaks and pointfiles](features/leaks-pointfiles.md) | Leak checks, leak path, portal files, visibility, areaportals. |
 | [Cubemaps](features/cubemaps.md) | Cubemap placement assistant: reflective rooms, which face takes which env_cubemap, missing, misplaced and wasteful cubemaps, suggestions at eye height and sides fixes you accept, and a cubemap assignment view. |
 | [BSP tools](features/bsp-tools.md) | The BSP Decompiler, archives (BSP, GMA, VPK), OBJ export, comparing maps. |
@@ -190,6 +191,7 @@ New to Hammer Pro? Read [Installation](getting-started/installation.md), [Game s
 | [Sculpt displacements](guides/sculpt-displacements.md) | Terrain from a brush to painted blends. |
 | [World Machine and Gaea](guides/world-machine-gaea.md) | Float heightmaps and splat maps in, compile, and back out. |
 | [Lighting](guides/lighting.md) | Lights, previews, LDR and HDR, static prop lighting. |
+| [Tutorials, Show / hide and hints](guides/tutorials.md) | The guided tours, every view overlay and how to turn it off. |
 | [External lighting compiler](guides/external-lighting-compiler.md) | Use any VRAD of your own, e.g. a GPU VRAD, as the Lighting step, and read the engine hunk line. |
 | [Optimizing a map](guides/optimizing-a-map.md) | Visleaves, func_detail, hint brushes, areaportals and coherent lights, with the Optimize the map window and the MCP tools. |
 | [Custom grids for stairs](guides/custom-grids-for-stairs.md) | A grid with a step per axis for regular stairs. |

@@ -147,6 +147,8 @@ pub struct HealthRuntime {
     extra_plan: CheckPlan,
 
     engine: engine::Engine,
+    /// CSEET: the neighbour maps read for the transition pair checks.
+    pub transitions: crate::transition_sync::LiveCache,
 }
 
 impl HealthRuntime {
@@ -211,6 +213,11 @@ impl HealthRuntime {
         let force = std::mem::take(&mut state.runtime.health.recheck) || timers;
         let pace = engine::Pace { force, ..Self::pace(state) };
         let budget_allowed = crate::automation::task_due(state, "budget_popup");
+        let mut cache = std::mem::take(&mut state.runtime.health.transitions);
+        if cache.refresh(state) {
+            state.runtime.health.engine.set_transitions(cache.current.clone());
+        }
+        state.runtime.health.transitions = cache;
         let AppState { doc, assets, runtime, settings, .. } = state;
         let rt = &mut runtime.health;
         let tick = rt.engine.tick(doc, assets.as_mut(), profile, live, mode, pace);

@@ -659,6 +659,10 @@ pub struct UiState {
     pub trackpad_detected: bool,
     pub dock_size: f32,
     pub console_size: f32,
+    /// CSEET: View > Show / hide ("What's on screen").
+    pub show_overlays_panel: bool,
+    /// CSEET: the running guided tour.
+    pub tour: crate::tour::TourRun,
 }
 
 #[derive(Clone, Copy, Debug, Default)]

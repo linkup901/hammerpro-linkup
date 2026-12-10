@@ -5,6 +5,7 @@ pub mod breakable;
 pub mod budget;
 pub mod checks;
 pub mod cost;
+pub mod fog_visibility;
 pub mod integrity;
 pub mod leak;
 pub mod portals;

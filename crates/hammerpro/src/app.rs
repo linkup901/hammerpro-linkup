@@ -140,6 +140,7 @@ pub struct HammerProApp {
 
 pub(crate) fn register_all_translations() {
     hp_app::register_translations();
+    hp_app::automation::register_features();
     hp_assets::register_translations();
     hp_ui_shell::register_translations();
     hp_ui_viewports::register_translations();
@@ -910,6 +911,7 @@ impl HammerProApp {
 
         egui::CentralPanel::no_frame().show(ui, |ui| {
             self.central_size = ui.available_size();
+            hp_app::anchors::record(ui.ctx(), hp_app::anchors::VIEWPORTS, ui.max_rect());
             if self.state.runtime.startup.resources.as_ref().is_some_and(|progress| !progress.installing) {
                 ui.painter().rect_filled(ui.max_rect(), 0.0, ui.visuals().panel_fill);
                 return;

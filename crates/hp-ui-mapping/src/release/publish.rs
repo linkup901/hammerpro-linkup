@@ -92,6 +92,7 @@ pub(crate) fn run(
         continue_on_error: false,
         action: StepAction::Run,
         workdir: None,
+        resource: Default::default(),
     });
     let handle = hp_compile::start(plan, &workdir);
     let mut output = String::new();

@@ -374,6 +374,7 @@ pub(crate) const TR: TrTable = &[
     ("shell.automation.item.check_texture_seams", "Texture seams", "Raccords de texture"),
     ("shell.automation.item.check_disp_power_seams", "Displacement power seams", "Raccords de puissance des déplacements"),
     ("shell.automation.item.check_changelevels", "Level changes", "Changements de niveau"),
+    ("shell.automation.item.check_changelevel_pairs", "Changelevel pairs with the next map", "Paires de changelevel avec la map suivante"),
     ("shell.automation.item.check_auto_nodraw", "Faces that could be nodraw", "Faces qui pourraient être en nodraw"),
     ("shell.automation.item.check_integrity", "Map integrity", "Intégrité de la map"),
     ("shell.automation.item.engine_limits", "Engine limits exceeded at compile", "Limites du moteur dépassées à la compilation"),

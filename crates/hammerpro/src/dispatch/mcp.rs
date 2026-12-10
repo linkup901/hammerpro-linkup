@@ -70,6 +70,7 @@ mod tools_paths;
 mod tools_pipe;
 mod tools_place;
 mod tools_rad;
+mod tools_transitions;
 pub(crate) use place_scan::{
     MapScanBuilder, MemoryKey, ScanMemory, content_generation, remember_scan, remembered_scan, run_map_scan_since,
 };
@@ -98,6 +99,7 @@ mod tools_team;
 mod tools_team_access;
 mod tools_terrain;
 mod tools_toolopts;
+mod tools_tour;
 mod tools_ui;
 mod tools_update;
 mod tools_views;

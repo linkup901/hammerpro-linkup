@@ -259,7 +259,7 @@ const BUILTIN: &[Entry] = &[
     Entry::task("budget_popup", Interval::Min15),
     // Hooks for features built on other branches: they call task_due/task_ran with these ids.
     Entry::task("smart_ground", Interval::Min15).placeholder(),
-    Entry::task("transition_sync", Interval::Min5).placeholder(),
+    Entry::task("transition_sync", Interval::Min5),
 ];
 
 fn group_entry(id: &'static str) -> Entry {
@@ -291,6 +291,11 @@ pub fn entries() -> Vec<Entry> {
         }
     }
     out
+}
+
+/// Start-up: tell the guided tours that Quiet mode exists (their "quiet" step shows its real text).
+pub fn register_features() {
+    crate::tour::register_feature("quiet_mode");
 }
 
 pub fn entry(id: &str) -> Option<Entry> {
@@ -820,6 +825,12 @@ mod tests {
         assert!(rt.timer_due("x", Interval::Min5, t0));
         rt.timers_ran(["x".to_owned()], t0);
         assert!(!rt.timer_due("x", Interval::Min5, t0 + Duration::from_secs(10)));
+    }
+
+    #[test]
+    fn quiet_mode_is_known_to_the_tours() {
+        register_features();
+        assert!(crate::tour::has_feature("quiet_mode"));
     }
 
     #[test]

@@ -6,7 +6,7 @@
 
 ## Quiet mode
 
-**Quiet mode** pauses every background check, timer check and automatic prompt (the budget near-limit popup, and later smart ground and the transition sync prompt). **Check for problems** and **Check the map again** still run every enabled check by hand.
+**Quiet mode** pauses every background check, timer check and automatic prompt (the budget near-limit popup, the transition sync prompt, and later smart ground). **Check for problems** and **Check the map again** still run every enabled check by hand.
 
 ## All maps or this map
 
@@ -40,7 +40,7 @@ Each task has an interval: **Off**, **5**, **15**, **30** or **60 min**. The int
 | --- | --- | --- |
 | Budget near-limit popup | 15 min | The popup that tells when an edit raised a limit close to its maximum. Its per-map **Don't show again** and **Snooze** stay. |
 | Smart ground | 15 min | Kept for the smart ground feature; marked **Not in this build yet** until it is merged. |
-| Transition sync prompt | 5 min | Kept for the transition sync prompt; marked **Not in this build yet** until it is merged. |
+| Transition sync prompt | 5 min | The "map B looks like it follows map A: turn on transition sync?" prompt (Map information > Transitions). A pending question waits until the interval passed. |
 
 ## Default levels of tools
 
