@@ -324,6 +324,16 @@ fn paint_tool(pen: &Pen, tool: ToolId) {
             pen.seg((1.0, -7.0), (7.0, -1.0), pen.heavy);
             pen.dashed(&[(1.0, -7.0), (7.0, -7.0), (7.0, -1.0)], pen.thin);
         }
+        ToolId::LoopCut => {
+            pen.rect_stroke((-7.0, -7.0), (7.0, 7.0), 0.5, pen.line);
+            pen.seg((-1.0, -7.0), (-1.0, 7.0), pen.heavy);
+            pen.dashed(&[(3.0, -7.0), (3.0, 7.0)], pen.thin);
+        }
+        ToolId::Knife => {
+            pen.fill(&[(-8.0, 6.0), (2.0, -4.0), (5.0, -1.0), (-5.0, 9.0)], pen.faint);
+            pen.closed(&[(-8.0, 6.0), (2.0, -4.0), (5.0, -1.0), (-5.0, 9.0)]);
+            pen.seg((3.5, -2.5), (8.0, -7.0), pen.heavy);
+        }
         ToolId::Vertex => {
             let quad = [(-6.0, -5.0), (5.0, -7.0), (6.0, 5.0), (-5.0, 6.0)];
             pen.painter.add(Shape::closed_line(pen.pts(&quad), pen.thin));

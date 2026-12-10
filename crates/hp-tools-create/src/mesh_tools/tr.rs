@@ -1,0 +1,55 @@
+use hp_app::i18n::TrTable;
+
+pub const MESH_TOOLS_TR: TrTable = &[
+    ("loopcut.done", "{0} edge loop(s) inserted: {1} brushes", "{0} boucle(s) d'arêtes insérée(s) : {1} brushes"),
+    ("loopcut.failed", "Edge loop failed: {0}", "Échec de la boucle d'arêtes : {0}"),
+    ("loopcut.label", "{0} loop(s) at {1}%", "{0} boucle(s) à {1} %"),
+    ("loopcut.cuts", "Loops", "Boucles"),
+    (
+        "loopcut.cuts_tip",
+        "Number of edge loops one click inserts across the ring (mouse wheel over an edge).",
+        "Nombre de boucles d'arêtes qu'un clic insère à travers l'anneau (molette de la souris sur une arête).",
+    ),
+    ("loopcut.even", "Evenly spaced", "Espacement régulier"),
+    (
+        "loopcut.even_tip",
+        "Space the loops evenly along the ring instead of centring them on the mouse (hold Shift for the same while hovering).",
+        "Répartit les boucles régulièrement le long de l'anneau au lieu de les centrer sur la souris (maintenez Maj pour la même chose au survol).",
+    ),
+    ("loopcut.brushes", "{0} brushes to cut", "{0} brushes à couper"),
+    ("loopcut.hover_edge", "Hover an edge to preview its loop", "Survolez une arête pour prévisualiser sa boucle"),
+    (
+        "loopcut.hint",
+        "Hover an edge: the loop goes across its edge ring. Move along the edge to slide it (on the grid, Alt: free, Shift: centred), mouse wheel: number of loops, click or {0}: insert",
+        "Survolez une arête : la boucle traverse son anneau d'arêtes. Déplacez-vous le long de l'arête pour la faire glisser (sur la grille, Alt : libre, Maj : centrée), molette : nombre de boucles, clic ou {0} : insérer",
+    ),
+    ("knife.too_many", "At most {0} knife points", "Au plus {0} points de couteau"),
+    ("knife.need_two", "Click at least two points on the face", "Cliquez au moins deux points sur la face"),
+    ("knife.done", "Knife: {0} brushes", "Couteau : {0} brushes"),
+    ("knife.failed", "Knife failed: {0}", "Échec du couteau : {0}"),
+    ("knife.snap_corner", "corner", "coin"),
+    ("knife.snap_edge", "edge", "arête"),
+    ("knife.snap_grid", "grid", "grille"),
+    ("knife.snap_free", "free", "libre"),
+    ("knife.label", "{0} points ({1})", "{0} points ({1})"),
+    ("knife.all_selected", "Cut all selected brushes", "Couper tous les brushes sélectionnés"),
+    (
+        "knife.all_selected_tip",
+        "Also cut every selected brush the line passes over (seen along the face normal), not only the brush of the face.",
+        "Coupe aussi chaque brush sélectionné sous la ligne (vu le long de la normale de la face), pas seulement le brush de la face.",
+    ),
+    ("knife.points", "{0} points", "{0} points"),
+    ("knife.cut", "Cut", "Couper"),
+    ("knife.cut_tip", "Cut along the line ({0} or double click)", "Couper le long de la ligne ({0} ou double clic)"),
+    ("knife.clear", "Clear", "Effacer"),
+    (
+        "knife.hint_idle",
+        "Click on a brush face to start a knife line (snaps to corners, edges and the grid, Alt: free)",
+        "Cliquez sur une face de brush pour commencer une ligne de couteau (aimantée aux coins, arêtes et à la grille, Alt : libre)",
+    ),
+    (
+        "knife.hint_drawing",
+        "Click to add points on the face, {0} or double click: cut, {1} or right click: remove the last point, {2}: cancel",
+        "Cliquez pour ajouter des points sur la face, {0} ou double clic : couper, {1} ou clic droit : retirer le dernier point, {2} : annuler",
+    ),
+];

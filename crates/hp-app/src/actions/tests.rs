@@ -328,6 +328,7 @@ fn tool_switches_follow_the_tools() {
             crate::tool::ToolId::Foliage => MenuGroup::ToolsScatter,
             crate::tool::ToolId::Measure => MenuGroup::ToolsOrigin,
             crate::tool::ToolId::Catwalk => MenuGroup::ToolsRoads,
+            crate::tool::ToolId::LoopCut | crate::tool::ToolId::Knife => MenuGroup::ToolsMesh,
             _ => MenuGroup::ToolsSwitch,
         };
         assert_eq!(tool.action().group(), group, "{tool:?}");
@@ -353,6 +354,8 @@ fn tools_follow_the_hammer_order_and_keys() {
             T::Slice,
             T::Extrude,
             T::Bevel,
+            T::LoopCut,
+            T::Knife,
             T::Vertex,
             T::Path,
             T::Polygon,

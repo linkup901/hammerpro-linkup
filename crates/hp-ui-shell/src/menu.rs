@@ -1226,7 +1226,7 @@ mod tests {
             hp_app::ToolId::ALL.iter().filter(|t| **t != hp_app::ToolId::Spline).map(|t| t.action()).collect();
         assert_eq!(menu_path(A::ToolSpline), Some(&["menu.tools", "menu.curves_roads"][..]));
         palette.insert(5, A::ApplyCurrentTexture);
-        palette.retain(|a| *a != A::ToolFoliage && *a != A::ToolMeasure && *a != A::ToolCatwalk);
+        palette.retain(|a| ![A::ToolFoliage, A::ToolMeasure, A::ToolCatwalk, A::ToolLoopCut, A::ToolKnife].contains(a));
         assert_eq!(palette[4], A::ToolTexture);
         assert_eq!(tools, palette);
         assert_eq!(menu_path(A::ToolFoliage), Some(&["menu.tools", "menu.placement"][..]));

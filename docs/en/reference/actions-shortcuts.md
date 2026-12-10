@@ -11,7 +11,7 @@ Columns:
 - **Default**: the shortcut of the default **Hammer Pro** shortcut set.
 - **Hammer** / **Hammer++**: the shortcut when that set is chosen in **Settings > Keyboard > Shortcut set**, only where it differs from the Hammer Pro one ("(none)": no shortcut in that set).
 
-With the Hammer Pro set, two Hammer keys also work as extra shortcuts because they collide with nothing: `Shift+Q` (**Clear selection**) and `Shift+R` (**Show grid**). Shortcuts you change yourself always win over the chosen set. See [Keyboard shortcuts](../features/keyboard-shortcuts.md) for rebinding, conflicts and the `F1` reference window.
+With the Hammer Pro set, two Hammer keys also work as extra shortcuts because they collide with nothing: `Shift+Q` (**Clear selection**) and `Alt+Shift+R` (**Show grid**). Shortcuts you change yourself always win over the chosen set. See [Keyboard shortcuts](../features/keyboard-shortcuts.md) for rebinding, conflicts and the `F1` reference window.
 
 Keys that are not actions (flying the 3D camera with `W A S D`, mouse gestures, the keys of a tool while it is active, the keys of the player view) are described on the tool pages: [Camera and navigation](../features/camera-navigation.md), [Selection tool](../features/selection-tool.md), [Player view](../features/player-view.md).
 
@@ -104,7 +104,7 @@ Keys that are not actions (flying the 3D camera with `W A S D`, mouse gestures, 
 |---|---|---|---|---|
 | Smaller grid | `grid_smaller` | `[` |  |  |
 | Larger grid | `grid_larger` | `]` |  |  |
-| Show grid | `toggle_grid` | `Shift+G` | `Shift+R` | `Shift+R` |
+| Show grid | `toggle_grid` | `Shift+G` | `Alt+Shift+R` | `Alt+Shift+R` |
 | Snap to grid | `toggle_snap` | `Shift+W` |  |  |
 | 3D grid on faces | `toggle_grid_3d` | `P` |  |  |
 | Grids > Global grid | `grid_mode_global` |  |  |  |
@@ -304,6 +304,7 @@ Keys that are not actions (flying the 3D camera with `W A S D`, mouse gestures, 
 | Bridge two edges | `bridge_edges` | `Ctrl+Alt+B` |  |  |
 | Bridge two faces | `bridge_faces` |  |  |  |
 | Insert edge loop | `insert_edge_loop` |  |  |  |
+| Extend face to plane | `extend_face_to_plane` |  |  |  |
 | Compiled triangles | `toggle_compiled_triangles` |  |  |  |
 | Trim overlay faces | `trim_overlay_faces` |  |  |  |
 | Tie each to its own entity | `tie_each_to_entity` | `Ctrl+Shift+T` |  |  |
@@ -379,6 +380,8 @@ Keys that are not actions (flying the 3D camera with `W A S D`, mouse gestures, 
 | Slice tool | `tool_slice` | `Shift+Y` |  |  |
 | Extrude / carve tool | `tool_extrude` | `Shift+I` |  |  |
 | Bevel tool | `tool_bevel` | `Shift+J` |  |  |
+| Edge loop tool | `tool_loop_cut` | `Alt+Shift+R` |  |  |
+| Knife tool | `tool_knife` | `Alt+Shift+K` |  |  |
 | Vertex tool | `tool_vertex` | `Shift+V` |  |  |
 | Displacement tool | `tool_displacement` | `Shift+P` |  |  |
 | Polygon tool | `tool_polygon` | `Shift+N` |  |  |

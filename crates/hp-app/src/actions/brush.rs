@@ -7,6 +7,8 @@ action_list! { brush_actions {
     ToolCurve => "tool_curve", Tools, ToolsSwitch, sc(SHIFT, Key::U), Ready;
     ToolExtrude => "tool_extrude", Tools, ToolsSwitch, sc(SHIFT, Key::I), Ready;
     ToolBevel => "tool_bevel", Tools, ToolsSwitch, sc(SHIFT, Key::J), Ready;
+    ToolLoopCut => "tool_loop_cut", Tools, ToolsMesh, sc(ALT_SHIFT, Key::R), Ready;
+    ToolKnife => "tool_knife", Tools, ToolsMesh, sc(ALT_SHIFT, Key::K), Ready;
     MergeBrushes => "merge_brushes", Tools, ToolsBrushOps, sc(CTRL_SHIFT, Key::M), Ready;
     IntersectBrushes => "intersect_brushes", Tools, ToolsBrushOps, sc(CTRL_SHIFT, Key::K), Ready;
     UnionBrushes => "union_brushes", Tools, ToolsBrushOps, None, Ready;
@@ -18,6 +20,7 @@ action_list! { brush_actions {
     BridgeEdges => "bridge_edges", Tools, ToolsBrushMisc, sc(CTRL_ALT, Key::B), Ready;
     BridgeFaces => "bridge_faces", Tools, ToolsFaceOps, None, Ready;
     InsertEdgeLoop => "insert_edge_loop", Tools, ToolsFaceOps, None, Ready;
+    ExtendFaceToPlane => "extend_face_to_plane", Tools, ToolsFaceOps, None, Ready;
     TieEachToEntity => "tie_each_to_entity", Tools, ToolsBrushMisc, sc(CTRL_SHIFT, Key::T), Ready;
     ConvertToDetail => "convert_to_detail", Tools, ToolsBrushMisc, sc(CTRL_ALT, Key::D), Ready;
     SelectDetailCandidates => "select_detail_candidates", Tools, ToolsBrushMisc, None, Ready;
@@ -58,7 +61,7 @@ pub(super) fn enabled(state: &AppState, action: Action) -> Option<bool> {
         | Action::Make3dSkybox => !sel.objects.is_empty(),
         Action::MakeHintBrush | Action::InsetFace => !sel.faces.is_empty(),
         Action::BridgeEdges => state.runtime.selection.fresh_edges(state.doc.revision()).len() == 2,
-        Action::BridgeFaces => sel.faces.len() == 2,
+        Action::BridgeFaces | Action::ExtendFaceToPlane => sel.faces.len() == 2,
         Action::InsertEdgeLoop => !state.runtime.selection.fresh_edges(state.doc.revision()).is_empty(),
         Action::RoadsideEdit => state.doc.selected_roadside_piece().is_some(),
         Action::SplineEdit | Action::SplineBake => !sel.objects.is_empty(),
@@ -166,6 +169,18 @@ pub(super) const TR: TrTable = &[
     ("action.tool_extrude", "Extrude / carve tool", "Outil extruder / creuser"),
     ("tool.extrude", "Extrude / carve", "Extruder / creuser"),
     ("action.tool_bevel", "Bevel tool", "Outil biseau"),
+    ("action.tool_loop_cut", "Edge loop tool", "Outil boucle d'arêtes"),
+    ("tool.loop_cut", "Edge loop", "Boucle d'arêtes"),
+    ("action.tool_knife", "Knife tool", "Outil couteau"),
+    ("tool.knife", "Knife", "Couteau"),
+    ("shell.undo.knife", "Knife", "Couteau"),
+    ("action.extend_face_to_plane", "Extend face to plane", "Étendre la face jusqu'au plan"),
+    ("shell.undo.extend_face_to_plane", "Extend face to plane", "Extension de face jusqu'au plan"),
+    (
+        "brush.extend_need",
+        "Select two faces: the first one is moved onto the plane of the second (the brush is extended or trimmed and stays convex)",
+        "Sélectionnez deux faces : la première est amenée sur le plan de la seconde (le brush est étendu ou rogné et reste convexe)",
+    ),
     ("tool.bevel", "Bevel", "Biseau"),
     ("shell.undo.bevel_edges", "Bevel edges", "Biseautage d'arêtes"),
     ("action.tool_curve", "Curve tool", "Outil courbe"),

@@ -99,6 +99,7 @@ const HANDLED: &[Action] = &[
     Action::BridgeEdges,
     Action::BridgeFaces,
     Action::InsertEdgeLoop,
+    Action::ExtendFaceToPlane,
     Action::InsetFace,
     Action::InsetInteractive,
     Action::ExtrudeInteractive,
@@ -237,6 +238,15 @@ impl Package for Brush {
                     app.report(action, result);
                 } else {
                     app.state.notify(Severity::Info, t!("brush.bridge_faces_need"));
+                }
+            }
+            Action::ExtendFaceToPlane => {
+                let faces = app.state.doc.selected_faces();
+                if let [face, onto] = faces.as_slice() {
+                    let result = app.state.doc.extend_face_to_face(face, onto);
+                    app.report(action, result);
+                } else {
+                    app.state.notify(Severity::Info, t!("brush.extend_need"));
                 }
             }
             Action::InsertEdgeLoop => {

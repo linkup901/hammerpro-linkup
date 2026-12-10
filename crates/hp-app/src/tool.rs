@@ -13,6 +13,8 @@ pub enum ToolId {
     Clip,
     Extrude,
     Bevel,
+    LoopCut,
+    Knife,
     Vertex,
     Path,
     Polygon,
@@ -31,7 +33,7 @@ pub enum ToolId {
 }
 
 impl ToolId {
-    pub const ALL: [ToolId; 25] = [
+    pub const ALL: [ToolId; 27] = [
         ToolId::Select,
         ToolId::Camera,
         ToolId::Entity,
@@ -43,6 +45,8 @@ impl ToolId {
         ToolId::Slice,
         ToolId::Extrude,
         ToolId::Bevel,
+        ToolId::LoopCut,
+        ToolId::Knife,
         ToolId::Vertex,
         ToolId::Path,
         ToolId::Polygon,
@@ -71,6 +75,8 @@ impl ToolId {
             ToolId::Clip => "tool.clip",
             ToolId::Extrude => "tool.extrude",
             ToolId::Bevel => "tool.bevel",
+            ToolId::LoopCut => "tool.loop_cut",
+            ToolId::Knife => "tool.knife",
             ToolId::Vertex => "tool.vertex",
             ToolId::Path => "tool.path",
             ToolId::Displacement => "tool.displacement",
@@ -106,6 +112,8 @@ impl ToolId {
             ToolId::Clip => Action::ToolClip,
             ToolId::Extrude => Action::ToolExtrude,
             ToolId::Bevel => Action::ToolBevel,
+            ToolId::LoopCut => Action::ToolLoopCut,
+            ToolId::Knife => Action::ToolKnife,
             ToolId::Vertex => Action::ToolVertex,
             ToolId::Path => Action::ToolPath,
             ToolId::Displacement => Action::ToolDisplacement,
@@ -135,6 +143,8 @@ impl ToolId {
             ToolId::Overlay => "🗺",
             ToolId::Clip => "✂",
             ToolId::Extrude => "⬆",
+            ToolId::LoopCut => "⊟",
+            ToolId::Knife => "∕",
             ToolId::Bevel => "◔",
             ToolId::Vertex => "⬟",
             ToolId::Path => "〰",

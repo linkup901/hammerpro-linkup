@@ -197,6 +197,7 @@ domain! { "editing";
             "solid": integer("Solid id of the edge.", 1, i64::from(u32::MAX)),
             "edge": { "description": "An index from get_brush_edges or [[x, y, z], [x, y, z]]." },
             "cuts": integer("Number of loops, evenly spaced (default 1).", 1, 32),
+            "position": number("Where the loops are centred along the edge, 0 at its first point to 1 at its second (default 0.5: evenly spaced, like the edge loop tool).", 0.0, 1.0),
         }, ["solid", "edge"];
     hollow: Destructive, "Make hollow",
         "Turn solids into rooms with walls of a thickness (negative: walls outside). The walls of each solid are \
@@ -1099,8 +1100,9 @@ fn insert_edge_loop(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let solid = solid_id(&state.doc, a, "solid")?;
     let e = bevel_edge_item(state, Some(solid), a.get("edge").ok_or("give edge")?)?;
     let cuts = a.opt_u64("cuts", 1, u64::from(hp_editor::MAX_EDGE_LOOP_CUTS))?.unwrap_or(1) as u32;
-    let ids = edit(state, "insert_edge_loop", |doc| doc.insert_edge_loops(&[e], cuts))?;
-    Ok(ToolResult::json(json!({ "solid_ids": ids, "brushes": ids.len(), "cuts": cuts })))
+    let position = a.opt_f64("position", 0.0, 1.0)?.unwrap_or(0.5);
+    let ids = edit(state, "insert_edge_loop", |doc| doc.insert_edge_loops_at(&[e], cuts, position))?;
+    Ok(ToolResult::json(json!({ "solid_ids": ids, "brushes": ids.len(), "cuts": cuts, "position": position })))
 }
 
 fn bevel_edges(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {

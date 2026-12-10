@@ -11,7 +11,7 @@ Colonnes :
 - **Par défaut** : le raccourci du jeu de raccourcis **Hammer Pro** (celui par défaut).
 - **Hammer** / **Hammer++** : le raccourci quand ce jeu est choisi dans **Paramètres > Clavier > Jeu de raccourcis**, seulement s'il diffère de celui de Hammer Pro ("(aucun)" : pas de raccourci dans ce jeu).
 
-Avec le jeu Hammer Pro, deux touches de Hammer marchent aussi en raccourcis supplémentaires, car elles n'entrent en conflit avec rien : `Maj+Q` (**Effacer la sélection**) et `Maj+R` (**Afficher la grille**). Les raccourcis que vous modifiez vous-même passent toujours avant le jeu choisi. Voir [Raccourcis clavier](../features/keyboard-shortcuts.md) pour changer un raccourci, les conflits et la fenêtre de référence `F1`.
+Avec le jeu Hammer Pro, deux touches de Hammer marchent aussi en raccourcis supplémentaires, car elles n'entrent en conflit avec rien : `Maj+Q` (**Effacer la sélection**) et `Alt+Maj+R` (**Afficher la grille**). Les raccourcis que vous modifiez vous-même passent toujours avant le jeu choisi. Voir [Raccourcis clavier](../features/keyboard-shortcuts.md) pour changer un raccourci, les conflits et la fenêtre de référence `F1`.
 
 Les touches qui ne sont pas des actions (voler dans la vue 3D avec `Z Q S D`, les gestes de la souris, les touches d'un outil actif, celles de la vue joueur) sont décrites sur les pages des outils : [Caméra et navigation](../features/camera-navigation.md), [Outil de sélection](../features/selection-tool.md), [Vue joueur](../features/player-view.md).
 
@@ -104,7 +104,7 @@ Les touches qui ne sont pas des actions (voler dans la vue 3D avec `Z Q S D`, le
 |---|---|---|---|---|
 | Grille plus fine | `grid_smaller` | `[` |  |  |
 | Grille plus large | `grid_larger` | `]` |  |  |
-| Afficher la grille | `toggle_grid` | `Maj+G` | `Maj+R` | `Maj+R` |
+| Afficher la grille | `toggle_grid` | `Maj+G` | `Alt+Maj+R` | `Alt+Maj+R` |
 | Magnétisme de grille | `toggle_snap` | `Maj+W` |  |  |
 | Grille 3D sur les faces | `toggle_grid_3d` | `P` |  |  |
 | Grilles > Grille globale | `grid_mode_global` |  |  |  |
@@ -302,6 +302,7 @@ Les touches qui ne sont pas des actions (voler dans la vue 3D avec `Z Q S D`, le
 | Remplir d'eau | `fill_with_water` | `Ctrl+Alt+W` |  |  |
 | Créer une skybox 3D depuis la sélection | `make_3d_skybox` |  |  |  |
 | Relier deux arêtes | `bridge_edges` | `Ctrl+Alt+B` |  |  |
+| Étendre la face jusqu'au plan | `extend_face_to_plane` |  |  |  |
 | Triangles compilés | `toggle_compiled_triangles` |  |  |  |
 | Rogner les faces de l'overlay | `trim_overlay_faces` |  |  |  |
 | Lier chacun à sa propre entité | `tie_each_to_entity` | `Ctrl+Maj+T` |  |  |
@@ -377,6 +378,8 @@ Les touches qui ne sont pas des actions (voler dans la vue 3D avec `Z Q S D`, le
 | Outil tranche | `tool_slice` | `Maj+Y` |  |  |
 | Outil extruder / creuser | `tool_extrude` | `Maj+I` |  |  |
 | Outil biseau | `tool_bevel` | `Maj+J` |  |  |
+| Outil boucle d'arêtes | `tool_loop_cut` | `Alt+Maj+R` |  |  |
+| Outil couteau | `tool_knife` | `Alt+Maj+K` |  |  |
 | Outil vertex | `tool_vertex` | `Maj+V` |  |  |
 | Outil displacement | `tool_displacement` | `Maj+P` |  |  |
 | Outil polygone | `tool_polygon` | `Maj+N` |  |  |
