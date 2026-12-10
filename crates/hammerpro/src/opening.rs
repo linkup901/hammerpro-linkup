@@ -92,7 +92,14 @@ struct Preparing {
     remaining: Option<std::collections::VecDeque<hp_app::runtime::PreloadResource>>,
     approved: bool,
     listing: Option<std::sync::mpsc::Receiver<(Document, Vec<hp_app::runtime::PreloadResource>)>>,
+    since: Instant,
+    manifest_waited: bool,
 }
+
+/// How long an open waits for its models, materials and particles to preload before the map is shown anyway.
+/// What is still loading then streams in while the user works (models show their stand-in until ready), so a
+/// large map never sits behind a loading screen.
+const PRELOAD_WAIT: Duration = Duration::from_millis(1500);
 
 pub fn is_map_file(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("map"))
@@ -328,8 +335,14 @@ mod tests {
         let mut opener = Opener::default();
         opener.start(&path, OpenKind::Map, EditMark::of(&current), None);
         let loaded = opener.wait(Duration::from_secs(30)).unwrap();
-        opener.preparing =
-            Some(Preparing { loaded, remaining: Some(Default::default()), approved: false, listing: None });
+        opener.preparing = Some(Preparing {
+            loaded,
+            remaining: Some(Default::default()),
+            approved: false,
+            listing: None,
+            since: Instant::now(),
+            manifest_waited: false,
+        });
         assert!(opener.is_loading());
         assert_eq!(opener.loading().map(|(path, _)| path.to_owned()), Some(path));
         opener.cancel();
@@ -494,7 +507,14 @@ const MAX_OPEN_QUEUE: usize = 32;
 impl crate::app::HammerProApp {
     pub(crate) fn start_open(&mut self, ctx: &egui::Context, path: &Path, kind: OpenKind, target: OpenTarget) {
         if let Some(held) = self.opener.take_held(path, &kind) {
-            self.opener.preparing = Some(Preparing { loaded: held, remaining: None, approved: true, listing: None });
+            self.opener.preparing = Some(Preparing {
+                loaded: held,
+                remaining: None,
+                approved: true,
+                listing: None,
+                since: Instant::now(),
+                manifest_waited: false,
+            });
             self.open_target = Some(target);
             self.update_open_status();
             return;
@@ -545,7 +565,14 @@ impl crate::app::HammerProApp {
             if loaded.result.is_err() {
                 self.finish_open(loaded);
             } else {
-                self.opener.preparing = Some(Preparing { loaded, remaining: None, approved: false, listing: None });
+                self.opener.preparing = Some(Preparing {
+                    loaded,
+                    remaining: None,
+                    approved: false,
+                    listing: None,
+                    since: Instant::now(),
+                    manifest_waited: false,
+                });
             }
         }
         self.poll_resource_preload(ctx);
@@ -566,6 +593,10 @@ impl crate::app::HammerProApp {
         use hp_app::runtime::{PreloadResult, ResourceLoading};
         let Some(preparing) = self.opener.preparing.as_mut() else { return };
         if !self.state.assets.preload_manifest_ready() {
+            if preparing.since.elapsed() >= PRELOAD_WAIT && !preparing.manifest_waited {
+                preparing.manifest_waited = true;
+                log::info!("open: still waiting for the game content to mount before preloading");
+            }
             ctx.request_repaint_after(Duration::from_millis(25));
             return;
         }
@@ -579,7 +610,8 @@ impl crate::app::HammerProApp {
                 let repaint = ctx.clone();
                 let spawned = std::thread::Builder::new().name("hp-preload-list".into()).spawn(move || {
                     let list =
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lister(&doc))).unwrap_or_default();
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hp_sched::urgent(|| lister(&doc))))
+                            .unwrap_or_default();
                     let _ = tx.send((doc, list));
                     repaint.request_repaint();
                 });
@@ -592,6 +624,11 @@ impl crate::app::HammerProApp {
                 match rx.try_recv() {
                     Ok((doc, resources)) => {
                         preparing.listing = None;
+                        log::info!(
+                            "open: {} resources to preload, listed {} ms after the map was read",
+                            resources.len(),
+                            crate::timing::ms(preparing.since.elapsed())
+                        );
                         if let Ok(slot) = preparing.loaded.result.as_mut() {
                             *slot = doc;
                         }
@@ -614,6 +651,7 @@ impl crate::app::HammerProApp {
                 Some(ResourceLoading { total: resources.len().saturating_add(1), ..Default::default() });
             resources.into()
         });
+        let since = preparing.since;
         let progress = self.state.runtime.startup.resources.as_mut().expect("resource progress");
         let started = Instant::now();
         let attempts = remaining.len();
@@ -642,7 +680,17 @@ impl crate::app::HammerProApp {
                 }
             }
         }
+        if !remaining.is_empty() && since.elapsed() >= PRELOAD_WAIT {
+            log::info!(
+                "open: {} of {} resources still loading after {} ms; the map opens now and they stream in",
+                remaining.len(),
+                progress.total.saturating_sub(1),
+                crate::timing::ms(since.elapsed()),
+            );
+            remaining.clear();
+        }
         if remaining.is_empty() {
+            log::info!("open: resources preloaded {} ms after the map was read", crate::timing::ms(since.elapsed()));
             progress.installing = true;
             progress.installed_frame = self.state.frame.index;
             let preparing = self.opener.preparing.take().expect("prepared document");
