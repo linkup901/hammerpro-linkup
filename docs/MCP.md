@@ -397,7 +397,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 
 <!-- BEGIN TOOL LIST: generated from the registry, see tools_help.rs -->
 
-456 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
+460 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
 
 ### Help
 
@@ -901,6 +901,15 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 | `delete_compiler` | Delete a compiler of the user. The games that used it go back to Hammer Pro's compiler. Detected compilers cannot be deleted (set_compiler restore forgets their changes). | `compiler`*: text |
 | `select_compiler` | Choose the compiler of the current game (or of another game id from list_games): builtin for Hammer Pro's compiler, a detected id or a compiler of the user. Saved in the settings, kept for each game; F9, compile_map and the compile window use it. | `compiler`*: text; `game`: text |
 | `reset_compilers` | Delete every compiler of the user and the changes to the detected ones, and go back to Hammer Pro's compiler for every game. Needs confirm: true (only when the user asked). | `confirm`*: true or false |
+
+### Model fixer and edicts
+
+| Tool | What it does | Arguments |
+|---|---|---|
+| `model_fix_problems` | The problems of the model fixer (prop_static with a physics or non-$staticprop model, physics prop without collision, bad skin or body index, missing model with the closest mounted models), the edict optimizer suggestions (prop_dynamic or prop_physics to prop_static, func_brush/func_wall to func_detail, unused light names, merged logic_auto) with the edicts each saves and the count before and after, and the Hammer UV texture seams. Each has its index in get_problems (for model_fix_apply and fix_problems), its code, message, objects, whether it can be fixed and whether Fix all leaves it out. | `kind`: one of all, models, edicts, uv; `limit`: integer 1 to 1000; `offset`: integer 0 to 4294967295 |
+| `model_fix_apply` | Fixes chosen model fixer, edict optimizer or texture seam problems (indices of get_problems or model_fix_problems, or codes), in one undo step; changed props go in the visgroup "Model fixer", converted entities in "Edict optimizer". Edict conversions check every entity again (no referenced name, outputs, parent or child). dry_run computes and returns the same result (each object's class, keys and outputs before and after, faces retextured, edicts before and after) without changing the map. | `codes`: list of text; `dry_run`: true or false; `indices`: list of integer |
+| `fit_face_texture` | Hammer UV: sets the texture axes, scale and shift of one face so three points (on its plane) get three texture coordinates in texels. One undo step; dry_run returns the axes without changing the map. | `dry_run`: true or false; `points`*: 3 x 3 x number; `side`*: integer 0 to 255; `solid`*: integer 1 to 4294967295; `texels`*: 3 x 2 x number |
+| `continue_texture` | Hammer UV: continues the texture of one face across its shared edges onto the given faces (folded over corners, the same mapping on the same plane), so shared vertices get one texture coordinate. One undo step; dry_run returns the new axes without changing the map. | `dry_run`: true or false; `side`*: integer 0 to 255; `solid`*: integer 1 to 4294967295; `to`*: list of 2 x integer |
 
 ### Optimization
 

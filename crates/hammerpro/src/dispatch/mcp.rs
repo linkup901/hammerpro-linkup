@@ -56,6 +56,7 @@ mod tools_gpu;
 mod tools_grids;
 mod tools_groups;
 mod tools_health;
+mod tools_modelfix;
 mod tools_help;
 mod tools_history;
 mod tools_instances;

@@ -693,6 +693,134 @@ impl Document {
     }
 }
 
+/// One object as a dry run of fixes would change it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ObjectChange {
+    pub object: ObjRef,
+    /// Class before and after (entities); `None` after: deleted.
+    pub class_before: Option<String>,
+    pub class_after: Option<String>,
+    /// Keys whose value changes: (key, before, after).
+    pub keys: Vec<(String, Option<String>, Option<String>)>,
+    /// Outputs before and after (entities).
+    pub outputs_before: usize,
+    pub outputs_after: usize,
+    /// Faces whose texture changes (solids).
+    pub faces: usize,
+}
+
+/// What fixing some problems would do, computed by applying them and undoing at once.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FixPreview {
+    pub fixed: usize,
+    pub edicts_before: usize,
+    pub edicts_after: usize,
+    pub changes: Vec<ObjectChange>,
+}
+
+fn key_changes(a: &Entity, b: &Entity) -> Vec<(String, Option<String>, Option<String>)> {
+    let mut out = Vec::new();
+    let mut keys: Vec<String> = a.props.iter().chain(&b.props).map(|(k, _)| k.to_ascii_lowercase()).collect();
+    keys.sort();
+    keys.dedup();
+    for k in keys {
+        let (x, y) = (a.get(&k).map(str::to_owned), b.get(&k).map(str::to_owned));
+        if x != y {
+            out.push((k, x, y));
+        }
+    }
+    out
+}
+
+impl Document {
+    /// Runs `f` and undoes it at once, leaving the document and its history as they were: a dry run.
+    pub fn dry_run<T>(&mut self, f: impl FnOnce(&mut Self) -> EditResult<T>) -> EditResult<T> {
+        if self.in_transaction() {
+            return Err(crate::EditError::Invalid("another edit is in progress".to_owned()));
+        }
+        self.begin("Dry run");
+        let r = f(self);
+        self.cancel();
+        r
+    }
+
+    /// Dry run of [`Document::fix_problems`]: what would change (classes, keys, outputs, deleted entities,
+    /// retextured faces) and the edict estimate before and after. Nothing is changed.
+    pub fn preview_fixes(&mut self, problems: &[Problem]) -> EditResult<FixPreview> {
+        let mut objs: Vec<ObjRef> = Vec::new();
+        for p in problems {
+            objs.extend(p.objects.iter().copied());
+            objs.extend(p.faces.iter().map(|f| ObjRef::Solid(f.solid)));
+        }
+        objs.sort_by_key(|o| match o {
+            ObjRef::Entity(id) => (0, *id),
+            ObjRef::Solid(id) => (1, *id),
+        });
+        objs.dedup();
+        let ents_before: HashMap<Id, Entity> = objs
+            .iter()
+            .filter_map(|o| match o {
+                ObjRef::Entity(id) => self.scene.entities.get(id).map(|n| (*id, n.entity.clone())),
+                ObjRef::Solid(_) => None,
+            })
+            .collect();
+        let solids_before: HashMap<Id, hp_vmf::Solid> = objs
+            .iter()
+            .filter_map(|o| match o {
+                ObjRef::Solid(id) => self.scene.solids.get(id).map(|n| (*id, n.solid.clone())),
+                ObjRef::Entity(_) => None,
+            })
+            .collect();
+        let edicts_before = estimate_edicts(&MapSnapshot::capture(self)).used;
+        self.dry_run(|doc| {
+            let fixed = doc.fix_problems(problems)?;
+            let edicts_after = estimate_edicts(&MapSnapshot::capture(doc)).used;
+            let mut changes = Vec::new();
+            for o in &objs {
+                match o {
+                    ObjRef::Entity(id) => {
+                        let Some(a) = ents_before.get(id) else { continue };
+                        let b = doc.scene.entities.get(id).map(|n| &n.entity);
+                        let c = ObjectChange {
+                            object: *o,
+                            class_before: Some(a.classname.clone()),
+                            class_after: b.map(|b| b.classname.clone()),
+                            keys: b.map(|b| key_changes(a, b)).unwrap_or_default(),
+                            outputs_before: a.connections.len(),
+                            outputs_after: b.map_or(0, |b| b.connections.len()),
+                            faces: 0,
+                        };
+                        if c.class_before != c.class_after || !c.keys.is_empty() || c.outputs_before != c.outputs_after {
+                            changes.push(c);
+                        }
+                    }
+                    ObjRef::Solid(id) => {
+                        let (Some(a), Some(b)) = (solids_before.get(id), doc.scene.solids.get(id)) else { continue };
+                        let faces = a
+                            .sides
+                            .iter()
+                            .zip(&b.solid.sides)
+                            .filter(|(x, y)| x.uaxis != y.uaxis || x.vaxis != y.vaxis || x.rotation != y.rotation)
+                            .count();
+                        if faces > 0 {
+                            changes.push(ObjectChange {
+                                object: *o,
+                                class_before: None,
+                                class_after: None,
+                                keys: Vec::new(),
+                                outputs_before: 0,
+                                outputs_after: 0,
+                                faces,
+                            });
+                        }
+                    }
+                }
+            }
+            Ok(FixPreview { fixed, edicts_before, edicts_after, changes })
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use glam::DVec3;
@@ -835,6 +963,13 @@ mod tests {
         assert_eq!(get("edict_merge_logic_auto").arg(4), "2");
         assert!(dyn_s.manual_fix_only());
         let before = estimate_edicts(&MapSnapshot::capture(&doc)).used;
+        let text = crate::tests::vmf(&doc);
+        let pv = doc.preview_fixes(std::slice::from_ref(&dyn_s)).expect("preview");
+        assert_eq!(crate::tests::vmf(&doc), text, "a dry run changes nothing");
+        assert_eq!((pv.fixed, pv.edicts_before, pv.edicts_after), (1, before, before - 2));
+        assert_eq!(pv.changes.len(), 2);
+        assert_eq!(pv.changes[1].class_after.as_deref(), Some("prop_static"));
+        assert!(pv.changes[1].keys.iter().any(|k| k.0 == "targetname" && k.2.is_none()));
         check_undo_redo(&mut doc, |doc| assert!(doc.fix_problem(&dyn_s).expect("fix")));
         assert_eq!(estimate_edicts(&MapSnapshot::capture(&doc)).used, before - 2);
         assert_eq!(doc.scene.entities[&named_unused].entity.classname, "prop_static");
