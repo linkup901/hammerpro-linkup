@@ -10,6 +10,7 @@ pub mod help;
 pub mod icons;
 pub mod jobs;
 pub mod keys;
+pub mod layout;
 pub mod loading;
 pub mod menu;
 pub mod palette;

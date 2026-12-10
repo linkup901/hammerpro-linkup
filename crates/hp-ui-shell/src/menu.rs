@@ -524,15 +524,62 @@ pub fn menu_bar(ui: &mut Ui, state: &mut AppState) {
 fn menus(ui: &mut Ui, state: &mut AppState, extensions: &mut [MenuExtension]) -> f32 {
     hp_app::widgets::logo(ui, 18.0).on_hover_text(t!("app.name"));
     ui.add_space(2.0);
+    use hp_app::layout::{MENU_MCP, MENU_OTHER, MENU_TEAM};
+    let layout = state.settings.layout.clone();
+    let folded = [MENU_TEAM, MENU_MCP, MENU_OTHER].iter().any(|m| !layout.widget_shown(m));
     for cat in Category::ALL {
         if !menu_has_entries(cat, extensions) {
             continue;
         }
+        if cat == Category::Other && !layout.widget_shown(MENU_OTHER) {
+            continue;
+        }
         ui.menu_button(t!(cat.label_key()), |ui| {
             category_menu(ui, state, cat, extensions);
+            if cat == Category::Tools && folded {
+                ui.separator();
+                extras_submenu(ui, state, extensions, &layout);
+            }
             close_on_escape(ui);
         });
     }
+    if layout.widget_shown(MENU_TEAM) {
+        team_menu(ui, state);
+    }
+    if layout.widget_shown(MENU_MCP) {
+        mcp_menu(ui, state);
+    }
+    ui.cursor().left()
+}
+
+/// Tools > CSEET extras: the top menus that the Hammer layouts fold away.
+fn extras_submenu(
+    ui: &mut Ui,
+    state: &mut AppState,
+    extensions: &mut [MenuExtension],
+    layout: &hp_app::layout::LayoutSettings,
+) {
+    use hp_app::layout::{MENU_MCP, MENU_OTHER, MENU_TEAM};
+    let r = ui.menu_button(t!("layout.menu_extras"), |ui| {
+        if !layout.widget_shown(MENU_TEAM) {
+            team_menu(ui, state);
+        }
+        if !layout.widget_shown(MENU_MCP) {
+            mcp_menu(ui, state);
+        }
+        if !layout.widget_shown(MENU_OTHER) && menu_has_entries(Category::Other, extensions) {
+            ui.menu_button(t!(Category::Other.label_key()), |ui| {
+                category_menu(ui, state, Category::Other, extensions);
+            });
+        }
+        ui.separator();
+        crate::layout::group_checkboxes(ui, state, None);
+        close_on_escape(ui);
+    });
+    let _ = r.response.on_hover_text(t!("layout.menu_extras_tip"));
+}
+
+fn team_menu(ui: &mut Ui, state: &mut AppState) {
     let unread = state.runtime.collaboration.unread;
     let team = if unread > 0 { format!("Team Mapping ({unread})") } else { "Team Mapping".to_owned() };
     ui.menu_button(team, |ui| {
@@ -552,8 +599,6 @@ fn menus(ui: &mut Ui, state: &mut AppState, extensions: &mut [MenuExtension]) ->
         }
         close_on_escape(ui);
     });
-    mcp_menu(ui, state);
-    ui.cursor().left()
 }
 
 pub fn title_menus_with(ui: &mut Ui, state: &mut AppState, extensions: &mut [MenuExtension]) -> f32 {

@@ -147,7 +147,7 @@ impl PageSection {
 
 pub fn page_section(id: &str) -> PageSection {
     match id {
-        "general" | "keyboard" | "input" | "updates" | "storage" => PageSection::Application,
+        "general" | "interface" | "keyboard" | "input" | "updates" | "storage" => PageSection::Application,
         "game" | "entities" => PageSection::Game,
         "viewport" | "render" | "lighting" | "helpers" | "lab" => PageSection::Views,
         "editing" | "selection" | "brush" | "mesh" | "instances" | "visibility" | "placement" => PageSection::Editing,
@@ -254,6 +254,7 @@ impl PageIndex {
 
 fn package_pages() -> Vec<Box<dyn SettingsPage>> {
     let mut pages = Vec::new();
+    pages.extend(crate::layout::pages());
     pages.extend(selection::pages());
     pages.extend(brush::pages());
     pages.extend(workflow::pages());

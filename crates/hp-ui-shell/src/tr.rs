@@ -13,6 +13,7 @@ pub const TABLES: &[TrTable] = &[
     crate::loading::TR,
     crate::grids::TR,
     crate::grid_rotate::TR,
+    crate::layout::TR,
 ];
 
 pub fn all_tables() -> Vec<TrTable> {

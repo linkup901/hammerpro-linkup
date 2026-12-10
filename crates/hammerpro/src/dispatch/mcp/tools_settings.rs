@@ -236,7 +236,7 @@ pub(crate) fn settings_json(s: &Settings) -> Value {
         tables!(
             selection, brush, workflow, instances, visibility, helpers, mesh, entities, render, lighting, placement,
             physics, startup, launch, content, health, lab, mcp, grid, discord, scan, update, sniffer, blender, vtf,
-            input, livelink, vertex, transitions,
+            input, livelink, vertex, transitions, layout,
         );
     }
     v
@@ -478,9 +478,11 @@ pub(crate) fn apply(state: &mut AppState, ctx: &egui::Context, new: Settings, pa
         || s.ui.ui_scale != old.ui.ui_scale
         || s.ui.accent_color != old.ui.accent_color
         || s.ui.monochrome != old.ui.monochrome
+        || s.layout.hammer_grey != old.layout.hammer_grey
     {
         hp_app::theme::set_accent(s.ui.accent_color);
         hp_app::theme::set_monochrome(s.ui.monochrome);
+        hp_app::theme::set_hammer_grey(s.layout.hammer_grey);
         hp_app::theme::apply(ctx, s.ui.theme, s.ui.ui_scale);
     }
     if s.workflow.keymap_preset != old.workflow.keymap_preset {

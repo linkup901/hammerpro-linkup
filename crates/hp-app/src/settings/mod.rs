@@ -190,6 +190,9 @@ pub struct Settings {
     /// CSEET: transition sync and the mod map order.
     #[serde(skip_serializing_if = "is_default")]
     pub transitions: TransitionSettings,
+    /// CSEET: GUI layout preset (Hammer Pro, classic Hammer, Hammer++) and the folded extras.
+    #[serde(skip_serializing_if = "is_default")]
+    pub layout: crate::layout::LayoutSettings,
 }
 
 impl Default for Settings {
@@ -235,6 +238,7 @@ impl Default for Settings {
             livelink: LiveLinkSettings::default(),
             vertex: VertexSettings::default(),
             transitions: TransitionSettings::default(),
+            layout: crate::layout::LayoutSettings::default(),
         }
     }
 }

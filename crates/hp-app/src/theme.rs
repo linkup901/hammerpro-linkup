@@ -96,8 +96,46 @@ pub const MONO_LIGHT: Palette = Palette {
     inverse: g(0xFF),
 };
 
+/// The Windows-grey look of Hammer and Hammer++ (CSEET layout presets).
+pub const HAMMER_GREY: Palette = Palette {
+    bg0: g(0xFF),
+    bg1: g(0xF0),
+    bg2: g(0xF7),
+    bg3: g(0xE1),
+    bg4: g(0xCC),
+    border: g(0xA0),
+    border_strong: g(0x69),
+    selection: c(0x99, 0xC9, 0xEF),
+    text: g(0x00),
+    text_weak: g(0x44),
+    text_faint: g(0x80),
+    strong: g(0x00),
+    inverse: g(0xFF),
+};
+
 static IS_DARK: AtomicBool = AtomicBool::new(true);
 static MONO: AtomicBool = AtomicBool::new(false);
+static HAMMER: AtomicBool = AtomicBool::new(false);
+static REAPPLY: AtomicBool = AtomicBool::new(false);
+
+/// The Hammer grey look (used with the light theme).
+pub fn set_hammer_grey(on: bool) {
+    HAMMER.store(on, Ordering::Relaxed);
+}
+
+pub fn is_hammer_grey() -> bool {
+    HAMMER.load(Ordering::Relaxed)
+}
+
+/// Ask the app to apply the theme of the settings again on the next frame
+/// (a layout preset switched from code without an egui context, like MCP).
+pub fn request_reapply() {
+    REAPPLY.store(true, Ordering::Relaxed);
+}
+
+pub fn take_reapply() -> bool {
+    REAPPLY.swap(false, Ordering::Relaxed)
+}
 
 pub fn set_monochrome(on: bool) {
     MONO.store(on, Ordering::Relaxed);
@@ -117,6 +155,7 @@ pub fn palette() -> &'static Palette {
 
 pub fn palette_of(theme: ThemeChoice) -> &'static Palette {
     match (theme, is_monochrome()) {
+        (ThemeChoice::Light, false) if is_hammer_grey() => &HAMMER_GREY,
         (ThemeChoice::Dark, false) => &DARK,
         (ThemeChoice::Light, false) => &LIGHT,
         (ThemeChoice::Dark, true) => &MONO_DARK,

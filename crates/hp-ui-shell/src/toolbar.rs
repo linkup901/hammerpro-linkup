@@ -159,6 +159,20 @@ pub fn visible_items(w: &WorkflowSettings, group: usize) -> Vec<ToolbarItem> {
     TOOLBAR[group].items.iter().copied().filter(|i| !is_hidden(w, i.id())).collect()
 }
 
+/// The items of a group the layout shows (the folded CSEET extras left out).
+pub fn layout_items(w: &WorkflowSettings, layout: &hp_app::layout::LayoutSettings, group: usize) -> Vec<ToolbarItem> {
+    visible_items(w, group).into_iter().filter(|i| layout.widget_shown(i.id())).collect()
+}
+
+fn layout_key(layout: &hp_app::layout::LayoutSettings) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    layout.hammerpp_only.hash(&mut h);
+    layout.expanded.hash(&mut h);
+    layout.preset.hash(&mut h);
+    h.finish()
+}
+
 pub fn shows_item(w: &WorkflowSettings, item: ToolbarItem) -> bool {
     w.show_toolbar && (0..GROUPS).any(|g| TOOLBAR[g].items.contains(&item) && visible_items(w, g).contains(&item))
 }
@@ -483,11 +497,12 @@ pub fn toolbar(ui: &mut Ui, state: &mut AppState) {
     }
     let w = &state.settings.workflow;
     let rows = if w.toolbar_two_rows() { 2 } else { 1 };
-    let items: [Vec<ToolbarItem>; GROUPS] = std::array::from_fn(|i| visible_items(w, i));
+    let layout = &state.settings.layout;
+    let items: [Vec<ToolbarItem>; GROUPS] = std::array::from_fn(|i| layout_items(w, layout, i));
     let order: Vec<usize> = group_order(w).into_iter().filter(|g| !items[*g].is_empty()).collect();
     let compile = !items[COMPILE_GROUP].is_empty();
     let memo_id = toolbar_widths_id();
-    let key = (hp_app::i18n::lang(), ui.ctx().pixels_per_point().to_bits(), custom_key(w));
+    let key = (hp_app::i18n::lang(), ui.ctx().pixels_per_point().to_bits(), custom_key(w) ^ layout_key(layout));
     let mut memo: ToolbarWidths =
         ui.data(|d| d.get_temp::<ToolbarWidths>(memo_id)).filter(|m| m.key == key).unwrap_or(ToolbarWidths::new(key));
     let separator = memo.separator.unwrap_or(SEPARATOR_ESTIMATE);
@@ -565,6 +580,10 @@ pub fn customize_popup(response: &egui::Response, state: &mut AppState) {
 }
 
 pub fn customize_menu(ui: &mut Ui, state: &mut AppState) {
+    if state.settings.layout.hammerpp_only {
+        crate::layout::group_checkboxes(ui, state, Some(hp_app::layout::GroupPlace::Toolbar));
+        ui.separator();
+    }
     let mut two = state.settings.workflow.toolbar_two_rows();
     if ui.checkbox(&mut two, t!("shell.toolbar.two_rows")).on_hover_text(t!("shell.toolbar.two_rows_tip")).changed() {
         set_rows(state, if two { 2 } else { 1 });

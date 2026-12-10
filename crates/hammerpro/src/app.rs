@@ -305,6 +305,7 @@ impl HammerProApp {
         hp_app::i18n::set_lang(cli.lang.unwrap_or(settings.language));
         hp_app::theme::set_accent(settings.ui.accent_color);
         hp_app::theme::set_monochrome(settings.ui.monochrome);
+        hp_app::theme::set_hammer_grey(settings.layout.hammer_grey);
         hp_app::fonts::install(&cc.egui_ctx);
         hp_app::hover::install(&cc.egui_ctx);
         hp_app::theme::apply(&cc.egui_ctx, settings.ui.theme, settings.ui.ui_scale);
@@ -947,11 +948,14 @@ impl HammerProApp {
         if ui.show_visgroups {
             push(RightTab::Visgroups, "dock.visgroups");
         }
-        if ui.show_outliner {
+        let layout = &self.state.settings.layout;
+        if ui.show_outliner && layout.widget_shown("outliner") {
             push(RightTab::Outliner, "dock.outliner");
         }
         for tab in crate::dispatch::dock_tabs(self) {
-            tabs.push((RightTab::Package(tab.id), tab.label));
+            if layout.widget_shown(tab.id) {
+                tabs.push((RightTab::Package(tab.id), tab.label));
+            }
         }
         tabs.sort_by_key(|(tab, _)| dock_rank(*tab));
         tabs
@@ -1887,6 +1891,10 @@ impl HammerProApp {
             }
             Command::ImportModelsBatch(path) => self.pkg.blender.add_batch_inputs(vec![path]),
             Command::MeshToDisp { path, confirm } => crate::dispatch::mesh_disp::script_open(self, path, confirm),
+            Command::Layout(preset) => {
+                hp_ui_shell::layout::apply_layout(&mut self.state, preset);
+                eprintln!("script: layout {}", preset.id());
+            }
             Command::Theme(theme) => {
                 self.state.settings.ui.theme = theme;
                 hp_app::theme::apply(ctx, theme, self.state.settings.ui.ui_scale);
@@ -1912,6 +1920,13 @@ impl HammerProApp {
 
 impl eframe::App for HammerProApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if hp_app::theme::take_reapply() {
+            let s = &self.state.settings;
+            hp_app::theme::set_hammer_grey(s.layout.hammer_grey);
+            hp_app::theme::set_monochrome(s.ui.monochrome);
+            hp_app::theme::set_accent(s.ui.accent_color);
+            hp_app::theme::apply(ui.ctx(), s.ui.theme, s.ui.ui_scale);
+        }
         if let Some(mut config) = frame.wgpu_surface_config() {
             let present_mode = if self.state.settings.render.vsync {
                 wgpu::PresentMode::AutoVsync

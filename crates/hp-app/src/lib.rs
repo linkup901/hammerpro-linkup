@@ -13,6 +13,7 @@ pub mod grid;
 pub mod grid_rotate;
 pub mod hover;
 pub mod i18n;
+pub mod layout;
 pub mod model_compiler;
 pub mod model_inventory;
 pub mod transition_sync;

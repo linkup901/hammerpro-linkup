@@ -109,8 +109,10 @@ impl StatusBar {
 
     pub fn ui(&mut self, ui: &mut Ui, state: &mut AppState, tool_hint: Option<String>) -> StatusOutput {
         let mut cx = StatusContext { tool_hint, open_settings: None };
-        let right = self.side(StatusSide::Right);
-        let left = self.side(StatusSide::Left);
+        let layout = &state.settings.layout;
+        let shown = |i: &usize| layout.widget_shown(self.segments[*i].id());
+        let right: Vec<usize> = self.side(StatusSide::Right).into_iter().filter(shown).collect();
+        let left: Vec<usize> = self.side(StatusSide::Left).into_iter().filter(shown).collect();
         let segments = &mut self.segments;
         let placed = &mut self.placed;
         placed.clear();
