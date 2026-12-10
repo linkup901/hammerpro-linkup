@@ -412,6 +412,7 @@ pub fn check_snapshot(snap: &MapSnapshot, k: &dyn CheckKnowledge, opts: &CheckOp
     check_redundant(snap, &mut mats, &mut out);
     check_water_rules(snap, &mut mats, &mut out);
     check_fades_and_fog(snap, &mut out);
+    check_nodraw_slivers(snap, &mut mats, &mut out);
     out.sort_by_key(|p| std::cmp::Reverse(p.severity));
     out
 }
@@ -507,6 +508,152 @@ fn check_redundant(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut Vec<P
                 true,
             )
             .with_args(pairs(&found.entities)),
+        );
+    }
+}
+
+/// CSEET (ported from the Map Audit Tool's nodraw sliver review): a nodraw face that another brush covers
+/// almost completely, but not quite, leaves a thin strip the player sees as a void / "hall of mirrors" gap.
+/// The face is tested just outside its surface (so a coplanar neighbour cannot hide it), every brush that
+/// overlaps it is cut away, and what is left is reported when it is a thin strip. Uncovered faces with no
+/// neighbour at all (the outside of the map) are not slivers and are skipped.
+pub const SLIVER_MAX_WIDTH: f64 = 2.0;
+
+fn poly_area(p: &[DVec3], n: DVec3) -> f64 {
+    if p.len() < 3 {
+        return 0.0;
+    }
+    let mut s = DVec3::ZERO;
+    for i in 0..p.len() {
+        s += p[i].cross(p[(i + 1) % p.len()]);
+    }
+    (s.dot(n) * 0.5).abs()
+}
+
+fn poly_perimeter(p: &[DVec3]) -> f64 {
+    (0..p.len()).map(|i| p[i].distance(p[(i + 1) % p.len()])).sum()
+}
+
+/// Keeps the part of `poly` with `n·x - d <= 0` (inside) or `> 0` (outside).
+fn clip_poly(poly: &[DVec3], n: DVec3, d: f64, keep_inside: bool) -> Vec<DVec3> {
+    let side = |x: DVec3| {
+        let s = x.dot(n) - d;
+        if keep_inside { s } else { -s }
+    };
+    let mut out = Vec::new();
+    if poly.is_empty() {
+        return out;
+    }
+    let mut a = poly[poly.len() - 1];
+    let mut da = side(a);
+    for &b in poly {
+        let db = side(b);
+        if (da <= 0.0) != (db <= 0.0) {
+            out.push(a + (b - a) * (da / (da - db)));
+        }
+        if db <= 0.0 {
+            out.push(b);
+        }
+        a = b;
+        da = db;
+    }
+    out
+}
+
+/// `poly` minus a convex solid given by its planes: the pieces outside it.
+fn subtract_convex(poly: &[DVec3], planes: &[(DVec3, f64)], n: DVec3) -> Vec<Vec<DVec3>> {
+    let mut pieces = Vec::new();
+    let mut rest = poly.to_vec();
+    for &(pn, pd) in planes {
+        let outside = clip_poly(&rest, pn, pd, false);
+        if poly_area(&outside, n) > 1e-5 {
+            pieces.push(outside);
+        }
+        rest = clip_poly(&rest, pn, pd, true);
+        if poly_area(&rest, n) <= 1e-5 {
+            return pieces;
+        }
+    }
+    pieces
+}
+
+fn check_nodraw_slivers(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut Vec<Problem>) {
+    const OUT: f64 = 0.5;
+    let solids: Vec<&SolidRec> =
+        snap.solids.iter().map(|s| s.as_ref()).filter(|s| s.geom.valid && snap.is_visible(ObjRef::Solid(s.id))).collect();
+    let mut faces: Vec<FaceRef> = Vec::new();
+    for s in &solids {
+        for f in &s.geom.faces {
+            let Some(side) = s.sides.get(f.side_index) else { continue };
+            if side.disp || mats.facts(side.material).tool != Some(ToolUse::Nodraw) || f.vertices.len() < 3 {
+                continue;
+            }
+            let n = f.plane.normal;
+            let poly: Vec<DVec3> = f.vertices.iter().map(|v| *v + n * OUT).collect();
+            let area = poly_area(&poly, n);
+            if area < 1.0 {
+                continue;
+            }
+            let mut lo = poly[0];
+            let mut hi = poly[0];
+            for v in &poly {
+                lo = lo.min(*v);
+                hi = hi.max(*v);
+            }
+            let mut pieces = vec![poly.clone()];
+            let mut touched = false;
+            for o in &solids {
+                if o.id == s.id {
+                    continue;
+                }
+                let b = o.geom.aabb;
+                if b.min.x > hi.x || b.max.x < lo.x || b.min.y > hi.y || b.max.y < lo.y || b.min.z > hi.z || b.max.z < lo.z {
+                    continue;
+                }
+                let planes: Vec<(DVec3, f64)> = o.geom.faces.iter().map(|g| (g.plane.normal, g.plane.dist)).collect();
+                let mut next = Vec::new();
+                for piece in &pieces {
+                    let cut = subtract_convex(piece, &planes, n);
+                    let before = poly_area(piece, n);
+                    let after: f64 = cut.iter().map(|c| poly_area(c, n)).sum();
+                    if after < before - 1e-4 {
+                        touched = true;
+                    }
+                    next.extend(cut);
+                }
+                pieces = next;
+                if pieces.is_empty() {
+                    break;
+                }
+            }
+            if !touched {
+                continue;
+            }
+            let exposed: f64 = pieces.iter().map(|c| poly_area(c, n)).sum();
+            if exposed < 0.01 {
+                continue;
+            }
+            let thin = pieces.iter().all(|c| {
+                let a = poly_area(c, n);
+                let per = poly_perimeter(c);
+                per > 0.0 && 2.0 * a / per <= SLIVER_MAX_WIDTH
+            });
+            if thin {
+                faces.push(FaceRef { solid: s.id, side: f.side_index });
+            }
+        }
+    }
+    if !faces.is_empty() {
+        let n = faces.len();
+        out.push(
+            face_problem(
+                Severity::Warning,
+                "nodraw_sliver",
+                format!("{n} nodraw faces are almost covered but leave a thin visible strip (a see-through gap in game)"),
+                faces,
+                false,
+            )
+            .with_args(vec![n.to_string()]),
         );
     }
 }
@@ -2098,6 +2245,29 @@ mod tests {
         doc.fix_problem(state).expect("fix");
         let n = doc.scene().entity(portal).expect("portal");
         assert_eq!(n.entity.get("StartOpen"), Some("1"));
+    }
+
+    #[test]
+    fn nodraw_sliver_found_and_full_cover_ignored() {
+        let mut doc = base();
+        // A wall whose top face is nodraw; a ceiling block covers it except a 1-unit strip.
+        doc.create_solid(box_sides(DVec3::new(0.0, 0.0, 0.0), DVec3::new(64.0, 16.0, 64.0), "TOOLS/TOOLSNODRAW"), Owner::World)
+            .expect("wall");
+        doc.create_solid(box_sides(DVec3::new(1.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"), Owner::World)
+            .expect("ceiling");
+        let snap = MapSnapshot::capture(&doc);
+        let p = check_snapshot(&snap, &Know, &CheckOptions::default());
+        let s = p.iter().find(|x| x.code == "nodraw_sliver").expect("sliver");
+        assert_eq!(s.faces.len(), 1);
+        // Covered completely: no sliver.
+        let mut doc = base();
+        doc.create_solid(box_sides(DVec3::new(0.0, 0.0, 0.0), DVec3::new(64.0, 16.0, 64.0), "TOOLS/TOOLSNODRAW"), Owner::World)
+            .expect("wall");
+        doc.create_solid(box_sides(DVec3::new(-8.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"), Owner::World)
+            .expect("ceiling");
+        let snap = MapSnapshot::capture(&doc);
+        let p = check_snapshot(&snap, &Know, &CheckOptions::default());
+        assert!(!p.iter().any(|x| x.code == "nodraw_sliver"));
     }
 
     #[test]
