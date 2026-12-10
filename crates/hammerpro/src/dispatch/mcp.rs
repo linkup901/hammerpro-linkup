@@ -18,6 +18,9 @@ mod harness;
 mod place_feedback;
 mod place_ops;
 mod place_scan;
+mod place_smart;
+#[cfg(test)]
+mod place_smart_tests;
 #[cfg(test)]
 mod place_tests;
 mod place_ui;
@@ -81,6 +84,9 @@ pub(crate) use place_ui::{
 };
 #[cfg(test)]
 pub(crate) use place_world::pin_shape;
+pub(crate) use place_smart::{SMART_VISGROUP, SmartMove, SmartReport, ghost_lines, run_smart_scan, smart_ground};
+pub(crate) use place_smart::params as smart_params;
+pub(crate) use place_smart::vec_text as smart_vec_text;
 pub(crate) use tools_place::mesh_drop;
 mod tools_road;
 mod tools_spline;

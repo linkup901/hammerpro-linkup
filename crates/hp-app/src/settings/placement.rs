@@ -19,6 +19,14 @@ pub struct PlacementSettings {
     /// CSEET: gap or depth (units) a prop may float above or sink into the surface below it before the
     /// grounding check reports it.
     pub ground_tolerance: f64,
+    /// CSEET: how Drop to ground seats props: "flat", "upright" (rule B) or "lean" (rule C, Smart ground).
+    pub drop_mode: String,
+    /// CSEET: put the props Smart ground moved in the "Smart grounded" visgroup.
+    pub smart_ground_visgroup: bool,
+    /// CSEET: minutes between background Smart ground suggestions (0 = off).
+    pub smart_ground_interval: u32,
+    /// CSEET: a prop is tall (trees, posts, poles) when its height is at least this many base diameters.
+    pub smart_tall_ratio: f64,
     pub foliage: crate::foliage::FoliageSettings,
 }
 
@@ -37,6 +45,10 @@ impl Default for PlacementSettings {
             problem_checks: true,
             overlap_check: false,
             ground_tolerance: PlacementSettings::DEFAULT_GROUND_TOLERANCE,
+            drop_mode: "lean".to_owned(),
+            smart_ground_visgroup: true,
+            smart_ground_interval: PlacementSettings::DEFAULT_SMART_INTERVAL,
+            smart_tall_ratio: PlacementSettings::DEFAULT_TALL_RATIO,
             foliage: crate::foliage::FoliageSettings::default(),
         }
     }
@@ -47,6 +59,37 @@ impl PlacementSettings {
     pub const TILE_RANGE: std::ops::RangeInclusive<f32> = 56.0..=192.0;
     pub const DEFAULT_GROUND_TOLERANCE: f64 = 0.5;
     pub const GROUND_TOLERANCE_RANGE: std::ops::RangeInclusive<f64> = 0.0..=64.0;
+    /// Background Smart ground suggestion: every 15 minutes by default.
+    pub const DEFAULT_SMART_INTERVAL: u32 = 15;
+    /// The interval choices of the settings (minutes; 0 = off).
+    pub const SMART_INTERVALS: [u32; 5] = [5, 15, 30, 60, 0];
+    pub const DEFAULT_TALL_RATIO: f64 = 2.0;
+    pub const TALL_RATIO_RANGE: std::ops::RangeInclusive<f64> = 0.5..=20.0;
+
+    /// The Drop to ground mode (Lean when the file holds something else).
+    pub fn drop_mode(&self) -> hp_editor::smart_ground::SmartMode {
+        hp_editor::smart_ground::SmartMode::parse(&self.drop_mode).unwrap_or_default()
+    }
+
+    pub fn set_drop_mode(&mut self, m: hp_editor::smart_ground::SmartMode) {
+        self.drop_mode = m.name().to_owned();
+    }
+
+    /// Minutes between background suggestions, `None` when off (any value is rounded to a choice).
+    pub fn smart_interval(&self) -> Option<std::time::Duration> {
+        match self.smart_ground_interval {
+            0 => None,
+            m => Some(std::time::Duration::from_secs(u64::from(m.clamp(1, 24 * 60)) * 60)),
+        }
+    }
+
+    pub fn smart_tall_ratio(&self) -> f64 {
+        if self.smart_tall_ratio.is_finite() {
+            self.smart_tall_ratio.clamp(*Self::TALL_RATIO_RANGE.start(), *Self::TALL_RATIO_RANGE.end())
+        } else {
+            Self::DEFAULT_TALL_RATIO
+        }
+    }
 
     /// The grounding tolerance, clamped to its range (the default when the file holds no number).
     pub fn ground_tolerance(&self) -> f64 {
@@ -178,5 +221,13 @@ mod tests {
         assert_eq!(p.ground_tolerance(), 64.0);
         let old: PlacementSettings = toml::from_str("show_prefabs = true\n").expect("old file");
         assert_eq!(old.ground_tolerance(), 0.5, "files without the key keep the old tolerance");
+        assert_eq!(old.drop_mode(), hp_editor::smart_ground::SmartMode::Lean);
+        assert_eq!(old.smart_interval(), Some(std::time::Duration::from_secs(15 * 60)));
+        assert!(old.smart_ground_visgroup);
+        let off = PlacementSettings { smart_ground_interval: 0, drop_mode: "bogus".to_owned(), ..Default::default() };
+        assert_eq!(off.smart_interval(), None);
+        assert_eq!(off.drop_mode(), hp_editor::smart_ground::SmartMode::Lean);
+        let p = PlacementSettings { smart_tall_ratio: f64::NAN, ..Default::default() };
+        assert_eq!(p.smart_tall_ratio(), 2.0);
     }
 }

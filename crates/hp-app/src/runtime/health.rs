@@ -51,6 +51,46 @@ impl BudgetMute {
     }
 }
 
+/// CSEET: per-map choice of the Smart ground suggestion ("Don't ask for this map"), kept in the map's sidecar
+/// like the budget popup's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SmartGroundMute {
+    pub never: bool,
+}
+
+impl SidecarSection for SmartGroundMute {
+    const NAME: &'static str = "smart_ground_prompt";
+}
+
+/// What the user chose in the Smart ground suggestion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SmartOfferAction {
+    /// Select the props and show where they would go.
+    Preview,
+    /// Smart ground them now (one undo step).
+    Apply,
+    /// Close; ask again after the next edits.
+    NotNow,
+    /// Never ask again for this map.
+    Never,
+}
+
+/// CSEET: the background Smart ground suggestion: these props could be smart grounded.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SmartOffer {
+    /// The props (entity ids) that would move.
+    pub ids: Vec<u32>,
+    /// Content serial of the map the analysis ran on.
+    pub serial: u64,
+    /// The user's choice, handled by the app on its next frame.
+    pub request: Option<SmartOfferAction>,
+    /// Preview ghost: base rings and up axes before (index 0) and after (index 1) the move.
+    pub ghost: [Vec<[DVec3; 2]>; 2],
+    /// The preview is on (the popup stays, with the props selected).
+    pub previewing: bool,
+}
+
 pub fn unix_now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
@@ -136,6 +176,11 @@ pub struct HealthRuntime {
     /// CSEET: limits the last edit raised while near their maximum (shown as a popup).
     pub budget_popup: Vec<BudgetRise>,
     pub budget_mute: BudgetMute,
+    /// CSEET: the Smart ground suggestion waiting for an answer.
+    pub smart_offer: Option<SmartOffer>,
+    pub smart_mute: SmartGroundMute,
+    /// CSEET: run the Smart ground analysis on the next frame, whatever the interval (MCP).
+    pub smart_check_now: bool,
 
     engine: engine::Engine,
 }
@@ -207,6 +252,26 @@ impl HealthRuntime {
         }
         if never || snooze {
             let mute = rt.budget_mute;
+            state.sidecar.set(&mute);
+        }
+    }
+
+    /// Ask again (or not) for this map; saved in the map's sidecar.
+    pub fn set_smart_ask(state: &mut AppState, ask: bool) {
+        state.runtime.health.smart_mute.never = !ask;
+        let mute = state.runtime.health.smart_mute;
+        state.sidecar.set(&mute);
+    }
+
+    /// Answer the Smart ground suggestion; "Don't ask for this map" is saved in the map's sidecar.
+    pub fn answer_smart_offer(state: &mut AppState, action: SmartOfferAction) {
+        let rt = &mut state.runtime.health;
+        if let Some(o) = rt.smart_offer.as_mut() {
+            o.request = Some(action);
+        }
+        if action == SmartOfferAction::Never {
+            rt.smart_mute.never = true;
+            let mute = rt.smart_mute;
             state.sidecar.set(&mute);
         }
     }
@@ -329,12 +394,14 @@ impl HealthRuntime {
     pub fn map_loaded(state: &mut AppState) {
         let ignored: IgnoredProblems = state.sidecar.get();
         let budget_mute: BudgetMute = state.sidecar.get();
+        let smart_mute: SmartGroundMute = state.sidecar.get();
         let rt = &mut state.runtime.health;
         let show_window = rt.show_portal_window;
         let show_detail = rt.show_detail;
         *rt = HealthRuntime {
             ignored,
             budget_mute,
+            smart_mute,
             show_portal_window: show_window,
             show_detail,
             ..HealthRuntime::default()

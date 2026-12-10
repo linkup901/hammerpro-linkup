@@ -318,7 +318,7 @@ fn num(x: f64) -> String {
     if r == r.trunc() { format!("{}", r as i64) } else { format!("{r}") }
 }
 
-fn key_ref(world: &World, i: usize) -> Option<ObjRef> {
+pub(super) fn key_ref(world: &World, i: usize) -> Option<ObjRef> {
     match world.objs[i].key {
         Key::Entity(id) => Some(ObjRef::Entity(id)),
         Key::Solid(id) => Some(ObjRef::Solid(id)),
@@ -399,6 +399,11 @@ pub(crate) struct MapScan {
 impl MapScan {
     pub(crate) fn candidates(&self) -> usize {
         self.cands.len()
+    }
+
+    /// The environment, the candidate props, the sky cameras and the grounding tolerance.
+    pub(super) fn into_parts(self) -> (Vec<Obj>, Vec<Key>, Vec<DVec3>, f64) {
+        (self.env, self.cands, self.skies, self.tol)
     }
 }
 
@@ -680,6 +685,7 @@ pub(crate) fn run_map_scan_since(
         Some(p) => (p.rescan, p.kept),
         None => (idx.clone(), Vec::new()),
     };
+    let overhangs = super::place_smart::overhang_problems(&world, &todo, tol);
     let findings = scan(&mut world, &todo, &opts, Some(cancel));
     if cancel.load(Ordering::Relaxed) {
         return None;
@@ -692,7 +698,13 @@ pub(crate) fn run_map_scan_since(
         started.elapsed().as_millis() - built
     );
     let mut found = kept;
+    let moved: HashSet<ObjRef> = findings
+        .iter()
+        .filter(|f| matches!(f.class, Class::Floating(_) | Class::Sunk(_)))
+        .filter_map(|f| key_ref(&world, f.idx))
+        .collect();
     found.extend(problems(&world, &findings, &opts));
+    found.extend(overhangs.into_iter().filter(|p| p.objects.first().is_none_or(|o| !moved.contains(o))));
     let bounds: HashMap<Key, Aabb> = world.objs.iter().enumerate().map(|(i, o)| (o.key, world.bounds_of(i))).collect();
     let memory = ScanMemory { prints, bounds, problems: found.clone(), skies, overlaps, tol, scanned: todo.len() };
     Some((found, memory))

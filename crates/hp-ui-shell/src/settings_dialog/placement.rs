@@ -181,6 +181,65 @@ impl SettingsPage for PlacementPage {
                         .on_hover_text(t!("shell.placement.ground_tolerance_tip"))
                         .changed();
                 });
+                ui.horizontal(|ui| {
+                    use hp_editor::smart_ground::SmartMode;
+                    ui.label(t!("shell.placement.drop_mode"));
+                    let mut mode = s.drop_mode();
+                    let name = |m: SmartMode| match m {
+                        SmartMode::Flat => t!("shell.placement.drop_mode_flat"),
+                        SmartMode::Upright => t!("shell.placement.drop_mode_upright"),
+                        SmartMode::Lean => t!("shell.placement.drop_mode_lean"),
+                    };
+                    egui::ComboBox::from_id_salt("hp_drop_mode").selected_text(name(mode)).show_ui(ui, |ui| {
+                        for m in SmartMode::ALL {
+                            ui.selectable_value(&mut mode, m, name(m));
+                        }
+                    });
+                    if mode != s.drop_mode() {
+                        s.set_drop_mode(mode);
+                        changed = true;
+                    }
+                })
+                .response
+                .on_hover_text(t!("shell.placement.drop_mode_tip"));
+                changed |= ui
+                    .checkbox(&mut s.smart_ground_visgroup, t!("shell.placement.smart_visgroup"))
+                    .on_hover_text(t!("shell.placement.smart_visgroup_tip"))
+                    .changed();
+                ui.horizontal(|ui| {
+                    ui.label(t!("shell.placement.smart_interval"));
+                    let label = |m: u32| {
+                        if m == 0 {
+                            t!("shell.placement.smart_interval_off").to_owned()
+                        } else {
+                            hp_app::tf!("shell.placement.smart_interval_min", m)
+                        }
+                    };
+                    let mut v = s.smart_ground_interval;
+                    egui::ComboBox::from_id_salt("hp_smart_interval").selected_text(label(v)).show_ui(ui, |ui| {
+                        for m in hp_app::settings::PlacementSettings::SMART_INTERVALS {
+                            ui.selectable_value(&mut v, m, label(m));
+                        }
+                    });
+                    if v != s.smart_ground_interval {
+                        s.smart_ground_interval = v;
+                        changed = true;
+                    }
+                })
+                .response
+                .on_hover_text(t!("shell.placement.smart_interval_tip"));
+                ui.horizontal(|ui| {
+                    ui.label(t!("shell.placement.smart_tall_ratio"));
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut s.smart_tall_ratio)
+                                .range(hp_app::settings::PlacementSettings::TALL_RATIO_RANGE)
+                                .speed(0.05)
+                                .max_decimals(2),
+                        )
+                        .on_hover_text(t!("shell.placement.smart_tall_ratio_tip"))
+                        .changed();
+                });
             });
         });
 
@@ -237,6 +296,35 @@ pub(crate) const TR: TrTable = &[
     ),
     ("shell.placement.problem_checks", "Check for floating and sunk props", "Vérifier les props flottants et enfoncés"),
     ("shell.placement.ground_tolerance", "Grounding tolerance (units)", "Tolérance de pose au sol (unités)"),
+    ("shell.placement.drop_mode", "Drop to ground mode", "Mode de Poser au sol"),
+    ("shell.placement.drop_mode_flat", "Flat", "À plat"),
+    ("shell.placement.drop_mode_upright", "Upright (sunk, no lean)", "Droit (enfoncé, sans inclinaison)"),
+    ("shell.placement.drop_mode_lean", "Lean (Smart ground)", "Incliné (pose intelligente)"),
+    (
+        "shell.placement.drop_mode_tip",
+        "Smart ground seats tall props (trees, posts, poles) and wide-based props on slopes: Upright sinks them by the drop of the ground across their base; Lean sinks them less and tilts them downhill by a third of the slope (at most 6°). Small props always get the flat drop.",
+        "La pose intelligente cale dans les pentes les props hauts (arbres, poteaux) et à base large : Droit les enfonce de la dénivellation sous leur base ; Incliné les enfonce moins et les penche vers l'aval d'un tiers de la pente (6° au plus). Les petits props sont toujours posés à plat.",
+    ),
+    ("shell.placement.smart_visgroup", "Put smart grounded props in a visgroup", "Mettre les props posés intelligemment dans un visgroup"),
+    (
+        "shell.placement.smart_visgroup_tip",
+        "The props Smart ground moves go into the visgroup \"Smart grounded\", in the same undo step",
+        "Les props déplacés par la pose intelligente vont dans le visgroup \"Smart grounded\", dans la même étape d'annulation",
+    ),
+    ("shell.placement.smart_interval", "Suggest Smart ground", "Proposer la pose intelligente"),
+    ("shell.placement.smart_interval_off", "Off", "Désactivé"),
+    ("shell.placement.smart_interval_min", "Every {0} min", "Toutes les {0} min"),
+    (
+        "shell.placement.smart_interval_tip",
+        "Checks the map in the background, only after edits, and asks when props could be smart grounded",
+        "Vérifie la carte en arrière-plan, seulement après des modifications, et propose la pose intelligente quand des props en ont besoin",
+    ),
+    ("shell.placement.smart_tall_ratio", "Tall prop ratio (height / base diameter)", "Rapport des props hauts (hauteur / diamètre de base)"),
+    (
+        "shell.placement.smart_tall_ratio_tip",
+        "A prop at least this many base diameters tall is treated as a tree, post or pole",
+        "Un prop au moins aussi haut que ce nombre de diamètres de base est traité comme un arbre ou un poteau",
+    ),
     (
         "shell.placement.ground_tolerance_tip",
         "A prop that floats above, or sinks into, the surface below it by more than this is reported; Drop to ground leaves props within it alone",

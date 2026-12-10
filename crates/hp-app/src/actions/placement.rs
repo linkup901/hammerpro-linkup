@@ -81,6 +81,7 @@ pub(super) const TR: TrTable = &[
     ("action.fit_to_ground", "Fit to ground (supports)", "Ajuster au sol (appuis)"),
     ("action.drop_to_ground", "Drop to ground", "Poser au sol"),
     ("shell.undo.drop_to_ground", "Drop to ground", "Poser au sol"),
+    ("shell.undo.smart_ground", "Smart ground", "Pose intelligente"),
     ("action.show_shape_preview", "Shape preview", "Aperçu de la forme"),
     ("action.toggle_real_dimensions", "Real dimensions", "Dimensions réelles"),
     ("shell.undo.place_on_top", "Place on top", "Poser dessus"),

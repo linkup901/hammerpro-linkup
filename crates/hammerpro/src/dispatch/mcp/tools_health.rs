@@ -83,6 +83,38 @@ domain! { "map health";
             "ids": target_ids(), "solid_ids": target_solid_ids(),
             "tolerance": number("Gap or depth (units) left alone (default: the grounding tolerance of the settings).", 0.0, 64.0),
         }, [];
+    smart_ground: Edit, "Smart ground props on slopes",
+        "Smart ground: seats the given prop entities (default: the selected ones) on sloped ground. Tall props \
+        (height at least tall_ratio base diameters: trees, posts, poles) and wide-based props get the slope rule: \
+        R is the model's base radius (footprint of the mesh vertices near its lowest point), the slope is the drop \
+        of the ground across a ring of radius R; lean mode tilts the prop downhill by a third of the slope above 8 \
+        degrees (at most 6) and sinks its origin to ground - R*tan(slope - lean) - 6; upright mode sinks it by the \
+        drop + 6 without a lean; flat mode is the plain Drop to ground. Small props get the flat drop. Props more \
+        than 60 units off the surface, already leaning or in the 3D skybox are left alone. Ground is any brush, \
+        displacement or model. One undo step; the moved props go in the visgroup \"Smart grounded\" unless \
+        visgroup is false. dry_run returns the moves without changing the map.",
+        {
+            "ids": target_ids(), "solid_ids": target_solid_ids(),
+            "mode": choice("flat, upright (no lean) or lean (default: the Drop to ground mode of the settings).", &["flat", "upright", "lean"]),
+            "dry_run": boolean("Only return the moves (default false)."),
+            "visgroup": boolean("Put the moved props in the visgroup \"Smart grounded\" (default: the setting, on)."),
+            "tolerance": number("Gap or depth (units) left alone by the flat drop of small props (default: the grounding tolerance).", 0.0, 64.0),
+            "limit": limit(),
+        }, [];
+    smart_ground_prompt: Editor, "Smart ground suggestion",
+        "The background Smart ground suggestion (\"N props could be smart grounded\"): its state (open, props, \
+        previewing, whether it asks for this map, interval and mode settings), and its controls: answer it \
+        (preview selects the props and draws the before/after ghost, apply smart grounds them in one undo step, \
+        not_now closes it until the next edits, never stops asking for this map), ask_for_this_map sets the \
+        per-map choice (kept in the map's sidecar), check_now runs the analysis on the next frame whatever the \
+        interval. The answer is carried out on the next frame. The settings are placement.smart_ground_interval \
+        (minutes, 0 off), placement.drop_mode, placement.smart_ground_visgroup and placement.smart_tall_ratio \
+        (get_settings, set_setting).",
+        {
+            "answer": choice("Answer the open suggestion.", &["preview", "apply", "not_now", "never"]),
+            "ask_for_this_map": boolean("Ask (true) or never ask (false) for this map."),
+            "check_now": boolean("Analyse the map on the next frame."),
+        }, [];
     recheck_map: Editor, "Check the map again",
         "Run the background problem and limit checks again now (get_problems shows the result when checking is \
         false).",
@@ -307,6 +339,101 @@ fn drop_to_ground(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         "lowered": r.floating,
         "lifted": r.sunk,
         "tolerance": tol,
+        "note": if r.checked == 0 { "no prop entity among the targets" } else { "" },
+    })))
+}
+
+fn smart_ground_prompt(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    use hp_app::runtime::{HealthRuntime, SmartOfferAction};
+    let answer = match a.opt_str("answer", 16)? {
+        None => None,
+        Some("preview") => Some(SmartOfferAction::Preview),
+        Some("apply") => Some(SmartOfferAction::Apply),
+        Some("not_now") => Some(SmartOfferAction::NotNow),
+        Some("never") => Some(SmartOfferAction::Never),
+        Some(o) => return Err(format!("unknown answer '{o}' (preview, apply, not_now, never)")),
+    };
+    if let Some(ask) = a.opt_bool("ask_for_this_map")? {
+        HealthRuntime::set_smart_ask(state, ask);
+    }
+    if a.opt_bool("check_now")?.unwrap_or(false) {
+        state.runtime.health.smart_check_now = true;
+    }
+    if let Some(ans) = answer {
+        if state.runtime.health.smart_offer.is_none() {
+            return Err("no Smart ground suggestion is open".to_owned());
+        }
+        HealthRuntime::answer_smart_offer(state, ans);
+    }
+    let rt = &state.runtime.health;
+    let p = &state.settings.placement;
+    Ok(ToolResult::json(json!({
+        "open": rt.smart_offer.is_some(),
+        "props": rt.smart_offer.as_ref().map(|o| o.ids.clone()).unwrap_or_default(),
+        "previewing": rt.smart_offer.as_ref().is_some_and(|o| o.previewing),
+        "pending_answer": rt.smart_offer.as_ref().and_then(|o| o.request).map(|r| format!("{r:?}")),
+        "ask_for_this_map": !rt.smart_mute.never,
+        "check_now": rt.smart_check_now,
+        "interval_minutes": p.smart_ground_interval,
+        "mode": p.drop_mode().name(),
+        "visgroup": p.smart_ground_visgroup,
+        "tall_ratio": p.smart_tall_ratio(),
+    })))
+}
+
+fn smart_ground(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    use hp_editor::smart_ground::SmartMode;
+    let objs = targets(state, a)?;
+    let mode = match a.opt_str("mode", 16)? {
+        Some(m) => SmartMode::parse(m).ok_or_else(|| format!("unknown mode '{m}' (flat, upright, lean)"))?,
+        None => state.settings.placement.drop_mode(),
+    };
+    let dry_run = a.opt_bool("dry_run")?.unwrap_or(false);
+    let vg = a.opt_bool("visgroup")?.unwrap_or(state.settings.placement.smart_ground_visgroup);
+    let tol = a.opt_f64("tolerance", 0.0, 64.0)?.unwrap_or_else(|| state.settings.placement.ground_tolerance());
+    let limit = a.opt_u64("limit", 1, MAX_LIST)?.unwrap_or(1000) as usize;
+    if !dry_run && state.doc.in_transaction() {
+        return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
+    }
+    let label = super::tools::undo_label("smart_ground");
+    let visgroup = vg.then_some(super::place_smart::SMART_VISGROUP);
+    let r = super::place_smart::smart_ground(state, &objs, mode, tol, dry_run, visgroup, &label)?;
+    if !dry_run && !r.moves.is_empty() {
+        state.runtime.health.recheck = true;
+    }
+    let v3 = |v: glam::DVec3| json!([v.x, v.y, v.z]);
+    let moves: Vec<Value> = r
+        .moves
+        .iter()
+        .take(limit)
+        .map(|m| {
+            json!({
+                "id": m.id,
+                "model": m.model,
+                "kind": m.kind.name(),
+                "from": v3(m.from),
+                "to": v3(m.to),
+                "angles_from": v3(m.angles_from),
+                "angles_to": v3(m.angles_to),
+                "base_radius": (m.radius * 10.0).round() / 10.0,
+                "slope": (m.slope * 100.0).round() / 100.0,
+                "lean": (m.lean * 100.0).round() / 100.0,
+                "dz": ((m.to.z - m.from.z) * 100.0).round() / 100.0,
+            })
+        })
+        .collect();
+    Ok(ToolResult::json(json!({
+        "mode": mode.name(),
+        "dry_run": dry_run,
+        "props": r.checked,
+        "moved": r.moves.len(),
+        "smart": r.smart_moves(),
+        "leaned": r.leaned(),
+        "flat_lowered": r.flat.floating,
+        "flat_lifted": r.flat.sunk,
+        "skipped": r.skipped,
+        "visgroup": if vg && !dry_run && !r.moves.is_empty() { json!(super::place_smart::SMART_VISGROUP) } else { Value::Null },
+        "moves": moves,
         "note": if r.checked == 0 { "no prop entity among the targets" } else { "" },
     })))
 }

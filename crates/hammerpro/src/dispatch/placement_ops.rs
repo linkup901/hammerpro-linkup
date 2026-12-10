@@ -203,12 +203,23 @@ fn fit(app: &mut HammerProApp) {
     notify_report(app, Action::FitToGround, result);
 }
 
-/// CSEET: "Drop to ground" on the selected props only, with the grounding tolerance of the settings.
+/// CSEET: "Drop to ground" on the selected props only, with the grounding tolerance of the settings. In the
+/// Upright and Lean modes (Smart ground, Lean by default) tall and wide-based props are seated on the slope.
 fn drop_to_ground(app: &mut HammerProApp) {
     if !app.require_selection() {
         return;
     }
     let sel = app.selected();
+    if app.state.settings.placement.drop_mode() != hp_editor::smart_ground::SmartMode::Flat {
+        match super::smart_ground::run_on(&mut app.state, &sel, "Drop to ground") {
+            Ok(r) if r.checked == 0 => app.state.notify(Severity::Info, t!("placeops.no_props_selected")),
+            Ok(r) if r.moves.is_empty() => app.state.notify(Severity::Info, t!("smartground.nothing")),
+            Ok(r) => app.state.notify(Severity::Success, super::smart_ground::report_text(&r)),
+            Err(e) => app.state.notify(Severity::Warning, tf!("app.op_failed", Action::DropToGround.label(), e)),
+        }
+        app.state.runtime.health.recheck = true;
+        return;
+    }
     let tol = app.state.settings.placement.ground_tolerance();
     match mcp::drop_to_ground(&mut app.state, &sel, tol, "Drop to ground") {
         Ok(r) if r.checked == 0 => app.state.notify(Severity::Info, t!("placeops.no_props_selected")),

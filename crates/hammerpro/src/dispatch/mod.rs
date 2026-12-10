@@ -29,6 +29,7 @@ mod render;
 mod roadside;
 mod selection;
 mod shell;
+pub(crate) mod smart_ground;
 mod soundscape;
 mod spline;
 mod startup;
@@ -138,6 +139,7 @@ pub(crate) struct Packages {
 pub fn register_translations() {
     hp_app::i18n::register(TR);
     hp_app::i18n::register(placement_ops::TR);
+    hp_app::i18n::register(smart_ground::TR);
     for package in PACKAGES {
         hp_app::i18n::register(package.translations());
     }

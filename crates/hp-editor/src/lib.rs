@@ -56,6 +56,7 @@ pub mod repair_ids;
 pub mod review;
 pub mod side_index;
 pub mod sky;
+pub mod smart_ground;
 pub mod terrain_ops;
 pub mod unprop;
 

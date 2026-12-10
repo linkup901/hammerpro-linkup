@@ -174,6 +174,8 @@ pub(super) const TR: TrTable = &[
     ("shell.undo.mcp_fix_problems", "MCP: fix problems", "MCP : correction de problèmes"),
     ("shell.undo.mcp_review_visgroup", "MCP: review visgroup", "MCP : visgroup de vérification"),
     ("shell.undo.mcp_drop_to_ground", "MCP: drop to ground", "MCP : pose au sol"),
+    ("shell.undo.mcp_smart_ground", "MCP: smart ground", "MCP : pose intelligente"),
+    ("shell.undo.mcp_smart_ground_prompt", "MCP: smart ground suggestion", "MCP : suggestion de pose intelligente"),
     ("shell.undo.mcp_optimize_map", "MCP: optimize the map", "MCP : optimisation de la map"),
     ("shell.undo.mcp_suggest_func_detail", "MCP: convert to func_detail", "MCP : conversion en func_detail"),
     ("shell.undo.mcp_suggest_hint_brushes", "MCP: add hint brushes", "MCP : ajout de brushes hint"),
