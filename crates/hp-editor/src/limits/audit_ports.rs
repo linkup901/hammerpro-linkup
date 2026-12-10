@@ -48,7 +48,8 @@ pub(crate) fn check_lightmap_scales(snap: &MapSnapshot, mats: &mut Materials<'_>
         }
         for f in &s.geom.faces {
             let Some(side) = s.sides.get(f.side_index) else { continue };
-            if side.lightmap_scale <= 0 || side.lightmap_scale >= FINE_SCALE || !mats.facts(side.material).lightmapped() {
+            if side.lightmap_scale <= 0 || side.lightmap_scale >= FINE_SCALE || !mats.facts(side.material).lightmapped()
+            {
                 continue;
             }
             if poly_area(&f.vertices) >= FINE_FACE_AREA {
@@ -284,7 +285,10 @@ pub(crate) fn check_changelevels(snap: &MapSnapshot, out: &mut Vec<Problem>) {
                 problem(
                     Severity::Warning,
                     "changelevel_landmark_missing",
-                    format!("trigger_changelevel {} uses landmark \"{lm}\" but there is no info_landmark with that name", e.id),
+                    format!(
+                        "trigger_changelevel {} uses landmark \"{lm}\" but there is no info_landmark with that name",
+                        e.id
+                    ),
                     vec![ObjRef::Entity(e.id)],
                     false,
                 )
@@ -294,7 +298,11 @@ pub(crate) fn check_changelevels(snap: &MapSnapshot, out: &mut Vec<Problem>) {
                 problem(
                     Severity::Warning,
                     "changelevel_landmark_ambiguous",
-                    format!("trigger_changelevel {} uses landmark \"{lm}\", but {} info_landmarks have that name", e.id, ids.len()),
+                    format!(
+                        "trigger_changelevel {} uses landmark \"{lm}\", but {} info_landmarks have that name",
+                        e.id,
+                        ids.len()
+                    ),
                     std::iter::once(e.id).chain(ids.iter().copied()).map(ObjRef::Entity).collect(),
                     false,
                 )
@@ -319,8 +327,11 @@ mod tests {
 
     fn base() -> Document {
         let mut doc = Document::new_empty();
-        doc.create_solid(box_sides(DVec3::splat(-2048.0), DVec3::new(2048.0, 2048.0, -2016.0), "BRICK/WALL"), Owner::World)
-            .expect("floor");
+        doc.create_solid(
+            box_sides(DVec3::splat(-2048.0), DVec3::new(2048.0, 2048.0, -2016.0), "BRICK/WALL"),
+            Owner::World,
+        )
+        .expect("floor");
         doc.create_point_entity("info_player_start", DVec3::new(0.0, 0.0, -1900.0), &[]).expect("spawn");
         doc
     }
@@ -348,8 +359,11 @@ mod tests {
     fn texture_seam_offset_and_aligned() {
         let make = |shift: f64| {
             let mut doc = base();
-            doc.create_solid(box_sides(DVec3::new(0.0, 0.0, 0.0), DVec3::new(64.0, 64.0, 64.0), "CONCRETE/A"), Owner::World)
-                .expect("a");
+            doc.create_solid(
+                box_sides(DVec3::new(0.0, 0.0, 0.0), DVec3::new(64.0, 64.0, 64.0), "CONCRETE/A"),
+                Owner::World,
+            )
+            .expect("a");
             let mut b = box_sides(DVec3::new(64.0, 0.0, 0.0), DVec3::new(128.0, 64.0, 64.0), "CONCRETE/A");
             for s in &mut b {
                 s.uaxis.shift += shift;
@@ -379,10 +393,16 @@ mod tests {
         let make = |pb: u32| {
             let mut doc = base();
             let a = doc
-                .create_solid(box_sides(DVec3::new(0.0, 0.0, 0.0), DVec3::new(256.0, 256.0, 16.0), "GRASS/A"), Owner::World)
+                .create_solid(
+                    box_sides(DVec3::new(0.0, 0.0, 0.0), DVec3::new(256.0, 256.0, 16.0), "GRASS/A"),
+                    Owner::World,
+                )
                 .expect("a");
             let b = doc
-                .create_solid(box_sides(DVec3::new(256.0, 0.0, 0.0), DVec3::new(512.0, 256.0, 16.0), "GRASS/A"), Owner::World)
+                .create_solid(
+                    box_sides(DVec3::new(256.0, 0.0, 0.0), DVec3::new(512.0, 256.0, 16.0), "GRASS/A"),
+                    Owner::World,
+                )
                 .expect("b");
             let snap = MapSnapshot::capture(&doc);
             let top = |id: u32| {
@@ -404,7 +424,8 @@ mod tests {
     fn changelevel_landmarks() {
         let kv = |k: &str, v: &str| (k.to_owned(), v.to_owned());
         let mut doc = base();
-        doc.create_point_entity("trigger_changelevel", DVec3::ZERO, &[kv("map", "next"), kv("landmark", "lm_a")]).expect("cl");
+        doc.create_point_entity("trigger_changelevel", DVec3::ZERO, &[kv("map", "next"), kv("landmark", "lm_a")])
+            .expect("cl");
         doc.create_point_entity("trigger_changelevel", DVec3::splat(32.0), &[]).expect("cl2");
         let p = run(&doc);
         let c: Vec<&str> = p.iter().map(|x| x.code).collect();
@@ -412,7 +433,8 @@ mod tests {
         assert!(c.contains(&"changelevel_no_landmark"));
         assert!(c.contains(&"changelevel_no_map"));
         let mut doc = base();
-        doc.create_point_entity("trigger_changelevel", DVec3::ZERO, &[kv("map", "next"), kv("landmark", "LM_A")]).expect("cl");
+        doc.create_point_entity("trigger_changelevel", DVec3::ZERO, &[kv("map", "next"), kv("landmark", "LM_A")])
+            .expect("cl");
         doc.create_point_entity("info_landmark", DVec3::splat(8.0), &[kv("targetname", "lm_a")]).expect("lm");
         assert!(!run(&doc).iter().any(|x| x.code.starts_with("changelevel_")));
         doc.create_point_entity("info_landmark", DVec3::splat(16.0), &[kv("targetname", "lm_a")]).expect("lm2");

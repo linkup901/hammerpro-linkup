@@ -333,7 +333,13 @@ fn faces_objects(faces: &[FaceRef]) -> Vec<ObjRef> {
     faces.iter().filter(|f| seen.insert(f.solid)).map(|f| ObjRef::Solid(f.solid)).collect()
 }
 
-pub(crate) fn problem(severity: Severity, code: &'static str, message: String, objects: Vec<ObjRef>, fixable: bool) -> Problem {
+pub(crate) fn problem(
+    severity: Severity,
+    code: &'static str,
+    message: String,
+    objects: Vec<ObjRef>,
+    fixable: bool,
+) -> Problem {
     Problem::new(severity, code, message, objects, fixable)
 }
 
@@ -668,8 +674,12 @@ fn thin_piece(c: &[DVec3], n: DVec3) -> bool {
 
 fn check_nodraw_slivers(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut Vec<Problem>) {
     const OUT: f64 = 0.5;
-    let solids: Vec<&SolidRec> =
-        snap.solids.iter().map(|s| s.as_ref()).filter(|s| s.geom.valid && snap.is_visible(ObjRef::Solid(s.id))).collect();
+    let solids: Vec<&SolidRec> = snap
+        .solids
+        .iter()
+        .map(|s| s.as_ref())
+        .filter(|s| s.geom.valid && snap.is_visible(ObjRef::Solid(s.id)))
+        .collect();
     let boxes: Vec<Aabb> = solids.iter().map(|s| s.geom.aabb).collect();
     let grid = SolidGrid::new(&boxes, 256.0);
     let mut near: Vec<u32> = Vec::new();
@@ -678,7 +688,8 @@ fn check_nodraw_slivers(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut 
         // A solid with no drawn side at all (every side a tool texture) shows nothing, so a strip of one of its
         // nodraw faces left uncovered opens no gap in a drawn surface.
         // Water: nodraw sides on a water brush are normal (only its surface draws), exposed or not.
-        if s.sides.iter().all(|x| mats.facts(x.material).tool.is_some()) || s.sides.iter().any(|x| mats.facts(x.material).water)
+        if s.sides.iter().all(|x| mats.facts(x.material).tool.is_some())
+            || s.sides.iter().any(|x| mats.facts(x.material).water)
         {
             continue;
         }
@@ -751,7 +762,9 @@ fn check_nodraw_slivers(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut 
             face_problem(
                 Severity::Warning,
                 "nodraw_sliver",
-                format!("{n} nodraw faces are almost covered but leave a thin visible strip (a see-through gap in game)"),
+                format!(
+                    "{n} nodraw faces are almost covered but leave a thin visible strip (a see-through gap in game)"
+                ),
                 faces,
                 false,
             )
@@ -814,7 +827,8 @@ fn check_fades_and_fog(snap: &MapSnapshot, out: &mut Vec<Problem>) {
         let w = fog_of(world[0]);
         for s in &skies {
             let f = fog_of(s);
-            let keys: Vec<&str> = FOG.iter().zip(w.iter().zip(&f)).filter(|(_, (a, b))| a != b).map(|(k, _)| *k).collect();
+            let keys: Vec<&str> =
+                FOG.iter().zip(w.iter().zip(&f)).filter(|(_, (a, b))| a != b).map(|(k, _)| *k).collect();
             if !keys.is_empty() {
                 out.push(
                     problem(
@@ -879,7 +893,8 @@ fn check_water_rules(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut Vec
         heights.sort_by_key(|(k, ids)| (std::cmp::Reverse(ids.len()), *k));
         let list: Vec<String> =
             heights.iter().map(|(k, ids)| format!("z {} ({} brushes)", *k as f64 / 2.0, ids.len())).collect();
-        let objects: Vec<ObjRef> = heights.iter().skip(1).flat_map(|(_, ids)| ids.iter().map(|i| ObjRef::Solid(*i))).collect();
+        let objects: Vec<ObjRef> =
+            heights.iter().skip(1).flat_map(|(_, ids)| ids.iter().map(|i| ObjRef::Solid(*i))).collect();
         out.push(
             problem(
                 Severity::Warning,
@@ -916,7 +931,12 @@ fn check_water_rules(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut Vec
         }
     }
     let overlaps = |a: &Aabb, b: &Aabb| {
-        a.max.x > b.min.x && a.min.x < b.max.x && a.max.y > b.min.y && a.min.y < b.max.y && a.max.z > b.min.z && a.min.z < b.max.z
+        a.max.x > b.min.x
+            && a.min.x < b.max.x
+            && a.max.y > b.min.y
+            && a.min.y < b.max.y
+            && a.max.z > b.min.z
+            && a.min.z < b.max.z
     };
     let mut ids: Vec<Id> = cluster_bounds.keys().copied().collect();
     ids.sort_unstable();
@@ -2363,8 +2383,11 @@ mod tests {
             doc.create_solid(sides, Owner::World).expect("wall");
         };
         wall(&mut doc, false);
-        doc.create_solid(box_sides(DVec3::new(1.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"), Owner::World)
-            .expect("ceiling");
+        doc.create_solid(
+            box_sides(DVec3::new(1.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"),
+            Owner::World,
+        )
+        .expect("ceiling");
         let snap = MapSnapshot::capture(&doc);
         let p = check_snapshot(&snap, &Know, &CheckOptions::default());
         let s = p.iter().find(|x| x.code == "nodraw_sliver").expect("sliver");
@@ -2372,8 +2395,11 @@ mod tests {
         // The same strip on a brush with no drawn side (an all-nodraw helper brush) opens no visible gap.
         let mut doc = base();
         wall(&mut doc, true);
-        doc.create_solid(box_sides(DVec3::new(1.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"), Owner::World)
-            .expect("ceiling");
+        doc.create_solid(
+            box_sides(DVec3::new(1.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"),
+            Owner::World,
+        )
+        .expect("ceiling");
         let p = check_snapshot(&MapSnapshot::capture(&doc), &Know, &CheckOptions::default());
         assert!(!p.iter().any(|x| x.code == "nodraw_sliver"), "all-nodraw brush");
         // A pane 1 unit thick: its nodraw edge faces are strips by design.
@@ -2382,8 +2408,11 @@ mod tests {
         pane[2].material = "GLASS/A".to_owned();
         pane[3].material = "GLASS/A".to_owned();
         doc.create_solid(pane, Owner::World).expect("pane");
-        doc.create_solid(box_sides(DVec3::new(1.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"), Owner::World)
-            .expect("lintel");
+        doc.create_solid(
+            box_sides(DVec3::new(1.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"),
+            Owner::World,
+        )
+        .expect("lintel");
         let p = check_snapshot(&MapSnapshot::capture(&doc), &Know, &CheckOptions::default());
         assert!(!p.iter().any(|x| x.code == "nodraw_sliver"), "thin pane edge");
         // Far apart in the spatial grid: a sliver is still found when the cover spans many cells.
@@ -2391,15 +2420,21 @@ mod tests {
         let mut sides = box_sides(DVec3::new(1000.0, 1000.0, 0.0), DVec3::new(1800.0, 1016.0, 64.0), "BRICK/WALL");
         sides[0].material = "TOOLS/TOOLSNODRAW".to_owned();
         doc.create_solid(sides, Owner::World).expect("long wall");
-        doc.create_solid(box_sides(DVec3::new(1001.0, 992.0, 64.0), DVec3::new(1900.0, 1024.0, 80.0), "BRICK/WALL"), Owner::World)
-            .expect("long ceiling");
+        doc.create_solid(
+            box_sides(DVec3::new(1001.0, 992.0, 64.0), DVec3::new(1900.0, 1024.0, 80.0), "BRICK/WALL"),
+            Owner::World,
+        )
+        .expect("long ceiling");
         let p = check_snapshot(&MapSnapshot::capture(&doc), &Know, &CheckOptions::default());
         assert_eq!(p.iter().find(|x| x.code == "nodraw_sliver").expect("long sliver").faces.len(), 1);
         // Covered completely: no sliver.
         let mut doc = base();
         wall(&mut doc, false);
-        doc.create_solid(box_sides(DVec3::new(-8.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"), Owner::World)
-            .expect("ceiling");
+        doc.create_solid(
+            box_sides(DVec3::new(-8.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"),
+            Owner::World,
+        )
+        .expect("ceiling");
         let snap = MapSnapshot::capture(&doc);
         let p = check_snapshot(&snap, &Know, &CheckOptions::default());
         assert!(!p.iter().any(|x| x.code == "nodraw_sliver"));
@@ -2410,13 +2445,26 @@ mod tests {
         let mut doc = base();
         let kv = |k: &str, v: &str| (k.to_owned(), v.to_owned());
         let bad = doc
-            .create_point_entity("prop_static", DVec3::ZERO, &[kv("model", "models/x.mdl"), kv("fademindist", "900"), kv("fademaxdist", "600")])
+            .create_point_entity(
+                "prop_static",
+                DVec3::ZERO,
+                &[kv("model", "models/x.mdl"), kv("fademindist", "900"), kv("fademaxdist", "600")],
+            )
             .expect("bad");
-        doc.create_point_entity("prop_static", DVec3::splat(64.0), &[kv("model", "models/x.mdl"), kv("fademindist", "-1"), kv("fademaxdist", "600")])
-            .expect("ok");
-        doc.create_point_entity("env_fog_controller", DVec3::ZERO, &[kv("fogenable", "1"), kv("fogend", "4000")]).expect("fog");
-        doc.create_point_entity("sky_camera", DVec3::splat(-2000.0), &[kv("scale", "16"), kv("fogenable", "1"), kv("fogend", "8000")])
-            .expect("sky");
+        doc.create_point_entity(
+            "prop_static",
+            DVec3::splat(64.0),
+            &[kv("model", "models/x.mdl"), kv("fademindist", "-1"), kv("fademaxdist", "600")],
+        )
+        .expect("ok");
+        doc.create_point_entity("env_fog_controller", DVec3::ZERO, &[kv("fogenable", "1"), kv("fogend", "4000")])
+            .expect("fog");
+        doc.create_point_entity(
+            "sky_camera",
+            DVec3::splat(-2000.0),
+            &[kv("scale", "16"), kv("fogenable", "1"), kv("fogend", "8000")],
+        )
+        .expect("sky");
         let snap = MapSnapshot::capture(&doc);
         let p = check_snapshot(&snap, &Know, &CheckOptions::default());
         let f = p.iter().find(|x| x.code == "prop_fade_abrupt").expect("fade");

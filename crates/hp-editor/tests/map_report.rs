@@ -55,7 +55,9 @@ fn map_report() {
     let out = PathBuf::from(out);
     std::fs::create_dir_all(&out).unwrap();
     let text = std::fs::read_to_string(list).unwrap();
-    let mut summary = String::from("map,solids,entities,load_ms,snapshot_ms,checks_ms,limits_ms,edicts_ms,nodraw_sliver,texture_seam_pairs,other_warnings,other_infos,errors,changelevels,slivers_near_changelevel,slowest_checks\n");
+    let mut summary = String::from(
+        "map,solids,entities,load_ms,snapshot_ms,checks_ms,limits_ms,edicts_ms,nodraw_sliver,texture_seam_pairs,other_warnings,other_infos,errors,changelevels,slivers_near_changelevel,slowest_checks\n",
+    );
     let mut md = String::from("# CSEET headless check report\n\n");
     let mut missing = Vec::new();
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
@@ -81,7 +83,8 @@ fn map_report() {
         let _ = check_snapshot(&snap, &NoKnowledge, &LimitProfile::Stock.check_options());
         let t = Instant::now();
         let mut per: Vec<(&'static str, f64)> = Vec::new();
-        let mut problems = check_snapshot_timed(&snap, &NoKnowledge, &LimitProfile::Stock.check_options(), Some(&mut per));
+        let mut problems =
+            check_snapshot_timed(&snap, &NoKnowledge, &LimitProfile::Stock.check_options(), Some(&mut per));
         let checks_ms = t.elapsed().as_secs_f64() * 1e3;
         let t = Instant::now();
         let limits = estimate_limits(&snap, &NoKnowledge, LimitProfile::Stock);
@@ -117,11 +120,25 @@ fn map_report() {
         let mut near_lines = String::new();
         for p in &problems {
             // A problem's first arg is its count only when the message starts with it.
-            let n = p.args.first().filter(|a| p.message.starts_with(&format!("{a} "))).and_then(|a| a.parse::<usize>().ok()).unwrap_or(1);
+            let n = p
+                .args
+                .first()
+                .filter(|a| p.message.starts_with(&format!("{a} ")))
+                .and_then(|a| a.parse::<usize>().ok())
+                .unwrap_or(1);
             let e = counts.entry(p.code).or_insert((format!("{:?}", p.severity), 0, 0));
             e.1 += n;
             e.2 += p.faces.len().max(p.objects.len());
-            let _ = writeln!(pcsv, "{:?},{},{},{},{},{}", p.severity, p.code, n, p.objects.len(), p.faces.len(), csv(&p.message));
+            let _ = writeln!(
+                pcsv,
+                "{:?},{},{},{},{},{}",
+                p.severity,
+                p.code,
+                n,
+                p.objects.len(),
+                p.faces.len(),
+                csv(&p.message)
+            );
             match p.code {
                 "nodraw_sliver" => {
                     slivers += p.faces.len();
@@ -131,19 +148,50 @@ fn map_report() {
                             .iter()
                             .map(|(id, m, lo, hi)| (dist_to_box(c, *lo, *hi), *id, m))
                             .min_by(|a, b| a.0.total_cmp(&b.0));
-                        let (dist, lvl) = best.map_or((f64::NAN, String::new()), |b| (b.0, format!("{} -> {}", b.1, b.2)));
+                        let (dist, lvl) =
+                            best.map_or((f64::NAN, String::new()), |b| (b.0, format!("{} -> {}", b.1, b.2)));
                         if dist <= NEAR {
                             near += 1;
-                            let _ = writeln!(near_lines, "  - solid {} side {} ({owner}) at ({:.0} {:.0} {:.0}), {dist:.0} u from changelevel {lvl}", f.solid, f.side, c.x, c.y, c.z);
+                            let _ = writeln!(
+                                near_lines,
+                                "  - solid {} side {} ({owner}) at ({:.0} {:.0} {:.0}), {dist:.0} u from changelevel {lvl}",
+                                f.solid, f.side, c.x, c.y, c.z
+                            );
                         }
-                        let _ = writeln!(scsv, "{},{},{},{:.2},{:.2},{:.2},{:.3},{:.3},{:.3},{},{:.0}", f.solid, f.side, csv(&owner), c.x, c.y, c.z, nn.x, nn.y, nn.z, csv(&lvl), dist);
+                        let _ = writeln!(
+                            scsv,
+                            "{},{},{},{:.2},{:.2},{:.2},{:.3},{:.3},{:.3},{},{:.0}",
+                            f.solid,
+                            f.side,
+                            csv(&owner),
+                            c.x,
+                            c.y,
+                            c.z,
+                            nn.x,
+                            nn.y,
+                            nn.z,
+                            csv(&lvl),
+                            dist
+                        );
                     }
                 }
                 "texture_seam" => {
                     seam_pairs += n;
                     for f in &p.faces {
                         let Some((c, nn, owner)) = face_centre(&snap, *f) else { continue };
-                        let _ = writeln!(seamcsv, "{},{},{},{:.2},{:.2},{:.2},{:.3},{:.3},{:.3}", f.solid, f.side, csv(&owner), c.x, c.y, c.z, nn.x, nn.y, nn.z);
+                        let _ = writeln!(
+                            seamcsv,
+                            "{},{},{},{:.2},{:.2},{:.2},{:.3},{:.3},{:.3}",
+                            f.solid,
+                            f.side,
+                            csv(&owner),
+                            c.x,
+                            c.y,
+                            c.z,
+                            nn.x,
+                            nn.y,
+                            nn.z
+                        );
                     }
                 }
                 _ => match p.severity {
@@ -166,14 +214,23 @@ fn map_report() {
             levels.len(),
             slow
         );
-        let _ = writeln!(md, "## {name}\n\n`{line}`  \n{} solids, {} entities; checks {checks_ms:.1} ms, limits {limits_ms:.1} ms, edicts {edicts_ms:.1} ms (load {load_ms:.0} ms, snapshot {snap_ms:.0} ms)  \nslowest checks: {slow}\n", snap.solids.len(), snap.entities.len());
+        let _ = writeln!(
+            md,
+            "## {name}\n\n`{line}`  \n{} solids, {} entities; checks {checks_ms:.1} ms, limits {limits_ms:.1} ms, edicts {edicts_ms:.1} ms (load {load_ms:.0} ms, snapshot {snap_ms:.0} ms)  \nslowest checks: {slow}\n",
+            snap.solids.len(),
+            snap.entities.len()
+        );
         let _ = writeln!(md, "| code | severity | count | objects/faces |\n|---|---|---|---|");
         for (code, (sev, n, o)) in &counts {
             let _ = writeln!(md, "| {code} | {sev} | {n} | {o} |");
         }
         let _ = writeln!(md, "\nEdicts estimate: {} used, {} left.", edicts.used, edicts.left());
         for (id, m, lo, hi) in &levels {
-            let _ = writeln!(md, "- trigger_changelevel {id} -> `{m}` box ({:.0} {:.0} {:.0})..({:.0} {:.0} {:.0})", lo.x, lo.y, lo.z, hi.x, hi.y, hi.z);
+            let _ = writeln!(
+                md,
+                "- trigger_changelevel {id} -> `{m}` box ({:.0} {:.0} {:.0})..({:.0} {:.0} {:.0})",
+                lo.x, lo.y, lo.z, hi.x, hi.y, hi.z
+            );
         }
         if !near_lines.is_empty() {
             let _ = writeln!(md, "\nNodraw slivers within {NEAR} u of a changelevel:\n{near_lines}");
