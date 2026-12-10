@@ -438,6 +438,12 @@ fn main() -> eframe::Result<()> {
     if let Some(step) = std::env::args().nth(1).as_deref().and_then(compile_step_name) {
         native_crash::mark_compile_step(step);
     }
+    if std::env::args().nth(1).is_some_and(|a| bspc_cli::is_help(&a)) {
+        // CSEET: --help prints the command line and exits; it used to fall through and open the editor.
+        batch::attach_console();
+        bspc_cli::print_usage();
+        std::process::exit(0);
+    }
     if std::env::args().nth(1).as_deref() == Some(hp_mcp::BRIDGE_ARG) {
         let options = hp_mcp::bridge::BridgeOptions {
             tools: dispatch::mcp::tool_specs(),

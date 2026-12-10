@@ -39,6 +39,34 @@ pub struct KnownGame {
     pub map_prefix: &'static str,
 }
 
+/// CSEET: Valve games whose stock engine reads the static prop lump up to version 6. Source SDK 2013 as
+/// released in 2013 (sp/ and mp/ `gamebspfile.h`: `GAMELUMP_STATIC_PROPS_VERSION = 6`) and the HL2 family on
+/// it; a v10 lump crashes those engines at "Spawn Server". Mapbase mods and Garry's Mod keep their versions.
+pub const STOCK_SPRP_V6_GAMES: &[&str] =
+    &["hl2", "episodic", "ep2", "lostcoast", "hl1", "portal", "sdk2013sp", "sdk2013mp"];
+
+/// The static prop format a stock engine of this game id reads, if it is capped below its branch's default.
+pub fn stock_static_props(id: &str) -> Option<hp_bsp::staticprops::StaticPropFormat> {
+    STOCK_SPRP_V6_GAMES
+        .iter()
+        .any(|g| g.eq_ignore_ascii_case(id.trim()))
+        .then_some(hp_bsp::staticprops::StaticPropFormat::V6)
+}
+
+fn capped(format: BspFormat, id: &str) -> BspFormat {
+    match stock_static_props(id) {
+        Some(sp) if format.static_props.version() > sp.version() => BspFormat { static_props: sp, ..format },
+        _ => format,
+    }
+}
+
+impl KnownGame {
+    /// The BSP format to write for this game, with the stock engine's static prop cap applied.
+    pub fn format(&self) -> BspFormat {
+        capped(self.branch.unwrap_or_default().format(), self.id)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 const fn game(
     id: &'static str,
@@ -528,7 +556,15 @@ impl GameProfile {
     }
 
     pub fn format(&self) -> hp_bsp::BspFormat {
-        self.branch.unwrap_or_default().format()
+        let f = self.branch.unwrap_or_default().format();
+        if self.mapbase || self.is_gmod() {
+            return f;
+        }
+        // CSEET: a stock game, or a mod on a stock game's engine, gets that engine's static prop cap.
+        match known_game(&self.id).or_else(|| known_game_of_app(self.app_id)) {
+            Some(g) => capped(f, g.id),
+            None => f,
+        }
     }
 
     pub fn maps_dir(&self) -> PathBuf {
@@ -1134,6 +1170,34 @@ mod tests {
         assert!(m.exe.as_ref().is_some_and(|e| e.ends_with("hl2.exe")));
         assert!(m.fgds[0].ends_with("mymod.fgd"));
         assert_eq!(m.game_arg(), m.game_dir.display().to_string());
+    }
+
+    #[test]
+    fn stock_sdk2013_targets_write_sprp_v6() {
+        for id in ["hl2", "episodic", "ep2", "lostcoast", "hl1", "portal", "sdk2013sp", "sdk2013mp"] {
+            assert_eq!(known_game(id).unwrap().format().static_props.version(), 6, "{id}");
+        }
+        assert_eq!(known_game("sdk2007").unwrap().format().static_props.version(), 6);
+        for id in ["tf", "cstrike", "dod", "hl2mp"] {
+            assert_eq!(known_game(id).unwrap().format().static_props.version(), 10, "{id}");
+        }
+        assert_eq!(known_game(GMOD_ID).unwrap().format().static_props.version(), 10);
+        if let Some(g) = known_game("csgo") {
+            assert_eq!(g.format().static_props.version(), 11);
+        }
+    }
+
+    #[test]
+    fn detected_profiles_match_the_cli_cap() {
+        let t = steam();
+        let libs = libraries_of_steam_root(&t.path().join("lib1"));
+        let games = detect_games_in(&libs);
+        let v = |id: &str| games.iter().find(|g| g.id == id).unwrap().format().static_props.version();
+        assert_eq!(v("hl2"), 6);
+        assert_eq!(v("ep2"), 6);
+        assert_eq!(v("sdk2013sp"), 6);
+        assert_eq!(v("tf"), 10);
+        assert_eq!(v("mod:mymod"), 10, "Mapbase keeps v10");
     }
 
     #[test]

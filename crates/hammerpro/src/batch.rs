@@ -145,14 +145,14 @@ pub fn usage() -> &'static str {
 }
 
 #[cfg(windows)]
-fn attach_console() {
+pub(crate) fn attach_console() {
     unsafe {
         windows_sys::Win32::System::Console::AttachConsole(windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS);
     }
 }
 
 #[cfg(not(windows))]
-fn attach_console() {}
+pub(crate) fn attach_console() {}
 
 pub fn run_cli(args: &[String]) -> i32 {
     attach_console();
