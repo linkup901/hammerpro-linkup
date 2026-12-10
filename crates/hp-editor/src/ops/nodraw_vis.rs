@@ -72,7 +72,6 @@ pub struct Blocker {
 #[derive(Clone, Debug)]
 pub struct Candidate {
     pub owner: usize,
-    pub side: usize,
     pub normal: DVec3,
     pub poly: Vec<DVec3>,
 }
@@ -340,7 +339,6 @@ mod tests {
         let blockers = vec![boxb(DVec3::new(0.0, -2000.0, -2000.0), DVec3::new(16.0, 2000.0, 2000.0))];
         let far = Candidate {
             owner: 99,
-            side: 0,
             normal: -DVec3::X,
             poly: vec![
                 DVec3::new(600.0, -32.0, -32.0),
@@ -349,7 +347,7 @@ mod tests {
                 DVec3::new(600.0, -32.0, 32.0),
             ],
         };
-        let near_visible = Candidate { owner: 98, side: 0, normal: DVec3::X, ..far.clone() };
+        let near_visible = Candidate { owner: 98, normal: DVec3::X, ..far.clone() };
         let mut open = far.clone();
         open.owner = 97;
         open.poly = open.poly.iter().map(|v| *v - DVec3::new(1100.0, 0.0, 0.0)).collect();
@@ -363,7 +361,6 @@ mod tests {
         let blockers = vec![boxb(DVec3::new(550.0, -2000.0, -2000.0), DVec3::new(560.0, 2000.0, 2000.0))];
         let far = Candidate {
             owner: 99,
-            side: 0,
             normal: -DVec3::X,
             poly: vec![
                 DVec3::new(600.0, -32.0, -32.0),

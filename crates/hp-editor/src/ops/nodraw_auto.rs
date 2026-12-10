@@ -207,7 +207,6 @@ impl AutoNodrawJob {
                 if s.candidates.get(k).copied().unwrap_or(false) {
                     cands.push(Candidate {
                         owner: bidx[i],
-                        side: f.side_index,
                         normal: f.plane.normal,
                         poly: f.vertices.clone(),
                     });
