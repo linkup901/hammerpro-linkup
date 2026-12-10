@@ -886,4 +886,62 @@ mod tests {
         assert_eq!(&bsp[..4], b"VBSP");
         assert!(lines.iter().any(|l| l.contains("Writing") || l.contains("writing")), "{lines:?}");
     }
+
+    /// Runs a compiler profile (TOML, as stored in the settings) on a real map, through the same plan and runner as
+    /// the compile window, and prints the log. For trying an external compiler (e.g. a GPU lighting compiler) by hand:
+    /// `HP_PROFILE_TOML` (one compiler, as in the settings), `HP_PROFILE_VMF` (a copy: it is compiled in place), `HP_PROFILE_GAME` (folder with
+    /// gameinfo.txt), optional `HP_PROFILE_DRAFT=1` (Draft lighting, Fast visibility).
+    #[test]
+    #[ignore = "needs a real compiler profile, map and game (HP_PROFILE_* variables)"]
+    fn run_a_compiler_profile_from_the_environment() {
+        crate::register_translations();
+        let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} not set"));
+        let profile: CompilerProfile =
+            toml::from_str(&std::fs::read_to_string(var("HP_PROFILE_TOML")).expect("profile")).expect("toml");
+        let vmf = std::path::absolute(PathBuf::from(var("HP_PROFILE_VMF"))).expect("vmf");
+        let game = PathBuf::from(var("HP_PROFILE_GAME"));
+        let tools = ToolPaths {
+            compiler: PathBuf::from("hammerpro.exe"),
+            game_exe: None,
+            game_dir: game.clone(),
+            maps_dir: vmf.parent().expect("folder").join("maps-out"),
+        };
+        std::fs::create_dir_all(&tools.maps_dir).expect("maps");
+        let mut plan = CompilePlan::new(&vmf);
+        if std::env::var("HP_PROFILE_DRAFT").is_ok_and(|v| v == "1") {
+            plan.modes = StepModes::new(BspMode::Full, VisMode::Fast, RadMode::Draft);
+        }
+        let plan = external_plan(plan, &profile, &CompileSettings::default(), &tools, Lighting::Both).expect("plan");
+        let started = std::time::Instant::now();
+        let handle = hp_compile::start(plan, vmf.parent().expect("folder"));
+        let mut finished = None;
+        let mut hunk = Vec::new();
+        while let Ok(ev) = handle.events.recv_timeout(std::time::Duration::from_secs(7200)) {
+            let at = started.elapsed().as_secs_f64();
+            match ev {
+                CompileEvent::StepStarted { index, command_line, .. } => {
+                    println!("{at:8.1}s step {index}: {command_line}")
+                }
+                CompileEvent::StepFinished { index, success, duration_ms, .. } => {
+                    println!("{at:8.1}s step {index} finished: success={success} ({duration_ms} ms)")
+                }
+                CompileEvent::Log { step, line, .. } => {
+                    if line.starts_with("Engine hunk") {
+                        hunk.push(format!("step {step}: {line}"));
+                    }
+                    println!("{at:8.1}s [{step}] {line}");
+                }
+                CompileEvent::Notice { step, notice } => println!("{at:8.1}s [{step}] notice {notice:?}"),
+                CompileEvent::Finished { success, .. } => {
+                    finished = Some(success);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        handle.wait();
+        println!("HUNK LINES: {hunk:#?}");
+        assert_eq!(finished, Some(true));
+        assert!(!hunk.is_empty(), "no engine hunk line");
+    }
 }

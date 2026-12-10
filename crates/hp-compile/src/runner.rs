@@ -102,6 +102,7 @@ fn start_inner(plan: CompilePlan, workdir: &Path, waker: Option<Waker>) -> Compi
         waker: waker.clone(),
         cancel: Arc::clone(&cancel),
         leaked: false,
+        hunk_pending: false,
         step_leak_text: false,
         step_stats: Vec::new(),
         step_tail: std::collections::VecDeque::new(),
@@ -162,6 +163,9 @@ struct Worker {
     waker: Option<Waker>,
     cancel: Arc<AtomicBool>,
     leaked: bool,
+    /// CSEET: a lighting step left the map's BSP untouched (an external lighting compiler that writes elsewhere);
+    /// the hunk line is given by the later step that brings the lit BSP back.
+    hunk_pending: bool,
     step_leak_text: bool,
     step_stats: Vec<String>,
     step_tail: std::collections::VecDeque<String>,
@@ -204,6 +208,7 @@ impl Worker {
             }
             self.emit(CompileEvent::StepStarted { index, kind: step.kind, command_line: command_line_string(step) });
             let step_start = Instant::now();
+            let bsp_before = file_stamp(&self.plan.bsp_path());
             let outcome = match self.restore_cached(index, step.kind) {
                 Some(outcome) => outcome,
                 None => {
@@ -212,6 +217,9 @@ impl Worker {
                     outcome
                 }
             };
+            if outcome.success && !outcome.cancelled {
+                self.after_step_hunk(index, step, bsp_before);
+            }
             self.emit(CompileEvent::StepFinished {
                 index,
                 success: outcome.success,
@@ -279,11 +287,6 @@ impl Worker {
                 _ => {
                     let outcome = self.run_process(index, step);
                     self.report_failure(index, step, outcome);
-                    if outcome.success && step.kind == StepKind::Rad {
-                        if hunk_applies(&step.args, &step.exe) {
-                            self.report_hunk(index);
-                        }
-                    }
                     outcome
                 }
             },
@@ -370,6 +373,29 @@ impl Worker {
             });
         }
         outcome
+    }
+
+    /// CSEET: the hunk line follows the lighting step when it rewrote the map's BSP; a lighting step that did not
+    /// (an external lighting compiler writing to its own folder, then a copy step) defers it to the next step
+    /// that rewrites the BSP.
+    fn after_step_hunk(&mut self, index: usize, step: &Step, bsp_before: Option<(SystemTime, u64)>) {
+        let changed = {
+            let now = file_stamp(&self.plan.bsp_path());
+            now.is_some() && now != bsp_before
+        };
+        if step.kind == StepKind::Rad && matches!(step.action, StepAction::Run) {
+            if !hunk_applies(&step.args, &step.exe) {
+                self.hunk_pending = false;
+            } else if changed {
+                self.hunk_pending = false;
+                self.report_hunk(index);
+            } else {
+                self.hunk_pending = true;
+            }
+        } else if self.hunk_pending && changed && step.kind != StepKind::Bsp {
+            self.hunk_pending = false;
+            self.report_hunk(index);
+        }
     }
 
     /// CSEET: how much of the 32-bit Source SDK 2013 engine hunk the lit map uses (limit measured on a real map).
@@ -831,6 +857,12 @@ pub(crate) fn empty_world(path: &Path) -> Option<String> {
             path.display()
         )
     })
+}
+
+/// Modification time and size: a copy keeps the source's time, so the size tells a copied-back file apart too.
+fn file_stamp(path: &Path) -> Option<(SystemTime, u64)> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
 }
 
 fn mtime(path: &Path) -> Option<SystemTime> {
@@ -1319,6 +1351,74 @@ mod tests {
         );
         assert!(matches!(events.first(), Some(CompileEvent::Notice { notice: Notice::NoPreviousBsp { .. }, .. })));
         assert!(events.iter().any(|e| matches!(e, CompileEvent::LeakDetected { .. })));
+    }
+
+    fn hunk_lines(events: &[CompileEvent]) -> Vec<usize> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                CompileEvent::Log { step, line, .. } if line.starts_with("Engine hunk (32-bit SDK 2013 SP)") => {
+                    Some(*step)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn hunk_line_follows_external_lighting_copied_back() {
+        let dir = std::path::absolute(scratch("runner_hunk_external_rad")).unwrap();
+        let vmf = dir.join("ext_rad.vmf");
+        let mut plan = CompilePlan::new(&vmf);
+        let bsp = plan.bsp_path();
+        pack::write_test_bsp(&bsp, &[]);
+        let out = dir.join("bake");
+        std::fs::create_dir_all(&out).unwrap();
+        let baked = out.join("ext_rad.bsp");
+        std::thread::sleep(Duration::from_millis(1100));
+        pack::write_test_bsp(&baked, &["lit.vmt"]);
+        // The lighting step leaves the map's BSP alone (writes to its own folder): no hunk line yet.
+        let mut rad = shell_step("echo external lighting");
+        rad.kind = StepKind::Rad;
+        plan.steps.push(rad);
+        // The copy step brings the lit BSP back: the hunk line comes with it.
+        plan.steps.push(Step::copy(StepKind::Custom, baked.clone(), bsp.clone()));
+        let events = collect(start(plan, &dir));
+        assert_eq!(finished(&events).0, true, "{:?}", notices(&events));
+        assert_eq!(hunk_lines(&events), vec![1], "{events:?}");
+    }
+
+    #[test]
+    fn hunk_line_follows_lighting_that_rewrites_the_bsp() {
+        let dir = std::path::absolute(scratch("runner_hunk_inplace_rad")).unwrap();
+        let vmf = dir.join("in_rad.vmf");
+        let mut plan = CompilePlan::new(&vmf);
+        let bsp = plan.bsp_path();
+        let src = dir.join("src.bsp");
+        pack::write_test_bsp(&bsp, &[]);
+        std::thread::sleep(Duration::from_millis(1100));
+        pack::write_test_bsp(&src, &["lit.vmt"]);
+        plan.steps.push(Step::copy(StepKind::Custom, src.clone(), bsp.clone()));
+        let mut rad = shell_step("echo lighting");
+        rad.kind = StepKind::Rad;
+        plan.steps.push(rad);
+        let events = collect(start(plan, &dir));
+        // The copy before any lighting gives no line; the lighting step that left the BSP alone defers it,
+        // and nothing rewrites it afterwards, so no line at all.
+        assert_eq!(hunk_lines(&events), Vec::<usize>::new(), "{events:?}");
+        let mut plan = CompilePlan::new(&vmf);
+        let src = dir.join("src2.bsp");
+        std::thread::sleep(Duration::from_millis(1100));
+        pack::write_test_bsp(&src, &["lit.vmt", "more.vmt"]);
+        #[cfg(windows)]
+        let script = format!("copy /Y {} {}", src.display(), bsp.display());
+        #[cfg(not(windows))]
+        let script = format!("cp '{}' '{}'", src.display(), bsp.display());
+        let mut rad = shell_step(&script);
+        rad.kind = StepKind::Rad;
+        plan.steps.push(rad);
+        let events = collect(start(plan, &dir));
+        assert_eq!(hunk_lines(&events), vec![0], "{events:?}");
     }
 
     #[test]
