@@ -658,11 +658,12 @@ mod tests {
                 time: Some(at),
                 ..Default::default()
             };
-            let out = ctx.run_ui(input, |ui| {
+            let mut out = ctx.run_ui(input, |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
                     spinner_with(ui, 16.0, running);
                 });
             });
+            out.textures_delta.clear();
             delay = out.viewport_output.values().map(|v| v.repaint_delay).min().unwrap_or(std::time::Duration::MAX);
         }
         delay
@@ -686,9 +687,10 @@ mod tests {
                 time: Some(at),
                 ..Default::default()
             };
-            let out = ctx.run_ui(input, |ui| {
+            let mut out = ctx.run_ui(input, |ui| {
                 egui::CentralPanel::default().show(ui, |ui| add(ui));
             });
+            out.textures_delta.clear();
             delay = out.viewport_output.values().map(|v| v.repaint_delay).min().unwrap_or(std::time::Duration::MAX);
         }
         delay
@@ -703,7 +705,7 @@ mod tests {
                 ..Default::default()
             };
             let mut heights = (0.0, 0.0);
-            let _ = ctx.run_ui(input, |ui| {
+            ctx.run_ui(input, |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
                     let top = ui.cursor().top();
                     let (label, _) = slider_row(ui, "Selection opacity", |ui| {
@@ -712,7 +714,7 @@ mod tests {
                     });
                     heights = (ui.cursor().top() - top, label.rect.top() - top);
                 });
-            });
+            }).textures_delta.clear();
             assert!(heights.0 < 120.0, "width {width}: the row took {} points", heights.0);
             assert!(heights.1 < 40.0, "width {width}: the label sits {} points down", heights.1);
         }

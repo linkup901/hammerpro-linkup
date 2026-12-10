@@ -468,7 +468,7 @@ mod tests {
             ..Default::default()
         };
         for _ in 0..3 {
-            let _ = ctx.run_ui(raw(), |root| d.show(&root.ctx().clone(), &mut state));
+            ctx.run_ui(raw(), |root| d.show(&root.ctx().clone(), &mut state)).textures_delta.clear();
         }
         assert!(ctx.memory(|m| m.focused()).is_some(), "the X field has the focus");
         assert!(ctx.text_edit_focused(), "and is ready to type in");
@@ -498,7 +498,7 @@ mod tests {
         state.ui.transform_random = true;
         let mut d = TransformDialog::default();
         let ctx = egui::Context::default();
-        let _ = ctx.run_ui(egui::RawInput::default(), |root| d.show(&root.ctx().clone(), &mut state));
+        ctx.run_ui(egui::RawInput::default(), |root| d.show(&root.ctx().clone(), &mut state)).textures_delta.clear();
         assert_eq!(d.mode, TransformMode::Random);
         assert!(!state.ui.transform_random);
     }

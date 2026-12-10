@@ -1035,22 +1035,22 @@ mod tests {
         };
         set_transparency_available(true);
         let mut content = Rect::NOTHING;
-        let _ = ctx.run_ui(input(), |ui| {
+        ctx.run_ui(input(), |ui| {
             let mut chrome = Chrome::begin(ui, ChromeSpec::main("map.vmf - Hammer Pro".into(), false));
             let used = chrome.title_bar(ui, |ui| ui.label("File")).is_some();
             assert!(used);
             content = chrome.body(ui, |ui| ui.max_rect());
             let out = chrome.end(ui);
             assert_eq!(out.clicked, None);
-        });
+        }).textures_delta.clear();
         let g = last_geometry(&ctx, egui::ViewportId::ROOT).expect("geometry stored");
         assert_eq!(content, g.content);
         assert!(content.top() > MAIN_TITLE_HEIGHT);
-        let _ = ctx.run_ui(input(), |ui| {
+        ctx.run_ui(input(), |ui| {
             let (r, out) = dialog(ui, ChromeSpec::dialog("Compile", true), |ui| ui.max_rect());
             content = r;
             assert_eq!(out.clicked, None);
-        });
+        }).textures_delta.clear();
         assert_eq!(content, Rect::from_min_size(Pos2::ZERO, vec2(900.0, 600.0)));
         assert!(last_geometry(&ctx, egui::ViewportId::ROOT).is_none());
     }
@@ -1078,7 +1078,7 @@ mod tests {
                     });
                 }
             }
-            let _ = ctx.run_ui(input, |ui| {
+            ctx.run_ui(input, |ui| {
                 let r = Window::new("Find")
                     .id(Id::unique("hp_chrome_test_window"))
                     .fixed_pos([100.0, 100.0])
@@ -1093,16 +1093,16 @@ mod tests {
                         rect.top() + 8.0 + FLOATING_TITLE_HEIGHT / 2.0,
                     ));
                 }
-            });
+            }).textures_delta.clear();
             if frame == 1 {
                 assert!(content.top() >= 100.0 + FLOATING_TITLE_HEIGHT, "{content:?}");
             }
         }
         assert!(!open, "the close button of the title row closed the window");
         let mut closed = false;
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        ctx.run_ui(egui::RawInput::default(), |ui| {
             closed = Window::new("Find").open(&mut open).show(ui.ctx(), |_| ()).is_none();
-        });
+        }).textures_delta.clear();
         assert!(closed, "nothing shown while closed");
     }
 

@@ -590,9 +590,9 @@ fn the_idle_log_stays_still() {
     let ctx = egui::Context::default();
     hp_app::theme::apply(&ctx, state.settings.ui.theme, state.settings.ui.ui_scale);
     let mut pitch = 0.0;
-    let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+    ctx.run_ui(egui::RawInput::default(), |ui| {
         pitch = d.log_view.row_height + ui.spacing().item_spacing.y;
-    });
+    }).textures_delta.clear();
     let mut rows: Vec<(usize, i32)> = last
         .iter()
         .filter_map(|(t, _, y)| t.split_whitespace().nth(2).and_then(|n| n.parse().ok()).map(|n| (n, *y)))

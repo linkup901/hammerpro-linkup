@@ -210,7 +210,7 @@ mod tests {
         raw.events.append(&mut events);
         let took = take_tabs(ctx, &mut raw);
         let left = raw.events.iter().filter(|e| is_focus_tab(e).is_some()).count();
-        let _ = ctx.run_ui(raw, |ui| {
+        ctx.run_ui(raw, |ui| {
             let _ = ui.button("outside");
             let mut open = form.open;
             if let Some(r) = crate::chrome::Window::new("Form").open(&mut open).show(ui.ctx(), |ui| {
@@ -227,7 +227,7 @@ mod tests {
             let shown = ui.ctx().data(|d| d.get_temp::<DialogKeys>(key())).map(|k| k.shown).unwrap_or_default();
             form.list = shown.first().map(|(l, c)| focusable_widgets(ui.ctx(), *l, *c)).unwrap_or_default();
             finish_frame(ui.ctx());
-        });
+        }).textures_delta.clear();
         assert!(!took || left == 0, "the dialog keeps its Tab presses away from the shortcuts");
         took
     }

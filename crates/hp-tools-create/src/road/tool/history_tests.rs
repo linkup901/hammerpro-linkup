@@ -206,9 +206,9 @@ fn an_empty_undone_trace_accepts_backspace_and_escape_safely() {
             }],
             ..Default::default()
         };
-        let _ = ctx.run_ui(input, |ui| {
+        ctx.run_ui(input, |ui| {
             tool.key_input(&mut state, ui.ctx());
-        });
+        }).textures_delta.clear();
     }
     assert!(tool.points.is_empty());
     assert!(!tool.history_active);

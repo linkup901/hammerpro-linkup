@@ -358,15 +358,15 @@ fn keys_end_the_path() {
         ..Default::default()
     };
     let mut handled = false;
-    let _ = ctx.run_ui(key(egui::Key::Escape), |_| {
+    ctx.run_ui(key(egui::Key::Escape), |_| {
         handled = tool.key_input(&mut s, &ctx);
-    });
+    }).textures_delta.clear();
     assert!(handled);
     assert!(tool.drawing().is_empty());
     let mut again = true;
-    let _ = ctx.run_ui(key(egui::Key::Enter), |_| {
+    ctx.run_ui(key(egui::Key::Enter), |_| {
         again = tool.key_input(&mut s, &ctx);
-    });
+    }).textures_delta.clear();
     assert!(!again, "nothing to end: Enter goes elsewhere");
 }
 

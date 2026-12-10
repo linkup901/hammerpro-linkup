@@ -207,7 +207,7 @@ fn direction_is_shown_before_dragging_and_can_be_flipped_or_locked() {
     };
     ctx.begin_pass(key(super::FLIP_KEY));
     assert!(tool.key_input(&mut state, &ctx));
-    let _ = ctx.end_pass();
+    ctx.end_pass().textures_delta.clear();
     let (_, axis, sign) = tool.arrow(&state).expect("arrow");
     assert_eq!(axis_label(axis, sign), "+X", "flipped into the wall");
     tool.set_flip(&state, false);
@@ -219,7 +219,7 @@ fn direction_is_shown_before_dragging_and_can_be_flipped_or_locked() {
     assert_eq!(tool.draw3d.expect("base").axis, 0);
     ctx.begin_pass(key(egui::Key::Z));
     tool.key_input(&mut state, &ctx);
-    let _ = ctx.end_pass();
+    ctx.end_pass().textures_delta.clear();
     assert!(state.runtime.brush.block_axis_keys, "Z is kept from the mouselook while the base is drawn");
     let d = tool.draw3d.expect("base");
     assert_eq!((d.axis, tool.axis_lock), (2, Some(2)), "Z locks the drag to Z");

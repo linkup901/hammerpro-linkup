@@ -193,13 +193,13 @@ mod tests {
     fn default_fonts_can_render_the_russian_interface() {
         let ctx = egui::Context::default();
         ctx.set_fonts(definitions_with(None, None));
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        ctx.run_ui(egui::RawInput::default(), |ui| {
             ui.ctx().fonts_mut(|fonts| {
                 for font in [egui::FontId::proportional(14.0), egui::FontId::monospace(13.0)] {
                     assert!(fonts.has_glyphs(&font, "Русский Язык Ёё Выделение Текстуры"));
                 }
             });
-        });
+        }).textures_delta.clear();
     }
 
     #[test]
@@ -263,7 +263,7 @@ mod tests {
             ctx.set_fonts(defs);
             for scale in [1.0, 1.25, 1.5] {
                 ctx.set_pixels_per_point(scale);
-                let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+                ctx.run_ui(egui::RawInput::default(), |ui| {
                     ui.ctx().fonts_mut(|fonts| {
                         for id in &styles {
                             let row = fonts.row_height(id);
@@ -278,7 +278,7 @@ mod tests {
                             }
                         }
                     });
-                });
+                }).textures_delta.clear();
             }
         }
     }
@@ -300,7 +300,7 @@ mod tests {
         ctx.set_fonts(definitions_with(None, None));
         for scale in [1.0, 1.25, 1.5, 2.0] {
             ctx.set_pixels_per_point(scale);
-            let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            ctx.run_ui(egui::RawInput::default(), |ui| {
                 ui.ctx().fonts_mut(|fonts| {
                     let id = egui::FontId::proportional(20.0);
                     for glyph in ["🗋", "🗁", "💾", "📷", "⚙", "🌿", "🎨", "🔍", "🔒"] {
@@ -309,7 +309,7 @@ mod tests {
                         assert!((text.size().x - 20.0).abs() <= 1.0 / scale, "{glyph}: {:?}", text.size());
                     }
                 });
-            });
+            }).textures_delta.clear();
         }
     }
 }
