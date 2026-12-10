@@ -97,7 +97,7 @@ impl Problem {
     /// CSEET: problems whose fix is a matter of taste (random texture variation): "Fix all" leaves them out,
     /// they are fixed only when asked one by one or by code.
     pub fn manual_fix_only(&self) -> bool {
-        self.code == "terrain_tiling"
+        self.code == "terrain_tiling" || self.code == "disp_unlinked_join"
     }
 
     pub fn key(&self) -> String {
@@ -332,6 +332,13 @@ impl Document {
             "solid_unused_plane" => Ok(self.remove_unused_planes(&problem.faces)? > 0),
             "parent_cycle" => self.break_parent_cycle(problem),
             "fog_farz_beyond_fog" | "prop_fade_beyond_fog" | "fogged_out_drawn" => self.fix_fog_visibility(problem),
+            "disp_unlinked_join" => {
+                let mut only: Vec<Id> = problem.faces.iter().map(|f| f.solid).collect();
+                only.sort_unstable();
+                only.dedup();
+                let cfg = crate::seamless::SewConfig { only: Some(only), ..crate::seamless::SewConfig::default() };
+                Ok(self.smart_sew(&cfg)?.applied)
+            }
             "terrain_tiling" => Ok(self.vary_texture_alignment(&problem.faces, crate::repair_ids::clock_seed())? > 0),
             "missing_group" => {
                 let objs = problem.objects.clone();

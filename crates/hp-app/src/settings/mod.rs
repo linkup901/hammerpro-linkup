@@ -32,6 +32,7 @@ mod selection;
 mod shell;
 mod startup;
 pub mod transitions;
+pub mod seamless;
 mod update;
 mod visibility;
 mod vtf;
@@ -71,6 +72,7 @@ pub use lighting::{BakePriority, LightingQuality, LightingSettings};
 pub use livelink::LiveLinkSettings;
 pub use mcp::McpSettings;
 pub use transitions::{MapOrder, PairAnswer, TransitionSettings};
+pub use seamless::SeamlessSettings;
 pub use mesh::{MergePrompt, MeshSettings, VertexSettings};
 pub use nav::{NavEffect, NavInput};
 pub use physics::PhysicsSettings;
@@ -190,6 +192,9 @@ pub struct Settings {
     /// CSEET: transition sync and the mod map order.
     #[serde(skip_serializing_if = "is_default")]
     pub transitions: TransitionSettings,
+    /// CSEET: Smart Seamless (displacement sewing and smart tiling).
+    #[serde(skip_serializing_if = "is_default")]
+    pub seamless: SeamlessSettings,
 }
 
 impl Default for Settings {
@@ -235,6 +240,7 @@ impl Default for Settings {
             livelink: LiveLinkSettings::default(),
             vertex: VertexSettings::default(),
             transitions: TransitionSettings::default(),
+            seamless: SeamlessSettings::default(),
         }
     }
 }

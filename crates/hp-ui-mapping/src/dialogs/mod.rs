@@ -6,6 +6,7 @@ mod model_inventory;
 mod paste;
 mod pointfile;
 mod problems;
+pub(crate) mod seamless;
 mod transform;
 mod transitions;
 
@@ -28,6 +29,7 @@ pub struct MapDialogs {
     goto: goto::GotoDialog,
     map_info: mapinfo::MapInfoDialog,
     transition_prompt: transitions::TransitionPrompt,
+    seamless: seamless::SeamlessDialog,
     packages: Vec<Box<dyn MapDialog>>,
 }
 
@@ -41,6 +43,7 @@ impl Default for MapDialogs {
             goto: goto::GotoDialog::default(),
             map_info: mapinfo::MapInfoDialog::default(),
             transition_prompt: transitions::TransitionPrompt::default(),
+            seamless: seamless::SeamlessDialog::default(),
             packages: crate::package_dialogs(),
         }
     }
@@ -59,6 +62,7 @@ impl MapDialogs {
         self.goto.show(ctx, state);
         self.map_info.show(ctx, state);
         self.transition_prompt.show(ctx, state);
+        self.seamless.show(ctx, state);
         for dialog in &mut self.packages {
             dialog.show(ctx, state);
         }
@@ -85,6 +89,7 @@ mod tests {
         state.ui.show_paste_special = true;
         state.ui.show_goto = true;
         state.ui.show_map_info = true;
+        state.ui.show_seamless = true;
         state.ui.quick_input = "5".into();
         state.pointfile = Some(Pointfile {
             path: "C:/maps/gm_test.lin".into(),

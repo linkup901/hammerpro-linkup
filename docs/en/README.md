@@ -123,6 +123,7 @@ New to Hammer Pro? Read [Installation](getting-started/installation.md), [Game s
 | Page | What you will find |
 | --- | --- |
 | [Check for problems](features/check-problems.md) | Problems and fixes, live checks, limits, map information, func_detail suggestions. |
+| [Smart Seamless](features/smart-seamless.md) | Displacement joins vbsp will not link (survey, snap, re-patch, fillers, smart sew) and texture tiling with stock shaders (variants, road solver, overlays). |
 | [Transition sync](features/transition-sync.md) | Changelevel pairs, compare and copy the landmark area with the next map, mod map order, full fog visibility. |
 | [Leaks and pointfiles](features/leaks-pointfiles.md) | Leak checks, leak path, portal files, visibility, areaportals. |
 | [Cubemaps](features/cubemaps.md) | Cubemap placement assistant: reflective rooms, which face takes which env_cubemap, missing, misplaced and wasteful cubemaps, suggestions at eye height and sides fixes you accept, and a cubemap assignment view. |
