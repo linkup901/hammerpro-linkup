@@ -1038,7 +1038,8 @@ pub fn black_cubemap_v(format: hp_vtf::ImageFormat, flags: u32, frames: u32, siz
     let size = size.max(1);
     let mips = 32 - size.leading_zeros();
     let frames = frames.clamp(1, 64);
-    let faces = 6u64;
+    // VTF 7.4 and older keep a 7th (sphere map) face for environment maps; 7.5 dropped it.
+    let faces = if minor < 5 { 7u64 } else { 6u64 };
     let mut len = 0u64;
     for m in 0..mips {
         let side = (size >> m).max(1);
@@ -1053,7 +1054,7 @@ pub fn black_cubemap_v(format: hp_vtf::ImageFormat, flags: u32, frames: u32, siz
     h.extend_from_slice(&(size as u16).to_le_bytes());
     h.extend_from_slice(&flags.to_le_bytes());
     h.extend_from_slice(&(frames as u16).to_le_bytes());
-    h.extend_from_slice(&(if minor < 5 { 0xFFFFu16 } else { 0u16 }).to_le_bytes());
+    h.extend_from_slice(&0u16.to_le_bytes());
     h.extend_from_slice(&[0u8; 4]);
     for _ in 0..3 {
         h.extend_from_slice(&1f32.to_le_bytes());
@@ -1355,8 +1356,8 @@ mod tests {
         let dxt5 = hp_vtf::ImageFormat::from_raw(15).unwrap();
         let v = black_cubemap_v(dxt5, 0x6300, 1, 32, 4);
         assert_eq!(u32::from_le_bytes(v[8..12].try_into().unwrap()), 4);
-        assert_eq!(u16::from_le_bytes(v[26..28].try_into().unwrap()), 0xFFFF);
-        assert_eq!(v.len(), black_cubemap(dxt5, 0x6300, 1, 32).len());
+        assert_eq!(u16::from_le_bytes(v[26..28].try_into().unwrap()), 0);
+        assert!(v.len() > black_cubemap(dxt5, 0x6300, 1, 32).len());
     }
 
     fn block(id: &mut u32, a: DVec3, b: DVec3, mat: &str) -> String {
