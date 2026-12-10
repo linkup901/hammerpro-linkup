@@ -52,6 +52,9 @@ pub struct Cubemaps<'a> {
     depth_on: bool,
     box_patches: AHashMap<String, (usize, String)>,
     shaders_added: bool,
+    /// CSEET: write default HDR cubemaps as RGBA16161616F. Garry's Mod reads them; the Source SDK 2013
+    /// SP engine fails with "Error reading texture header", so SDK 2013 targets use the sky's format.
+    float_hdr: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -232,6 +235,7 @@ impl<'a> Cubemaps<'a> {
             depth_on: false,
             box_patches: AHashMap::new(),
             shaders_added: false,
+            float_hdr: true,
         };
         for e in entities.iter().skip(1) {
             if e.classname.to_ascii_lowercase().starts_with("prop_") {
@@ -875,6 +879,10 @@ impl<'a> Cubemaps<'a> {
         ));
     }
 
+    pub fn set_float_hdr(&mut self, on: bool) {
+        self.float_hdr = on;
+    }
+
     pub fn finish(&mut self, sky: Option<&str>) -> (Vec<u8>, Vec<(String, Vec<u8>)>) {
         if self.auto {
             self.auto_adjust();
@@ -901,9 +909,16 @@ impl<'a> Cubemaps<'a> {
                     "Creating default {}cubemaps for env_cubemap using skybox materials:\n   skybox/{sky}*.vmt\n ! Run buildcubemaps in the engine to get the correct cube maps.",
                     if hdr { "HDR " } else { "LDR " }
                 ));
-                let format = if hdr { hp_vtf::ImageFormat::from_raw(24).unwrap_or(ldr_format) } else { ldr_format };
+                let format = if !hdr {
+                    ldr_format
+                } else if self.float_hdr {
+                    hp_vtf::ImageFormat::from_raw(24).unwrap_or(ldr_format)
+                } else {
+                    formats[0].map_or(ldr_format, |f| f.0)
+                };
                 let flags = if hdr { flags & !SRGB } else { flags };
-                let data = black_cubemap(format, flags | hp_vtf::flags::ENVMAP, frames, DEFAULT_SIZE);
+                let minor = if self.float_hdr { 5 } else { 4 };
+                let data = black_cubemap_v(format, flags | hp_vtf::flags::ENVMAP, frames, DEFAULT_SIZE, minor);
                 let ext = if hdr { "hdr.vtf" } else { "vtf" };
                 self.add_file(&format!("materials/maps/{}/cubemapdefault.{ext}", self.map), data.clone(), false);
                 for name in &names {
@@ -1013,6 +1028,12 @@ pub fn emit(cubemaps: &mut Cubemaps<'_>, lumps: &mut crate::emit::Lumps, sky: Op
 }
 
 pub fn black_cubemap(format: hp_vtf::ImageFormat, flags: u32, frames: u32, size: u32) -> Vec<u8> {
+    black_cubemap_v(format, flags, frames, size, 5)
+}
+
+/// CSEET: `minor` 4 writes a VTF 7.4 cubemap (first frame 0xFFFF, no sphere map), which the Source SDK 2013
+/// SP engine reads; it refuses the 7.5 default cubemaps with "Error reading texture header".
+pub fn black_cubemap_v(format: hp_vtf::ImageFormat, flags: u32, frames: u32, size: u32, minor: u32) -> Vec<u8> {
     const HEADER: u32 = 88;
     let size = size.max(1);
     let mips = 32 - size.leading_zeros();
@@ -1026,13 +1047,13 @@ pub fn black_cubemap(format: hp_vtf::ImageFormat, flags: u32, frames: u32, size:
     let mut h: Vec<u8> = Vec::with_capacity(HEADER as usize + len as usize);
     h.extend_from_slice(b"VTF\0");
     h.extend_from_slice(&7u32.to_le_bytes());
-    h.extend_from_slice(&5u32.to_le_bytes());
+    h.extend_from_slice(&minor.to_le_bytes());
     h.extend_from_slice(&HEADER.to_le_bytes());
     h.extend_from_slice(&(size as u16).to_le_bytes());
     h.extend_from_slice(&(size as u16).to_le_bytes());
     h.extend_from_slice(&flags.to_le_bytes());
     h.extend_from_slice(&(frames as u16).to_le_bytes());
-    h.extend_from_slice(&0u16.to_le_bytes());
+    h.extend_from_slice(&(if minor < 5 { 0xFFFFu16 } else { 0u16 }).to_le_bytes());
     h.extend_from_slice(&[0u8; 4]);
     for _ in 0..3 {
         h.extend_from_slice(&1f32.to_le_bytes());
@@ -1327,6 +1348,15 @@ mod tests {
         let info = hp_vtf::read_info(&ldr).unwrap();
         assert_eq!((info.version, info.faces, info.mip_count, info.header_size), ((7, 5), 6, 6, 88));
         assert_eq!(info.flags, 0x6300);
+    }
+
+    #[test]
+    fn sdk_default_cubemaps_are_vtf_7_4() {
+        let dxt5 = hp_vtf::ImageFormat::from_raw(15).unwrap();
+        let v = black_cubemap_v(dxt5, 0x6300, 1, 32, 4);
+        assert_eq!(u32::from_le_bytes(v[8..12].try_into().unwrap()), 4);
+        assert_eq!(u16::from_le_bytes(v[26..28].try_into().unwrap()), 0xFFFF);
+        assert_eq!(v.len(), black_cubemap(dxt5, 0x6300, 1, 32).len());
     }
 
     fn block(id: &mut u32, a: DVec3, b: DVec3, mat: &str) -> String {

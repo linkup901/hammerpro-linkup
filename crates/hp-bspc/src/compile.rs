@@ -485,6 +485,7 @@ fn compile_once(
 
     let mut cubemaps = crate::cubemap::Cubemaps::new(&entities, opts.map_name.as_deref(), materials);
     cubemaps.set_auto(opts.auto_cubemaps);
+    cubemaps.set_float_hdr(opts.format.limits == hp_bsp::limits::LimitSet::Gmod);
     cubemaps.set_box_projection(opts.parallax_cubemaps);
     cubemaps.set_depth_correction(opts.parallax_cubemaps && opts.parallax_depth);
     cubemaps.resolve_parallax(&parallax_obbs(&entities, materials));
