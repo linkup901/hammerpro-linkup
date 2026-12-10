@@ -611,6 +611,14 @@ impl GameProfile {
             Some(b) => b.branch,
             None => Some(Branch::Source2013),
         };
+        // CSEET: mods on the stock Source SDK Base 2013 Singleplayer engine (not Mapbase) get the v6 static
+        // prop lump its own VBSP writes; a v10 lump hung the map load in a real SP mod. Source2007 writes the
+        // same BSP as Source2013 apart from that lump.
+        let branch = if gameinfo.app_id == SDK2013_SP_APP_ID && !gameinfo.mapbase && branch == Some(Branch::Source2013) {
+            Some(Branch::Source2007)
+        } else {
+            branch
+        };
         let unsupported =
             base.and_then(|b| b.unsupported).map(|r| format!("runs on {}: {r}", base.map_or("", |b| b.name)));
         let id = if in_sourcemods { format!("mod:{folder}") } else { format!("dir:{}", game_dir.display()) };
