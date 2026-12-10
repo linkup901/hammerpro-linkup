@@ -92,35 +92,35 @@ impl ModelsTab {
         let Some(inv) = &self.inventory else {
             ui.horizontal(|ui| {
                 hp_app::widgets::spinner(ui);
-                ui.label(RichText::new(t!("models.working")).weak());
+                ui.label(RichText::new(t!("mapinfo.models.working")).weak());
             });
             return;
         };
-        ui.label(tf!("models.summary", inv.rows.len(), inv.instances()));
+        ui.label(tf!("mapinfo.models.summary", inv.rows.len(), inv.instances()));
         let share = if inv.static_limit == 0 { 0.0 } else { inv.static_props() as f64 / inv.static_limit as f64 };
         ui.label(
-            RichText::new(tf!("models.static_summary", inv.static_props(), inv.static_limit, inv.static_models()))
+            RichText::new(tf!("mapinfo.models.static_summary", inv.static_props(), inv.static_limit, inv.static_models()))
                 .color(super::mapinfo::fraction_color(share)),
         );
         if !inv.checked {
-            ui.label(RichText::new(t!("models.not_checked")).weak().italics());
+            ui.label(RichText::new(t!("mapinfo.models.not_checked")).weak().italics());
         } else if inv.missing() > 0 {
-            ui.label(RichText::new(tf!("models.missing", inv.missing())).color(theme::error()));
+            ui.label(RichText::new(tf!("mapinfo.models.missing", inv.missing())).color(theme::error()));
         }
         if inv.static_rejected() > 0 {
-            ui.label(RichText::new(tf!("models.static_rejected", inv.static_rejected())).color(theme::warning()))
-                .on_hover_text(t!("models.static_rejected_tip"));
+            ui.label(RichText::new(tf!("mapinfo.models.static_rejected", inv.static_rejected())).color(theme::warning()))
+                .on_hover_text(t!("mapinfo.models.static_rejected_tip"));
         }
         let mut copy = false;
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.show, Show::All, t!("models.show_all"));
-            ui.selectable_value(&mut self.show, Show::Missing, t!("models.show_missing"));
-            ui.selectable_value(&mut self.show, Show::Static, t!("models.show_static"));
+            ui.selectable_value(&mut self.show, Show::All, t!("mapinfo.models.show_all"));
+            ui.selectable_value(&mut self.show, Show::Missing, t!("mapinfo.models.show_missing"));
+            ui.selectable_value(&mut self.show, Show::Static, t!("mapinfo.models.show_static"));
             if busy {
                 hp_app::widgets::spinner(ui);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(t!("models.copy_csv")).on_hover_text(t!("models.copy_csv_tip")).clicked() {
+                if ui.button(t!("mapinfo.models.copy_csv")).on_hover_text(t!("mapinfo.models.copy_csv_tip")).clicked() {
                     copy = true;
                 }
                 hp_app::widgets::search_box(ui, &mut self.filter, t!("common.filter"));
@@ -152,11 +152,11 @@ impl ModelsTab {
                     let Some(r) = rows.get(i).and_then(|&k| inv.rows.get(k)) else { continue };
                     let (icon, color, tip) = match r.status {
                         ModelStatus::Found if r.static_rejected() > 0 => {
-                            ("⚠", theme::warning(), t!("models.tip_rejected"))
+                            ("⚠", theme::warning(), t!("mapinfo.models.tip_rejected"))
                         }
-                        ModelStatus::Found => ("✔", theme::success(), t!("models.tip_found")),
-                        ModelStatus::Missing => ("❌", theme::error(), t!("models.tip_missing")),
-                        ModelStatus::NotChecked => ("?", theme::info(), t!("models.tip_not_checked")),
+                        ModelStatus::Found => ("✔", theme::success(), t!("mapinfo.models.tip_found")),
+                        ModelStatus::Missing => ("❌", theme::error(), t!("mapinfo.models.tip_missing")),
+                        ModelStatus::NotChecked => ("?", theme::info(), t!("mapinfo.models.tip_not_checked")),
                     };
                     let resp = ui
                         .horizontal(|ui| {
@@ -168,9 +168,9 @@ impl ModelsTab {
                             );
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 let text = if r.model.static_count > 0 {
-                                    tf!("models.count_static", r.model.count, r.model.static_count)
+                                    tf!("mapinfo.models.count_static", r.model.count, r.model.static_count)
                                 } else {
-                                    tf!("models.count", r.model.count)
+                                    tf!("mapinfo.models.count", r.model.count)
                                 };
                                 ui.label(RichText::new(text).weak().small());
                             });
@@ -178,13 +178,13 @@ impl ModelsTab {
                         })
                         .inner;
                     let classes: Vec<String> = r.model.classes.iter().map(|(c, n)| format!("{c} × {n}")).collect();
-                    let resp = resp.on_hover_text(format!("{}\n{}", classes.join("\n"), t!("models.row_tip")));
+                    let resp = resp.on_hover_text(format!("{}\n{}", classes.join("\n"), t!("mapinfo.models.row_tip")));
                     let ids = || r.model.entities.iter().map(|id| ObjRef::Entity(*id)).collect::<Vec<_>>();
                     if resp.double_clicked() {
                         select = Some(ids());
                     }
                     resp.context_menu(|ui| {
-                        if ui.button(t!("models.select")).clicked() {
+                        if ui.button(t!("mapinfo.models.select")).clicked() {
                             select = Some(ids());
                             ui.close();
                         }

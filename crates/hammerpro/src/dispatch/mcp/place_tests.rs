@@ -420,7 +420,7 @@ fn drop_to_ground_moves_only_the_given_props_in_one_step() {
     let sunk = prop(&mut s, m, [100.0, 100.0, 0.0]);
     let close = prop(&mut s, m, [-100.0, 100.0, 3.3]);
     let before = s.doc.history_len();
-    let r = ok(&mut s, "drop_to_ground", json!({ "ids": [high, sunk, close, 1] }));
+    let r = ok(&mut s, "drop_to_ground", json!({ "ids": [high, sunk, close], "solid_ids": [3] }));
     assert_eq!(r["props"], 3, "{r}");
     assert_eq!((r["lowered"].as_u64(), r["lifted"].as_u64()), (Some(1), Some(1)), "{r}");
     assert_eq!(s.doc.history_len().0, before.0 + 1, "one undo step");
@@ -434,7 +434,7 @@ fn drop_to_ground_moves_only_the_given_props_in_one_step() {
     s.doc.undo();
     assert!(near(origin(&s, high).z, 30.0));
     // With nothing to drop: no step.
-    let r = ok(&mut s, "drop_to_ground", json!({ "ids": [1] }));
+    let r = ok(&mut s, "drop_to_ground", json!({ "solid_ids": [3] }));
     assert_eq!(r["props"], 0, "{r}");
 }
 

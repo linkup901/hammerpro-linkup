@@ -80,7 +80,7 @@ domain! { "map health";
         real meshes from the mounted content, or lifts them out when sunk (16 units at most). Props within the \
         tolerance stay. One undo step.",
         {
-            "ids": target_ids(),
+            "ids": target_ids(), "solid_ids": target_solid_ids(),
             "tolerance": number("Gap or depth (units) left alone (default: the grounding tolerance of the settings).", 0.0, 64.0),
         }, [];
     recheck_map: Editor, "Check the map again",
