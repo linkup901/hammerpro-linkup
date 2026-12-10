@@ -16,6 +16,8 @@ action_list! { brush_actions {
     FillWithWater => "fill_with_water", Tools, ToolsBrushMisc, sc(CTRL_ALT, Key::W), Ready;
     Make3dSkybox => "make_3d_skybox", Tools, ToolsBrushMisc, None, Ready;
     BridgeEdges => "bridge_edges", Tools, ToolsBrushMisc, sc(CTRL_ALT, Key::B), Ready;
+    BridgeFaces => "bridge_faces", Tools, ToolsFaceOps, None, Ready;
+    InsertEdgeLoop => "insert_edge_loop", Tools, ToolsFaceOps, None, Ready;
     TieEachToEntity => "tie_each_to_entity", Tools, ToolsBrushMisc, sc(CTRL_SHIFT, Key::T), Ready;
     ConvertToDetail => "convert_to_detail", Tools, ToolsBrushMisc, sc(CTRL_ALT, Key::D), Ready;
     SelectDetailCandidates => "select_detail_candidates", Tools, ToolsBrushMisc, None, Ready;
@@ -56,6 +58,8 @@ pub(super) fn enabled(state: &AppState, action: Action) -> Option<bool> {
         | Action::Make3dSkybox => !sel.objects.is_empty(),
         Action::MakeHintBrush | Action::InsetFace => !sel.faces.is_empty(),
         Action::BridgeEdges => state.runtime.selection.fresh_edges(state.doc.revision()).len() == 2,
+        Action::BridgeFaces => sel.faces.len() == 2,
+        Action::InsertEdgeLoop => !state.runtime.selection.fresh_edges(state.doc.revision()).is_empty(),
         Action::RoadsideEdit => state.doc.selected_roadside_piece().is_some(),
         Action::SplineEdit | Action::SplineBake => !sel.objects.is_empty(),
         _ => return None,
@@ -101,6 +105,20 @@ pub(super) const TR: TrTable = &[
     ("action.make_3d_skybox", "Make a 3D skybox from the selection", "Créer une skybox 3D depuis la sélection"),
     ("action.bridge_edges", "Bridge two edges", "Relier deux arêtes"),
     ("shell.undo.bridge_edges", "Bridge edges", "Pont entre arêtes"),
+    ("action.bridge_faces", "Bridge two faces", "Relier deux faces"),
+    ("shell.undo.bridge_faces", "Bridge faces", "Pont entre faces"),
+    (
+        "brush.bridge_faces_need",
+        "Select two faces that look at each other (Face selection or texture tool), then bridge them",
+        "Sélectionnez deux faces qui se font face (sélection de faces ou outil texture), puis reliez-les",
+    ),
+    ("action.insert_edge_loop", "Insert edge loop", "Insérer une boucle d'arêtes"),
+    ("shell.undo.insert_edge_loop", "Insert edge loop", "Insertion de boucle d'arêtes"),
+    (
+        "brush.edge_loop_need",
+        "Pick an edge with the Select tool (Pick: Edge): the loop is inserted across its edge ring",
+        "Choisissez une arête avec l'outil Sélection (Choisir : Arête) : la boucle est insérée à travers son anneau d'arêtes",
+    ),
     (
         "brush.bridge_need",
         "Pick two edges with the Select tool (Pick: Edge, Ctrl to add the second), then bridge them",

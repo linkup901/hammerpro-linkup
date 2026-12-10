@@ -178,6 +178,26 @@ domain! { "editing";
             "expand": choice("Bevel the whole edge loop or edge ring of every given edge (see select_edge_loop), across the brushes sharing it; edges with no corner to bevel are skipped (default none).", &["none", "loop", "ring"]),
             "dry_run": boolean("Only answer what the bevel would do (default false)."),
         }, [];
+    bridge_faces: Destructive, "Bridge two faces",
+        "Join two brush faces that look at each other (Tools > Brush operations > Bridge two faces, like Bridge in \
+        Source 2 Hammer): one new convex brush, the convex hull of both outlines, textured like the first face (or \
+        material). Each face must be in front of the other. One undo step, the new brush is selected. faces \
+        defaults to the two selected faces.",
+        {
+            "faces": faces("Two faces [{solid, side}] (default: the two selected faces)."),
+            "material": string("Material of the new brush (default: the first face's)."),
+        }, [];
+    insert_edge_loop: Destructive, "Insert edge loop",
+        "Insert edge loops across the edge ring of an edge (Tools > Brush operations > Insert edge loop, the loop \
+        cut of Source 2 Hammer): every brush the ring crosses (on the brushes sharing it, see select_edge_loop) is \
+        cut by cuts planes evenly spaced along the ring, so each piece stays a valid convex brush with its textures. \
+        edge is an index from get_brush_edges or [[x, y, z], [x, y, z]] on solid. One undo step, the pieces are \
+        selected; answers their ids.",
+        {
+            "solid": integer("Solid id of the edge.", 1, i64::from(u32::MAX)),
+            "edge": { "description": "An index from get_brush_edges or [[x, y, z], [x, y, z]]." },
+            "cuts": integer("Number of loops, evenly spaced (default 1).", 1, 32),
+        }, ["solid", "edge"];
     hollow: Destructive, "Make hollow",
         "Turn solids into rooms with walls of a thickness (negative: walls outside). The walls of each solid are \
         grouped and selected.",
@@ -1062,6 +1082,25 @@ fn bevel_edge_item(state: &AppState, solid: Option<u32>, v: &Value) -> R<hp_edit
         }
         _ => Err(bad.to_owned()),
     }
+}
+
+fn bridge_faces(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    let faces = target_faces(state, a, "faces")?;
+    let [f1, f2] = faces.as_slice() else {
+        return Err(format!("give exactly two faces ({} given or selected)", faces.len()));
+    };
+    let material = a.opt_str("material", MAX_NAME)?.map(material_name).transpose()?;
+    let id = edit(state, "bridge_faces", |doc| doc.bridge_faces(f1, f2, material.as_deref()))?;
+    let bounds = state.doc.scene().objects_bounds(&[ObjRef::Solid(id)], &|_| None);
+    Ok(ToolResult::json(json!({ "solid_ids": [id], "bounds": bounds_json(bounds) })))
+}
+
+fn insert_edge_loop(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    let solid = solid_id(&state.doc, a, "solid")?;
+    let e = bevel_edge_item(state, Some(solid), a.get("edge").ok_or("give edge")?)?;
+    let cuts = a.opt_u64("cuts", 1, u64::from(hp_editor::MAX_EDGE_LOOP_CUTS))?.unwrap_or(1) as u32;
+    let ids = edit(state, "insert_edge_loop", |doc| doc.insert_edge_loops(&[e], cuts))?;
+    Ok(ToolResult::json(json!({ "solid_ids": ids, "brushes": ids.len(), "cuts": cuts })))
 }
 
 fn bevel_edges(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
@@ -2145,6 +2184,27 @@ mod tests {
         err(&mut s, "bevel_edges", json!({ "solid": 3, "edge": top, "segments": 40 }));
         err(&mut s, "bevel_edges", json!({ "solid": 3, "edge": "top" }));
         err(&mut s, "get_brush_edges", json!({ "solid": 999 }));
+    }
+
+    #[test]
+    fn insert_edge_loop_and_bridge_faces() {
+        let mut s = hp_app::testing::test_state();
+        let before = s.doc.scene().solid(3).unwrap().geom.volume();
+        let edges = ok(&mut s, "get_brush_edges", json!({ "solid": 3 }));
+        let list = edges["edges"].as_array().unwrap();
+        let vertical = list.iter().position(|e| e["a"][0] == e["b"][0] && e["a"][1] == e["b"][1]).unwrap();
+        let r = ok(&mut s, "insert_edge_loop", json!({ "solid": 3, "edge": vertical, "cuts": 3 }));
+        assert_eq!(r["brushes"], 4);
+        assert_eq!(s.doc.undo_label(), Some("MCP: insert_edge_loop"));
+        let vol: f64 = r["solid_ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|id| s.doc.scene().solid(id.as_u64().unwrap() as u32).unwrap().geom.volume())
+            .sum();
+        assert!((vol - before).abs() < 1e-6);
+        err(&mut s, "insert_edge_loop", json!({ "solid": 3, "edge": vertical, "cuts": 0 }));
+        err(&mut s, "bridge_faces", json!({ "faces": [{ "solid": 3, "side": 0 }] }));
     }
 
     #[test]

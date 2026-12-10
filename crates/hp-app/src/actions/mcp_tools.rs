@@ -31,6 +31,8 @@ pub(super) const TR: TrTable = &[
         "MCP : creusement ou extrusion d'un contour de face",
     ),
     ("shell.undo.mcp_inset_face", "MCP: inset faces", "MCP : décalage de faces"),
+    ("shell.undo.mcp_bridge_faces", "MCP: bridge faces", "MCP : pont entre faces"),
+    ("shell.undo.mcp_insert_edge_loop", "MCP: insert edge loop", "MCP : insertion de boucle d'arêtes"),
     ("shell.undo.mcp_extrude_faces", "MCP: extrude faces", "MCP : extrusion de faces"),
     ("shell.undo.mcp_bevel_edges", "MCP: bevel edges", "MCP : biseautage d'arêtes"),
     ("shell.undo.mcp_hollow", "MCP: make hollow", "MCP : évidement"),
