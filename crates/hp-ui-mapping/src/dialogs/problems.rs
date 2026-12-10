@@ -129,6 +129,10 @@ pub(crate) fn describe(p: &Problem, doc: &Document) -> String {
             }
             _ => p.message.clone(),
         },
+        "missing_model" if !p.arg(2).is_empty() => {
+            let base = tf!("problems.missing_model", a(0), a(1), a(2));
+            if p.arg(3).is_empty() { base } else { tf!("problems.missing_model_close", base, a(3).replace('|', ", ")) }
+        }
         "missing_model" => match (first_entity(p, doc), listed_in_message(&p.message)) {
             (Some((id, class)), Some(model)) => tf!("problems.missing_model", id, class, model),
             _ => p.message.clone(),
@@ -201,6 +205,16 @@ pub(crate) fn describe(p: &Problem, doc: &Document) -> String {
         "parent_cycle" => tf!("problems.parent_cycle", a(0)),
         "parent_ambiguous" => tf!("problems.parent_ambiguous", a(0), a(1), a(2), a(3)),
         "terrain_tiling" => tf!("problems.terrain_tiling", a(1), a(2), a(0)),
+        "static_physics_model" => tf!("problems.static_physics_model", a(0), a(1), a(2)),
+        "static_not_staticprop" => tf!("problems.static_not_staticprop", a(0), a(1), a(2)),
+        "physics_no_collision" => tf!("problems.physics_no_collision", a(0), a(1), a(2)),
+        "bad_skin" => tf!("problems.bad_skin", a(0), a(1), a(2), a(3)),
+        "bad_body" => tf!("problems.bad_body", a(0), a(1), a(2), a(3)),
+        c @ ("edict_dynamic_to_static"
+        | "edict_physics_to_static"
+        | "edict_brush_to_detail"
+        | "edict_light_name"
+        | "edict_merge_logic_auto") => tf!(&format!("problems.{c}"), a(0), a(1), a(2), a(3), a(4)),
         _ => p.message.clone(),
     }
 }
@@ -213,6 +227,11 @@ pub(crate) fn fix_hint(code: &str) -> &'static str {
         "solid_unused_plane" => t!("problems.fix.solid_unused_plane"),
         "parent_cycle" => t!("problems.fix.parent_cycle"),
         "terrain_tiling" => t!("problems.fix.terrain_tiling"),
+        "static_physics_model" | "static_not_staticprop" | "physics_no_collision" => t!("problems.fix.model_class"),
+        "bad_skin" | "bad_body" => t!("problems.fix.bad_index"),
+        "missing_model" => t!("problems.fix.missing_model"),
+        "texture_seam" => t!("problems.fix.texture_seam"),
+        c if c.starts_with("edict_") && c != "edict_budget" => t!("problems.fix.edict"),
         "missing_output_target" => t!("problems.fix.missing_output_target"),
         "brush_entity_without_solids" => t!("problems.fix.brush_entity_without_solids"),
         "disp_not_quad" => t!("problems.fix.disp_not_quad"),

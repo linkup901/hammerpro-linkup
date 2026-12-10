@@ -52,12 +52,14 @@ pub mod prefab;
 pub mod prop_export;
 pub mod quadbounds;
 pub mod rename_refs;
+pub mod model_fix;
 pub mod repair_ids;
 pub mod review;
 pub mod side_index;
 pub mod sky;
 pub mod terrain_ops;
 pub mod unprop;
+pub mod uv_fit;
 
 #[cfg(test)]
 mod tests;

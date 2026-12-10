@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use hp_editor::limits::checks::{AssetKey, CheckKnowledge, MaterialFacts, ToolUse};
 use hp_editor::limits::snapshot::MapSnapshot;
+use hp_editor::model_fix::{ModelFacts, suggest_models};
 use hp_fgd::{PropertyType, ResolvedFgd};
 use hp_fs::GameFs;
 use hp_fs::deps::{DepKind, DepRoot, DepsCache, ResolveOptions, RootKind, sound_path};
@@ -76,6 +77,40 @@ pub(crate) struct AssetAnswers {
     pub generation: u64,
     pub sounds: HashMap<String, bool>,
     pub particles: HashMap<String, bool>,
+    /// CSEET model fixer: facts per model path (lower case), read once per content generation.
+    pub models: HashMap<String, Option<ModelFacts>>,
+}
+
+fn read_i32(d: &[u8], at: usize) -> Option<i32> {
+    d.get(at..at + 4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+/// Body combinations of a model: the product of the model counts of its body parts.
+pub(crate) fn body_combinations(mdl: &[u8]) -> u64 {
+    let (Some(n), Some(index)) = (read_i32(mdl, 232), read_i32(mdl, 236)) else { return 1 };
+    if !(1..=256).contains(&n) || index <= 0 {
+        return 1;
+    }
+    let mut total: u64 = 1;
+    for i in 0..n as usize {
+        let models = read_i32(mdl, index as usize + i * 16 + 4).unwrap_or(1).max(1);
+        total = total.saturating_mul(models as u64);
+    }
+    total
+}
+
+/// CSEET model fixer: what an MDL says ($staticprop, prop_data, skins, bodies); `collision` from its `.phy`.
+pub(crate) fn model_facts_of(mdl: &[u8], collision: bool) -> Option<ModelFacts> {
+    let h = hp_mdl::read_header(mdl).ok()?;
+    let mut f = ModelFacts {
+        static_prop: h.is_static_prop(),
+        collision,
+        skins: h.num_skin_families.max(1),
+        bodies: body_combinations(mdl),
+        ..ModelFacts::default()
+    };
+    f.read_keyvalues(&h.keyvalues);
+    Some(f)
 }
 
 pub(crate) struct Knowledge {
@@ -216,11 +251,40 @@ impl CheckKnowledge for Knowledge {
     fn extra_target_names(&self) -> &[String] {
         &self.instance_names
     }
+
+    fn model_facts(&self, path: &str) -> Option<ModelFacts> {
+        let fs = self.fs.as_ref()?;
+        let key = path.trim().replace('\\', "/").to_ascii_lowercase();
+        if let Some(f) = self.answers.lock().models.get(&key) {
+            return *f;
+        }
+        let facts = fs.read(&key).and_then(|d| model_facts_of(&d, fs.exists(&hp_mdl::phy_path(&key))));
+        self.answers.lock().models.insert(key, facts);
+        facts
+    }
+
+    fn model_suggestions(&self, path: &str) -> Vec<String> {
+        let Some(fs) = self.fs.as_ref() else { return Vec::new() };
+        let models = fs.models();
+        suggest_models(path, models.iter().map(|m| m.name.as_str()), 3)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_bodies_and_bad_files() {
+        let mut d = vec![0u8; 400];
+        d[232..236].copy_from_slice(&2i32.to_le_bytes());
+        d[236..240].copy_from_slice(&300i32.to_le_bytes());
+        d[304..308].copy_from_slice(&3i32.to_le_bytes());
+        d[320..324].copy_from_slice(&2i32.to_le_bytes());
+        assert_eq!(body_combinations(&d), 6);
+        assert_eq!(body_combinations(&d[..100]), 1);
+        assert_eq!(model_facts_of(b"not a model", false), None);
+    }
 
     #[test]
     fn material_facts_from_infos() {

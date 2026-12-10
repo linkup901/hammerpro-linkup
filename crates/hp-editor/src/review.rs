@@ -24,6 +24,7 @@ pub fn default_review_visgroup(code: &str) -> String {
         "texture_seam" | "disp_power_seam" => "MUST CHECK SEAM".to_owned(),
         "floating_object" | "sunk_object" => "MUST CHECK GROUND".to_owned(),
         "overlapping_objects" => "MUST CHECK OVERLAP".to_owned(),
+        "static_not_staticprop" | "static_physics_model" | "physics_no_collision" => "MUST RECOMPILE MODEL".to_owned(),
         c => {
             let words = c.trim().replace(['_', '-'], " ").to_ascii_uppercase();
             if words.is_empty() { "MUST CHECK".to_owned() } else { format!("MUST CHECK {words}") }

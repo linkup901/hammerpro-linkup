@@ -129,6 +129,17 @@ fn descriptions_for_every_code() {
         "parent_cycle",
         "parent_ambiguous",
         "terrain_tiling",
+        "static_physics_model",
+        "static_not_staticprop",
+        "physics_no_collision",
+        "bad_skin",
+        "bad_body",
+        "edict_dynamic_to_static",
+        "edict_physics_to_static",
+        "edict_brush_to_detail",
+        "edict_light_name",
+        "edict_merge_logic_auto",
+        "texture_seam",
         "something_new",
     ];
     for lang in [hp_app::i18n::Lang::En, hp_app::i18n::Lang::Fr] {

@@ -148,6 +148,14 @@ pub trait CheckKnowledge {
     fn extra_target_names(&self) -> &[String] {
         &[]
     }
+    /// CSEET model fixer: what the mounted content says about a studio model (`None`: unknown).
+    fn model_facts(&self, _path: &str) -> Option<crate::model_fix::ModelFacts> {
+        None
+    }
+    /// CSEET model fixer: mounted models close to a missing one, best first.
+    fn model_suggestions(&self, _path: &str) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -444,6 +452,8 @@ pub fn check_snapshot_timed(
     timed!("check_changelevels", super::audit_ports::check_changelevels(snap, &mut out));
     timed!("check_auto_nodraw", super::auto_nodraw::check_auto_nodraw(snap, &mut out));
     timed!("check_integrity", super::integrity::check_integrity(snap, &mut mats, &mut out));
+    timed!("check_models", crate::model_fix::check_models(snap, k, &mut out));
+    timed!("check_edict_savings", crate::model_fix::check_edicts(snap, k, &mut out));
     out.sort_by_key(|p| std::cmp::Reverse(p.severity));
     out
 }
@@ -1876,13 +1886,19 @@ fn check_assets(snap: &MapSnapshot, k: &dyn CheckKnowledge, mats: &mut Materials
             let compiled = ["prop_static", "prop_detail"].iter().any(|c| e.classname.eq_ignore_ascii_case(c));
             let severity = if compiled { Severity::Error } else { Severity::Warning };
             let shown = if model.is_empty() { "\"\"" } else { model };
-            out.push(problem(
-                severity,
-                "missing_model",
-                format!("Entity {} ({}) uses a model that does not exist: {shown}", e.id, e.classname),
-                vec![ObjRef::Entity(e.id)],
-                false,
-            ));
+            let close = if is_model_path(model) { k.model_suggestions(&model.replace('\\', "/")) } else { Vec::new() };
+            let hint =
+                if close.is_empty() { String::new() } else { format!(". Closest mounted models: {}", close.join(", ")) };
+            out.push(
+                problem(
+                    severity,
+                    "missing_model",
+                    format!("Entity {} ({}) uses a model that does not exist: {shown}{hint}", e.id, e.classname),
+                    vec![ObjRef::Entity(e.id)],
+                    !close.is_empty(),
+                )
+                .with_args(vec![e.id.to_string(), e.classname.clone(), shown.to_owned(), close.join("|")]),
+            );
         }
         let mut missing_sounds: Vec<&str> = Vec::new();
         let mut missing_particles: Vec<&str> = Vec::new();
