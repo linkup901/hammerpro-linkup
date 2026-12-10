@@ -155,6 +155,12 @@ impl LimitProfile {
         if self == LimitProfile::PlusPlus && limit == Limit::Entities {
             return 65_536;
         }
+        if limit == Limit::Edicts {
+            // CSEET: MAX_EDICTS is an engine limit, not a compiler one: 2048 in every SDK 2013 engine,
+            // 8192 only in Garry's Mod.
+            let l = limit.table();
+            return if matches!(self, LimitProfile::Gmod32 | LimitProfile::Gmod64) { l.gmod } else { l.sdk };
+        }
         if limit == Limit::Hunk {
             // The hunk is a 32-bit SDK 2013 engine limit: every profile but Garry's Mod's.
             return if matches!(self, LimitProfile::Gmod32 | LimitProfile::Gmod64) { 0 } else { limit.table().sdk };
@@ -438,6 +444,15 @@ mod tests {
         // worldspawn + prop_dynamic + light + the unknown class (counted, to err high)
         assert_eq!(edict_estimate(names.into_iter()), 4);
         assert_eq!(LimitProfile::Stock.max(Limit::Edicts), 2_048);
+    }
+
+    #[test]
+    fn edicts_follow_the_engine_not_the_compiler() {
+        for p in [LimitProfile::Stock, LimitProfile::PlusPlus] {
+            assert_eq!(p.max(Limit::Edicts), 2048, "{p:?}");
+        }
+        assert_eq!(LimitProfile::Gmod32.max(Limit::Edicts), 8192);
+        assert_eq!(LimitProfile::Gmod64.max(Limit::Edicts), 8192);
     }
 
     #[test]

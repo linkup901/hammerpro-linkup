@@ -4,7 +4,9 @@ use crate::limits::snapshot::MapSnapshot;
 use crate::problems::{Problem, Severity};
 use crate::selection::ObjRef;
 
+/// Garry's Mod's MAX_EDICTS; the SDK 2013 engines hold 2048 (see [estimate_edicts_for]).
 pub const MAX_EDICTS: usize = 8192;
+/// Edicts to keep free at [MAX_EDICTS]; scaled down with a smaller limit.
 pub const KEEP_FREE: usize = 2000;
 
 const COMPILED_AWAY: &[&str] = &[
@@ -58,26 +60,45 @@ pub enum EdictHint {
     NamedLights { count: usize },
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EdictReport {
+    /// CSEET: the engine limit of the target game (2048 for SDK 2013, 8192 for Garry's Mod).
+    pub max: usize,
     pub used: usize,
     pub by_class: Vec<(String, usize)>,
     pub hints: Vec<EdictHint>,
 }
 
+impl Default for EdictReport {
+    fn default() -> Self {
+        Self { max: MAX_EDICTS, used: 0, by_class: Vec::new(), hints: Vec::new() }
+    }
+}
+
 impl EdictReport {
     pub fn left(&self) -> usize {
-        MAX_EDICTS.saturating_sub(self.used)
+        self.max.saturating_sub(self.used)
+    }
+
+    /// Edicts to keep free for what spawns at run time: [KEEP_FREE] at 8192, a quarter as many at 2048.
+    pub fn keep_free(&self) -> usize {
+        KEEP_FREE * self.max / MAX_EDICTS
     }
 
     pub fn tight(&self) -> bool {
-        self.left() < KEEP_FREE
+        self.left() < self.keep_free()
     }
 }
 
 const STATIC_BRUSHES: &[&str] = &["func_brush", "func_illusionary", "func_wall", "func_lod"];
 
+/// Edicts used, against Garry's Mod's limit; use [estimate_edicts_for] when the target game is known.
 pub fn estimate_edicts(snap: &MapSnapshot) -> EdictReport {
+    estimate_edicts_for(snap, MAX_EDICTS)
+}
+
+/// CSEET: edicts used, against max (LimitProfile::max(Limit::Edicts)).
+pub fn estimate_edicts_for(snap: &MapSnapshot, max: usize) -> EdictReport {
     let mut by_class: HashMap<String, usize> = HashMap::new();
     let mut used = 1;
     let mut targeted: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -125,7 +146,7 @@ pub fn estimate_edicts(snap: &MapSnapshot) -> EdictReport {
     if named_lights > 0 {
         hints.push(EdictHint::NamedLights { count: named_lights });
     }
-    EdictReport { used, by_class, hints }
+    EdictReport { max, used, by_class, hints }
 }
 
 pub fn edict_problems(report: &EdictReport) -> Vec<Problem> {
@@ -135,18 +156,26 @@ pub fn edict_problems(report: &EdictReport) -> Vec<Problem> {
     let top: Vec<String> = report.by_class.iter().take(3).map(|(c, n)| format!("{c} {n}")).collect();
     vec![
         Problem::new(
-            if report.used > MAX_EDICTS { Severity::Error } else { Severity::Warning },
+            if report.used > report.max { Severity::Error } else { Severity::Warning },
             "edict_budget",
             format!(
-                "{} edicts of {MAX_EDICTS} used, {} left (keep about {KEEP_FREE}): {}",
+                "{} edicts of {} used, {} left (keep about {}): {}",
                 report.used,
+                report.max,
                 report.left(),
+                report.keep_free(),
                 top.join(", ")
             ),
             Vec::new(),
             false,
         )
-        .with_args(vec![report.used.to_string(), report.left().to_string(), top.join(", ")]),
+        .with_args(vec![
+            report.used.to_string(),
+            report.left().to_string(),
+            top.join(", "),
+            report.max.to_string(),
+            report.keep_free().to_string(),
+        ]),
     ]
 }
 
@@ -178,7 +207,7 @@ mod tests {
         assert!(report.hints.contains(&EdictHint::NamedLights { count: 1 }));
         assert!(!report.tight());
         assert!(edict_problems(&report).is_empty());
-        let full = EdictReport { used: 7000, by_class: vec![("prop_physics".into(), 6000)], hints: Vec::new() };
+        let full = EdictReport { used: 7000, by_class: vec![("prop_physics".into(), 6000)], ..EdictReport::default() };
         let p = edict_problems(&full);
         assert_eq!(p[0].code, "edict_budget");
         assert_eq!(p[0].severity, Severity::Warning);

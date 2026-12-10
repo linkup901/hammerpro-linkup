@@ -6,7 +6,7 @@ use hp_app::runtime::HealthRuntime;
 use hp_app::state::AssetStatus;
 use hp_app::widgets::{fmt_vec3, grid_row};
 use hp_app::{AppState, t, tf, theme};
-use hp_editor::edicts::{EdictHint, KEEP_FREE, MAX_EDICTS};
+use hp_editor::edicts::EdictHint;
 use hp_editor::limits::{LIMIT_WARNING, Limit, LimitProfile, LimitUse, MAX_AREAS};
 use hp_editor::{MapStats, ObjRef, SelectOp};
 
@@ -415,12 +415,12 @@ impl MapInfoDialog {
             return;
         };
         let e = &c.edicts;
-        let f = e.used as f64 / MAX_EDICTS as f64;
+        let f = e.used as f64 / e.max.max(1) as f64;
         let severity = if e.tight() { hp_app::Severity::Warning } else { hp_app::Severity::Success };
         let bar = hp_app::widgets::progress_bar(f.clamp(0.0, 1.0) as f32)
-            .text(RichText::new(tf!("mapinfo.edicts", e.used, MAX_EDICTS, e.left())).small())
+            .text(RichText::new(tf!("mapinfo.edicts", e.used, e.max, e.left())).small())
             .fill(theme::bar_fill(severity));
-        ui.add(bar).on_hover_text(tf!("mapinfo.edicts_tip", KEEP_FREE));
+        ui.add(bar).on_hover_text(tf!("mapinfo.edicts_tip", e.keep_free(), e.max));
         for (class, n) in e.by_class.iter().take(8) {
             ui.label(RichText::new(format!("{class}  {n}")).monospace().small());
         }

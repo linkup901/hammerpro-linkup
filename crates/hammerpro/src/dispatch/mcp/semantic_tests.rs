@@ -90,6 +90,7 @@ const SEMANTIC: &[&Domain] = &[
     &super::tools_compile::DOMAIN,
     &super::tools_compilers::DOMAIN,
     &super::tools_health::DOMAIN,
+    &super::tools_modelfix::DOMAIN,
     &super::tools_content::DOMAIN,
     &super::tools_docs::DOMAIN,
     &super::tools_history::DOMAIN,

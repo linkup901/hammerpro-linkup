@@ -420,8 +420,8 @@ pub const TR: TrTable = &[
     ("problems.limit_close", "{0}: {1} of {2} ({3}%)", "{0} : {1} sur {2} ({3} %)"),
     (
         "problems.edict_budget",
-        "{0} edicts of 8192 used, {1} left: keep about 2000 for what players spawn ({2})",
-        "{0} edicts sur 8192 utilisés, {1} restants : gardez-en environ 2000 pour ce que les joueurs font apparaître ({2})",
+        "{0} edicts of {3} used, {1} left: keep about {4} for what players spawn ({2})",
+        "{0} edicts sur {3} utilisés, {1} restants : gardez-en environ {4} pour ce que les joueurs font apparaître ({2})",
     ),
     (
         "problems.fix.disp_on_brush_entity",
@@ -832,6 +832,136 @@ pub const TR: TrTable = &[
         "problems.tonemap.tonemap_rate",
         "Tonemap rate outside 0 to 10: the exposure never adapts or flickers",
         "Vitesse du tonemap hors de 0 à 10 : l'exposition ne s'adapte jamais ou scintille",
+    ),
+    (
+        "problems.static_physics_model",
+        "prop_static {0} uses {1}, a physics model (prop_data without allowstatic): the compiler deletes it. Make it {2}",
+        "Le prop_static {0} utilise {1}, un modèle physique (prop_data sans allowstatic) : le compilateur le supprime. Faites-en un {2}",
+    ),
+    (
+        "problems.static_not_staticprop",
+        "prop_static {0} uses {1}, which was not compiled with $staticprop: it can be lit and placed wrong. Make it {2} or recompile the model",
+        "Le prop_static {0} utilise {1}, qui n'a pas été compilé avec $staticprop : son éclairage et sa position peuvent être faux. Faites-en un {2} ou recompilez le modèle",
+    ),
+    (
+        "problems.physics_no_collision",
+        "Physics prop {0} uses {1}, which has no collision model: the game removes it. Make it {2}",
+        "Le prop physique {0} utilise {1}, qui n'a pas de modèle de collision : le jeu le supprime. Faites-en un {2}",
+    ),
+    (
+        "problems.bad_skin",
+        "Entity {0} uses skin {2}, but {1} has {3} skins",
+        "L'entité {0} utilise le skin {2}, mais {1} n'a que {3} skins",
+    ),
+    (
+        "problems.bad_body",
+        "Entity {0} uses body {2}, but {1} has {3} body combinations",
+        "L'entité {0} utilise le body {2}, mais {1} n'a que {3} combinaisons de body",
+    ),
+    (
+        "problems.missing_model_close",
+        "{0}. Closest mounted models: {1}",
+        "{0}. Modèles montés les plus proches : {1}",
+    ),
+    (
+        "problems.edict_dynamic_to_static",
+        "{0} prop_dynamic never move or animate, nothing uses them and their model is a $staticprop: make them prop_static. Saves {1} edicts ({2} -> {3})",
+        "{0} prop_dynamic ne bougent ni ne s'animent, rien ne les utilise et leur modèle est un $staticprop : faites-en des prop_static. Économise {1} edicts ({2} -> {3})",
+    ),
+    (
+        "problems.edict_physics_to_static",
+        "{0} prop_physics have a $staticprop model and nothing uses them: as prop_static they would no longer move or break. Saves {1} edicts ({2} -> {3})",
+        "{0} prop_physics ont un modèle $staticprop et rien ne les utilise : en prop_static ils ne bougeraient ni ne casseraient plus. Économise {1} edicts ({2} -> {3})",
+    ),
+    (
+        "problems.edict_brush_to_detail",
+        "{0} func_brush/func_wall are always solid and opaque and nothing uses them: make them func_detail. Saves {1} edicts ({2} -> {3})",
+        "{0} func_brush/func_wall sont toujours solides et opaques et rien ne les utilise : faites-en des func_detail. Économise {1} edicts ({2} -> {3})",
+    ),
+    (
+        "problems.edict_light_name",
+        "{0} named lights have a name nothing uses: without it the compiler removes them from the game. Saves {1} edicts ({2} -> {3})",
+        "{0} lumières nommées ont un nom que rien n'utilise : sans lui le compilateur les retire du jeu. Économise {1} edicts ({2} -> {3})",
+    ),
+    (
+        "problems.edict_merge_logic_auto",
+        "{0} unnamed logic_auto with the same flags can be merged into one ({4} removed, every output kept). Saves {1} edicts ({2} -> {3})",
+        "{0} logic_auto sans nom avec les mêmes options peuvent être fusionnés en un seul ({4} supprimés, toutes les sorties gardées). Économise {1} edicts ({2} -> {3})",
+    ),
+    (
+        "problems.fix.model_class",
+        "Change the class as the problem says and put the prop in the visgroup \"Model fixer\" (one undo step). To keep it as it is, recompile the model: \"Put in visgroup\" flags every such prop for that",
+        "Changer la classe comme indiqué et mettre le prop dans le visgroup « Model fixer » (une seule étape d'annulation). Pour le garder tel quel, recompilez le modèle : « Mettre dans un visgroup » marque tous ces props",
+    ),
+    (
+        "problems.fix.bad_index",
+        "Set the index to 0 and put the prop in the visgroup \"Model fixer\"",
+        "Mettre l'index à 0 et mettre le prop dans le visgroup « Model fixer »",
+    ),
+    (
+        "problems.fix.missing_model",
+        "Use the closest mounted model (visgroup \"Model fixer\"; one by one only, not part of Fix all)",
+        "Utiliser le modèle monté le plus proche (visgroup « Model fixer » ; un par un seulement, hors Tout corriger)",
+    ),
+    (
+        "problems.fix.texture_seam",
+        "Continue the texture of the largest face of each group across the shared edges (Hammer UV; one undo step, not part of Fix all)",
+        "Prolonger la texture de la plus grande face de chaque groupe à travers les arêtes communes (Hammer UV ; une seule étape d'annulation, hors Tout corriger)",
+    ),
+    (
+        "problems.fix.edict",
+        "Convert them now: each one is checked again first (no referenced name, no outputs, no parent or child); one undo step, visgroup \"Edict optimizer\", not part of Fix all",
+        "Les convertir : chacun est revérifié d'abord (aucun nom référencé, aucune sortie, ni parent ni enfant) ; une seule étape d'annulation, visgroup « Edict optimizer », hors Tout corriger",
+    ),
+    (
+        "problems.kind.static_physics_model",
+        "physics model as prop_static",
+        "modèle physique en prop_static",
+    ),
+    (
+        "problems.kind.static_not_staticprop",
+        "prop_static without $staticprop",
+        "prop_static sans $staticprop",
+    ),
+    (
+        "problems.kind.physics_no_collision",
+        "physics prop without collision",
+        "prop physique sans collision",
+    ),
+    (
+        "problems.kind.bad_skin",
+        "bad skin index",
+        "index de skin invalide",
+    ),
+    (
+        "problems.kind.bad_body",
+        "bad body index",
+        "index de body invalide",
+    ),
+    (
+        "problems.kind.edict_dynamic_to_static",
+        "edicts: prop_dynamic to prop_static",
+        "edicts : prop_dynamic en prop_static",
+    ),
+    (
+        "problems.kind.edict_physics_to_static",
+        "edicts: prop_physics to prop_static",
+        "edicts : prop_physics en prop_static",
+    ),
+    (
+        "problems.kind.edict_brush_to_detail",
+        "edicts: func_brush to func_detail",
+        "edicts : func_brush en func_detail",
+    ),
+    (
+        "problems.kind.edict_light_name",
+        "edicts: unused light names",
+        "edicts : noms de lumières inutilisés",
+    ),
+    (
+        "problems.kind.edict_merge_logic_auto",
+        "edicts: merge logic_auto",
+        "edicts : fusion de logic_auto",
     ),
     (
         "problems.review.to_visgroup",

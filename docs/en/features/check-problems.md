@@ -229,6 +229,30 @@ Both choices are saved in the map's sidecar (section `budget_popup`), not in the
 
 **Map > Optimize the map...** is an advisor that compiles the visibility of the map in the background and lists, sorted by impact, what is not optimized (visleaves, func_detail, hint brushes, areaportals, lights) with what to do and a **Go to** button. It never changes the map itself. See [Optimizing a map](../guides/optimizing-a-map.md).
 
+## Model fixer, edict optimizer and Hammer UV
+
+These checks come from the Map Audit Tool. They read the models of the mounted game content, so they appear once the content is loaded.
+
+**Model fixer.** Each fix is one undo step and puts the changed props in the visgroup **Model fixer**.
+
+| Check | What it means | Fix |
+|---|---|---|
+| Physics model as prop_static | The model has `prop_data` without `allowstatic`: the compiler deletes the prop | Makes it `prop_physics` (or `prop_dynamic` when the model has no collision model) |
+| prop_static without $staticprop | The model was not compiled with `$staticprop`: lighting and placement can be wrong | Makes it `prop_dynamic`. To keep it static, recompile the model; **Put in visgroup** puts every such prop in **MUST RECOMPILE MODEL** |
+| Physics prop without collision | A `prop_physics` whose model has no `.phy`: the game removes it | Makes it `prop_dynamic` |
+| Bad skin index / bad body index | The skin or body (`body`, `SetBodyGroup`) is past what the model has | Sets it to 0 |
+| Missing model | The model is not in the mounted content | The problem lists the closest mounted models (same file name first). The fix uses the first one, one problem at a time only |
+
+**Edict optimizer.** Info problems that lower the edict count, each saying how many edicts it saves and the count before and after (the same estimate as the live edict gauge). They are never part of **Fix all**: fix them one by one. Every entity is checked again when you fix, and none is changed if its `targetname` is used anywhere (an output, a parent, any key value, an instance, a wildcard such as `name*`), if it has outputs, a parent or a child. Changed entities go into the visgroup **Edict optimizer**, in one undo step.
+
+- **prop_dynamic to prop_static**: props with a `$staticprop` model, no animation (`DefaultAnim`), no body group, no scale or render mode, and not disabled.
+- **prop_physics to prop_static**: the same for physics props. They no longer move or break, so review them first.
+- **func_brush to func_detail**: `func_brush` and `func_wall` that are always solid (Solidity not "Never"), opaque, not disabled and not filtered.
+- **Unused light names**: named `light` and `light_spot` whose name nothing uses. Without a name the compiler takes them out of the game.
+- **Merge logic_auto**: unnamed `logic_auto` with the same flags and global state become one, which keeps every output in order.
+
+**Hammer UV.** The texture seam check (side-by-side faces with the same material whose texture does not continue) can now be fixed: the largest face of each group keeps its texture and the others continue it across their shared edges, folding the texture over corners. It is one undo step and not part of **Fix all**. For tools and AI apps, the editing core also has *Fit texture* (put three points of a face at three texture coordinates) and *Continue texture* (continue one face's texture onto its neighbours).
+
 ## MCP
 
 `check_problems`, `get_problems`, `fix_problems`, `recheck_map`, `get_map_limits`, `get_map_stats` and `find_hidden_faces` give AI apps the same checks. See the [MCP tool reference](../../MCP.md).

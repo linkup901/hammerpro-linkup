@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
-use hp_editor::edicts::{EdictReport, estimate_edicts};
+use hp_editor::edicts::{EdictReport, estimate_edicts_for};
 use hp_editor::limits::checks::{CheckKnowledge, MaterialFacts, check_snapshot, detail_candidates, leak_problems};
 use hp_editor::limits::leak::{
     LeakInput, LeakPath, LeakReport, apply_cordons, apply_exclusions, find_leaks, flood_map_excluding, leak_input_from,
@@ -430,7 +430,7 @@ fn run_job(
     }
     let problems = check_snapshot(snap, know, &profile.check_options());
     let limits = estimate_limits(snap, know, profile);
-    let edicts = estimate_edicts(snap);
+    let edicts = estimate_edicts_for(snap, profile.max(hp_editor::limits::Limit::Edicts) as usize);
     let ms = t0.elapsed().as_millis() as u64;
     if cancel.load(Ordering::Relaxed) {
         return;

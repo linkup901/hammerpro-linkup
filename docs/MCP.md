@@ -397,7 +397,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 
 <!-- BEGIN TOOL LIST: generated from the registry, see tools_help.rs -->
 
-484 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
+488 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
 
 ### Help
 
@@ -916,6 +916,15 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 | `lightmap_topdown` | A top-down image of the compiled map's lightmaps: the mean baked brightness of every upward face (brightness) or the lightmap density in units per luxel (density: red fine, green 16, blue coarse), highest face on top. Always saved as a PNG (out, else next to the map, else the temp folder); the result gives its path, size, face count and world bounds. | `bsp`: text; `hdr`: true or false; `mode`: one of brightness, density; `out`: text; `size`: integer 64 to 8192; `z_max`: number -65536.0 to 65536.0; `z_min`: number -65536.0 to 65536.0 |
 | `lighting_audit_settings` | Reads or changes the map's lighting audit settings (kept in the VMF, one undo step): the glow tag key, visgroup, kind (sprite or light), sprite material, scale, colour, brightness and minimum distance, the model words of light-emitting props, the least scale of the coarser lightmap scale suggestions, and the tag keys of the visgroup check. Every other lighting audit tool uses them when a call leaves an argument out. reset puts the defaults back. | `glow_brightness`: number 1.0 to 2000.0; `glow_color`: 3 x integer 0 to 255; `glow_kind`: one of sprite, light; `glow_material`: text; `glow_min_distance`: number 0.0 to 1024.0; `glow_scale`: number 0.01 to 16.0; `glow_tag`: text; `glow_visgroup`: text; `min_scale`: integer 16 to 512; `model_words`: list of text; `reset`: true or false; `visgroup_tags`: list of text |
 | `visgroup_check` | Entities added by tools (carrying one of the tag keys, default the settings' tags or the glow tag) that are in no visgroup. fix puts them into a visgroup per tag (the glow visgroup for the glow tag, else "Tagged: <tag>" or name), one undo step. | `dry_run`: true or false; `fix`: true or false; `name`: text; `tags`: list of text |
+
+### Model fixer and edicts
+
+| Tool | What it does | Arguments |
+|---|---|---|
+| `model_fix_problems` | The problems of the model fixer (prop_static with a physics or non-$staticprop model, physics prop without collision, bad skin or body index, missing model with the closest mounted models), the edict optimizer suggestions (prop_dynamic or prop_physics to prop_static, func_brush/func_wall to func_detail, unused light names, merged logic_auto) with the edicts each saves and the count before and after, and the Hammer UV texture seams. Each has its index in get_problems (for model_fix_apply and fix_problems), its code, message, objects, whether it can be fixed and whether Fix all leaves it out. | `kind`: one of all, models, edicts, uv; `limit`: integer 1 to 1000; `offset`: integer 0 to 4294967295 |
+| `model_fix_apply` | Fixes chosen model fixer, edict optimizer or texture seam problems (indices of get_problems or model_fix_problems, or codes), in one undo step; changed props go in the visgroup "Model fixer", converted entities in "Edict optimizer". Edict conversions check every entity again (no referenced name, outputs, parent or child). dry_run computes and returns the same result (each object's class, keys and outputs before and after, faces retextured, edicts before and after) without changing the map. | `codes`: list of text; `dry_run`: true or false; `indices`: list of integer |
+| `fit_face_texture` | Hammer UV: sets the texture axes, scale and shift of one face so three points (on its plane) get three texture coordinates in texels. One undo step; dry_run returns the axes without changing the map. | `dry_run`: true or false; `points`*: 3 x 3 x number; `side`*: integer 0 to 255; `solid`*: integer 1 to 4294967295; `texels`*: 3 x 2 x number |
+| `continue_texture` | Hammer UV: continues the texture of one face across its shared edges onto the given faces (folded over corners, the same mapping on the same plane), so shared vertices get one texture coordinate. One undo step; dry_run returns the new axes without changing the map. | `dry_run`: true or false; `side`*: integer 0 to 255; `solid`*: integer 1 to 4294967295; `to`*: list of 2 x integer |
 
 ### Optimization
 

@@ -97,7 +97,10 @@ impl Problem {
     /// CSEET: problems whose fix is a matter of taste (random texture variation): "Fix all" leaves them out,
     /// they are fixed only when asked one by one or by code.
     pub fn manual_fix_only(&self) -> bool {
-        self.code == "terrain_tiling" || self.code == "disp_unlinked_join"
+        self.code == "terrain_tiling"
+            || self.code == "disp_unlinked_join"
+            || self.code == "texture_seam"
+            || crate::model_fix::manual_model_or_edict_fix(self.code)
     }
 
     pub fn key(&self) -> String {
@@ -352,6 +355,10 @@ impl Document {
                 }
                 Ok(self.set_entity_values("Fix problems", &fixes)? > 0)
             }
+            "static_physics_model" | "static_not_staticprop" | "physics_no_collision" | "bad_skin" | "bad_body"
+            | "missing_model" => self.fix_model_problem(problem),
+            c if c.starts_with("edict_") => self.fix_edict_problem(problem),
+            "texture_seam" => Ok(self.fix_texture_seams(&problem.faces)? > 0),
             "terrain_tiling" => Ok(self.vary_texture_alignment(&problem.faces, crate::repair_ids::clock_seed())? > 0),
             "missing_group" => {
                 let objs = problem.objects.clone();

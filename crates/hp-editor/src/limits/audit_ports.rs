@@ -182,7 +182,7 @@ pub(crate) fn check_texture_seams(snap: &MapSnapshot, mats: &mut Materials<'_>, 
                      across their shared edge (different rotation/scale or offset). Fix with Texture Lock or Align"
                 ),
                 bad,
-                false,
+                true,
             )
             .with_args(vec![pairs.to_string()]),
         );

@@ -120,8 +120,8 @@ pub const TR: TrTable = &[
     ("mapinfo.edicts", "{0} of {1} edicts, {2} left", "{0} edicts sur {1}, {2} restants"),
     (
         "mapinfo.edicts_tip",
-        "Entities that still exist when the map runs. Garry's Mod networks 8192 at most and ents.Create fails before: keep about {0} free for what players spawn.",
-        "Entités qui existent encore quand la map tourne. Garry's Mod en gère 8192 au plus et ents.Create échoue avant : gardez-en environ {0} libres pour ce que les joueurs font apparaître.",
+        "Entities that still exist when the map runs. This game networks {1} at most (2048 in SDK 2013 games, 8192 in Garry's Mod): keep about {0} free for what spawns while playing.",
+        "Entités qui existent encore quand la map tourne. Ce jeu en gère {1} au plus (2048 dans les jeux SDK 2013, 8192 dans Garry's Mod) : gardez-en environ {0} libres pour ce qui apparaît en jeu.",
     ),
     (
         "mapinfo.hint_static_brushes",
