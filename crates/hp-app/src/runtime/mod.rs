@@ -69,7 +69,7 @@ pub use lighting::{
     LightCostEntry, LightingRuntime, PreparedStatus, PreviewStats, RayTracingStatus, RelightStats, SkyboxShadeStatus,
 };
 pub use livelink::{FireForm, LiveLinkRuntime};
-pub use mcp::{McpClientRow, McpRuntime};
+pub use mcp::{AiActionEntry, AiAnswer, McpClientRow, McpRuntime, PendingAiCall};
 pub use mesh::{DispLoopRequest, EdgeRequest, ErosionDialog, MeshRuntime, TerrainPreview};
 pub use mesh_disp::MeshDispRuntime;
 pub use optimize::{ANALYSIS_PORTALS, OptimizeRuntime};

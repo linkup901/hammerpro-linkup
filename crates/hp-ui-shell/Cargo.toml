@@ -7,6 +7,7 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+hp-net = { path = "../hp-net" }
 hp-app = { path = "../hp-app" }
 hp-discord = { path = "../hp-discord" }
 hp-editor.workspace = true

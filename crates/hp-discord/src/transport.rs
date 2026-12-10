@@ -31,6 +31,7 @@ impl SystemConnector {
 
 impl Connector for SystemConnector {
     fn connect(&mut self) -> io::Result<Box<dyn Conn>> {
+        hp_net::guard(hp_net::Entry::Discord)?;
         let mut last = io::Error::new(io::ErrorKind::NotFound, "Discord is not running");
         for path in &self.paths {
             match open(path) {

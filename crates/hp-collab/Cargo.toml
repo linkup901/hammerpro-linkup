@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+hp-net = { path = "../hp-net" }
 anyhow.workspace = true
 hp-vmf.workspace = true
 hp-kv.workspace = true

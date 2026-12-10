@@ -7,6 +7,7 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+hp-net = { path = "../hp-net" }
 serde_json = "1"
 log.workspace = true
 

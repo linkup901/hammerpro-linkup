@@ -167,6 +167,7 @@ fn five_participants_over_public_relay_edits_locks_moderation_rotation_and_revoc
             mode: ConnectionMode::Relay,
             port: 0,
             policy: AccessPolicy::default(),
+            lan: false,
         },
     )
     .unwrap();
@@ -301,6 +302,7 @@ fn direct_connection_uses_explicit_address_and_same_authenticated_protocol() {
             mode: ConnectionMode::Direct,
             port: 0,
             policy: AccessPolicy::default(),
+            lan: false,
         },
     )
     .unwrap();
@@ -342,6 +344,7 @@ fn a_participant_rejoining_from_the_same_installation_replaces_its_stale_connect
             mode: ConnectionMode::Direct,
             port: 0,
             policy: AccessPolicy::default(),
+            lan: false,
         },
     )
     .unwrap();
@@ -407,6 +410,7 @@ fn large_map_can_be_hosted_transferred_and_restored_above_the_previous_limits() 
             mode: ConnectionMode::Direct,
             port: 0,
             policy: AccessPolicy::default(),
+            lan: false,
         },
     )
     .unwrap();

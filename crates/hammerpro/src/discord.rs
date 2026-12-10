@@ -33,7 +33,7 @@ impl DiscordPresence {
         rt.builtin_id = s.application_id.trim().is_empty() && !hp_discord::DEFAULT_APPLICATION_ID.is_empty();
         let id = hp_discord::application_id(&s.application_id);
         rt.application_id = id.unwrap_or_default().to_owned();
-        let blocked = if !s.enabled {
+        let blocked = if !s.enabled || hp_net::is_offline() {
             Some(DiscordStatus::Disabled)
         } else if id.is_none() && s.application_id.trim().is_empty() {
             Some(DiscordStatus::NoApplicationId)

@@ -26,6 +26,7 @@ mod mesh;
 mod nav;
 mod physics;
 mod placement;
+mod privacy;
 mod render;
 mod scan;
 mod selection;
@@ -74,6 +75,7 @@ pub use transitions::{MapOrder, PairAnswer, TransitionSettings};
 pub use mesh::{MergePrompt, MeshSettings, VertexSettings};
 pub use nav::{NavEffect, NavInput};
 pub use physics::PhysicsSettings;
+pub use privacy::{AiChoice, AiLevel, AiLevels, AiMode, PrivacySettings};
 pub use placement::{PlacementSettings, SprinkleMode, SprinkleSettings};
 pub use render::{
     BALANCED_LIGHTS, CUBEMAPS_REVISION, DEFAULT_WALK_ANGLE, Disp2dSetting, Disp2dViewSetting, DispWalkMode,
@@ -190,6 +192,9 @@ pub struct Settings {
     /// CSEET: transition sync and the mod map order.
     #[serde(skip_serializing_if = "is_default")]
     pub transitions: TransitionSettings,
+    /// CSEET: Settings > Privacy and network (Offline only, AI permissions).
+    #[serde(skip_serializing_if = "is_default")]
+    pub privacy: PrivacySettings,
 }
 
 impl Default for Settings {
@@ -235,6 +240,7 @@ impl Default for Settings {
             livelink: LiveLinkSettings::default(),
             vertex: VertexSettings::default(),
             transitions: TransitionSettings::default(),
+            privacy: PrivacySettings::default(),
         }
     }
 }

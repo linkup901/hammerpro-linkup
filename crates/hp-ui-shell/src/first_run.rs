@@ -180,6 +180,9 @@ fn language_step(ui: &mut Ui, state: &mut AppState) {
     ui.label(RichText::new(t!("shell.wizard.language_later")).small().color(ui.visuals().weak_text_color()));
     ui.add_space(12.0);
     coming_from(ui, state);
+    ui.add_space(12.0);
+    ui.label(RichText::new(t!("shell.privacy.wizard")).small().color(ui.visuals().weak_text_color()));
+    crate::settings_dialog::offline_checkbox(ui, state);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -302,6 +302,7 @@ pub(crate) async fn run(
     mut commands: Commands,
     editor: Editor,
 ) -> Result<()> {
+    hp_net::guard(hp_net::Entry::CollabJoin)?;
     let builder = match invitation.mode {
         ConnectionMode::Relay => Endpoint::builder(presets::N0).clear_ip_transports(),
         ConnectionMode::Direct => {

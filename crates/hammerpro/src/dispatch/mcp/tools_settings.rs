@@ -95,6 +95,7 @@ const READ_ONLY: &[&str] = &[
     "keybindings",
     "game",
     "mcp",
+    "privacy",
     "compile.profiles",
     "compile.launch_game",
     "compile.launch_via_steam",
@@ -236,7 +237,7 @@ pub(crate) fn settings_json(s: &Settings) -> Value {
         tables!(
             selection, brush, workflow, instances, visibility, helpers, mesh, entities, render, lighting, placement,
             physics, startup, launch, content, health, lab, mcp, grid, discord, scan, update, sniffer, blender, vtf,
-            input, livelink, vertex, transitions,
+            input, livelink, vertex, transitions, privacy,
         );
     }
     v

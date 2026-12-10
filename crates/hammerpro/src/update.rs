@@ -80,7 +80,7 @@ impl UpdateController {
         }
         if !self.started {
             self.started = true;
-            if self.startup_check && state.settings.update.check_on_startup {
+            if self.startup_check && state.settings.update.check_on_startup && !hp_net::is_offline() {
                 self.start_check(state, false);
             }
         }

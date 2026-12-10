@@ -583,6 +583,11 @@ impl Controller {
         if !self.active() {
             return;
         }
+        if hp_net::is_offline() {
+            // CSEET: Offline only ends Team Mapping at once.
+            self.stop(state);
+            return;
+        }
         debug_assert_eq!(self.bound_tab, tab);
         if self.session.is_none() && self.reconnect.is_some() {
             self.reconnect_tick(state, ctx);
@@ -877,6 +882,7 @@ impl Controller {
             mode: self.connection_mode,
             port: self.port,
             policy: self.access.policy,
+            lan: state.settings.privacy.allow_lan_collab,
         };
         let result = options.room.validate().and_then(|()| {
             ensure!(hp_collab::protocol::valid_name(&self.name), "Invalid participant name");

@@ -77,6 +77,11 @@ pub(crate) fn run(
         let _ = tx.send(e);
         wake();
     };
+    if let Err(blocked) = hp_net::guard(hp_net::Entry::Workshop) {
+        send(PublishEvent::Log(LogSeverity::Error, blocked.to_string()));
+        send(PublishEvent::Done { success: false, id: None });
+        return;
+    }
     if hp_compile::sandbox::is_sandboxed() {
         send(PublishEvent::Log(LogSeverity::Error, hp_compile::sandbox::REFUSED.to_owned()));
         send(PublishEvent::Done { success: false, id: None });

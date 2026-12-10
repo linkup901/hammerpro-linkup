@@ -89,6 +89,7 @@ fn host_processing_and_join_profile() {
                 mode: ConnectionMode::Direct,
                 port: 0,
                 policy: Default::default(),
+                lan: false,
             },
         )
         .unwrap();

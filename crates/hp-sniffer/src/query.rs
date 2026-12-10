@@ -50,6 +50,7 @@ pub fn is_challenge(packet: &[u8]) -> Option<[u8; 4]> {
 }
 
 pub fn query(host: &str, port: u16, timeout: Duration) -> Result<ServerInfo, String> {
+    hp_net::guard(hp_net::Entry::ServerQuery).map_err(|b| b.to_string())?;
     let addr = (host, port)
         .to_socket_addrs()
         .map_err(|e| format!("cannot resolve {host}: {e}"))?

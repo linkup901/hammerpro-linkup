@@ -296,6 +296,11 @@ impl HammerProApp {
         } else {
             Settings::load_or_default(&settings_path)
         };
+        if cli.offline {
+            // CSEET: --offline forces Offline only for this run.
+            settings.privacy.offline_only = true;
+            hp_net::set_offline(true);
+        }
         if automated {
             settings.edit.autosave_minutes = 0;
             settings.compile.copy_to_maps = false;
