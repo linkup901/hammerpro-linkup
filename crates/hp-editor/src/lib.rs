@@ -14,6 +14,7 @@ mod history;
 mod ids;
 mod ops;
 pub use ops::bridge::DEFAULT_BRIDGE_THICKNESS;
+pub use ops::mesh_ops::{FaceOutline, MAX_EDGE_LOOP_CUTS};
 pub use ops::nodraw_auto::{AutoNodrawJob, AutoNodrawStats, merge_faces};
 pub use ops::nodraw_vis::NodrawMode;
 pub use ops::skybox::{DEFAULT_SKY_SCALE, SkyboxResult};

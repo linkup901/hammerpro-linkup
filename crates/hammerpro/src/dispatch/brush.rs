@@ -97,6 +97,8 @@ const HANDLED: &[Action] = &[
     Action::FillWithWater,
     Action::Make3dSkybox,
     Action::BridgeEdges,
+    Action::BridgeFaces,
+    Action::InsertEdgeLoop,
     Action::InsetFace,
     Action::InsetInteractive,
     Action::ExtrudeInteractive,
@@ -226,6 +228,24 @@ impl Package for Brush {
                     app.report(action, result);
                 } else {
                     app.state.notify(Severity::Info, t!("brush.bridge_need"));
+                }
+            }
+            Action::BridgeFaces => {
+                let faces = app.state.doc.selected_faces();
+                if let [f1, f2] = faces.as_slice() {
+                    let result = app.state.doc.bridge_faces(f1, f2, None);
+                    app.report(action, result);
+                } else {
+                    app.state.notify(Severity::Info, t!("brush.bridge_faces_need"));
+                }
+            }
+            Action::InsertEdgeLoop => {
+                let edges = app.state.runtime.selection.fresh_edges(app.state.doc.revision()).to_vec();
+                if edges.is_empty() {
+                    app.state.notify(Severity::Info, t!("brush.edge_loop_need"));
+                } else {
+                    let result = app.state.doc.insert_edge_loops(&edges, 1);
+                    app.report(action, result);
                 }
             }
             Action::Make3dSkybox => {

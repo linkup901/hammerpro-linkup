@@ -302,6 +302,8 @@ Keys that are not actions (flying the 3D camera with `W A S D`, mouse gestures, 
 | Fill with water | `fill_with_water` | `Ctrl+Alt+W` |  |  |
 | Make a 3D skybox from the selection | `make_3d_skybox` |  |  |  |
 | Bridge two edges | `bridge_edges` | `Ctrl+Alt+B` |  |  |
+| Bridge two faces | `bridge_faces` |  |  |  |
+| Insert edge loop | `insert_edge_loop` |  |  |  |
 | Compiled triangles | `toggle_compiled_triangles` |  |  |  |
 | Trim overlay faces | `trim_overlay_faces` |  |  |  |
 | Tie each to its own entity | `tie_each_to_entity` | `Ctrl+Shift+T` |  |  |

@@ -180,3 +180,13 @@ For AI assistants: `carve`, `hollow`, `merge_brushes` (`convex_hull` true for Me
 ## Bridge two edges
 
 **Tools > Bridge two edges** (`Ctrl+Alt+B`, `bridge_edges`) connects two brushes: pick one edge on each with the Select tool (**Pick: Edge**, Ctrl+click for the second), then bridge them. The new brush spans from the first edge to the second, 16 units thick, below the faces the edges belong to, with the material of the first brush. It works between edges at different heights (a ramp) and edges that are not parallel.
+
+## Bridge two faces
+
+**Tools > Brush operations > Bridge two faces** (`bridge_faces`) joins two faces that look at each other, like Bridge in Source 2 Hammer: select two faces (Face selection or texture tool) and run it. The new brush is the convex hull of both outlines, so it is always a valid convex brush, textured like the first face. Each face must be in front of the other; otherwise the notice explains why. The two original faces stay (they are now against the bridge: **Nodraw on hidden faces** cleans them up). One undo step, the new brush is selected. MCP: `bridge_faces` with `faces` (two `{solid, side}`) and an optional `material`.
+
+## Insert edge loop
+
+**Tools > Brush operations > Insert edge loop** (`insert_edge_loop`) is the loop cut of Source 2 Hammer on brushes: pick an edge with the Select tool (**Pick: Edge**) and run it. The edge ring of that edge is found like the [vertex tool](vertex-tool.md#edge-loops-and-rings) ring (across brushes that share edges) and every brush it crosses is cut in the middle of the ring, by a plane through the ring edges. Each piece is a valid convex brush and keeps its textures. One undo step, the pieces are selected. MCP: `insert_edge_loop` with `solid`, `edge` (an index from `get_brush_edges` or two points) and `cuts` (1 to 32 evenly spaced loops).
+
+The design of the mesh modeling operations is in [Mesh modeling plan](../development/mesh-modeling-plan.md).
