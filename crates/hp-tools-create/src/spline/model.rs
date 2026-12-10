@@ -116,6 +116,8 @@ pub struct SplineMeta {
     pub end_cap: String,
     pub corner_model: String,
     pub corner_angle: f64,
+    pub merge_model: bool,
+    pub merge_name: String,
     pub prop_class: String,
     pub rail_count: u32,
     pub post_height: f64,
@@ -174,6 +176,8 @@ impl Default for SplineMeta {
             end_cap: String::new(),
             corner_model: String::new(),
             corner_angle: 30.0,
+            merge_model: false,
+            merge_name: String::new(),
             prop_class: DEFAULT_PROP_CLASS.to_owned(),
             rail_count: 2,
             post_height: 48.0,
@@ -299,6 +303,11 @@ pub const OPTIONS: &[OptionInfo] = &[
     OptionInfo { key: "end_cap", takes: "model placed at the end of the fence" },
     OptionInfo { key: "corner_model", takes: "model placed where the fence turns (empty: no corner pieces)" },
     OptionInfo { key: "corner_angle", takes: "turn in degrees above which a corner model is placed (1 to 179)" },
+    OptionInfo {
+        key: "merge_model",
+        takes: "on: after the fence is applied its model pieces are merged into one compiled model (Combine props)",
+    },
+    OptionInfo { key: "merge_name", takes: "model path of the merged fence (empty: hammerpro/combined/spline_<id>)" },
     OptionInfo { key: "prop_class", takes: "class of the placed models: prop_static, prop_dynamic or prop_physics" },
     OptionInfo { key: "rail_count", takes: "rails of a brush fence (1 to 8)" },
     OptionInfo { key: "post_height", takes: "height of the posts of a brush fence" },
@@ -360,6 +369,7 @@ impl SplineMeta {
         self.end_cap = clean_name(&self.end_cap);
         self.corner_model = clean_name(&self.corner_model);
         self.corner_angle = fin(self.corner_angle, 1.0, 179.0, 30.0);
+        self.merge_name = clean_name(&self.merge_name);
         self.prop_class = clean_name(&self.prop_class);
         if self.prop_class.is_empty() {
             self.prop_class = DEFAULT_PROP_CLASS.to_owned();
@@ -426,6 +436,8 @@ impl SplineMeta {
             "end_cap" => self.end_cap.clone(),
             "corner_model" => self.corner_model.clone(),
             "corner_angle" => fmt(self.corner_angle),
+            "merge_model" => on_off(self.merge_model),
+            "merge_name" => self.merge_name.clone(),
             "prop_class" => self.prop_class.clone(),
             "rail_count" => self.rail_count.to_string(),
             "post_height" => fmt(self.post_height),
@@ -507,6 +519,8 @@ impl SplineMeta {
             "end_cap" => self.end_cap = name()?,
             "corner_model" => self.corner_model = name()?,
             "corner_angle" => self.corner_angle = num(1.0, 179.0)?,
+            "merge_model" => self.merge_model = fl()?,
+            "merge_name" => self.merge_name = name()?,
             "prop_class" => {
                 let n = name()?;
                 if n.is_empty() {
@@ -566,7 +580,9 @@ impl SplineMeta {
             if let Some(v) = self.get_option(info.key) {
                 let v = match info.key {
                     "closed" | "follow_terrain" | "detail" | "align_slope" | "fit_spacing" | "posts_at_points"
-                    | "post_every_segment" | "face_path" | "drop" | "avoid_overlap" => flag(v == "on").to_owned(),
+                    | "post_every_segment" | "face_path" | "drop" | "avoid_overlap" | "merge_model" => {
+                        flag(v == "on").to_owned()
+                    }
                     _ => v,
                 };
                 out.push('|');

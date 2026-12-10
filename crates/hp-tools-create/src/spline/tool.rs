@@ -217,6 +217,12 @@ impl SplineTool {
                 self.applied = Some(self.meta.clone());
                 self.dirty_at = None;
                 self.seen_revision = state.doc.revision();
+                if super::merge::wants_merge(&self.meta) {
+                    match super::merge::request(state, done.applied.anchor) {
+                        Ok(n) => state.log(Severity::Info, tf!("spline.merge_offered", n)),
+                        Err(e) => state.notify(Severity::Warning, e),
+                    }
+                }
                 if was_new && !self.keep_active {
                     state.set_tool(ToolId::Select);
                 }
@@ -682,6 +688,11 @@ impl SplineTool {
                         );
                         ui.checkbox(&mut m.align_slope, t!("spline.align_slope"));
                         class_field(ui, &mut m.prop_class);
+                        ui.checkbox(&mut m.merge_model, t!("spline.merge_model"))
+                            .on_hover_text(t!("spline.merge_model_tip"));
+                        if m.merge_model {
+                            model_field(ui, t!("spline.merge_name"), &mut m.merge_name);
+                        }
                     }
                     FenceStyle::Rails => {
                         ui.label(t!("spline.rail_count"));

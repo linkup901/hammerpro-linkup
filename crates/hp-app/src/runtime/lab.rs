@@ -25,6 +25,7 @@ pub struct LabRuntime {
     pub combine_open: bool,
     pub combine_request: Option<Box<CombineRequest>>,
     pub combine_busy: bool,
+    pub combine_target: Option<CombineTarget>,
     pub particles: ParticleReport,
     pub particle_preview: ParticlePreviewRuntime,
     pub fly_texture: FlyTextureRuntime,
@@ -87,6 +88,16 @@ pub struct CombineRequest {
     pub keep_originals: bool,
     pub draw_calls: (usize, usize),
     pub warnings: Vec<String>,
+    pub target: Option<CombineTarget>,
+}
+
+/// Where a combine comes from when a tool (the spline fence) asks for it: the model name to
+/// propose, the hidden visgroup of the originals and the object that owns the merged prop.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CombineTarget {
+    pub model: String,
+    pub visgroup: String,
+    pub owner: Option<hp_editor::Id>,
 }
 
 #[derive(Clone, Debug)]

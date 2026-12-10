@@ -1,6 +1,7 @@
 pub mod apply;
 pub mod build;
 pub mod curve;
+pub mod merge;
 pub mod model;
 pub mod store;
 mod tool;
@@ -10,6 +11,8 @@ mod tr;
 mod compile_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod merge_tests;
 
 pub use apply::{FinishReport, Finisher, Generated, PropFinish, SplineError, generate, set_finisher};
 pub use build::{EntityRole, GenEnv, GenError, Plan, plan};

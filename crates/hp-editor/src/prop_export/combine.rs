@@ -57,6 +57,17 @@ pub fn merge_prop_keys(props: &[&[(String, String)]]) -> MergedKeys {
     out
 }
 
+/// Where the merged prop and the kept originals go.
+#[derive(Clone, Debug, Default)]
+pub struct CombineInto<'a> {
+    /// Hidden visgroup of the kept originals (empty: the shared one).
+    pub visgroup: &'a str,
+    /// Editor keys written on the merged prop.
+    pub editor_keys: &'a [(String, String)],
+    /// Group the merged prop joins.
+    pub group: Option<Id>,
+}
+
 impl Document {
     pub fn combine_props(
         &mut self,
@@ -65,6 +76,18 @@ impl Document {
         origin: DVec3,
         keys: &[(String, String)],
         keep_originals: bool,
+    ) -> EditResult<Id> {
+        self.combine_props_into(props, model, origin, keys, keep_originals, &CombineInto::default())
+    }
+
+    pub fn combine_props_into(
+        &mut self,
+        props: &[Id],
+        model: &str,
+        origin: DVec3,
+        keys: &[(String, String)],
+        keep_originals: bool,
+        into: &CombineInto<'_>,
     ) -> EditResult<Id> {
         let existing: Vec<Id> = props.iter().copied().filter(|id| self.scene.entities.contains_key(id)).collect();
         if existing.len() < 2 {
@@ -82,14 +105,26 @@ impl Document {
         self.tx("Combine props", |doc| {
             let origin = DVec3::new(origin.x.round(), origin.y.round(), origin.z.round());
             let id = doc.create_point_entity("prop_static", origin, &kv)?;
+            if !into.editor_keys.is_empty() || into.group.is_some() {
+                doc.edit_entity(id, |e| {
+                    for (k, v) in into.editor_keys {
+                        e.editor.extra_props.retain(|(x, _)| !x.eq_ignore_ascii_case(k));
+                        e.editor.extra_props.push((k.clone(), v.clone()));
+                    }
+                    if into.group.is_some() {
+                        e.editor.group_id = into.group;
+                    }
+                })?;
+            }
             if keep_originals {
-                let group = doc.scene.visgroups().iter().find(|g| g.name == COMBINED_VISGROUP).map(|g| g.id);
+                let name = if into.visgroup.trim().is_empty() { COMBINED_VISGROUP } else { into.visgroup };
+                let group = doc.scene.visgroups().iter().find(|g| g.name == name).map(|g| g.id);
                 let group = match group {
                     Some(g) => {
                         doc.add_to_visgroup(g, &refs)?;
                         g
                     }
-                    None => doc.create_visgroup(COMBINED_VISGROUP, None, &refs)?,
+                    None => doc.create_visgroup(name, None, &refs)?,
                 };
                 doc.set_visgroup_visible(group, false)?;
             } else {

@@ -57,6 +57,18 @@ pub const SPLINE_TR: TrTable = &[
     ("spline.end_cap", "End cap", "Embout de fin"),
     ("spline.corner_model", "Corner model", "Modèle d'angle"),
     ("spline.corner_angle", "Corner angle", "Angle de coin"),
+    ("spline.merge_model", "Merge into one model", "Fusionner en un seul modèle"),
+    (
+        "spline.merge_model_tip",
+        "After the fence is applied, its pieces are selected and Combine props opens to compile them into one static model; the originals stay in a hidden visgroup and re-applying the spline offers to merge again",
+        "Après application de la clôture, ses pièces sont sélectionnées et Combiner des props s'ouvre pour les compiler en un seul modèle statique ; les originaux restent dans un visgroup masqué et réappliquer la spline propose de fusionner à nouveau",
+    ),
+    ("spline.merge_name", "Merged model", "Modèle fusionné"),
+    (
+        "spline.merge_offered",
+        "Spline: {0} pieces selected for Combine props",
+        "Spline : {0} pièces sélectionnées pour Combiner des props",
+    ),
     ("spline.face_path", "Turn with the path", "Tourner avec le chemin"),
     ("spline.failed", "Spline: {0}", "Spline : {0}"),
     ("spline.fence_model", "Model fence", "Clôture de modèles"),

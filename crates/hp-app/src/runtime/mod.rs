@@ -59,7 +59,7 @@ pub use health::{HealthRuntime, LeakResult};
 pub use helpers::HelpersRuntime;
 pub use instances::InstancesRuntime;
 pub use lab::{
-    CollisionElement, CombineRequest, DEFAULT_CAMERA_DISTANCE, DEFAULT_PLAYER_MODEL, FlyTextureOp, FlyTextureRuntime,
+    CollisionElement, CombineRequest, CombineTarget, DEFAULT_CAMERA_DISTANCE, DEFAULT_PLAYER_MODEL, FlyTextureOp, FlyTextureRuntime,
     LabRuntime, LightStyleReport, ParticlePreviewRuntime, PlayerPlace, PlayerState, PropCreationRequest,
     PropperCollisionCommand, PropperCollisionInfo, PropperPieceInfo, TrainReport,
 };
