@@ -55,6 +55,8 @@ pub const SPLINE_TR: TrTable = &[
         "Sélectionnez une spline : son ancre ou un objet généré le long",
     ),
     ("spline.end_cap", "End cap", "Embout de fin"),
+    ("spline.corner_model", "Corner model", "Modèle d'angle"),
+    ("spline.corner_angle", "Corner angle", "Angle de coin"),
     ("spline.face_path", "Turn with the path", "Tourner avec le chemin"),
     ("spline.failed", "Spline: {0}", "Spline : {0}"),
     ("spline.fence_model", "Model fence", "Clôture de modèles"),

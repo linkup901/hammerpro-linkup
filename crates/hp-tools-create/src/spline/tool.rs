@@ -674,6 +674,12 @@ impl SplineTool {
                         ui.checkbox(&mut m.post_every_segment, t!("spline.post_every_segment"));
                         model_field(ui, t!("spline.start_cap"), &mut m.start_cap);
                         model_field(ui, t!("spline.end_cap"), &mut m.end_cap);
+                        model_field(ui, t!("spline.corner_model"), &mut m.corner_model);
+                        ui.add(
+                            egui::Slider::new(&mut m.corner_angle, 1.0..=179.0)
+                                .text(t!("spline.corner_angle"))
+                                .suffix("°"),
+                        );
                         ui.checkbox(&mut m.align_slope, t!("spline.align_slope"));
                         class_field(ui, &mut m.prop_class);
                     }
@@ -811,7 +817,7 @@ impl SplineTool {
         }
         for e in &plan.entities {
             let color = match e.role {
-                EntityRole::Post | EntityRole::Cap => rgba(COLOR_PENDING, 0.9),
+                EntityRole::Post | EntityRole::Cap | EntityRole::Corner => rgba(COLOR_PENDING, 0.9),
                 _ => wire,
             };
             match e.bounds {
