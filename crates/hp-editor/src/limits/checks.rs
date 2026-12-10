@@ -411,6 +411,7 @@ pub fn check_snapshot(snap: &MapSnapshot, k: &dyn CheckKnowledge, opts: &CheckOp
     check_sky_cameras(snap, &mut out);
     check_redundant(snap, &mut mats, &mut out);
     check_water_rules(snap, &mut mats, &mut out);
+    check_fades_and_fog(snap, &mut out);
     out.sort_by_key(|p| std::cmp::Reverse(p.severity));
     out
 }
@@ -510,7 +511,82 @@ fn check_redundant(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut Vec<P
     }
 }
 
-/// CSEET (Black Stasis 2 rules, also Valve's "Adding Water" page):
+/// CSEET (ported from the Map Audit Tool's fog/fade audit):
+/// - a prop whose fade start is negative or not before its fade end pops out at the end distance with no fade;
+/// - the world fog (env_fog_controller) and the 3D skybox fog (sky_camera) differ: often a visible seam at the
+///   horizon, though it can be intended, so it is information only.
+fn check_fades_and_fog(snap: &MapSnapshot, out: &mut Vec<Problem>) {
+    let num = |e: &hp_vmf::Entity, k: &str| e.get(k).and_then(|v| v.trim().parse::<f64>().ok());
+    let mut abrupt: Vec<ObjRef> = Vec::new();
+    for r in &snap.entities {
+        let e = &r.entity;
+        if !e.classname.to_ascii_lowercase().starts_with("prop_") || snap.hidden_entities.contains(&e.id) {
+            continue;
+        }
+        let (Some(lo), Some(hi)) = (num(e, "fademindist"), num(e, "fademaxdist")) else { continue };
+        if hi > 0.0 && (lo >= hi || (lo < 0.0 && lo != -1.0)) {
+            abrupt.push(ObjRef::Entity(e.id));
+        }
+    }
+    if !abrupt.is_empty() {
+        let n = abrupt.len();
+        out.push(
+            problem(
+                Severity::Warning,
+                "prop_fade_abrupt",
+                format!("{n} props fade out with no fade: the fade start is at or after the fade end (they pop at the end distance)"),
+                abrupt,
+                false,
+            )
+            .with_args(vec![n.to_string()]),
+        );
+    }
+    const FOG: [&str; 6] = ["fogenable", "fogcolor", "fogstart", "fogend", "fogmaxdensity", "fogblend"];
+    const DEFAULTS: [&str; 6] = ["0", "255 255 255", "0", "10000", "1", "0"];
+    let fog_of = |e: &hp_vmf::Entity| -> Vec<String> {
+        FOG.iter()
+            .zip(DEFAULTS)
+            .map(|(k, d)| e.get(k).map_or(d, str::trim).split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect()
+    };
+    let world: Vec<&hp_vmf::Entity> = snap
+        .entities
+        .iter()
+        .map(|r| &r.entity)
+        .filter(|e| e.classname.eq_ignore_ascii_case("env_fog_controller") && !snap.hidden_entities.contains(&e.id))
+        .collect();
+    let skies: Vec<&hp_vmf::Entity> = snap
+        .entities
+        .iter()
+        .map(|r| &r.entity)
+        .filter(|e| crate::sky::is_sky_camera(e) && !snap.hidden_entities.contains(&e.id))
+        .collect();
+    if world.len() == 1 {
+        let w = fog_of(world[0]);
+        for s in &skies {
+            let f = fog_of(s);
+            let keys: Vec<&str> = FOG.iter().zip(w.iter().zip(&f)).filter(|(_, (a, b))| a != b).map(|(k, _)| *k).collect();
+            if !keys.is_empty() {
+                out.push(
+                    problem(
+                        Severity::Info,
+                        "sky_fog_differs",
+                        format!(
+                            "The 3D skybox fog (sky_camera {}) differs from the world fog in: {}. Check the horizon in game; it may be intended",
+                            s.id,
+                            keys.join(", ")
+                        ),
+                        vec![ObjRef::Entity(world[0].id), ObjRef::Entity(s.id)],
+                        false,
+                    )
+                    .with_args(vec![s.id.to_string(), keys.join(", ")]),
+                );
+            }
+        }
+    }
+}
+
+/// CSEET (Valve's "Adding Water" rules, ported from the Map Audit Tool):
 /// - expensive water needs one surface height per visible area, so water at several heights is flagged;
 ///   water near a sky_camera (the 3D skybox) is left out, since the skybox is not part of the map's PVS;
 /// - a func_viscluster over water stops expensive water rendering (its surface draws black or not at all).
@@ -2022,6 +2098,26 @@ mod tests {
         doc.fix_problem(state).expect("fix");
         let n = doc.scene().entity(portal).expect("portal");
         assert_eq!(n.entity.get("StartOpen"), Some("1"));
+    }
+
+    #[test]
+    fn prop_fade_and_sky_fog() {
+        let mut doc = base();
+        let kv = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        let bad = doc
+            .create_point_entity("prop_static", DVec3::ZERO, &[kv("model", "models/x.mdl"), kv("fademindist", "900"), kv("fademaxdist", "600")])
+            .expect("bad");
+        doc.create_point_entity("prop_static", DVec3::splat(64.0), &[kv("model", "models/x.mdl"), kv("fademindist", "-1"), kv("fademaxdist", "600")])
+            .expect("ok");
+        doc.create_point_entity("env_fog_controller", DVec3::ZERO, &[kv("fogenable", "1"), kv("fogend", "4000")]).expect("fog");
+        doc.create_point_entity("sky_camera", DVec3::splat(-2000.0), &[kv("scale", "16"), kv("fogenable", "1"), kv("fogend", "8000")])
+            .expect("sky");
+        let snap = MapSnapshot::capture(&doc);
+        let p = check_snapshot(&snap, &Know, &CheckOptions::default());
+        let f = p.iter().find(|x| x.code == "prop_fade_abrupt").expect("fade");
+        assert_eq!(f.objects, vec![ObjRef::Entity(bad)]);
+        let s = p.iter().find(|x| x.code == "sky_fog_differs").expect("sky fog");
+        assert!(s.message.contains("fogend"));
     }
 
     #[test]
