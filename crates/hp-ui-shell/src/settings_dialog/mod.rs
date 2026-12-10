@@ -28,6 +28,7 @@ mod lighting;
 mod mcp;
 mod mesh;
 mod placement;
+mod privacy;
 mod render;
 mod selection;
 mod startup;
@@ -40,6 +41,7 @@ mod workflow;
 
 pub use discord::shown_status as discord_shown_status;
 pub use editing::sync_edit_options;
+pub use privacy::{ai_dialogs, level_label as ai_level_label, mode_label as ai_mode_label, offline_checkbox};
 pub use input::GESTURES as TRACKPAD_GESTURES;
 pub use keyboard::{
     apply_capture, apply_keymap_preset, key_search_id, preset_label_key, reset_all_bindings, set_binding,
@@ -147,7 +149,7 @@ impl PageSection {
 
 pub fn page_section(id: &str) -> PageSection {
     match id {
-        "general" | "keyboard" | "input" | "updates" | "storage" => PageSection::Application,
+        "general" | "keyboard" | "input" | "updates" | "storage" | "privacy" => PageSection::Application,
         "game" | "entities" => PageSection::Game,
         "viewport" | "render" | "lighting" | "helpers" | "lab" => PageSection::Views,
         "editing" | "selection" | "brush" | "mesh" | "instances" | "visibility" | "placement" => PageSection::Editing,
@@ -179,6 +181,7 @@ fn page_tables(id: &str) -> &'static [TrTable] {
         "health" => &[health::TR],
         "lab" => &[lab::TR],
         "mcp" => &[mcp::TR],
+        "privacy" => &[privacy::TR],
         "discord" => &[discord::TR],
         "blender" => &[blender::TR],
         "vtf" => &[vtf::TR],
@@ -272,6 +275,7 @@ fn package_pages() -> Vec<Box<dyn SettingsPage>> {
     pages.extend(health::pages());
     pages.extend(lab::pages());
     pages.extend(mcp::pages());
+    pages.extend(privacy::pages());
     pages.extend(discord::pages());
     pages.extend(storage::pages());
     pages.extend(update::pages());
@@ -307,6 +311,7 @@ pub(crate) const TABLES: &[TrTable] = &[
     health::TR,
     lab::TR,
     mcp::TR,
+    privacy::TR,
     discord::TR,
     blender::TR,
     vtf::TR,

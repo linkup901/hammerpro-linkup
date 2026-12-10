@@ -110,6 +110,7 @@ fn same_token(a: &str, b: &str) -> bool {
 
 impl McpServer {
     pub fn start(config: ServerConfig) -> io::Result<Self> {
+        hp_net::guard(hp_net::Entry::McpServer)?;
         let token = new_token()?;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let addr = listener.local_addr()?;

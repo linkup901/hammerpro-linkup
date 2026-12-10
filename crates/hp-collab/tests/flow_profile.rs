@@ -175,6 +175,7 @@ fn team_mapping_flow_profile() {
             mode: ConnectionMode::Direct,
             port: 0,
             policy: AccessPolicy::default(),
+            lan: false,
         },
     )
     .unwrap();
@@ -279,6 +280,7 @@ fn team_mapping_fan_out_profile() {
             mode: ConnectionMode::Direct,
             port: 0,
             policy: AccessPolicy::default(),
+            lan: false,
         },
     )
     .unwrap();

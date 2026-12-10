@@ -115,6 +115,8 @@ pub struct Cli {
     pub bench_open: Option<PathBuf>,
     pub restore: Option<PathBuf>,
     pub no_save_settings: bool,
+    /// CSEET: start in Offline only mode (no network at all) for this run.
+    pub offline: bool,
     pub backend: Option<hp_app::settings::GraphicsBackend>,
     pub graphics_fallback: Option<String>,
 }
@@ -142,6 +144,7 @@ fn parse_cli() -> Cli {
             "--script" => cli.script = args.next().map(PathBuf::from),
             "--bench-open" => cli.bench_open = args.next().map(PathBuf::from),
             "--no-save-settings" => cli.no_save_settings = true,
+            "--offline" => cli.offline = true,
             "--backend" => match args.next().as_deref().map(hp_app::settings::GraphicsBackend::parse) {
                 Some(Some(b)) => cli.backend = Some(b),
                 _ => eprintln!("--backend takes auto, vulkan or dx12"),
@@ -435,6 +438,7 @@ fn main() -> eframe::Result<()> {
     {
         let settings = hp_app::settings::Settings::load_or_default(&hp_app::settings::Settings::default_path());
         hp_fs::configure_scan(settings.scan.to_config());
+    hp_net::set_offline(settings.privacy.offline_only || std::env::args().any(|a| a == "--offline"));
     }
     if let Some(step) = std::env::args().nth(1).as_deref().and_then(compile_step_name) {
         native_crash::mark_compile_step(step);

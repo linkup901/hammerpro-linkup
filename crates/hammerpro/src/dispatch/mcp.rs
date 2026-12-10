@@ -13,6 +13,7 @@ use crate::app::HammerProApp;
 
 pub(crate) mod automation;
 mod describe;
+pub(crate) mod netsec;
 #[cfg(test)]
 mod harness;
 mod place_feedback;
@@ -156,6 +157,9 @@ pub(crate) struct State {
     window: window::McpWindow,
     ui: automation::UiAutomation,
     workers: Vec<(tools::Worker, ToolRequest)>,
+    /// CSEET: calls waiting for the user to allow or deny them.
+    waiting: Vec<(u64, hp_app::settings::AiLevel, ToolRequest)>,
+    next_ask: u64,
 }
 
 const HANDLED: &[Action] = &[Action::ToggleMcpServer, Action::McpInstall, Action::McpPanel];
@@ -198,6 +202,7 @@ impl Package for Mcp {
 
     fn dialogs(&self, app: &mut HammerProApp, ctx: &egui::Context) {
         window::show(app, ctx);
+        hp_ui_shell::settings_dialog::ai_dialogs(ctx, &mut app.state);
     }
 
     fn translations(&self) -> TrTable {
@@ -208,6 +213,10 @@ impl Package for Mcp {
 impl HammerProApp {
     pub(crate) fn start_mcp(&mut self, ctx: &egui::Context) {
         if self.pkg.mcp.server.is_some() {
+            return;
+        }
+        if hp_net::is_offline() {
+            self.state.notify(Severity::Info, t!("shell.privacy.mcp_offline"));
             return;
         }
         tools::set_worker_waker(ctx);
@@ -242,6 +251,12 @@ impl HammerProApp {
     pub(crate) fn stop_mcp(&mut self) {
         let Some(mut server) = self.pkg.mcp.server.take() else { return };
         server.stop();
+        for (_, level, request) in std::mem::take(&mut self.pkg.mcp.waiting) {
+            netsec::record(&mut self.state, &request.name, level, "dropped", "the MCP server stopped");
+            let text = format!("{}: the MCP server stopped", request.name);
+            request.respond(ToolResult::error(text));
+        }
+        self.state.runtime.mcp.pending.clear();
         let rt = &mut self.state.runtime.mcp;
         rt.running = false;
         rt.port = None;
@@ -250,6 +265,13 @@ impl HammerProApp {
     }
 
     fn mcp_tick(&mut self, ctx: &egui::Context) {
+        // CSEET: one place keeps the process-wide network guard in step with
+        // Settings > Privacy and network, every frame.
+        let offline = self.state.settings.privacy.offline_only;
+        hp_net::set_offline(offline);
+        if offline && self.pkg.mcp.server.is_some() {
+            self.stop_mcp();
+        }
         if !self.pkg.mcp.started_once {
             self.pkg.mcp.started_once = true;
             if self.state.settings.mcp.start_with_app {
@@ -288,22 +310,88 @@ impl HammerProApp {
             ctx.request_repaint();
         }
         for request in requests {
-            let name = request.name.clone();
-            let answer = self.run_mcp_tool(ctx, &name, &request.arguments);
-            self.state.runtime.mcp.last_tool = Some(name.clone());
-            match answer {
-                Answer::Now(result) => {
-                    if result.is_error {
-                        log::info!("MCP {name}: {}", result.first_text());
-                    }
-                    request.respond(result);
-                }
-                Answer::Later(op) => self.start_ui_op(ctx, &name, op, request),
-                Answer::Worker(w) => self.pkg.mcp.workers.push((w, request)),
-            }
+            self.gate_mcp_request(ctx, request);
         }
+        self.answer_pending_ai(ctx);
         self.poll_ui_ops(ctx);
         self.poll_workers(ctx);
+    }
+
+    /// CSEET: every AI tool call passes here: Offline only, allowed folders,
+    /// permission mode and level, then the AI actions log.
+    fn gate_mcp_request(&mut self, ctx: &egui::Context, request: ToolRequest) {
+        let name = request.name.clone();
+        let (level, gate) = netsec::gate(&self.state, &name, &request.arguments);
+        match gate {
+            netsec::Gate::Refuse(why) => {
+                netsec::record(&mut self.state, &name, level, "refused", &why);
+                request.respond(ToolResult::error(format!("{name}: {why}")));
+            }
+            netsec::Gate::Ask => {
+                self.pkg.mcp.next_ask += 1;
+                let id = self.pkg.mcp.next_ask;
+                let arguments = netsec::args_text(&request.arguments);
+                netsec::record(&mut self.state, &name, level, "asked", &arguments);
+                self.state.runtime.mcp.pending.push(hp_app::runtime::PendingAiCall {
+                    id,
+                    tool: name,
+                    level,
+                    arguments,
+                });
+                self.pkg.mcp.waiting.push((id, level, request));
+                ctx.request_repaint();
+            }
+            netsec::Gate::Run => self.run_gated(ctx, request, level, "allowed"),
+        }
+    }
+
+    fn run_gated(&mut self, ctx: &egui::Context, request: ToolRequest, level: hp_app::settings::AiLevel, how: &str) {
+        let name = request.name.clone();
+        let detail = netsec::args_text(&request.arguments);
+        let answer = self.run_mcp_tool(ctx, &name, &request.arguments);
+        self.state.runtime.mcp.last_tool = Some(name.clone());
+        match answer {
+            Answer::Now(result) => {
+                if result.is_error {
+                    log::info!("MCP {name}: {}", result.first_text());
+                    netsec::record(&mut self.state, &name, level, "error", &result.first_text());
+                } else {
+                    netsec::record(&mut self.state, &name, level, how, &detail);
+                }
+                request.respond(result);
+            }
+            Answer::Later(op) => {
+                netsec::record(&mut self.state, &name, level, how, &detail);
+                self.start_ui_op(ctx, &name, op, request);
+            }
+            Answer::Worker(w) => {
+                netsec::record(&mut self.state, &name, level, how, &detail);
+                self.pkg.mcp.workers.push((w, request));
+            }
+        }
+    }
+
+    fn answer_pending_ai(&mut self, ctx: &egui::Context) {
+        let answers = std::mem::take(&mut self.state.runtime.mcp.answers);
+        for (id, answer) in answers {
+            let Some(pos) = self.pkg.mcp.waiting.iter().position(|w| w.0 == id) else { continue };
+            let (_, level, request) = self.pkg.mcp.waiting.remove(pos);
+            self.state.runtime.mcp.pending.retain(|p| p.id != id);
+            match answer {
+                hp_app::runtime::AiAnswer::Deny => {
+                    netsec::record(&mut self.state, &request.name, level, "denied by user", "");
+                    let text = format!("{}: the user denied this call", request.name);
+                    request.respond(ToolResult::error(text));
+                }
+                hp_app::runtime::AiAnswer::AllowLevelForSession => {
+                    if !self.state.runtime.mcp.session_allowed.contains(&level) {
+                        self.state.runtime.mcp.session_allowed.push(level);
+                    }
+                    self.run_gated(ctx, request, level, "allowed by user");
+                }
+                hp_app::runtime::AiAnswer::Allow => self.run_gated(ctx, request, level, "allowed by user"),
+            }
+        }
     }
 
     fn poll_workers(&mut self, ctx: &egui::Context) {

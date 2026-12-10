@@ -279,6 +279,11 @@ const TOOLS_MENU_ORDER: [Action; 21] = [
     Action::ToolPipe,
 ];
 
+/// CSEET: AI menu entries hidden in Offline only mode.
+pub fn is_ai_action(action: Action) -> bool {
+    matches!(action, Action::ToggleMcpServer | Action::McpPanel | Action::McpInstall)
+}
+
 fn group_actions(cat: Category, group: MenuGroup) -> Vec<Action> {
     let mut actions: Vec<Action> =
         Action::ALL.iter().copied().filter(|a| a.category() == cat && a.group() == group).collect();
@@ -499,6 +504,9 @@ pub fn menu_entry(
 }
 
 fn action_item(ui: &mut Ui, state: &mut AppState, action: Action) {
+    if state.settings.privacy.offline_only && is_ai_action(action) {
+        return;
+    }
     if PANEL_ORDER.contains(&action) {
         panel_toggle(ui, state, action);
         return;
@@ -540,6 +548,10 @@ fn menus(ui: &mut Ui, state: &mut AppState, extensions: &mut [MenuExtension]) ->
             close_on_escape(ui);
         });
         hp_app::anchors::record(ui.ctx(), cat.label_key(), r.response.rect);
+    }
+    if state.settings.privacy.offline_only {
+        // CSEET: Offline only hides Team Mapping and the AI (MCP) menu.
+        return ui.cursor().left();
     }
     let unread = state.runtime.collaboration.unread;
     let team = if unread > 0 { format!("Team Mapping ({unread})") } else { "Team Mapping".to_owned() };

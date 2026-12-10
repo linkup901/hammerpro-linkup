@@ -2191,6 +2191,7 @@ dependencies = [
  "hp-mdl",
  "hp-meshio",
  "hp-nav",
+ "hp-net",
  "hp-pcf",
  "hp-render",
  "hp-sched",
@@ -2318,6 +2319,7 @@ dependencies = [
  "hp-kv",
  "hp-livelink",
  "hp-mdl",
+ "hp-net",
  "hp-pcf",
  "hp-render",
  "hp-sched",
@@ -2431,6 +2433,7 @@ dependencies = [
  "getrandom 0.4.3",
  "glam 0.34.1",
  "hp-kv",
+ "hp-net",
  "hp-vmf",
  "iroh",
  "rayon",
@@ -2479,6 +2482,7 @@ dependencies = [
 name = "hp-discord"
 version = "2.5.0"
 dependencies = [
+ "hp-net",
  "log",
  "serde_json",
  "windows-sys 0.61.2",
@@ -2589,6 +2593,7 @@ version = "2.5.0"
 dependencies = [
  "dirs",
  "getrandom 0.3.4",
+ "hp-net",
  "log",
  "serde",
  "serde_json",
@@ -2622,6 +2627,13 @@ name = "hp-nav"
 version = "2.5.0"
 dependencies = [
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "hp-net"
+version = "2.5.0"
+dependencies = [
+ "log",
 ]
 
 [[package]]
@@ -2733,6 +2745,7 @@ dependencies = [
  "hp-fs",
  "hp-geom",
  "hp-gma",
+ "hp-net",
  "hp-vmf",
  "hp-vpk",
  "hp-vtf",
@@ -2921,6 +2934,7 @@ dependencies = [
  "hp-light",
  "hp-mdl",
  "hp-meshio",
+ "hp-net",
  "hp-raytrace",
  "hp-render",
  "hp-sched",
@@ -2950,6 +2964,7 @@ dependencies = [
  "hp-fgd",
  "hp-fs",
  "hp-geom",
+ "hp-net",
  "hp-render",
  "hp-vmf",
  "image",
@@ -3003,6 +3018,7 @@ name = "hp-update"
 version = "2.5.0"
 dependencies = [
  "flate2",
+ "hp-net",
  "log",
  "serde_json",
  "sha2",

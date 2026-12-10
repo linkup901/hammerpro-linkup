@@ -157,6 +157,7 @@ missing = { en = "For a quiet editor today: Hammer++ defaults in View > Show / h
 [[track.step]]
 id = "offline"
 requires = "offline_mode"
+open = "settings:privacy"
 title = { en = "Offline-only mode", fr = "Mode hors ligne", ru = "Только офлайн" }
 body = { en = "Offline-only mode stops every network use: updates, Discord, team mapping and downloads.", fr = "Le mode hors ligne coupe tout usage du réseau : mises à jour, Discord, travail en équipe et téléchargements.", ru = "Режим «только офлайн» отключает всю работу с сетью: обновления, Discord, совместное картостроение и загрузки." }
 missing = { en = "Offline-only mode comes with the network security update.", fr = "Le mode hors ligne arrive avec la mise à jour de sécurité réseau.", ru = "Режим «только офлайн» появится с обновлением сетевой безопасности." }

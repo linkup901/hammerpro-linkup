@@ -214,6 +214,10 @@ pub struct HostOptions {
     pub mode: ConnectionMode,
     pub port: u16,
     pub policy: AccessPolicy,
+    /// CSEET: Direct mode listens on every network interface only when this
+    /// is true. Off (the default) binds 127.0.0.1 so only this computer (or an
+    /// SSH/VPN tunnel to it) can reach the session.
+    pub lan: bool,
 }
 
 pub struct JoinOptions {
@@ -238,6 +242,7 @@ impl Session {
         options: HostOptions,
     ) -> Result<Self> {
         ensure!(protocol::valid_name(&name), "Invalid participant name");
+        hp_net::guard(hp_net::Entry::CollabHost)?;
         ensure!(valid_password(&password), "Use at least 8 password characters");
         options.room.validate()?;
         options.policy.validate()?;
@@ -250,6 +255,7 @@ impl Session {
         password: Zeroizing<String>,
         options: JoinOptions,
     ) -> Result<Self> {
+        hp_net::guard(hp_net::Entry::CollabJoin)?;
         ensure!(protocol::valid_name(&name) && valid_password(&password), "Invalid participant details");
         ensure!(invitation.room.name == options.session_name, "Session name does not match the invitation");
         ensure!(

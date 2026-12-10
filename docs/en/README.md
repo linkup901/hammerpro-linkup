@@ -153,6 +153,7 @@ New to Hammer Pro? Read [Installation](getting-started/installation.md), [Game s
 | [Discord Rich Presence](features/discord.md) | What your Discord profile shows while you map. |
 | [Updates](features/updates.md) | The startup check for a newer release, the update window and the automatic install. |
 | [Storage](features/storage.md) | Disk space used by Hammer Pro, what uses the most, and cleaning caches and temporary files safely. |
+| [Privacy and network](features/privacy-and-network.md) | Offline only mode, AI (MCP) permission modes and levels, allowed folders, the AI actions log and every network endpoint. |
 
 ## Compiler
 

@@ -75,6 +75,7 @@ impl Link {
         let (pid, port) = (record.pid, record.port);
         let fail =
             |e: &dyn std::fmt::Display| format!("Cannot reach the Hammer Pro window (process {pid}, port {port}): {e}");
+        hp_net::guard(hp_net::Entry::McpBridge).map_err(|b| fail(&b))?;
         let stream = TcpStream::connect_timeout(&addr, options.connect_timeout).map_err(|e| fail(&e))?;
         stream.set_read_timeout(Some(options.call_timeout)).map_err(|e| fail(&e))?;
         let _ = stream.set_nodelay(true);

@@ -99,8 +99,8 @@ pub(crate) const TR: TrTable = &[
     ("shell.mcp_page.open_window", "Install and setup...", "Installation et configuration..."),
     (
         "shell.mcp_page.security",
-        "Local only: the server listens on 127.0.0.1 and every connection needs a secret token. Tools edit the map and save or open .vmf files only; they never run programs.",
-        "Local uniquement : le serveur écoute sur 127.0.0.1 et chaque connexion exige un jeton secret. Les outils modifient la map et n'enregistrent ou n'ouvrent que des fichiers .vmf ; ils ne lancent jamais de programme.",
+        "Local only: the server listens on 127.0.0.1 and every connection needs a secret token. What AI tools may do (edit, compile, write files, run programs) is set in Settings > Privacy and network; every call is logged.",
+        "Local uniquement : le serveur écoute sur 127.0.0.1 et chaque connexion exige un jeton secret. Ce que les outils d'IA peuvent faire (modifier, compiler, écrire des fichiers, lancer des programmes) se règle dans Paramètres > Confidentialité et réseau ; chaque appel est journalisé.",
     ),
     ("shell.mcp_page.tools", "Tools exposed to AI apps", "Outils proposés aux applications d'IA"),
     ("shell.mcp_page.no_tools", "No tools", "Aucun outil"),

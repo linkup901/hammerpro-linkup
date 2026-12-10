@@ -164,6 +164,7 @@ fn team_mapping_latency_profile() {
             mode: ConnectionMode::Direct,
             port: 0,
             policy: AccessPolicy::default(),
+            lan: false,
         },
     )
     .unwrap();

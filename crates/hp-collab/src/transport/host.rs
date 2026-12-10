@@ -884,6 +884,11 @@ impl HostCore {
     }
 }
 
+/// CSEET: the address a Direct mode host listens on.
+pub(crate) fn direct_bind_ip(lan: bool) -> [u8; 4] {
+    if lan { [0, 0, 0, 0] } else { [127, 0, 0, 1] }
+}
+
 pub(crate) async fn run(
     map: ValidatedSnapshot,
     name: String,
@@ -892,12 +897,13 @@ pub(crate) async fn run(
     mut commands: Commands,
     editor: Editor,
 ) -> Result<()> {
+    hp_net::guard(hp_net::Entry::CollabHost)?;
     let builder = match options.mode {
         ConnectionMode::Relay => Endpoint::builder(presets::N0).clear_ip_transports(),
         ConnectionMode::Direct => Endpoint::builder(presets::Minimal)
             .relay_mode(iroh::RelayMode::Disabled)
             .clear_address_lookup()
-            .bind_addr(std::net::SocketAddr::from(([0, 0, 0, 0], options.port)))?,
+            .bind_addr(std::net::SocketAddr::from((direct_bind_ip(options.lan), options.port)))?,
     }
     .alpns(vec![ALPN.to_vec(), LEGACY_ALPN.to_vec()])
     .transport_config(

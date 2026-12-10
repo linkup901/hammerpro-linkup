@@ -27,6 +27,7 @@ mod nav;
 mod overlays;
 mod physics;
 mod placement;
+mod privacy;
 mod render;
 mod scan;
 mod selection;
@@ -75,6 +76,7 @@ pub use mesh::{MergePrompt, MeshSettings, VertexSettings};
 pub use nav::{NavEffect, NavInput};
 pub use overlays::{OverlaySettings, TourSettings};
 pub use physics::PhysicsSettings;
+pub use privacy::{AiChoice, AiLevel, AiLevels, AiMode, PrivacySettings};
 pub use placement::{PlacementSettings, SprinkleMode, SprinkleSettings};
 pub use render::{
     BALANCED_LIGHTS, CUBEMAPS_REVISION, DEFAULT_WALK_ANGLE, Disp2dSetting, Disp2dViewSetting, DispWalkMode,
@@ -198,6 +200,9 @@ pub struct Settings {
     /// CSEET: guided tour progress and first-open hints.
     #[serde(skip_serializing_if = "is_default")]
     pub tour: TourSettings,
+    /// CSEET: Settings > Privacy and network (Offline only, AI permissions).
+    #[serde(skip_serializing_if = "is_default")]
+    pub privacy: PrivacySettings,
 }
 
 impl Default for Settings {
@@ -245,6 +250,7 @@ impl Default for Settings {
             transitions: TransitionSettings::default(),
             overlays: OverlaySettings::default(),
             tour: TourSettings::default(),
+            privacy: PrivacySettings::default(),
         }
     }
 }

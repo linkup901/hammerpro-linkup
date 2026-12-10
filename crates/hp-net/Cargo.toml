@@ -1,0 +1,10 @@
+[package]
+name = "hp-net"
+description = "CSEET network guard: the single switch every Hammer Pro network entry point asks before it opens a socket (Offline only mode)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+log.workspace = true

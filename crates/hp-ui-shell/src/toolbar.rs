@@ -718,6 +718,10 @@ pub fn selection_bar(ui: &mut Ui, state: &mut AppState) {
 }
 
 pub fn mcp_pill(ui: &mut Ui, state: &mut AppState) -> egui::Response {
+    if state.settings.privacy.offline_only {
+        let r = ui.add(egui::Label::new(RichText::new(t!("shell.privacy.badge_offline")).small()).sense(egui::Sense::click()));
+        return r.on_hover_text(t!("shell.privacy.badge_offline_tip"));
+    }
     let mcp = &state.runtime.mcp;
     let on = mcp.running;
     let visuals = ui.visuals();

@@ -240,7 +240,7 @@ pub(crate) fn start_direct_host(map: Snapshot, password: &str, policy: AccessPol
         map,
         "Host".into(),
         Zeroizing::new(password.into()),
-        HostOptions { room: Room { name: "Test".into() }, mode: ConnectionMode::Direct, port: 0, policy },
+        HostOptions { room: Room { name: "Test".into() }, mode: ConnectionMode::Direct, port: 0, policy, lan: false },
     )
     .unwrap();
     let started = Instant::now();

@@ -4,7 +4,39 @@ use hp_app::i18n::TrTable;
 use hp_app::{Action, AppState, t, tf};
 
 pub(super) fn segments() -> Vec<Box<dyn StatusSegment>> {
-    vec![Box::new(McpSegment)]
+    vec![Box::new(McpSegment), Box::new(PrivacyBadge)]
+}
+
+/// CSEET: the Offline badge (Offline only mode) and the AI Auto badge.
+struct PrivacyBadge;
+
+impl StatusSegment for PrivacyBadge {
+    fn id(&self) -> &'static str {
+        "privacy_badge"
+    }
+
+    fn side(&self) -> StatusSide {
+        StatusSide::Right
+    }
+
+    fn order(&self) -> i32 {
+        status_order::CONTENT + 31
+    }
+
+    fn ui(&mut self, ui: &mut Ui, state: &mut AppState, _cx: &mut StatusContext) {
+        let (text, tip, color) = if state.settings.privacy.offline_only {
+            (t!("shell.privacy.badge_offline"), t!("shell.privacy.badge_offline_tip"), ui.visuals().strong_text_color())
+        } else if state.runtime.mcp.mode(&state.settings.privacy) == hp_app::settings::AiMode::Auto {
+            (t!("shell.privacy.badge_auto"), t!("shell.privacy.badge_auto_tip"), hp_app::theme::warning())
+        } else {
+            return;
+        };
+        ui.separator();
+        let r = ui.add(egui::Label::new(RichText::new(text).small().strong().color(color)).sense(egui::Sense::click()));
+        if r.on_hover_text(tip).clicked() && !state.settings.privacy.offline_only {
+            state.runtime.mcp.show_actions = true;
+        }
+    }
 }
 
 pub(crate) fn clients_text(n: usize) -> String {

@@ -296,6 +296,13 @@ impl HammerProApp {
         } else {
             Settings::load_or_default(&settings_path)
         };
+        // CSEET: Offline only (Settings > Privacy and network) exists: the "Turning things off" tour step shows it.
+        hp_app::tour::register_feature("offline_mode");
+        if cli.offline {
+            // CSEET: --offline forces Offline only for this run.
+            settings.privacy.offline_only = true;
+            hp_net::set_offline(true);
+        }
         if automated {
             settings.edit.autosave_minutes = 0;
             settings.compile.copy_to_maps = false;

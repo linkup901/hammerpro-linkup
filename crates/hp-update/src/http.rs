@@ -79,6 +79,7 @@ pub fn resolve_location(base: &Url, location: &str) -> Option<String> {
 }
 
 pub fn open(url: &str, accept: &str, trusted: &dyn Fn(&Url) -> bool) -> Result<Stream, UpdateError> {
+    hp_net::guard(hp_net::Entry::Update).map_err(|b| UpdateError::Network(b.to_string()))?;
     let mut current = url.trim().to_owned();
     for _ in 0..=MAX_REDIRECTS {
         let parsed =
