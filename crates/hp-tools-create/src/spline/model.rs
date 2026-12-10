@@ -114,6 +114,8 @@ pub struct SplineMeta {
     pub post_every_segment: bool,
     pub start_cap: String,
     pub end_cap: String,
+    pub corner_model: String,
+    pub corner_angle: f64,
     pub prop_class: String,
     pub rail_count: u32,
     pub post_height: f64,
@@ -170,6 +172,8 @@ impl Default for SplineMeta {
             post_every_segment: false,
             start_cap: String::new(),
             end_cap: String::new(),
+            corner_model: String::new(),
+            corner_angle: 30.0,
             prop_class: DEFAULT_PROP_CLASS.to_owned(),
             rail_count: 2,
             post_height: 48.0,
@@ -293,6 +297,8 @@ pub const OPTIONS: &[OptionInfo] = &[
     OptionInfo { key: "post_every_segment", takes: "on: a post between every two fence segments" },
     OptionInfo { key: "start_cap", takes: "model placed at the start of the fence" },
     OptionInfo { key: "end_cap", takes: "model placed at the end of the fence" },
+    OptionInfo { key: "corner_model", takes: "model placed where the fence turns (empty: no corner pieces)" },
+    OptionInfo { key: "corner_angle", takes: "turn in degrees above which a corner model is placed (1 to 179)" },
     OptionInfo { key: "prop_class", takes: "class of the placed models: prop_static, prop_dynamic or prop_physics" },
     OptionInfo { key: "rail_count", takes: "rails of a brush fence (1 to 8)" },
     OptionInfo { key: "post_height", takes: "height of the posts of a brush fence" },
@@ -352,6 +358,8 @@ impl SplineMeta {
         self.post_model = clean_name(&self.post_model);
         self.start_cap = clean_name(&self.start_cap);
         self.end_cap = clean_name(&self.end_cap);
+        self.corner_model = clean_name(&self.corner_model);
+        self.corner_angle = fin(self.corner_angle, 1.0, 179.0, 30.0);
         self.prop_class = clean_name(&self.prop_class);
         if self.prop_class.is_empty() {
             self.prop_class = DEFAULT_PROP_CLASS.to_owned();
@@ -416,6 +424,8 @@ impl SplineMeta {
             "post_every_segment" => on_off(self.post_every_segment),
             "start_cap" => self.start_cap.clone(),
             "end_cap" => self.end_cap.clone(),
+            "corner_model" => self.corner_model.clone(),
+            "corner_angle" => fmt(self.corner_angle),
             "prop_class" => self.prop_class.clone(),
             "rail_count" => self.rail_count.to_string(),
             "post_height" => fmt(self.post_height),
@@ -495,6 +505,8 @@ impl SplineMeta {
             "post_every_segment" => self.post_every_segment = fl()?,
             "start_cap" => self.start_cap = name()?,
             "end_cap" => self.end_cap = name()?,
+            "corner_model" => self.corner_model = name()?,
+            "corner_angle" => self.corner_angle = num(1.0, 179.0)?,
             "prop_class" => {
                 let n = name()?;
                 if n.is_empty() {

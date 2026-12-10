@@ -38,6 +38,7 @@ pub enum EntityRole {
     Segment,
     Post,
     Cap,
+    Corner,
     Rope,
     Prop,
 }
@@ -121,6 +122,7 @@ pub fn model_names(meta: &SplineMeta) -> Vec<String> {
             add(&meta.post_model);
             add(&meta.start_cap);
             add(&meta.end_cap);
+            add(&meta.corner_model);
         }
         Mode::Props => {
             for m in &meta.models {
@@ -380,39 +382,97 @@ fn fence_models(meta: &SplineMeta, path: &Path, env: &GenEnv<'_>, out: &mut Plan
             DEFAULT_LENGTH
         })
     };
-    let (step, count) = spacing_for(len, unit, meta.fit_spacing, path.closed);
-    if !meta.model.is_empty() && count > MAX_ENTITIES {
-        return Err(GenError::Invalid(format!("more than {MAX_ENTITIES} fence segments: raise the spacing")));
-    }
     let off = |f: &Frame| f.right * (meta.offset_x * f.width) + f.up * meta.offset_z;
+    let corners = corner_stations(meta, path);
+    let cb = env.model_bounds(&meta.corner_model);
+    let c_axis = model_axis_of(meta.model_axis, cb);
+    let half = if corners.is_empty() {
+        0.0
+    } else {
+        model_length(cb, c_axis).map_or_else(
+            || {
+                out.notes
+                    .push(format!("the size of {} is not known yet: the fence runs to the corner", meta.corner_model));
+                0.0
+            },
+            |l| l * 0.5,
+        )
+    };
+    // Runs of straight pieces: the whole path, or the stretches between corners.
+    let mut runs: Vec<(f64, f64, bool)> = Vec::new();
+    if corners.is_empty() {
+        runs.push((0.0, len, path.closed));
+    } else if path.closed {
+        for (i, c) in corners.iter().enumerate() {
+            let n = if i + 1 < corners.len() { corners[i + 1] } else { corners[0] + len };
+            runs.push((c + half, n - half, false));
+        }
+    } else {
+        let mut bounds = vec![0.0];
+        bounds.extend(corners.iter().copied());
+        bounds.push(len);
+        for (i, w) in bounds.windows(2).enumerate() {
+            let a = if i == 0 { w[0] } else { w[0] + half };
+            let b = if i + 2 == bounds.len() { w[1] } else { w[1] - half };
+            runs.push((a, b, false));
+        }
+    }
     let mut joints: Vec<f64> = Vec::new();
-    for i in 0..count {
-        let s0 = step * i as f64;
-        let s1 = (s0 + step).min(if path.closed { s0 + step } else { len });
-        joints.push(s0);
-        if meta.model.is_empty() {
+    let mut total = 0usize;
+    for (r0, r1, closed) in runs {
+        let rlen = r1 - r0;
+        if rlen < 1.0 {
             continue;
         }
-        let fa = path.at(s0);
-        let fb = path.at(s1);
-        let a = fa.pos + off(&fa);
-        let b = fb.pos + off(&fb);
-        let dir = b - a;
-        if dir.length() < 1e-3 {
-            continue;
+        let (step, count) = spacing_for(rlen, unit, meta.fit_spacing, closed);
+        total += count;
+        if !meta.model.is_empty() && total > MAX_ENTITIES {
+            return Err(GenError::Invalid(format!("more than {MAX_ENTITIES} fence segments: raise the spacing")));
         }
-        let mid_frame = path.at((s0 + s1) * 0.5);
-        let (angles, m) = angles_for(dir, mid_frame.up, axis, meta.align_slope);
-        let fwd = match axis {
+        for i in 0..count {
+            let s0 = r0 + step * i as f64;
+            let s1 = if closed { s0 + step } else { (s0 + step).min(r1) };
+            joints.push(s0);
+            if meta.model.is_empty() {
+                continue;
+            }
+            let fa = path.at(s0);
+            let fb = path.at(s1);
+            let a = fa.pos + off(&fa);
+            let b = fb.pos + off(&fb);
+            let dir = b - a;
+            if dir.length() < 1e-3 {
+                continue;
+            }
+            let mid_frame = path.at((s0 + s1) * 0.5);
+            let (angles, m) = angles_for(dir, mid_frame.up, axis, meta.align_slope);
+            let fwd = match axis {
+                ModelAxis::Y => m.y_axis,
+                _ => m.x_axis,
+            };
+            let origin = (a + b) * 0.5 - fwd * center_along(mb, axis);
+            out.entities.push(prop_entity(meta, &meta.model, origin, angles, 1.0, EntityRole::Segment, mb));
+        }
+        if !closed {
+            joints.push(r1);
+        }
+    }
+    for c in &corners {
+        let f = path.at(*c);
+        let before = path.at(c - half.max(8.0));
+        let after = path.at(c + half.max(8.0));
+        let dir = (f.pos - before.pos).normalize_or_zero() + (after.pos - f.pos).normalize_or_zero();
+        let dir = if dir.length() < 1e-3 { f.tangent } else { dir };
+        let (angles, m) = angles_for(dir, f.up, c_axis, meta.align_slope);
+        let fwd = match c_axis {
             ModelAxis::Y => m.y_axis,
             _ => m.x_axis,
         };
-        let origin = (a + b) * 0.5 - fwd * center_along(mb, axis);
-        out.entities.push(prop_entity(meta, &meta.model, origin, angles, 1.0, EntityRole::Segment, mb));
+        let origin = f.pos + off(&f) - fwd * center_along(cb, c_axis);
+        out.entities.push(prop_entity(meta, &meta.corner_model, origin, angles, 1.0, EntityRole::Corner, cb));
     }
-    if !path.closed {
-        joints.push(len);
-    }
+    joints.sort_by(f64::total_cmp);
+    joints.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
     let post_bounds = env.model_bounds(&meta.post_model);
     let mut post_at: Vec<f64> = Vec::new();
     if !meta.post_model.is_empty() {
@@ -460,6 +520,39 @@ fn fence_models(meta: &SplineMeta, path: &Path, env: &GenEnv<'_>, out: &mut Plan
         return Err(GenError::Invalid("set a fence model or a post model".to_owned()));
     }
     Ok(())
+}
+
+/// Arc lengths of the control points where the fence turns by more than
+/// `corner_angle`; empty when no corner model is set.
+pub(super) fn corner_stations(meta: &SplineMeta, path: &Path) -> Vec<f64> {
+    if meta.corner_model.is_empty() {
+        return Vec::new();
+    }
+    let len = path.length();
+    let cs = &path.control_s;
+    let n = cs.len();
+    let limit = meta.corner_angle.to_radians().cos();
+    let mut out = Vec::new();
+    for i in 0..n {
+        let (p, q) = if path.closed {
+            ((i + n - 1) % n, (i + 1) % n)
+        } else if i == 0 || i + 1 >= n {
+            continue;
+        } else {
+            (i - 1, i + 1)
+        };
+        let here = path.at(cs[i]).pos;
+        let din = (here - path.at(cs[p]).pos).normalize_or_zero();
+        let dout = (path.at(cs[q]).pos - here).normalize_or_zero();
+        if din == DVec3::ZERO || dout == DVec3::ZERO {
+            continue;
+        }
+        if din.dot(dout) < limit && out.iter().all(|x: &f64| (x - cs[i]).abs() > 1.0) {
+            out.push(cs[i].rem_euclid(len.max(1e-9)));
+        }
+    }
+    out.sort_by(f64::total_cmp);
+    out
 }
 
 fn fence_rails(meta: &SplineMeta, path: &Path, out: &mut Plan) -> Result<(), GenError> {

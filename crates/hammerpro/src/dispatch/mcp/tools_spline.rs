@@ -71,7 +71,7 @@ domain! { "splines";
     generate_along_spline: Edit, "Generate along a spline",
         "Generate (or replace) the objects along an existing spline with a mode and its options in one undo \
         step: fence (model, spacing, fit_spacing, model_axis, post_model, posts_at_points, post_every_segment, \
-        start_cap, end_cap, align_slope, prop_class; or fence rails with rail_count, post_height, post_size, \
+        start_cap, end_cap, corner_model, corner_angle, align_slope, prop_class; or fence rails with rail_count, post_height, post_size, \
         rail_size, post_spacing), cable (rope or brush: slack, rope_width, rope_material, subdiv, rope_every, \
         radius, sides), sweep (profile pipe, curb, trim, rail_tube or custom with sides, radius, width, height, \
         custom, segment, detail, material, tex_scale), props (models, spacing, side, jitter, yaw_jitter, \
@@ -312,6 +312,7 @@ fn plan_json(p: &Plan) -> Value {
         "segments": p.count(EntityRole::Segment),
         "posts": p.count(EntityRole::Post),
         "caps": p.count(EntityRole::Cap),
+        "corners": p.count(EntityRole::Corner),
         "ropes": p.count(EntityRole::Rope),
         "props": p.count(EntityRole::Prop),
         "skipped_overlaps": p.skipped,

@@ -525,3 +525,64 @@ fn the_tool_icon_and_texts_exist() {
     out.textures_delta.clear();
     assert!(ctx.fonts_mut(|f| f.has_glyphs(&font, ToolId::Spline.icon())), "the tool icon has a glyph");
 }
+
+#[test]
+fn fence_corner_models_sit_on_turns_and_the_straight_pieces_stop_short() {
+    let mut m = meta(Mode::Fence, &[(0.0, 0.0, 0.0), (512.0, 0.0, 0.0), (512.0, 512.0, 0.0)]);
+    m.model = "models/fence.mdl".into();
+    m.start_cap = "models/cap.mdl".into();
+    m.end_cap = "models/cap.mdl".into();
+    m.corner_model = "models/corner.mdl".into();
+    let env = env_with(&["models/fence.mdl", "models/cap.mdl", "models/corner.mdl"]);
+    assert!(model_names(&m).contains(&"models/corner.mdl".to_owned()));
+    let p = plan(&m, &env).unwrap();
+    let role = super::EntityRole::Corner;
+    assert_eq!(p.count(role), 1, "one corner on the 90 degree turn");
+    let corner = p.entities.iter().find(|e| e.role == role).unwrap();
+    let at = DVec3::new(512.0, 0.0, 0.0);
+    assert!(corner.origin.distance(at) < 2.0, "corner on the turning point: {:?}", corner.origin);
+    assert!((corner.angles.y - 45.0).abs() < 2.0, "the corner faces the bisector: {:?}", corner.angles);
+    assert_eq!(p.count(super::EntityRole::Cap), 2);
+    let caps: Vec<_> = p.entities.iter().filter(|e| e.role == super::EntityRole::Cap).collect();
+    assert!(caps[0].origin.distance(DVec3::ZERO) < 1.0);
+    assert!(caps[1].origin.distance(DVec3::new(512.0, 512.0, 0.0)) < 1.0);
+    let segs: Vec<_> = p.entities.iter().filter(|e| e.role == super::EntityRole::Segment).collect();
+    let run = (p.length - 64.0) * 0.5;
+    assert_eq!(segs.len(), 2 * (run / 64.0).round() as usize, "each run is spaced on its own");
+    for s in &segs {
+        assert!(s.origin.distance(at) > 60.0, "a segment overlaps the corner: {:?}", s.origin);
+    }
+    // Even spacing on the straight part of the first run.
+    let first: Vec<f64> = segs.iter().filter(|e| e.origin.y.abs() < 1.0).map(|e| e.origin.x).collect();
+    for w in first.windows(2) {
+        assert!((w[1] - w[0] - (first[1] - first[0])).abs() < 4.0, "uneven spacing {first:?}");
+    }
+    m.corner_angle = 120.0;
+    let none = plan(&m, &env).unwrap();
+    assert_eq!(none.count(role), 0, "a turn below the threshold gets no corner");
+    assert_eq!(none.count(super::EntityRole::Segment), (none.length / 64.0).round() as usize);
+}
+
+#[test]
+fn closed_fences_put_a_corner_on_every_turn_and_no_caps() {
+    let mut m = meta(Mode::Fence, &[(0.0, 0.0, 0.0), (512.0, 0.0, 0.0), (512.0, 512.0, 0.0), (0.0, 512.0, 0.0)]);
+    m.closed = true;
+    m.model = "models/fence.mdl".into();
+    m.start_cap = "models/cap.mdl".into();
+    m.corner_model = "models/corner.mdl".into();
+    m.post_model = "models/post.mdl".into();
+    m.post_every_segment = true;
+    let env = env_with(&["models/fence.mdl", "models/cap.mdl", "models/corner.mdl", "models/post.mdl"]);
+    let p = plan(&m, &env).unwrap();
+    assert_eq!(p.count(super::EntityRole::Corner), 4);
+    assert_eq!(p.count(super::EntityRole::Cap), 0);
+    let segs = p.count(super::EntityRole::Segment);
+    assert!(segs >= 4 && segs % 4 == 0, "{segs}");
+    assert_eq!(p.count(super::EntityRole::Post), segs + 4, "a post at both ends of every run");
+    let mut back = SplineMeta::default();
+    back.set_option("corner_model", "models/corner.mdl").unwrap();
+    back.set_option("corner_angle", "45").unwrap();
+    assert!(back.set_option("corner_angle", "0").is_err());
+    let d = SplineMeta::decode(&back.encode()).unwrap();
+    assert_eq!((d.corner_model.as_str(), d.corner_angle), ("models/corner.mdl", 45.0));
+}
