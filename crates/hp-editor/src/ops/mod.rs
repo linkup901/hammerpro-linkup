@@ -3,6 +3,7 @@ mod boolean;
 pub mod bridge;
 mod create;
 mod csg;
+pub mod nodraw_vis;
 mod daynight;
 mod detail;
 pub(crate) mod disp;
