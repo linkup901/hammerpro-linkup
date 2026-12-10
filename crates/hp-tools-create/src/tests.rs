@@ -97,6 +97,8 @@ fn tool_list() {
             ToolId::Slice,
             ToolId::Extrude,
             ToolId::Bevel,
+            ToolId::LoopCut,
+            ToolId::Knife,
             ToolId::Decal,
             ToolId::Overlay,
             ToolId::Path,

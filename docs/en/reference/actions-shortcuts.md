@@ -304,6 +304,7 @@ Keys that are not actions (flying the 3D camera with `W A S D`, mouse gestures, 
 | Bridge two edges | `bridge_edges` | `Ctrl+Alt+B` |  |  |
 | Bridge two faces | `bridge_faces` |  |  |  |
 | Insert edge loop | `insert_edge_loop` |  |  |  |
+| Extend face to plane | `extend_face_to_plane` |  |  |  |
 | Compiled triangles | `toggle_compiled_triangles` |  |  |  |
 | Trim overlay faces | `trim_overlay_faces` |  |  |  |
 | Tie each to its own entity | `tie_each_to_entity` | `Ctrl+Shift+T` |  |  |
@@ -379,6 +380,8 @@ Keys that are not actions (flying the 3D camera with `W A S D`, mouse gestures, 
 | Slice tool | `tool_slice` | `Shift+Y` |  |  |
 | Extrude / carve tool | `tool_extrude` | `Shift+I` |  |  |
 | Bevel tool | `tool_bevel` | `Shift+J` |  |  |
+| Edge loop tool | `tool_loop_cut` | `Shift+R` |  |  |
+| Knife tool | `tool_knife` | `Alt+Shift+K` |  |  |
 | Vertex tool | `tool_vertex` | `Shift+V` |  |  |
 | Displacement tool | `tool_displacement` | `Shift+P` |  |  |
 | Polygon tool | `tool_polygon` | `Shift+N` |  |  |

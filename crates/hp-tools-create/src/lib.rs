@@ -17,6 +17,7 @@ mod extrude;
 pub mod foliage;
 mod inset_modal;
 mod measure;
+pub mod mesh_tools;
 mod overlay_tool;
 pub mod path;
 mod picker;
@@ -64,6 +65,7 @@ pub use inset_modal::{
     INSET_MODAL_TR, InsetModal, InsetTarget, ModalKind, WithInset, error_text as inset_error_text, hovered_face,
     issue_key as inset_issue_key,
 };
+pub use mesh_tools::{KnifeTool, LoopCutTool, MESH_TOOLS_TR};
 pub use measure::{MEASURE_TR, MeasureTool, Measurement};
 pub use overlay_tool::{OverlayTool, overlay_basis, overlay_keyvalues};
 pub use path::{PATH_TR, PathTool};
@@ -89,6 +91,7 @@ pub fn register_translations() {
     hp_app::i18n::register(ROAD_TR);
     hp_app::i18n::register(PIPE_TR);
     hp_app::i18n::register(BEVEL_TR);
+    hp_app::i18n::register(MESH_TOOLS_TR);
     hp_app::i18n::register(SLICE_TR);
     hp_app::i18n::register(INSET_MODAL_TR);
     hp_app::i18n::register(SPLINE_TR);
@@ -106,6 +109,8 @@ pub fn tools() -> Vec<Box<dyn hp_app::Tool>> {
         Box::new(SliceTool::new()),
         Box::new(ExtrudeTool::new()),
         Box::new(BevelTool::new()),
+        Box::new(LoopCutTool::new()),
+        Box::new(KnifeTool::new()),
         Box::new(DecalTool::new()),
         Box::new(OverlayTool::new()),
         Box::new(PathTool::new()),

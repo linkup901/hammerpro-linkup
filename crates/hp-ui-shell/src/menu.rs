@@ -248,7 +248,7 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
     }
 }
 
-const TOOLS_MENU_ORDER: [Action; 21] = [
+const TOOLS_MENU_ORDER: [Action; 23] = [
     Action::ToolSelect,
     Action::ToolCamera,
     Action::ToolEntity,
@@ -261,6 +261,8 @@ const TOOLS_MENU_ORDER: [Action; 21] = [
     Action::ToolSlice,
     Action::ToolExtrude,
     Action::ToolBevel,
+    Action::ToolLoopCut,
+    Action::ToolKnife,
     Action::ToolVertex,
     Action::ToolPath,
     Action::ToolPolygon,

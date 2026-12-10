@@ -302,6 +302,7 @@ Les touches qui ne sont pas des actions (voler dans la vue 3D avec `Z Q S D`, le
 | Remplir d'eau | `fill_with_water` | `Ctrl+Alt+W` |  |  |
 | Créer une skybox 3D depuis la sélection | `make_3d_skybox` |  |  |  |
 | Relier deux arêtes | `bridge_edges` | `Ctrl+Alt+B` |  |  |
+| Étendre la face jusqu'au plan | `extend_face_to_plane` |  |  |  |
 | Triangles compilés | `toggle_compiled_triangles` |  |  |  |
 | Rogner les faces de l'overlay | `trim_overlay_faces` |  |  |  |
 | Lier chacun à sa propre entité | `tie_each_to_entity` | `Ctrl+Maj+T` |  |  |
@@ -377,6 +378,8 @@ Les touches qui ne sont pas des actions (voler dans la vue 3D avec `Z Q S D`, le
 | Outil tranche | `tool_slice` | `Maj+Y` |  |  |
 | Outil extruder / creuser | `tool_extrude` | `Maj+I` |  |  |
 | Outil biseau | `tool_bevel` | `Maj+J` |  |  |
+| Outil boucle d'arêtes | `tool_loop_cut` | `Maj+R` |  |  |
+| Outil couteau | `tool_knife` | `Alt+Maj+K` |  |  |
 | Outil vertex | `tool_vertex` | `Maj+V` |  |  |
 | Outil displacement | `tool_displacement` | `Maj+P` |  |  |
 | Outil polygone | `tool_polygon` | `Maj+N` |  |  |

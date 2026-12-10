@@ -32,10 +32,11 @@ This page lists what Hammer Pro already covers, what is missing, and how each mi
 | Multi-brush editing | Yes | Vertex tool, extrude, inset, bevel and slice all work on several brushes in one undo step | convex brushes |
 | Mesh to prop | Yes | Propper (brushes to model), Unpropper (model back to brushes) | static prop |
 | **Bridge two faces** | **Added in this phase** | **Bridge two faces**, MCP `bridge_faces` | one convex brush (hull) |
-| **Insert edge loop (loop cut)** | **Added in this phase** | **Insert edge loop**, MCP `insert_edge_loop` | convex pieces |
-| Knife (free cut line across faces) | Missing | | see below |
+| **Insert edge loop (loop cut)** | **Added in phase 1, interactive in phase 2** | [Edge loop tool](../features/mesh-tools.md) `Shift+R`, **Insert edge loop**, MCP `insert_edge_loop` | convex pieces |
+| Knife (cut line on a face) | **Added in phase 2** | [Knife tool](../features/mesh-tools.md#knife-tool-altshiftk) `Alt+Shift+K` | convex pieces |
 | Face "pull" that keeps the brush convex by re-planing neighbours | Partial | Vertex tool refuses non-convex moves instead of fixing them | see below |
-| Extend / fill hole / cap | Missing | | see below |
+| Extend face to plane | **Added in phase 2** | **Extend face to plane** (two selected faces) | one convex brush |
+| Fill hole / cap | Not meaningful on closed brushes | | see below |
 | Subdivide / smooth (Catmull-Clark) | Missing (displacements have their own) | | prop only |
 | Edge slide | Partial | Vertex tool slides edge loops | one brush |
 | Merge faces / dissolve edge | Partial | Coplanar faces merge on their own; no explicit dissolve | one brush |
@@ -81,7 +82,11 @@ Covered: vertex, extrude, inset, bevel, slice and the new loop insert all take s
 - Hammer Pro already has extrude along normal, inset (region and individual), bevel (including inverse), bridge edges, slice and outline carve, all with convex output.
 - Phase 1 adds bridge two faces and insert edge loop.
 
-## Phase 2 suggestions
+## Phase 2 (done)
+
+Interactive edge loop tool (`Shift+R`, mouse slides the loop, wheel sets the count, `Document::insert_edge_loops_at`), knife tool (`Alt+Shift+K`, `Document::knife_cut`) and extend face to plane (`Document::extend_face_to_plane`). See [Edge loop and knife tools](../features/mesh-tools.md).
+
+## Next phase suggestions
 
 1. Interactive loop insert: hover an edge to preview the ring, mouse slides the loop, wheel sets the count (reuse the bevel tool's live preview).
 2. Knife tool: polyline on faces, planes per segment, convex decomposition for concave regions.

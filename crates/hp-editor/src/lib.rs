@@ -16,7 +16,7 @@ mod ops;
 pub use ops::bridge::DEFAULT_BRIDGE_THICKNESS;
 pub use ops::mesh_ops::{
     FaceOutline, MAX_EDGE_LOOP_CUTS, MAX_KNIFE_POINTS, extended_sides, knife_planes, knife_segment_crosses,
-    loop_fractions, loop_planes_at,
+    loop_fractions, loop_planes, loop_planes_at,
 };
 pub use ops::nodraw_auto::{AutoNodrawJob, AutoNodrawStats, merge_faces};
 pub use ops::nodraw_vis::NodrawMode;

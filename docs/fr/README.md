@@ -40,6 +40,7 @@ Vous découvrez Hammer Pro ? Lisez [Installation](getting-started/installation.m
 | [Outil tranche](features/slice-tool.md) | Couper des brushes en plusieurs blocs égaux, de gauche à droite ou de haut en bas, depuis la vue 3D (`Maj+Y`, souris pour la position, molette pour les segments). |
 | [Outil extruder / creuser](features/extrude-tool.md) | Des contours cliqués sur une face, creusés dans le brush (renfoncement ou ouverture) ou extrudés hors de la face. |
 | [Outil biseau](features/bevel-tool.md) | Arrondir ou chanfreiner les arêtes des brushes dans la vue 3D (`Ctrl+B`, souris pour la taille, molette pour les segments), ou les biseauter vers l'intérieur : une gorge, ou un arrondi concave qui remplit un coin intérieur (arches). |
+| [Outils boucle d'arêtes et couteau](features/mesh-tools.md) | Boucle d'arêtes interactive (`Maj+R`) et couteau (`Alt+Maj+K`), toujours des brushes convexes ; étendre la face jusqu'au plan |
 | [Outil vertex](features/vertex-tool.md) | Déplacer, fusionner, scinder et mettre à l'échelle des sommets. |
 | [Outil displacement](features/displacement-tool.md) | Créer, sculpter, peindre l'alpha, tags, couture, bruit. |
 | [Terrain](features/terrain.md) | Importer et exporter des cartes de hauteur (16 bits et 32 bits flottant), masques de blend pour WorldVertexTransition et le blend 4 textures, génération procédurale de terrain, érosion, texturage automatique. |

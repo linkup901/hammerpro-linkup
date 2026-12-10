@@ -40,6 +40,7 @@ New to Hammer Pro? Read [Installation](getting-started/installation.md), [Game s
 | [Slice tool](features/slice-tool.md) | Cutting brushes into several equal blocks, left to right or top to bottom, from the 3D view (`Shift+Y`, mouse for the position, wheel for the segments). |
 | [Extrude / carve tool](features/extrude-tool.md) | Outlines clicked on a face, carved into the brush (recess or opening) or extruded out of it. |
 | [Bevel tool](features/bevel-tool.md) | Round or chamfer brush edges in the 3D view (`Ctrl+B`, mouse for the size, wheel for the segments), or bevel them inward: a cove, or a concave round filling an inner corner (arches). |
+| [Edge loop and knife tools](features/mesh-tools.md) | Interactive loop cut (`Shift+R`: hover an edge, slide, wheel for the count) and knife (`Alt+Shift+K`: polyline on a face), always convex brushes; Extend face to plane |
 | [Vertex tool](features/vertex-tool.md) | Moving, merging, splitting and scaling vertices. |
 | [Displacement tool](features/displacement-tool.md) | Creating, sculpting, painting alpha, tags, sewing, noise. |
 | [Terrain](features/terrain.md) | Import and export heightmaps (16 bit and 32 bit float), blend masks for WorldVertexTransition and 4-way blends, procedural terrain generation, erosion, automatic texturing. |

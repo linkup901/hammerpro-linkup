@@ -60,6 +60,8 @@ pub fn tool_group(tool: ToolId) -> PaletteGroup {
         | ToolId::Slice
         | ToolId::Extrude
         | ToolId::Bevel
+        | ToolId::LoopCut
+        | ToolId::Knife
         | ToolId::Vertex
         | ToolId::Displacement => PaletteGroup::Edit,
         ToolId::Path | ToolId::Cordon | ToolId::Measure | ToolId::Physics => PaletteGroup::Special,
@@ -79,8 +81,8 @@ pub fn tool_tint(tool: ToolId) -> Tint {
         ToolId::Entity => Tint::Entity,
         ToolId::Sprinkle | ToolId::Foliage => Tint::Nature,
         ToolId::Texture | ToolId::Decal | ToolId::Overlay => Tint::Material,
-        ToolId::Clip | ToolId::Slice => Tint::Cut,
-        ToolId::Extrude | ToolId::Bevel | ToolId::Vertex => Tint::Shape,
+        ToolId::Clip | ToolId::Slice | ToolId::Knife => Tint::Cut,
+        ToolId::Extrude | ToolId::Bevel | ToolId::LoopCut | ToolId::Vertex => Tint::Shape,
         ToolId::Displacement => Tint::Terrain,
         ToolId::Path | ToolId::Cordon | ToolId::Measure | ToolId::Physics => Tint::Helper,
     }
@@ -495,6 +497,8 @@ mod tests {
                 T(ToolId::Slice),
                 T(ToolId::Extrude),
                 T(ToolId::Bevel),
+                T(ToolId::LoopCut),
+                T(ToolId::Knife),
                 T(ToolId::Vertex),
                 T(ToolId::Displacement),
                 S,

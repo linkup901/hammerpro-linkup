@@ -310,6 +310,7 @@
 | Заполнить водой | `fill_with_water` | `Ctrl+Alt+W` |  |  |
 | Создать 3D-скайбокс из выделения | `make_3d_skybox` |  |  |  |
 | Соединить два ребра | `bridge_edges` | `Ctrl+Alt+B` |  |  |
+| Продлить грань до плоскости | `extend_face_to_plane` |  |  |  |
 | Скомпилированные треугольники | `toggle_compiled_triangles` |  |  |  |
 | Обрезать грани наложения | `trim_overlay_faces` |  |  |  |
 | Привяжите каждого к своей сущности | `tie_each_to_entity` | `Ctrl+Shift+T` |  |  |
@@ -385,6 +386,8 @@
 | Инструмент «Срез» | `tool_slice` | `Shift+Y` |  |  |
 | Инструмент для выдавливания/вырезания | `tool_extrude` | `Shift+I` |  |  |
 | Инструмент для снятия фаски | `tool_bevel` | `Shift+J` |  |  |
+| Инструмент петли рёбер | `tool_loop_cut` | `Shift+R` |  |  |
+| Инструмент «Нож» | `tool_knife` | `Alt+Shift+K` |  |  |
 | Редактирование вершин | `tool_vertex` | `Shift+V` |  |  |
 | Дисплейсменты | `tool_displacement` | `Shift+P` |  |  |
 | Инструмент «Многоугольник» | `tool_polygon` | `Shift+N` |  |  |
