@@ -1,9 +1,9 @@
-//! Engine hunk budget for the 32-bit Source SDK 2013 Singleplayer engine (CSEET, Black Stasis 2).
+//! Engine hunk budget for the 32-bit Source SDK 2013 Singleplayer engine (CSEET).
 //!
 //! The SP engine copies a fixed set of BSP lumps into its hunk when a map loads, plus one lighting
 //! lump (the HDR one when present). Too much data gives "Engine hunk overflow!" at Spawn Server,
-//! whatever the per-lump limits say. The budget was calibrated on Black Stasis 2's power station
-//! map: it loaded at 26.7 MB of these lumps and crashed at 28.6 MB, so the limit is taken as the
+//! whatever the per-lump limits say. The budget was calibrated on a large real map
+//! (Black Stasis 2's power station): it loaded at 26.7 MB of these lumps and crashed at 28.6 MB, so the limit is taken as the
 //! middle, 27.7 MB (decimal megabytes), with about 1 MB of uncertainty either way.
 //!
 //! Same lump list and formula as BS2's `tools\luxel\lux_hunk.py`, so both tools agree.

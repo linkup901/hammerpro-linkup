@@ -280,7 +280,9 @@ impl Worker {
                     let outcome = self.run_process(index, step);
                     self.report_failure(index, step, outcome);
                     if outcome.success && step.kind == StepKind::Rad {
-                        self.report_hunk(index);
+                        if hunk_applies(&step.args, &step.exe) {
+                            self.report_hunk(index);
+                        }
                     }
                     outcome
                 }
@@ -370,7 +372,7 @@ impl Worker {
         outcome
     }
 
-    /// CSEET: how much of the 32-bit SDK 2013 SP engine hunk the lit map uses (Black Stasis 2 calibration).
+    /// CSEET: how much of the 32-bit Source SDK 2013 engine hunk the lit map uses (limit measured on a real map).
     fn report_hunk(&self, index: usize) {
         let Some(hunk) = hp_bsp::hunk::hunk_use_of_file(&self.plan.bsp_path()) else { return };
         let pct = hunk.fraction() * 100.0;
@@ -839,6 +841,15 @@ fn millis(d: Duration) -> u64 {
     u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
 }
 
+/// CSEET: the hunk budget only means something for 32-bit SDK 2013-style engines, so it is skipped for
+/// Garry's Mod (`-gmod`, `-target gmod`) and for 64-bit tool folders.
+fn hunk_applies(args: &[String], exe: &std::path::Path) -> bool {
+    let joined = args.join(" ").to_ascii_lowercase();
+    let exe = exe.to_string_lossy().to_ascii_lowercase();
+    !(joined.contains("-gmod") || joined.contains("-target gmod") || joined.contains("garrysmod")
+        || exe.contains("garrysmod") || exe.contains("win64") || exe.contains("x64"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -864,6 +875,7 @@ mod tests {
             other => panic!("last event is not Finished: {other:?}"),
         }
     }
+
 
     fn log_lines(events: &[CompileEvent]) -> Vec<(usize, String, Severity)> {
         events
