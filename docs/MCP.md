@@ -397,7 +397,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 
 <!-- BEGIN TOOL LIST: generated from the registry, see tools_help.rs -->
 
-453 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
+456 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
 
 ### Help
 
@@ -532,11 +532,14 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 |---|---|---|
 | `check_problems` | Run the map checks (invalid solids, leaks prone entities, missing targets, unknown classes, redundant brushwork...) and list the problems. category redundant keeps only the duplicate brushes, the brushes inside identical solid brushes and the stacked duplicate entities (fix_problems or find_duplicate_brushes delete them). | `category`: one of all, redundant; `limit`: integer 1 to 1000 |
 | `get_problems` | The problems of the map (like Check for problems, with the background checks: limits, leaks, entity budget when they ran): severity, code, message, objects, faces, fixable. Filters by severity, code pattern and object. | `code`: text; `limit`: integer 1 to 1000; `object`: integer 1 to 4294967295; `offset`: integer 0 to 4294967295; `severity`: one of info, warning, error |
-| `fix_problems` | Fix the fixable problems (all, or those with these codes, or these indices of get_problems) in one step. | `all`: true or false; `codes`: list of text; `indices`: list of integer |
+| `fix_problems` | Fix the fixable problems (all, or those with these codes, or these indices of get_problems) in one step. | `all`: true or false; `codes`: list of text; `fixed_visgroup`: text; `indices`: list of integer |
 | `get_map_limits` | How much of each engine limit the map uses (brushes, sides, planes, entities, overlays, lightmaps...) with the biggest users, estimated by the background check or exact from the compiled BSP, and the entity (edict) budget. | `top`: integer 0 to 50 |
 | `get_map_stats` | Counts of the map: solids, world solids, faces, entities (point and brush), displacements, materials, groups, visgroups, invalid solids, bounds, and the undo history size. | none |
 | `find_hidden_faces` | Faces entirely covered by other brushes (they could get nodraw with apply_nodraw). Computed on a worker thread. | `limit`: integer 1 to 100000 |
 | `find_duplicate_brushes` | Redundant objects of the map: brushes that are exact copies of another brush of the same entity (same vertices within 1/16 unit, any face order and texture), brushes fully inside an identical-content solid brush of the same entity, and point or brush entities stacked on an identical one (same class, model, angles and origin). Lists each copy with the object it duplicates; select selects the copies, delete deletes them and keeps the originals (one undo step). | `delete`: true or false; `kinds`: list of text; `limit`: integer 1 to 1000; `select`: true or false |
+| `model_inventory` | Every studio model the map's entities use, with its count, count per class, prop_static count and share of the static prop limit of the active limit profile, whether the mounted content has it (found in a loose folder or a VPK/GMA, missing, or not_checked when no game content is mounted) and its $staticprop flag (a prop_static whose model lacks it is left out by the compiler). Totals for the map. | `entities`: true or false; `limit`: integer 1 to 1000; `offset`: integer 0 to 4294967295; `only`: one of all, missing, not_checked, static, static_rejected |
+| `review_visgroup` | Puts the objects and the faces' solids flagged by one problem check (code, for example nodraw_sliver, texture_seam, floating_object) into a named visgroup, created when missing, in one undo step. The default name depends on the check: MUST CHECK GAP for nodraw_sliver, MUST CHECK SEAM for texture seams, MUST CHECK GROUND for floating and sunk props, otherwise MUST CHECK <CODE>. Ignored problems are left out unless include_ignored. | `code`*: text; `include_ignored`: true or false; `name`: text |
+| `drop_to_ground` | Drop to ground: moves only the given prop entities (default: the selected ones; brushes and other entities are left alone) straight down onto the brush, displacement or model surface below them, measured on the real meshes from the mounted content, or lifts them out when sunk (16 units at most). Props within the tolerance stay. One undo step. | `ids`: list of integer; `solid_ids`: list of integer; `tolerance`: number 0.0 to 64.0 |
 | `recheck_map` | Run the background problem and limit checks again now (get_problems shows the result when checking is false). | none |
 
 ### Compile
