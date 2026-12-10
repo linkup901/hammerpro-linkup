@@ -145,6 +145,14 @@ pub trait CheckKnowledge {
     fn particle_exists(&self, _name: &str) -> Option<bool> {
         None
     }
+    /// CSEET: the name of the open map, when the paired-map transition checks may run.
+    fn transition_map(&self) -> Option<&str> {
+        None
+    }
+    /// CSEET: what is known about a map a changelevel names (confirmed pairs of the map order only).
+    fn paired_map(&self, _map: &str) -> crate::transition::Paired {
+        crate::transition::Paired::Unknown
+    }
     fn extra_target_names(&self) -> &[String] {
         &[]
     }
@@ -442,6 +450,7 @@ pub fn check_snapshot_timed(
     timed!("check_texture_seams", super::audit_ports::check_texture_seams(snap, &mut mats, &mut out));
     timed!("check_disp_power_seams", super::audit_ports::check_disp_power_seams(snap, &mut out));
     timed!("check_changelevels", super::audit_ports::check_changelevels(snap, &mut out));
+    timed!("check_changelevel_pairs", super::audit_ports::check_changelevel_pairs(snap, k, &mut out));
     timed!("check_auto_nodraw", super::auto_nodraw::check_auto_nodraw(snap, &mut out));
     timed!("check_integrity", super::integrity::check_integrity(snap, &mut mats, &mut out));
     out.sort_by_key(|p| std::cmp::Reverse(p.severity));
@@ -1051,6 +1060,7 @@ fn check_fades_and_fog(snap: &MapSnapshot, out: &mut Vec<Problem>) {
         .map(|r| &r.entity)
         .filter(|e| crate::sky::is_sky_camera(e) && !snap.hidden_entities.contains(&e.id))
         .collect();
+    super::fog_visibility::check_fog_visibility(snap, &world, &skies, out);
     if world.len() == 1 {
         let w = fog_of(world[0]);
         for s in &skies {

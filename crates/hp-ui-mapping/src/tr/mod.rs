@@ -29,6 +29,7 @@ pub mod release;
 pub mod scatter;
 pub mod target;
 pub mod transform;
+pub mod transitions;
 pub mod valve_flags;
 pub mod visgroups;
 
@@ -64,4 +65,5 @@ pub const TABLES: &[(&str, TrTable)] = &[
     ("target", target::TR),
     ("valveflags", valve_flags::TR),
     ("raytrace", raytrace::TR),
+    ("transitions", transitions::TR),
 ];

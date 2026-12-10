@@ -25,6 +25,7 @@ pub(crate) enum InfoTab {
     Overview,
     Limits,
     Models,
+    Transitions,
 }
 
 #[derive(Default)]
@@ -40,6 +41,7 @@ pub(crate) struct MapInfoDialog {
     texture_job: Option<Receiver<TextureMemory>>,
     pub(crate) textures: Option<TextureMemory>,
     pub(crate) models: super::model_inventory::ModelsTab,
+    pub(crate) transitions: super::transitions::TransitionsTab,
 }
 
 const LIGHTMAP_TOP: usize = 8;
@@ -472,8 +474,14 @@ impl MapInfoDialog {
             ui.selectable_value(&mut self.tab, InfoTab::Limits, label);
             ui.selectable_value(&mut self.tab, InfoTab::Models, t!("mapinfo.tab_models"))
                 .on_hover_text(t!("mapinfo.tab_models_tip"));
+            ui.selectable_value(&mut self.tab, InfoTab::Transitions, t!("transitions.tab"))
+                .on_hover_text(t!("transitions.tab_tip"));
         });
         ui.separator();
+        if self.tab == InfoTab::Transitions {
+            self.transitions.ui(ui, state);
+            return;
+        }
         if self.tab == InfoTab::Models {
             self.models.ui(ui, state);
             return;
@@ -623,6 +631,8 @@ mod tests {
         d.tab = InfoTab::Limits;
         hp_app::testing::run_ctx(&mut state, |ctx, state| d.show(ctx, state));
         d.tab = InfoTab::Models;
+        hp_app::testing::run_ctx(&mut state, |ctx, state| d.show(ctx, state));
+        d.tab = InfoTab::Transitions;
         hp_app::testing::run_ctx(&mut state, |ctx, state| d.show(ctx, state));
         d.tab = InfoTab::Limits;
         hp_app::i18n::set_lang(hp_app::i18n::Lang::Fr);

@@ -85,6 +85,7 @@ pub(crate) struct Engine {
     answers: Arc<Mutex<AssetAnswers>>,
     deps_cache: Arc<DepsCache>,
     has_instances: bool,
+    transitions: Option<Arc<crate::transition_sync::TransitionKnowledge>>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -117,6 +118,7 @@ impl Default for Engine {
             answers: Arc::default(),
             deps_cache: Arc::new(DepsCache::new()),
             has_instances: false,
+            transitions: None,
         }
     }
 }
@@ -182,6 +184,12 @@ impl Engine {
         }
     }
 
+    /// CSEET: new transition knowledge (the paired maps changed): the checks run again.
+    pub(crate) fn set_transitions(&mut self, t: Option<Arc<crate::transition_sync::TransitionKnowledge>>) {
+        self.transitions = t;
+        self.knowledge_version += 1;
+    }
+
     fn knowledge(&mut self, doc: &Document, assets: &mut dyn AssetsApi, snap: &MapSnapshot) -> Knowledge {
         let status = assets.status();
         self.has_instances = snap.entities.iter().any(|r| hp_editor::instances::is_instance(&r.entity));
@@ -229,6 +237,7 @@ impl Engine {
             answers: Arc::clone(&self.answers),
             deps_cache: Arc::clone(&self.deps_cache),
             instance_names,
+            transitions: self.transitions.clone(),
         }
     }
 
