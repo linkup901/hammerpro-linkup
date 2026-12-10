@@ -124,6 +124,7 @@ New to Hammer Pro? Read [Installation](getting-started/installation.md), [Game s
 | --- | --- |
 | [Check for problems](features/check-problems.md) | Problems and fixes, live checks, limits, map information, func_detail suggestions. |
 | [Smart Seamless](features/smart-seamless.md) | Displacement joins vbsp will not link (survey, snap, re-patch, fillers, smart sew) and texture tiling with stock shaders (variants, road solver, overlays). |
+| [Checks and automation](features/checks-automation.md) | Turn each check on or off, its severity and when it runs, background task intervals, Quiet mode, default tool levels. |
 | [Transition sync](features/transition-sync.md) | Changelevel pairs, compare and copy the landmark area with the next map, mod map order, full fog visibility. |
 | [Lighting audit](features/lighting-audit.md) | Lightmap cost and budget, coarser lightmap scales, light consistency and usage, compile logs, tonemap, glow sprites, lightmap top-down, visgroup check. |
 | [Leaks and pointfiles](features/leaks-pointfiles.md) | Leak checks, leak path, portal files, visibility, areaportals. |

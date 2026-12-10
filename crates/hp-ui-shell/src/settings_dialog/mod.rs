@@ -8,6 +8,7 @@ use crate::common::EscapeGuard;
 use crate::game_ui::GameJobs;
 use crate::keys::{Capture, capture_from_events, is_clipboard_event};
 
+mod automation;
 mod blender;
 mod brush;
 mod compile;
@@ -153,7 +154,7 @@ pub fn page_section(id: &str) -> PageSection {
         "game" | "entities" => PageSection::Game,
         "viewport" | "render" | "lighting" | "helpers" | "lab" => PageSection::Views,
         "editing" | "selection" | "brush" | "mesh" | "instances" | "visibility" | "placement" => PageSection::Editing,
-        "compile" | "health" => PageSection::Compile,
+        "compile" | "health" | "automation" => PageSection::Compile,
         "mcp" | "discord" | "blender" | "vtf" => PageSection::Integrations,
         _ => PageSection::Other,
     }
@@ -179,6 +180,7 @@ fn page_tables(id: &str) -> &'static [TrTable] {
         "lighting" => &[lighting::TR],
         "placement" => &[placement::TR],
         "health" => &[health::TR],
+        "automation" => &[automation::TR],
         "lab" => &[lab::TR],
         "mcp" => &[mcp::TR],
         "privacy" => &[privacy::TR],
@@ -273,6 +275,7 @@ fn package_pages() -> Vec<Box<dyn SettingsPage>> {
     pages.extend(launch::pages());
     pages.extend(content::pages());
     pages.extend(health::pages());
+    pages.extend(automation::pages());
     pages.extend(lab::pages());
     pages.extend(mcp::pages());
     pages.extend(privacy::pages());
@@ -309,6 +312,7 @@ pub(crate) const TABLES: &[TrTable] = &[
     launch::TR,
     content::TR,
     health::TR,
+    automation::TR,
     lab::TR,
     mcp::TR,
     privacy::TR,

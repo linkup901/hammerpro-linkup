@@ -16,6 +16,9 @@ use serde::{Deserialize, Serialize};
 
 pub use engine::{CheckResult, LeakResult};
 
+use hp_editor::limits::checks::{CheckPlan, CheckRun};
+
+use crate::automation::{EntryKind, Interval, Layers, Timing, Trigger};
 use crate::sidecar::SidecarSection;
 use crate::state::AppState;
 
@@ -136,6 +139,12 @@ pub struct HealthRuntime {
     /// CSEET: limits the last edit raised while near their maximum (shown as a popup).
     pub budget_popup: Vec<BudgetRise>,
     pub budget_mute: BudgetMute,
+    /// CSEET: Checks and automation (map layer, timers, pending save pass).
+    pub automation: crate::automation::AutomationRuntime,
+    /// The last result of each check group (groups skipped by a pass keep theirs).
+    carried: Vec<CheckRun>,
+    /// Severity and skip choices of the checks outside the check groups (limits, edicts, leak).
+    extra_plan: CheckPlan,
 
     engine: engine::Engine,
     /// CSEET: the neighbour maps read for the transition pair checks.
@@ -148,25 +157,79 @@ impl HealthRuntime {
         state.settings.health.profile().unwrap_or(auto)
     }
 
+    /// Plan the next pass from the Checks and automation choices: which checks run (live, on save,
+    /// timer checks that are due), their severity, and whether a pass must be forced.
+    fn plan_pass(state: &mut AppState, trigger: Trigger) -> (bool, bool) {
+        let now = std::time::Instant::now();
+        let layers = Layers { global: &state.settings.automation, map: &state.runtime.health.automation.map };
+        let quiet = layers.quiet();
+        let rt_auto = &state.runtime.health.automation;
+        let due_ids: Vec<String> = if quiet && trigger != Trigger::Manual {
+            Vec::new()
+        } else {
+            crate::automation::entries()
+                .into_iter()
+                .filter(|e| e.kind == EntryKind::Check)
+                .filter_map(|e| {
+                    let c = layers.check(e.id);
+                    (c.enabled && c.timing == Timing::Timer && rt_auto.timer_due(e.id, c.every, now))
+                        .then(|| e.id.to_owned())
+                })
+                .collect()
+        };
+        let due = |id: &str, _: Interval| due_ids.iter().any(|d| d == id);
+        let plan = layers.plan(trigger, &due);
+        let leak_on = plan.runs("leak");
+        let key = layers.key();
+        let extra = CheckPlan {
+            skip: plan.skip.iter().copied().filter(|id| matches!(*id, "engine_limits" | "edicts")).collect(),
+            severity: plan.severity.clone(),
+        };
+        let rt = &mut state.runtime.health;
+        rt.extra_plan = extra;
+        rt.engine.set_plan(plan, key);
+        let a = &mut rt.automation;
+        let force = !a.pass_forced && (!due_ids.is_empty() || (a.save_pending && !quiet));
+        if force || trigger == Trigger::Manual {
+            a.pass_forced = true;
+            a.pending_timers = due_ids;
+        }
+        (force, leak_on)
+    }
+
+    /// CSEET: called after the map is saved; the next pass runs the on-save checks.
+    pub fn map_saved(state: &mut AppState) {
+        state.runtime.health.automation.save_pending = true;
+    }
+
     pub fn tick(state: &mut AppState) -> bool {
         let profile = Self::profile_for(state);
-        let live = state.settings.health.live_checks;
-        let leak = state.settings.health.live_leak_check || state.runtime.health.leak_requested;
+        let quiet = crate::automation::quiet(state);
+        let saved = state.runtime.health.automation.save_pending && !quiet;
+        let (timers, leak_on) = Self::plan_pass(state, if saved { Trigger::Save } else { Trigger::Live });
+        let live = state.settings.health.live_checks && !quiet;
+        let leak = (state.settings.health.live_leak_check && leak_on && !quiet) || state.runtime.health.leak_requested;
         let mode = Self::leak_mode(state, leak);
-        let force = std::mem::take(&mut state.runtime.health.recheck);
+        let force = std::mem::take(&mut state.runtime.health.recheck) || timers;
         let pace = engine::Pace { force, ..Self::pace(state) };
+        let budget_allowed = crate::automation::task_due(state, "budget_popup");
         let mut cache = std::mem::take(&mut state.runtime.health.transitions);
         if cache.refresh(state) {
             state.runtime.health.engine.set_transitions(cache.current.clone());
         }
         state.runtime.health.transitions = cache;
-        let AppState { doc, assets, runtime, .. } = state;
+        let AppState { doc, assets, runtime, settings, .. } = state;
         let rt = &mut runtime.health;
         let tick = rt.engine.tick(doc, assets.as_mut(), profile, live, mode, pace);
         rt.profile = profile;
         let mut changed = false;
-        if let Some(c) = tick.checks {
-            rt.note_budget(&c, unix_now());
+        if let Some(mut c) = tick.checks {
+            let map = rt.automation.map.clone();
+            rt.absorb(&mut c, Layers { global: &settings.automation, map: &map });
+            rt.automation.pass_done(std::time::Instant::now());
+            if rt.note_budget(&c, unix_now(), budget_allowed) {
+                rt.automation.task_ran_at("budget_popup", std::time::Instant::now());
+            }
             rt.checks = Some(Arc::new(c));
             if !leak && rt.leak.take().is_some() {
                 rt.leak_version += 1;
@@ -191,15 +254,40 @@ impl HealthRuntime {
 
     /// Compare a new check result with the previous one and queue the budget popup when an edit
     /// raised a limit that is near its maximum (unless muted for this map).
-    pub fn note_budget(&mut self, new: &CheckResult, now: u64) {
-        let Some(old) = &self.checks else { return };
-        if old.serial == new.serial || self.budget_mute.muted(now) {
-            return;
+    /// `allowed` is the Checks and automation choice for the popup (off, Quiet mode, or shown less
+    /// than its interval ago). Returns whether the popup was raised.
+    pub fn note_budget(&mut self, new: &CheckResult, now: u64, allowed: bool) -> bool {
+        let Some(old) = &self.checks else { return false };
+        if !allowed || old.serial == new.serial || self.budget_mute.muted(now) {
+            return false;
         }
         let rises = budget_rises(&old.limits, &new.limits, BUDGET_NEAR);
-        if !rises.is_empty() {
-            self.budget_popup = rises;
+        if rises.is_empty() {
+            return false;
         }
+        self.budget_popup = rises;
+        true
+    }
+
+    /// Keep the last result of each check group: the groups this pass ran replace theirs, disabled
+    /// checks lose theirs; the result's problems become the union.
+    fn absorb(&mut self, c: &mut CheckResult, layers: Layers<'_>) {
+        let empty = c.runs.iter().any(|r| r.id == "empty_map");
+        if empty {
+            self.carried.clear();
+        } else {
+            self.carried.retain(|r| r.id != "empty_map");
+        }
+        for run in c.runs.drain(..) {
+            match self.carried.iter_mut().find(|r| r.id == run.id) {
+                Some(old) => *old = run,
+                None => self.carried.push(run),
+            }
+        }
+        self.carried.retain(|r| r.id == "empty_map" || layers.check(r.id).enabled);
+        let mut all: Vec<Problem> = self.carried.iter().flat_map(|r| r.problems.iter().cloned()).collect();
+        all.sort_by_key(|p| std::cmp::Reverse(p.severity));
+        c.problems = all;
     }
 
     /// Close the budget popup; `never` mutes it for this map, `snooze` for an hour. Saved in the sidecar.
@@ -233,10 +321,14 @@ impl HealthRuntime {
 
     pub fn check_now(state: &mut AppState) {
         let profile = Self::profile_for(state);
-        let mode = Self::leak_mode(state, state.settings.health.live_leak_check);
-        let AppState { doc, assets, runtime, .. } = state;
+        let (_, leak_on) = Self::plan_pass(state, Trigger::Manual);
+        let mode = Self::leak_mode(state, state.settings.health.live_leak_check && leak_on);
+        let AppState { doc, assets, runtime, settings, .. } = state;
         let rt = &mut runtime.health;
-        let (checks, leak_result) = rt.engine.check_now(doc, assets.as_mut(), profile, mode);
+        let (mut checks, leak_result) = rt.engine.check_now(doc, assets.as_mut(), profile, mode);
+        let map = rt.automation.map.clone();
+        rt.absorb(&mut checks, Layers { global: &settings.automation, map: &map });
+        rt.automation.pass_done(std::time::Instant::now());
         rt.profile = profile;
         rt.checks = Some(Arc::new(checks));
         rt.leak = leak_result.map(Arc::new);
@@ -249,13 +341,22 @@ impl HealthRuntime {
 
     fn merge(&mut self) {
         let mut all: Vec<Problem> = Vec::new();
+        let plan = &self.extra_plan;
+        let mut extra = |id: &str, mut found: Vec<Problem>| {
+            if plan.runs(id) {
+                plan.severity_of(id).apply(&mut found);
+                all.extend(found);
+            }
+        };
         if let Some(c) = &self.checks {
-            all.extend(c.problems.iter().cloned());
-            all.extend(limit_problems(&c.limits));
-            all.extend(edict_problems(&c.edicts));
+            extra("engine_limits", limit_problems(&c.limits));
+            extra("edicts", edict_problems(&c.edicts));
         }
         if let Some(l) = &self.leak {
-            all.extend(l.problems.iter().cloned());
+            extra("leak", l.problems.clone());
+        }
+        if let Some(c) = &self.checks {
+            all.extend(c.problems.iter().cloned());
         }
         all.extend(self.placement.iter().cloned());
         all.sort_by_key(|p| std::cmp::Reverse(p.severity));
@@ -336,12 +437,14 @@ impl HealthRuntime {
     pub fn map_loaded(state: &mut AppState) {
         let ignored: IgnoredProblems = state.sidecar.get();
         let budget_mute: BudgetMute = state.sidecar.get();
+        let map: crate::automation::AutomationSettings = state.sidecar.get();
         let rt = &mut state.runtime.health;
         let show_window = rt.show_portal_window;
         let show_detail = rt.show_detail;
         *rt = HealthRuntime {
             ignored,
             budget_mute,
+            automation: crate::automation::AutomationRuntime::for_map(map),
             show_portal_window: show_window,
             show_detail,
             ..HealthRuntime::default()
@@ -610,6 +713,69 @@ mod tests {
     }
 
     #[test]
+    fn automation_choices_hide_skip_and_carry_checks() {
+        let mut state = crate::testing::test_state();
+        state.doc.delete(&[ObjRef::Entity(4)]).expect("delete");
+        HealthRuntime::check_now(&mut state);
+        let has = |s: &AppState| s.runtime.health.problems.iter().any(|p| p.code == "no_player_spawn");
+        assert!(has(&state));
+        let owner = state
+            .runtime
+            .health
+            .carried
+            .iter()
+            .find(|r| r.problems.iter().any(|p| p.code == "no_player_spawn"))
+            .expect("a group found it")
+            .id;
+        let cmd = |s: &mut AppState, rest: &str| crate::automation::apply_command(s, &format!("{owner} {rest}")).unwrap();
+        cmd(&mut state, "severity hidden");
+        HealthRuntime::check_now(&mut state);
+        assert!(!has(&state), "hidden");
+        cmd(&mut state, "severity info");
+        HealthRuntime::check_now(&mut state);
+        assert!(state.runtime.health.problems.iter().any(|p| p.code == "no_player_spawn" && p.severity == Severity::Info));
+        cmd(&mut state, "severity inherit");
+        cmd(&mut state, "timing manual");
+        HealthRuntime::check_now(&mut state);
+        assert!(has(&state), "by hand every enabled check runs");
+        let plan = Layers { global: &state.settings.automation, map: &state.runtime.health.automation.map }
+            .plan(Trigger::Live, &|_, _| false);
+        assert!(!plan.runs(owner), "the live pass skips it");
+        let mut c = (*state.runtime.health.checks.clone().expect("checks")).clone();
+        c.runs.clear();
+        let map = state.runtime.health.automation.map.clone();
+        state.runtime.health.absorb(&mut c, Layers { global: &state.settings.automation, map: &map });
+        assert!(c.problems.iter().any(|p| p.code == "no_player_spawn"), "a skipped check keeps its last result");
+        cmd(&mut state, "enabled off");
+        HealthRuntime::check_now(&mut state);
+        assert!(!has(&state), "disabled");
+        assert!(state.runtime.health.carried.iter().all(|r| r.id != owner));
+        crate::automation::apply_command(&mut state, "reset").unwrap();
+        HealthRuntime::check_now(&mut state);
+        assert!(has(&state));
+    }
+
+    #[test]
+    fn saving_and_quiet_mode_drive_the_background_pass() {
+        let mut state = crate::testing::test_state();
+        wait_for_results(&mut state);
+        HealthRuntime::map_saved(&mut state);
+        let (force, _) = HealthRuntime::plan_pass(&mut state, Trigger::Save);
+        assert!(force && state.runtime.health.automation.pass_forced);
+        let (again, _) = HealthRuntime::plan_pass(&mut state, Trigger::Save);
+        assert!(!again, "one forced pass per save");
+        state.runtime.health.automation.pass_done(std::time::Instant::now());
+        assert!(!state.runtime.health.automation.save_pending);
+        crate::automation::apply_command(&mut state, "map quiet on").unwrap();
+        HealthRuntime::map_saved(&mut state);
+        let (quiet_force, _) = HealthRuntime::plan_pass(&mut state, Trigger::Live);
+        assert!(!quiet_force, "quiet mode pauses the background checks");
+        assert!(!crate::automation::task_due(&state, "budget_popup"));
+        HealthRuntime::map_loaded(&mut state);
+        assert!(crate::automation::quiet(&state), "the map layer is kept in the sidecar");
+    }
+
+    #[test]
     fn budget_popup_follows_rises_and_per_map_mutes() {
         use hp_editor::limits::Limit;
         let mut state = crate::testing::test_state();
@@ -623,15 +789,17 @@ mod tests {
         };
         let rt = &mut state.runtime.health;
         rt.checks = Some(Arc::new(with(1, 1900)));
-        rt.note_budget(&with(1, 1950), 0);
+        rt.note_budget(&with(1, 1950), 0, true);
         assert!(rt.budget_popup.is_empty(), "same content serial: not an edit");
-        rt.note_budget(&with(2, 1950), 0);
+        assert!(!rt.note_budget(&with(2, 1950), 0, false), "off, quiet or shown recently");
+        assert!(rt.budget_popup.is_empty());
+        assert!(rt.note_budget(&with(2, 1950), 0, true));
         assert_eq!(rt.budget_popup.len(), 1);
         assert_eq!(rt.budget_popup[0].delta(), 50);
         HealthRuntime::dismiss_budget(&mut state, false, true);
         assert!(state.runtime.health.budget_popup.is_empty());
         assert!(state.sidecar.get::<BudgetMute>().snooze_until > unix_now());
-        state.runtime.health.note_budget(&with(3, 1990), unix_now());
+        state.runtime.health.note_budget(&with(3, 1990), unix_now(), true);
         assert!(state.runtime.health.budget_popup.is_empty(), "snoozed");
         HealthRuntime::dismiss_budget(&mut state, true, false);
         HealthRuntime::map_loaded(&mut state);

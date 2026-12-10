@@ -193,6 +193,9 @@ pub struct Settings {
     pub livelink: LiveLinkSettings,
     #[serde(skip_serializing_if = "is_default")]
     pub vertex: VertexSettings,
+    /// CSEET: Checks and automation (per-map overrides live in the map's sidecar).
+    #[serde(skip_serializing_if = "is_default")]
+    pub automation: crate::automation::AutomationSettings,
     /// CSEET: transition sync and the mod map order.
     #[serde(skip_serializing_if = "is_default")]
     pub transitions: TransitionSettings,
@@ -252,6 +255,7 @@ impl Default for Settings {
             input: InputSettings::default(),
             livelink: LiveLinkSettings::default(),
             vertex: VertexSettings::default(),
+            automation: crate::automation::AutomationSettings::default(),
             transitions: TransitionSettings::default(),
             overlays: OverlaySettings::default(),
             tour: TourSettings::default(),

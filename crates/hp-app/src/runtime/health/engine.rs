@@ -6,7 +6,9 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
 use hp_editor::edicts::{EdictReport, estimate_edicts_for};
-use hp_editor::limits::checks::{CheckKnowledge, MaterialFacts, check_snapshot, detail_candidates, leak_problems};
+use hp_editor::limits::checks::{
+    CheckKnowledge, CheckPlan, CheckRun, MaterialFacts, check_groups, detail_candidates, leak_problems,
+};
 use hp_editor::limits::leak::{
     LeakInput, LeakPath, LeakReport, apply_cordons, apply_exclusions, find_leaks, flood_map_excluding, leak_input_from,
 };
@@ -27,6 +29,8 @@ const MATERIAL_POLL: Duration = Duration::from_millis(1000);
 pub struct CheckResult {
     pub serial: u64,
     pub problems: Vec<Problem>,
+    /// The check groups that ran this pass (skipped ones keep their last result).
+    pub runs: Vec<CheckRun>,
     pub limits: Vec<LimitUse>,
     pub edicts: EdictReport,
     pub ms: u64,
@@ -85,6 +89,8 @@ pub(crate) struct Engine {
     answers: Arc<Mutex<AssetAnswers>>,
     deps_cache: Arc<DepsCache>,
     has_instances: bool,
+    plan: Arc<CheckPlan>,
+    plan_key: u64,
     transitions: Option<Arc<crate::transition_sync::TransitionKnowledge>>,
 }
 
@@ -118,6 +124,8 @@ impl Default for Engine {
             answers: Arc::default(),
             deps_cache: Arc::new(DepsCache::new()),
             has_instances: false,
+            plan: Arc::default(),
+            plan_key: 0,
             transitions: None,
         }
     }
@@ -145,6 +153,15 @@ pub(crate) struct Tick {
 }
 
 impl Engine {
+    /// The plan of the next pass; `key` changes only when the user's choices change (the map is
+    /// checked again then), not between live and save passes.
+    pub(crate) fn set_plan(&mut self, plan: CheckPlan, key: u64) {
+        if *self.plan != plan {
+            self.plan = Arc::new(plan);
+        }
+        self.plan_key = key;
+    }
+
     pub(crate) fn leak_pending(&self) -> bool {
         self.job.as_ref().is_some_and(|j| j.leak_pending)
     }
@@ -161,7 +178,7 @@ impl Engine {
                 self.knowledge_version,
                 instances,
             )),
-            options: hash_of((profile.id(), leak.on, leak.cordons.then(|| doc.cordon_key()))),
+            options: hash_of((profile.id(), leak.on, leak.cordons.then(|| doc.cordon_key()), self.plan_key)),
         }
     }
 
@@ -325,12 +342,13 @@ impl Engine {
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, rx) = std::sync::mpsc::channel();
         let flag = Arc::clone(&cancel);
+        let plan = Arc::clone(&self.plan);
         crate::checks::watch(&cancel);
         let spawned = std::thread::Builder::new().name("hp-health".into()).spawn(move || {
             hp_sched::lower_current_thread(hp_sched::Level::BelowNormal);
             crate::checks::lowest_priority();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                crate::checks::run(|| run_job(&snap, &know, profile, leak, &flag, &tx));
+                crate::checks::run(|| run_job(&snap, &know, profile, leak, &plan, &flag, &tx));
             }));
             if result.is_err() {
                 log::error!("the map health checks failed (panic in a check)");
@@ -355,7 +373,8 @@ impl Engine {
         let know = self.knowledge(doc, assets, &snap);
         let (tx, rx) = std::sync::mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
-        run_job(&snap, &know, profile, leak, &cancel, &tx);
+        let plan = Arc::clone(&self.plan);
+        run_job(&snap, &know, profile, leak, &plan, &cancel, &tx);
         self.sent = Some(self.want(doc, assets, profile, leak));
         self.seen = self.sent;
         let mut checks = None;
@@ -369,6 +388,7 @@ impl Engine {
         let checks = checks.unwrap_or_else(|| CheckResult {
             serial: snap.content_serial,
             problems: Vec::new(),
+            runs: Vec::new(),
             limits: Vec::new(),
             edicts: EdictReport::default(),
             ms: 0,
@@ -420,6 +440,7 @@ fn run_job(
     know: &Knowledge,
     profile: LimitProfile,
     leak: LeakMode,
+    plan: &CheckPlan,
     cancel: &Arc<AtomicBool>,
     tx: &Sender<Msg>,
 ) {
@@ -428,7 +449,8 @@ fn run_job(
     if cancel.load(Ordering::Relaxed) {
         return;
     }
-    let problems = check_snapshot(snap, know, &profile.check_options());
+    let runs = check_groups(snap, know, &profile.check_options(), plan, None);
+    let problems: Vec<Problem> = runs.iter().flat_map(|r| r.problems.iter().cloned()).collect();
     let limits = estimate_limits(snap, know, profile);
     let edicts = estimate_edicts_for(snap, profile.max(hp_editor::limits::Limit::Edicts) as usize);
     let ms = t0.elapsed().as_millis() as u64;
@@ -438,6 +460,7 @@ fn run_job(
     let _ = tx.send(Msg::Checks(CheckResult {
         serial: snap.content_serial,
         problems,
+        runs,
         limits,
         edicts,
         ms,

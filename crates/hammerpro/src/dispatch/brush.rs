@@ -466,7 +466,9 @@ impl HammerProApp {
         if !self.pkg.brush.nodraw_choose {
             return;
         }
-        let mut mode = self.pkg.brush.nodraw_mode.unwrap_or(NodrawMode::Smart);
+        let chosen = hp_app::automation::level(&self.state, "auto_nodraw");
+        let default = NODRAW_MODES.into_iter().find(|m| m.id() == chosen).unwrap_or(NodrawMode::Smart);
+        let mut mode = self.pkg.brush.nodraw_mode.unwrap_or(default);
         let mut open = true;
         let mut search = false;
         let mut cancel = false;
@@ -479,7 +481,12 @@ impl HammerProApp {
             .show(ctx, |ui| {
                 ui.set_max_width(420.0);
                 for m in NODRAW_MODES {
-                    ui.radio_value(&mut mode, m, nodraw_mode_name(m)).on_hover_text(nodraw_mode_tip(m));
+                    let name = if m == NodrawMode::Smart {
+                        format!("{} {}", nodraw_mode_name(m), t!("shell.automation.recommended"))
+                    } else {
+                        nodraw_mode_name(m)
+                    };
+                    ui.radio_value(&mut mode, m, name).on_hover_text(nodraw_mode_tip(m));
                     ui.indent(m.id(), |ui| ui.weak(nodraw_mode_tip(m)));
                 }
                 ui.add_space(8.0);

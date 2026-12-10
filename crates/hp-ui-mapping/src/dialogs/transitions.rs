@@ -311,6 +311,8 @@ pub(crate) struct TransitionPrompt {
     for_map: Option<std::path::PathBuf>,
     job: Option<Receiver<(Vec<String>, Vec<(String, String)>)>>,
     pub(crate) pending: Vec<Suggestion>,
+    /// CSEET: shown now (Checks and automation decides when it may show: interval, Quiet mode).
+    showing: bool,
 }
 
 impl TransitionPrompt {
@@ -375,6 +377,13 @@ impl TransitionPrompt {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }
         let Some(s) = self.pending.first().cloned() else { return };
+        if !self.showing {
+            if !hp_app::automation::task_due(state, "transition_sync") {
+                return;
+            }
+            hp_app::automation::task_ran(state, "transition_sync");
+            self.showing = true;
+        }
         let mut answer: Option<PairAnswer> = None;
         hp_app::chrome::Window::new(t!("transitions.prompt_title"))
             .id(egui::Id::unique("hp_transition_prompt"))
@@ -401,6 +410,7 @@ impl TransitionPrompt {
             ts::answer(state, &s.first, &s.second, a);
             state.runtime.health.recheck = true;
             self.pending.remove(0);
+            self.showing = false;
         }
     }
 }

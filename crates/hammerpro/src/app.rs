@@ -140,6 +140,7 @@ pub struct HammerProApp {
 
 pub(crate) fn register_all_translations() {
     hp_app::register_translations();
+    hp_app::automation::register_features();
     hp_assets::register_translations();
     hp_ui_shell::register_translations();
     hp_ui_viewports::register_translations();
@@ -1905,6 +1906,10 @@ impl HammerProApp {
                     Err(e) => eprintln!("script: setting {path}: {e}"),
                 }
             }
+            Command::Automation(text) => match hp_app::automation::apply_command(&mut self.state, &text) {
+                Ok(done) => eprintln!("script: automation {done}"),
+                Err(e) => eprintln!("script: automation {text}: {e}"),
+            },
             Command::WindowSize(w, h) => {
                 ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h)));
             }

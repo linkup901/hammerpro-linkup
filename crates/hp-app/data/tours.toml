@@ -164,7 +164,7 @@ missing = { en = "Offline-only mode comes with the network security update.", fr
 
 [[track.step]]
 id = "checks"
-open = "settings:health"
+open = "settings:automation"
 title = { en = "Checks and automation", fr = "Vérifications et automatisation", ru = "Проверки и автоматизация" }
 body = { en = "These settings turn live checks off or pick which ones run. Problems are still found when you ask (Map > Check for problems).", fr = "Ces réglages coupent les vérifications en direct ou choisissent lesquelles tournent. Les problèmes restent trouvés sur demande (Carte > Vérifier les problèmes).", ru = "Здесь проверки на лету отключаются или выбираются. Проблемы по-прежнему ищутся по запросу («Карта > Проверить проблемы»)." }
 

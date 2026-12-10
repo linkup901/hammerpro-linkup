@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod automation;
 pub mod anchors;
 pub mod checks;
 pub mod chrome;
