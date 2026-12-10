@@ -93,6 +93,8 @@ pub const OVERLAY_FACES: MapLimit = limit("overlay faces", "OVERLAY_BSP_FACE_COU
 pub const WATEROVERLAY_FACES: MapLimit = limit("water overlay faces", "WATEROVERLAY_BSP_FACE_COUNT", 256, 256, 0);
 pub const WORLDLIGHTS: MapLimit = limit("worldlights", "MAX_MAP_WORLDLIGHTS", 8_192, 8_192, 88);
 pub const ENTITIES: MapLimit = limit("entities", "MAX_MAP_ENTITIES", 8_192, 65_535, 0);
+/// CSEET: networked entities the engine can hold at once (MAX_EDICTS); 8192 in Garry's Mod.
+pub const EDICTS: MapLimit = limit("edicts", "MAX_EDICTS", 2_048, 8_192, 0);
 pub const ENTSTRING: MapLimit = limit("entdata", "MAX_MAP_ENTSTRING", 384 * 1_024, 0x40_0000, 0);
 pub const VISIBILITY: MapLimit = limit("visdata", "MAX_MAP_VISIBILITY", 0x100_0000, 0x100_0000, 0);
 pub const LUMP_MAX_BYTES: u64 = i32::MAX as u64;
