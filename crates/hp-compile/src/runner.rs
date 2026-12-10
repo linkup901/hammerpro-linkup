@@ -279,6 +279,9 @@ impl Worker {
                 _ => {
                     let outcome = self.run_process(index, step);
                     self.report_failure(index, step, outcome);
+                    if outcome.success && step.kind == StepKind::Rad {
+                        self.report_hunk(index);
+                    }
                     outcome
                 }
             },
@@ -365,6 +368,29 @@ impl Worker {
             });
         }
         outcome
+    }
+
+    /// CSEET: how much of the 32-bit SDK 2013 SP engine hunk the lit map uses (Black Stasis 2 calibration).
+    fn report_hunk(&self, index: usize) {
+        let Some(hunk) = hp_bsp::hunk::hunk_use_of_file(&self.plan.bsp_path()) else { return };
+        let pct = hunk.fraction() * 100.0;
+        let severity = if pct >= 100.0 {
+            Severity::Error
+        } else if pct >= 80.0 {
+            Severity::Warning
+        } else {
+            Severity::Info
+        };
+        let mb = |b: u64| b as f64 / 1_000_000.0;
+        let line = format!(
+            "Engine hunk (32-bit SDK 2013 SP): {:.1} MB of {:.1} MB ({pct:.0}%): lighting {:.1} MB, other loaded lumps {:.1} MB{}",
+            mb(hunk.total()),
+            mb(hp_bsp::hunk::HUNK_LIMIT_BYTES),
+            mb(hunk.lighting),
+            mb(hunk.other),
+            if pct >= 100.0 { ". Likely \"Engine hunk overflow!\" at load: raise lightmap scales" } else { "" }
+        );
+        self.emit(CompileEvent::Log { step: index, line, severity, location: None });
     }
 
     fn repair_collision(&self, index: usize, path: &Path) -> Result<(), String> {
