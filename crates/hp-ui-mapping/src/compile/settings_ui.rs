@@ -351,6 +351,7 @@ impl CompileDialog {
             t!("compile.after"),
             t!("compile.game_args"),
             t!("compile.threads"),
+            t!("compile.parallel"),
         ];
         let form = Form::new(ui, &labels, 90.0, 190.0);
         self.form = Some((key, form));
@@ -662,6 +663,17 @@ impl CompileDialog {
                 }
             });
             ui.checkbox(&mut s.low_priority, t!("compile.low_priority")).on_hover_text(t!("compile.low_priority_tip"));
+        });
+
+        form.row(ui, t!("compile.parallel"), |ui| {
+            wrap_group(ui, "parallel", |ui| {
+                super::batch::parallel_combo(ui, s, "hp_compile_parallel");
+                ui.add_enabled_ui(s.parallel_jobs != 1, |ui| {
+                    ui.label(t!("compile.parallel_ram_cap"));
+                    ui.add(egui::DragValue::new(&mut s.parallel_ram_cap_mb).range(0..=1_048_576).speed(256.0).suffix(" MB"))
+                        .on_hover_text(t!("compile.parallel_ram_cap_tip"));
+                });
+            });
         });
     }
 

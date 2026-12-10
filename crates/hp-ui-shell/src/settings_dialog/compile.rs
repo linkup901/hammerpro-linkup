@@ -98,6 +98,11 @@ fn defaults(ui: &mut Ui, c: &mut CompileSettings) {
                 .on_hover_text(t!("shell.compile.low_priority_tip"));
         });
         ui.end_row();
+        if let Some(parallel) = hp_app::extend::parallel_jobs_ui() {
+            ui.label(t!("shell.compile.parallel"));
+            parallel(ui, c);
+            ui.end_row();
+        }
     });
 }
 
@@ -314,6 +319,7 @@ pub(crate) const TR: TrTable = &[
     ("shell.compile.step_vis", "Visibility", "Visibilité"),
     ("shell.compile.step_rad", "Lighting", "Éclairage"),
     ("shell.compile.threads", "Threads", "Threads"),
+    ("shell.compile.parallel", "Parallel jobs", "Tâches parallèles"),
     ("shell.compile.static_props", "Static props", "Props statiques"),
     ("shell.compile.prop_lighting", "Light static props (per vertex)", "Éclairer les props statiques (par sommet)"),
     (

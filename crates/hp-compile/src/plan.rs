@@ -125,12 +125,15 @@ pub struct Step {
     pub action: StepAction,
     #[serde(default)]
     pub workdir: Option<PathBuf>,
+    /// CSEET: what the step needs while it runs (parallel batch compiles share GPU and serial tokens).
+    #[serde(default)]
+    pub resource: crate::parallel::StepResource,
 }
 
 impl Step {
     pub fn new(kind: StepKind, exe: impl Into<PathBuf>, args: Vec<String>) -> Step {
         let action = if kind == StepKind::LaunchGame { StepAction::Spawn } else { StepAction::Run };
-        Step { kind, enabled: true, exe: exe.into(), args, continue_on_error: false, action, workdir: None }
+        Step { kind, enabled: true, exe: exe.into(), args, continue_on_error: false, action, workdir: None, resource: Default::default() }
     }
 
     pub fn command_line(&self) -> String {
@@ -146,6 +149,7 @@ impl Step {
             continue_on_error: false,
             action: StepAction::Copy { from, to },
             workdir: None,
+            resource: Default::default(),
         }
     }
 
@@ -158,6 +162,7 @@ impl Step {
             continue_on_error: false,
             action,
             workdir: None,
+            resource: Default::default(),
         }
     }
 }
@@ -415,6 +420,9 @@ pub struct CompilePlan {
     pub cache: Option<crate::cache::PlanCache>,
     #[serde(default)]
     pub cubemap_args: Option<Vec<String>>,
+    /// CSEET: tokens shared with the other jobs of a parallel batch (none: a lone compile).
+    #[serde(skip)]
+    pub gates: crate::parallel::SharedGates,
 }
 
 impl CompilePlan {
@@ -427,6 +435,7 @@ impl CompilePlan {
             modes: StepModes::default(),
             cache: None,
             cubemap_args: None,
+            gates: Default::default(),
         }
     }
 
@@ -582,6 +591,7 @@ impl CompilePlan {
             modes,
             cache: None,
             cubemap_args,
+            gates: Default::default(),
         })
     }
 

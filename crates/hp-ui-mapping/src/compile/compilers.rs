@@ -311,6 +311,13 @@ pub(crate) fn profile_steps(profile: &CompilerProfile, cx: &Context<'_>) -> Resu
         }
         step.enabled = enabled;
         step.continue_on_error = st.continue_on_error;
+        step.resource = if st.exclusive_gpu {
+            hp_compile::StepResource::Gpu
+        } else if st.kind == CompilerStepKind::Copy {
+            hp_compile::StepResource::Serial
+        } else {
+            hp_compile::StepResource::Cpu
+        };
         out.push(step);
     }
     if !out.iter().any(|s| s.enabled) {
