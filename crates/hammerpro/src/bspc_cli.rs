@@ -381,6 +381,40 @@ pub(crate) struct BspcArgs {
     pub(crate) notes: Vec<String>,
     pub(crate) optimize: crate::bspc_optimize::OptimizeArgs,
     pub(crate) rt_auto_cubemaps: bool,
+    pub(crate) sprp_version: Option<u16>,
+    pub(crate) help: bool,
+}
+
+/// `hammerpro --help`: the command line, printed without opening a window.
+pub const USAGE: &str = "Hammer Pro (CSEET) command line
+
+  hammerpro [--lang en|fr|ru] [map.vmf]       open the editor
+  hammerpro --help                            this text (no window)
+
+  hammerpro --bspc [options] <map.vmf>        BSP + visibility (VBSP/VVIS)
+      -game <dir>            game or mod folder (its gameinfo.txt decides the format)
+      -target <game>         hl2, episodic, ep2, lostcoast, hl1, portal, sdk2013sp, sdk2013mp, sdk2007,
+                             tf, cstrike, dod, hl2mp, gmod, left4dead2, portal2, csgo, ...
+      -sprpversion <N>       write the static prop lump (sprp) as version N (4..11), over the target's
+      -vis | -fastvis        visibility; -leaktest, -onlyents, -onlyprops, -threads N, -low, -v
+      -help                  this text
+
+  hammerpro --rad [options] <map.bsp>         lighting (VRAD): -both|-hdr|-ldr, -final, -fast, -game, -target
+  hammerpro --cubemaps [-final] <map.bsp>     build cubemaps
+  hammerpro --import ...                      batch model import (hammerpro --import --help)
+
+Static prop lump versions written per -target: the stock Source SDK 2013 SP/MP engine and HL2, Episode One,
+Episode Two, Lost Coast, HL:Source and Portal read v6 at most, so they get v6. A non-Mapbase mod on
+Source SDK Base 2013 Singleplayer (app 243730) gets v6. Mapbase mods, Garry's Mod and TF2/CSS/DoDS/HL2DM
+keep v10; other branches keep their own (L4D2 v9, CS:GO v11, ...).
+";
+
+pub fn is_help(arg: &str) -> bool {
+    matches!(arg.to_ascii_lowercase().as_str(), "--help" | "-help" | "-h" | "/?" | "-?" | "/help")
+}
+
+pub fn print_usage() {
+    println!("{USAGE}");
 }
 
 pub(crate) fn app_ids_arg(value: &str) -> Result<Vec<u32>, String> {
@@ -442,6 +476,14 @@ pub(crate) fn parse_bspc_args(args: &[String]) -> Result<BspcArgs, String> {
                 a.target = Some(value(i, arg)?);
                 i += 1;
             }
+            "-sprpversion" => {
+                let v = value(i, arg)?;
+                let n = v.trim().parse::<u16>().ok().filter(|n| crate::bspc_game::sprp_format_of(*n).is_some());
+                a.sprp_version =
+                    Some(n.ok_or_else(|| format!("-sprpversion expects a static prop version 4 to 11, not \"{v}\""))?);
+                i += 1;
+            }
+            "--help" | "-help" | "-h" | "/?" | "-?" => a.help = true,
             "-gmod" => {
                 a.gmod = Some(PathBuf::from(value(i, arg)?));
                 i += 1;
@@ -818,6 +860,10 @@ pub fn run(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if a.help {
+        print_usage();
+        return 0;
+    }
     if let Some(map) = &a.map {
         open_log(&map.with_extension(""));
     }
@@ -880,7 +926,9 @@ fn run_compile(a: &BspcArgs, map: &Path) -> i32 {
     };
     say(&format!("Loading {}", vmf.display()));
     opts.map_name = vmf.file_stem().map(|s| s.to_string_lossy().into_owned());
-    let cli = match crate::bspc_game::resolve(a.target.as_deref(), a.game.as_deref()) {
+    let cli = match crate::bspc_game::resolve(a.target.as_deref(), a.game.as_deref())
+        .and_then(|c| c.with_sprp_version(a.sprp_version))
+    {
         Ok(c) => c,
         Err(e) => {
             say(&format!("Error: {e}"));
@@ -888,7 +936,7 @@ fn run_compile(a: &BspcArgs, map: &Path) -> i32 {
         }
     };
     opts.format = cli.format;
-    if a.target.is_some() || cli.profile.is_some() {
+    if a.target.is_some() || cli.profile.is_some() || a.sprp_version.is_some() {
         say(&cli.describe());
     }
     let root = a.gmod.clone().or_else(|| a.game.as_deref().and_then(gmod_root_of)).or_else(hp_fs::detect_gmod_root);
