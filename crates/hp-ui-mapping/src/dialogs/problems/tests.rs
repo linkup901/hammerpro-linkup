@@ -129,6 +129,7 @@ fn descriptions_for_every_code() {
         "parent_cycle",
         "parent_ambiguous",
         "terrain_tiling",
+        "disp_unlinked_join",
         "something_new",
     ];
     for lang in [hp_app::i18n::Lang::En, hp_app::i18n::Lang::Fr] {

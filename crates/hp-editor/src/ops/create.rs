@@ -101,7 +101,7 @@ impl Document {
         }
     }
 
-    fn new_solid(&mut self, sides: Vec<Side>) -> Solid {
+    pub(crate) fn new_solid(&mut self, sides: Vec<Side>) -> Solid {
         let mut solid = Solid { sides, ..Solid::default() };
         self.assign_fresh_ids(&mut solid);
         let color =

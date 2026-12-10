@@ -75,6 +75,94 @@ pub(crate) fn check_integrity(snap: &MapSnapshot, mats: &mut Materials<'_>, out:
     check_unused_planes(snap, out);
     check_parents(snap, out);
     check_terrain_tiling(snap, mats, out);
+    check_disp_joins(snap, out);
+}
+
+/// Most `disp_unlinked_join` problems listed (one per cluster of joins).
+const MAX_JOIN_PROBLEMS: usize = 200;
+
+/// CSEET: displacement joins meant to meet that vbsp will not link (offset bases, uneven T-junctions,
+/// partial rows, near misses), and open cracks on linked joins, grouped by connected cluster.
+fn check_disp_joins(snap: &MapSnapshot, out: &mut Vec<Problem>) {
+    use crate::seamless::SewConfig;
+    use crate::seamless::model::{patch_from_mesh, survey, unlinked_join};
+    let mut patches = Vec::new();
+    for s in &snap.solids {
+        for (i, x) in s.sides.iter().enumerate() {
+            if !x.disp {
+                continue;
+            }
+            let Some(Some(mesh)) = s.disp_meshes.get(i) else { continue };
+            if let Some(p) = patch_from_mesh(
+                s.id,
+                i,
+                u32::from(x.disp_power),
+                snap.material_display(x.material),
+                mesh,
+                s.owner != Owner::World,
+            ) {
+                patches.push(p);
+            }
+        }
+    }
+    if patches.len() < 2 {
+        return;
+    }
+    let cfg = SewConfig::default();
+    let sv = survey(&patches, &cfg);
+    let mut parent: Vec<usize> = (0..patches.len()).collect();
+    let mut flagged: Vec<(usize, &'static str, f64)> = Vec::new();
+    for (k, j) in sv.joins.iter().enumerate() {
+        let sp = patches[j.a].spacing().min(patches[j.b].spacing());
+        let crack = j.class.linkable() && !j.sewn && j.gap_max <= cfg.ledge * sp;
+        if unlinked_join(j, &patches) || crack {
+            flagged.push((k, if crack { "open" } else { j.class.name() }, j.gap_max));
+            let (a, b) = (find_root(&mut parent, j.a), find_root(&mut parent, j.b));
+            if a != b {
+                parent[b] = a;
+            }
+        }
+    }
+    let mut clusters: HashMap<usize, Vec<(usize, &'static str, f64)>> = HashMap::new();
+    for f in flagged {
+        let r = find_root(&mut parent, sv.joins[f.0].a);
+        clusters.entry(r).or_default().push(f);
+    }
+    let mut list: Vec<Vec<(usize, &'static str, f64)>> = clusters.into_values().collect();
+    list.sort_by_key(|c| (std::cmp::Reverse(c.len()), c[0].0));
+    for c in list.into_iter().take(MAX_JOIN_PROBLEMS) {
+        let mut faces: Vec<FaceRef> = Vec::new();
+        let mut kinds: Vec<&str> = Vec::new();
+        let mut gap = 0.0f64;
+        for &(k, kind, g) in &c {
+            let j = &sv.joins[k];
+            for p in [&patches[j.a], &patches[j.b]] {
+                let f = FaceRef::new(p.solid, p.side);
+                if !faces.contains(&f) {
+                    faces.push(f);
+                }
+            }
+            if !kinds.contains(&kind) {
+                kinds.push(kind);
+            }
+            gap = gap.max(g);
+        }
+        kinds.sort_unstable();
+        let kinds = kinds.join(", ");
+        let n = c.len();
+        out.push(
+            face_problem(
+                Severity::Warning,
+                "disp_unlinked_join",
+                format!(
+                    "{n} displacement joins meant to meet are not linked by vbsp or are open ({kinds}, gap up to {gap:.1} units): lighting breaks and cracks can show; Smart Seamless can snap, re-patch or sew them"
+                ),
+                faces,
+                true,
+            )
+            .with_args(vec![n.to_string(), kinds, format!("{gap:.1}")]),
+        );
+    }
 }
 
 fn check_disp_mismatch(snap: &MapSnapshot, out: &mut Vec<Problem>) {

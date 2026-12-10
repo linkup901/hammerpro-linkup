@@ -101,7 +101,7 @@ fn severity_name(s: hp_editor::Severity) -> &'static str {
     ["info", "warning", "error"][severity_rank(s) as usize]
 }
 
-pub(super) fn current_problems(state: &mut AppState) -> (Vec<Problem>, &'static str) {
+pub(crate) fn current_problems(state: &mut AppState) -> (Vec<Problem>, &'static str) {
     let serial = state.doc.content_serial();
     let fresh = state.runtime.health.checks.as_ref().is_some_and(|c| c.serial == serial);
     let placement_fresh =

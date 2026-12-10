@@ -32,6 +32,7 @@ pub(crate) struct State {
 
 const HANDLED: &[Action] = &[
     Action::CheckProblems,
+    Action::SmartSeamless,
     Action::MapInfo,
     Action::CheckLeaks,
     Action::LoadPortalFile,
@@ -68,6 +69,7 @@ impl Package for Health {
                 }
             }
             Action::MapInfo => app.state.ui.show_map_info = true,
+            Action::SmartSeamless => app.state.ui.show_seamless = true,
             Action::CheckLeaks => {
                 let rt = &mut app.state.runtime.health;
                 rt.recheck = true;

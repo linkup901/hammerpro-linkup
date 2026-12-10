@@ -237,7 +237,7 @@ pub(crate) fn settings_json(s: &Settings) -> Value {
         tables!(
             selection, brush, workflow, instances, visibility, helpers, mesh, entities, render, lighting, placement,
             physics, startup, launch, content, health, lab, mcp, grid, discord, scan, update, sniffer, blender, vtf,
-            input, livelink, vertex, transitions, overlays, tour, privacy,
+            input, livelink, vertex, transitions, overlays, tour, privacy, seamless,
         );
     }
     v

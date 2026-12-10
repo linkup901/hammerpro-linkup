@@ -210,6 +210,7 @@ pub(crate) fn describe(p: &Problem, doc: &Document) -> String {
         "fog_volume_sky_differs" => tf!("problems.fog_volume_sky_differs", a(0), a(1), a(2)),
         "parent_ambiguous" => tf!("problems.parent_ambiguous", a(0), a(1), a(2), a(3)),
         "terrain_tiling" => tf!("problems.terrain_tiling", a(1), a(2), a(0)),
+        "disp_unlinked_join" => tf!("problems.disp_unlinked_join", a(0), a(1), a(2)),
         _ => p.message.clone(),
     }
 }
@@ -222,6 +223,7 @@ pub(crate) fn fix_hint(code: &str) -> &'static str {
         "solid_unused_plane" => t!("problems.fix.solid_unused_plane"),
         "parent_cycle" => t!("problems.fix.parent_cycle"),
         "terrain_tiling" => t!("problems.fix.terrain_tiling"),
+        "disp_unlinked_join" => t!("problems.fix.disp_unlinked_join"),
         "fog_farz_beyond_fog" => t!("problems.fix.fog_farz_beyond_fog"),
         "prop_fade_beyond_fog" => t!("problems.fix.prop_fade_beyond_fog"),
         "fogged_out_drawn" => t!("problems.fix.fogged_out_drawn"),
@@ -653,6 +655,11 @@ impl ProblemsDialog {
         }
         match action {
             Some(RowAction::Fix(i)) => self.fix(state, i),
+            Some(RowAction::FixTiling(i, fix)) => {
+                if let Some(p) = state.runtime.health.problems.get(i).cloned() {
+                    super::seamless::run_tiling(state, fix, None, Some(&p));
+                }
+            }
             Some(RowAction::GoTo(i)) => self.go_to(state, i),
             Some(RowAction::View(i, as_player)) => {
                 if let Some(p) = state.runtime.health.problems.get(i).cloned() {
@@ -692,6 +699,8 @@ impl ProblemsDialog {
 enum RowAction {
     ShowDetail,
     Fix(usize),
+    /// CSEET: the terrain_tiling chooser.
+    FixTiling(usize, hp_editor::seamless::tiling::TilingFix),
     GoTo(usize),
     View(usize, bool),
     Ignore(usize),
@@ -758,7 +767,11 @@ fn row_ui(
         };
         if slots.fix > 0.0 {
             slot(ui, slots.fix, &mut |ui| {
-                if p.fixable && !ignored && ui.button(t!("problems.fix")).on_hover_text(fix_hint(p.code)).clicked() {
+                if p.fixable && !ignored && p.code == "terrain_tiling" {
+                    if let Some(fix) = super::seamless::tiling_menu(ui) {
+                        action = Some(RowAction::FixTiling(index, fix));
+                    }
+                } else if p.fixable && !ignored && ui.button(t!("problems.fix")).on_hover_text(fix_hint(p.code)).clicked() {
                     action = Some(RowAction::Fix(index));
                 }
             });

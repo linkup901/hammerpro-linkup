@@ -106,6 +106,8 @@ pub struct SolidRec {
     pub disp_bad: Box<[u16]>,
     /// CSEET: displacement faces whose dispinfo does not match their face or power.
     pub disp_mismatch: Box<[(u16, super::integrity::DispMismatch)]>,
+    /// CSEET: the displacement meshes of the scene (per side), for the displacement join check.
+    pub disp_meshes: Box<[Option<Arc<hp_geom::DispMesh>>]>,
     pub volume: f64,
     pub bevels: u8,
     pub axial: bool,
@@ -361,6 +363,7 @@ fn solid_draft(n: &SolidNode) -> Draft<'_> {
         bad_axes: bad_axes.into_boxed_slice(),
         disp_bad: disp_bad.into_boxed_slice(),
         disp_mismatch: disp_mismatch.into_boxed_slice(),
+        disp_meshes: n.disp.clone().into_boxed_slice(),
         volume: if geom.valid { geom.volume() } else { 0.0 },
         bevels: if geom.valid { bevels } else { 0 },
         axial: geom.valid && axial,

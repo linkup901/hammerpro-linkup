@@ -766,6 +766,9 @@ pub const TR: TrTable = &[
     ("problems.kind.solid_unused_plane", "unused solid plane", "plan de solide inutilisé"),
     ("problems.kind.parent_cycle", "parent loop", "boucle de parents"),
     ("problems.kind.parent_ambiguous", "ambiguous parent", "parent ambigu"),
+    ("problems.disp_unlinked_join", "{0} displacement joins meant to meet are not linked by vbsp or are open ({1}, gap up to {2} units): lighting breaks and cracks can show", "{0} jointures de displacements censées se toucher ne sont pas reliées par vbsp ou sont ouvertes ({1}, écart jusqu'à {2} unités) : l'éclairage casse et des fissures peuvent se voir"),
+    ("problems.fix.disp_unlinked_join", "Smart sew these displacements (snap, re-patch, fill, sew) in one undo step; not part of Fix all", "Couture intelligente de ces displacements (alignement, redécoupage, bouche-trous, couture) en une étape ; hors Tout corriger"),
+    ("problems.kind.disp_unlinked_join", "unlinked displacement join", "jointure de displacement non reliée"),
     ("problems.kind.terrain_tiling", "visible terrain tiling", "répétition visible du terrain"),
     (
         "problems.review.to_visgroup",

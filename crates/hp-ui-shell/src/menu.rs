@@ -168,6 +168,7 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
         MenuGroup::MapGrid => &[A::ToggleSnap, A::ToggleGrid, A::ToggleGrid3d, A::GridSmaller, A::GridLarger],
         MenuGroup::MapInfo => &[
             A::CheckProblems,
+            A::SmartSeamless,
             A::ShowOptimize,
             A::CheckLeaks,
             A::GoToBrush,
@@ -1146,6 +1147,7 @@ mod tests {
                 "menu.grids >",
                 "|",
                 A::CheckProblems.id(),
+                A::SmartSeamless.id(),
                 A::ShowOptimize.id(),
                 A::CheckLeaks.id(),
                 A::GoToBrush.id(),

@@ -34,6 +34,7 @@ mod selection;
 mod shell;
 mod startup;
 pub mod transitions;
+pub mod seamless;
 mod update;
 mod visibility;
 mod vtf;
@@ -72,6 +73,7 @@ pub use launch::{LaunchSettings, LaunchTiming};
 pub use lighting::{BakePriority, LightingQuality, LightingSettings};
 pub use livelink::LiveLinkSettings;
 pub use mcp::McpSettings;
+pub use seamless::SeamlessSettings;
 pub use mesh::{MergePrompt, MeshSettings, VertexSettings};
 pub use nav::{NavEffect, NavInput};
 pub use overlays::{OverlaySettings, TourSettings};
@@ -203,6 +205,9 @@ pub struct Settings {
     /// CSEET: Settings > Privacy and network (Offline only, AI permissions).
     #[serde(skip_serializing_if = "is_default")]
     pub privacy: PrivacySettings,
+    /// CSEET: Smart Seamless (displacement sewing and smart tiling).
+    #[serde(skip_serializing_if = "is_default")]
+    pub seamless: SeamlessSettings,
 }
 
 impl Default for Settings {
@@ -251,6 +256,7 @@ impl Default for Settings {
             overlays: OverlaySettings::default(),
             tour: TourSettings::default(),
             privacy: PrivacySettings::default(),
+            seamless: SeamlessSettings::default(),
         }
     }
 }

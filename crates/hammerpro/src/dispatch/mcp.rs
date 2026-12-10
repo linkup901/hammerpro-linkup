@@ -50,6 +50,7 @@ mod tools_edit;
 mod tools_entities;
 mod tools_fgd;
 mod tools_fog;
+mod tools_seamless;
 mod tools_foliage;
 mod tools_func_detail;
 mod tools_games;

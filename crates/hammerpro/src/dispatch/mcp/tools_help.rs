@@ -67,6 +67,10 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("transition_compare", r#"{"landmark":"seam_landmark","radius":1024}"#),
     ("transition_copy_from_other", r#"{"landmark":"seam_landmark","statuses":["only_other"],"kinds":["prop"]}"#),
     ("map_order", r#"{"first":"map01","second":"map02","answer":"yes"}"#),
+    ("smart_sew", r#"{"dry_run":true}"#),
+    ("seamless_tiling", r#"{"fix":"roads","dry_run":true}"#),
+    ("fix_terrain_tiling", r#"{"index":0,"fix":"variants","dry_run":true}"#),
+    ("seamless_settings", r#"{"variant_table":"nature/grass => nature/grass_b; size=1024x1024"}"#),
     ("drop_to_surface", r#"{"ids":[4]}"#),
     ("create_brush", r#"{"min":[0,0,0],"max":[512,512,16],"material":"dev/dev_measuregeneric01b"}"#),
     (

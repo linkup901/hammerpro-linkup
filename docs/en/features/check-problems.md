@@ -93,7 +93,8 @@ Messages at the top tell you when the map is being checked, when the leak check 
 | unused solid plane (CSEET) | Remove the faces that build no polygon (only when the solid keeps 4 faces and stays valid) |
 | displacement start off corner (CSEET) | Move the start position to the nearest corner of the face |
 | parent loop (CSEET) | Clear the `parentname` of the first entity of the loop |
-| visible terrain tiling (CSEET) | Rotate and offset the texture at random (see [Terrain tiling](#terrain-tiling)); left out of **Fix all** |
+| visible terrain tiling (CSEET) | A chooser: variant tiling, road solver, overlays (see [Smart Seamless](smart-seamless.md)) or the quick random rotate and offset (see [Terrain tiling](#terrain-tiling)); left out of **Fix all** |
+| unlinked displacement join (CSEET) | Smart sew of those displacements (see [Smart Seamless](smart-seamless.md)); left out of **Fix all** |
 
 Every fix is an undo step: `Ctrl+Z` brings the map back.
 
