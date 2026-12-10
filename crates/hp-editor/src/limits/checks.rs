@@ -410,6 +410,7 @@ pub fn check_snapshot(snap: &MapSnapshot, k: &dyn CheckKnowledge, opts: &CheckOp
     super::breakable::check_breakable_surfs(snap, k, &mut out);
     check_sky_cameras(snap, &mut out);
     check_redundant(snap, &mut mats, &mut out);
+    check_water_rules(snap, &mut mats, &mut out);
     out.sort_by_key(|p| std::cmp::Reverse(p.severity));
     out
 }
@@ -506,6 +507,109 @@ fn check_redundant(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut Vec<P
             )
             .with_args(pairs(&found.entities)),
         );
+    }
+}
+
+/// CSEET (Black Stasis 2 rules, also Valve's "Adding Water" page):
+/// - expensive water needs one surface height per visible area, so water at several heights is flagged;
+///   water near a sky_camera (the 3D skybox) is left out, since the skybox is not part of the map's PVS;
+/// - a func_viscluster over water stops expensive water rendering (its surface draws black or not at all).
+fn check_water_rules(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut Vec<Problem>) {
+    const SKY_RADIUS: f64 = 4096.0;
+    let skies: Vec<DVec3> = snap
+        .entities
+        .iter()
+        .map(|r| &r.entity)
+        .filter(|e| crate::sky::is_sky_camera(e))
+        .filter_map(|e| {
+            let v: Vec<f64> = e.get("origin")?.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+            (v.len() == 3).then(|| DVec3::new(v[0], v[1], v[2]))
+        })
+        .collect();
+    let mut water: Vec<(Id, Aabb)> = Vec::new();
+    for s in &snap.solids {
+        if !s.geom.valid || !matches!(s.owner, Owner::World) || !snap.is_visible(ObjRef::Solid(s.id)) {
+            continue;
+        }
+        if s.sides.iter().any(|x| mats.facts(x.material).water) {
+            water.push((s.id, s.geom.aabb));
+        }
+    }
+    if water.is_empty() {
+        return;
+    }
+    let in_sky = |b: &Aabb| {
+        let c = (b.min + b.max) * 0.5;
+        skies.iter().any(|o| o.distance(c) < SKY_RADIUS)
+    };
+    let mut heights: Vec<(i64, Vec<Id>)> = Vec::new();
+    for (id, b) in water.iter().filter(|(_, b)| !in_sky(b)) {
+        let key = (b.max.z * 2.0).round() as i64;
+        match heights.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, ids)) => ids.push(*id),
+            None => heights.push((key, vec![*id])),
+        }
+    }
+    if heights.len() > 1 {
+        heights.sort_by_key(|(k, ids)| (std::cmp::Reverse(ids.len()), *k));
+        let list: Vec<String> =
+            heights.iter().map(|(k, ids)| format!("z {} ({} brushes)", *k as f64 / 2.0, ids.len())).collect();
+        let objects: Vec<ObjRef> = heights.iter().skip(1).flat_map(|(_, ids)| ids.iter().map(|i| ObjRef::Solid(*i))).collect();
+        out.push(
+            problem(
+                Severity::Warning,
+                "water_heights",
+                format!(
+                    "Water at {} heights: {}. Expensive water needs one height per visible area (the smaller groups are selected)",
+                    heights.len(),
+                    list.join(", ")
+                ),
+                objects,
+                false,
+            )
+            .with_args(vec![heights.len().to_string(), list.join(", ")]),
+        );
+    }
+    let mut cluster_bounds: HashMap<Id, Aabb> = HashMap::new();
+    let clusters: HashSet<Id> = snap
+        .entities
+        .iter()
+        .filter(|r| r.entity.classname.eq_ignore_ascii_case("func_viscluster"))
+        .map(|r| r.entity.id)
+        .collect();
+    if clusters.is_empty() {
+        return;
+    }
+    for s in &snap.solids {
+        if let Owner::Entity(e) = s.owner
+            && clusters.contains(&e)
+            && s.geom.valid
+        {
+            let b = cluster_bounds.entry(e).or_insert(Aabb::EMPTY);
+            b.min = b.min.min(s.geom.aabb.min);
+            b.max = b.max.max(s.geom.aabb.max);
+        }
+    }
+    let overlaps = |a: &Aabb, b: &Aabb| {
+        a.max.x > b.min.x && a.min.x < b.max.x && a.max.y > b.min.y && a.min.y < b.max.y && a.max.z > b.min.z && a.min.z < b.max.z
+    };
+    let mut ids: Vec<Id> = cluster_bounds.keys().copied().collect();
+    ids.sort_unstable();
+    for e in ids {
+        let b = cluster_bounds[&e];
+        let n = water.iter().filter(|(_, w)| overlaps(&b, w)).count();
+        if n > 0 {
+            out.push(
+                problem(
+                    Severity::Warning,
+                    "viscluster_over_water",
+                    format!("func_viscluster {e} covers {n} water brushes: expensive water stops rendering under a viscluster"),
+                    vec![ObjRef::Entity(e)],
+                    false,
+                )
+                .with_args(vec![e.to_string(), n.to_string()]),
+            );
+        }
     }
 }
 
@@ -1918,6 +2022,34 @@ mod tests {
         doc.fix_problem(state).expect("fix");
         let n = doc.scene().entity(portal).expect("portal");
         assert_eq!(n.entity.get("StartOpen"), Some("1"));
+    }
+
+    #[test]
+    fn water_heights_and_viscluster_over_water() {
+        let mut doc = base();
+        let w = |doc: &mut crate::Document, x: f64, top: f64| {
+            doc.create_solid(
+                box_sides(DVec3::new(x, 0.0, top - 16.0), DVec3::new(x + 64.0, 64.0, top), "liquids/water_river"),
+                Owner::World,
+            )
+            .expect("water")
+        };
+        w(&mut doc, 0.0, 0.0);
+        w(&mut doc, 100.0, 0.0);
+        let low = w(&mut doc, 200.0, -32.0);
+        let snap = MapSnapshot::capture(&doc);
+        let p = check_snapshot(&snap, &Know, &CheckOptions::default());
+        let h = p.iter().find(|x| x.code == "water_heights").expect("heights");
+        assert_eq!(h.objects, vec![ObjRef::Solid(low)]);
+        assert!(!p.iter().any(|x| x.code == "viscluster_over_water"));
+        let v = doc
+            .create_solid(box_sides(DVec3::splat(-500.0), DVec3::splat(500.0), "TOOLS/TOOLSTRIGGER"), Owner::World)
+            .expect("vis");
+        let vis = doc.tie_to_entity(&[ObjRef::Solid(v)], "func_viscluster", &[]).expect("tie");
+        let snap = MapSnapshot::capture(&doc);
+        let p = check_snapshot(&snap, &Know, &CheckOptions::default());
+        let c = p.iter().find(|x| x.code == "viscluster_over_water").expect("viscluster");
+        assert_eq!(c.objects, vec![ObjRef::Entity(vis)]);
     }
 
     #[test]
