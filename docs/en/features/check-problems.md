@@ -248,8 +248,13 @@ Both choices are saved in the map's sidecar (section `budget_popup`), not in the
 
 **The check takes time on a huge map. Can I turn it off?** Yes, untick **Check the map as I edit** in **Settings > Map health**. **Check again** still runs it on demand.
 
+## Transitions and fog visibility
+
+The changelevel pair checks (next map missing, landmark missing in it, no changelevel back, landmark angles) and the full fog visibility checks (`fog_farz_beyond_fog`, `prop_fade_beyond_fog`, `fogged_out_drawn`, `fog_controller_missing`, `fog_volume_sky_differs`) are described in [Transition sync](transition-sync.md). They extend the prop fade and sky fog checks above.
+
 ## Related pages
 
+- [Transition sync](transition-sync.md)
 - [Leaks and pointfiles](leaks-pointfiles.md)
 - [Placement on real shapes](real-shape-placement.md)
 - [Limits and logs](../compiler/limits-and-logs.md)

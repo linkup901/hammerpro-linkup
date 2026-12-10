@@ -331,6 +331,7 @@ impl Document {
             "disp_start_mismatch" => Ok(self.snap_disp_starts(&problem.faces)? > 0),
             "solid_unused_plane" => Ok(self.remove_unused_planes(&problem.faces)? > 0),
             "parent_cycle" => self.break_parent_cycle(problem),
+            "fog_farz_beyond_fog" | "prop_fade_beyond_fog" | "fogged_out_drawn" => self.fix_fog_visibility(problem),
             "terrain_tiling" => Ok(self.vary_texture_alignment(&problem.faces, crate::repair_ids::clock_seed())? > 0),
             "missing_group" => {
                 let objs = problem.objects.clone();
