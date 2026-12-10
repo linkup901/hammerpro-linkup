@@ -16,6 +16,9 @@ pub const FINE_FACE_AREA: f64 = 256.0 * 256.0;
 /// Lightmap scales below this are "very fine" (the Map Audit Tool's luxel optimiser never assigns them).
 pub const FINE_SCALE: i32 = 8;
 const SNAP: f64 = 0.05;
+/// Texture seams along a shared edge shorter than this (units) are not reported: on such a strip the
+/// texture break is a few texels at most and hard to see.
+pub const MIN_SEAM_EDGE: f64 = 16.0;
 
 fn poly_area(p: &[DVec3]) -> f64 {
     let mut s = DVec3::ZERO;
@@ -128,14 +131,17 @@ pub(crate) fn check_texture_seams(snap: &MapSnapshot, mats: &mut Materials<'_>, 
             faces.push(F { solid: s.id, side: f.side_index, normal: f.plane.normal, verts: f.vertices.clone() });
         }
     }
-    let side_of = |f: &F| {
-        snap.solids.iter().find(|s| s.id == f.solid).and_then(|s| s.sides.get(f.side).cloned()).expect("side")
-    };
+    let by_id: HashMap<u32, usize> = snap.solids.iter().enumerate().map(|(i, s)| (s.id, i)).collect();
+    let side_of = |f: &F| by_id.get(&f.solid).and_then(|&i| snap.solids[i].sides.get(f.side)).expect("side");
     let mut seen: HashSet<(usize, usize)> = HashSet::new();
     let mut bad: Vec<FaceRef> = Vec::new();
     let mut flagged: HashSet<usize> = HashSet::new();
     let mut pairs = 0usize;
-    for list in edges.values() {
+    for ((_, _, (ka, kb)), list) in &edges {
+        let d = DVec3::new((ka.0 - kb.0) as f64, (ka.1 - kb.1) as f64, (ka.2 - kb.2) as f64) * SNAP;
+        if list.len() < 2 || d.length() < MIN_SEAM_EDGE {
+            continue;
+        }
         for a in 0..list.len() {
             for b in a + 1..list.len() {
                 let (i, j) = (list[a].min(list[b]), list[a].max(list[b]));
@@ -356,6 +362,16 @@ mod tests {
         assert!(s.faces.len() >= 4);
         assert!(!make(0.0).iter().any(|x| x.code == "texture_seam"));
         assert!(!make(256.0).iter().any(|x| x.code == "texture_seam"), "a whole repeat is seamless");
+        // A shared edge shorter than MIN_SEAM_EDGE is not reported.
+        let mut doc = base();
+        doc.create_solid(box_sides(DVec3::new(0.0, 0.0, 0.0), DVec3::new(64.0, 8.0, 8.0), "CONCRETE/A"), Owner::World)
+            .expect("a");
+        let mut b = box_sides(DVec3::new(64.0, 0.0, 0.0), DVec3::new(128.0, 8.0, 8.0), "CONCRETE/A");
+        for s in &mut b {
+            s.uaxis.shift += 7.0;
+        }
+        doc.create_solid(b, Owner::World).expect("b");
+        assert!(!run(&doc).iter().any(|x| x.code == "texture_seam"), "8-unit edges only");
     }
 
     #[test]
