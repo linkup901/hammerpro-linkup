@@ -191,6 +191,7 @@ New to Hammer Pro? Read [Installation](getting-started/installation.md), [Game s
 | [Sculpt displacements](guides/sculpt-displacements.md) | Terrain from a brush to painted blends. |
 | [World Machine and Gaea](guides/world-machine-gaea.md) | Float heightmaps and splat maps in, compile, and back out. |
 | [Lighting](guides/lighting.md) | Lights, previews, LDR and HDR, static prop lighting. |
+| [Tutorials, Show / hide and hints](guides/tutorials.md) | The guided tours, every view overlay and how to turn it off. |
 | [External lighting compiler](guides/external-lighting-compiler.md) | Use any VRAD of your own, e.g. a GPU VRAD, as the Lighting step, and read the engine hunk line. |
 | [Optimizing a map](guides/optimizing-a-map.md) | Visleaves, func_detail, hint brushes, areaportals and coherent lights, with the Optimize the map window and the MCP tools. |
 | [Custom grids for stairs](guides/custom-grids-for-stairs.md) | A grid with a step per axis for regular stairs. |

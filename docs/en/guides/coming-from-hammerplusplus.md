@@ -23,7 +23,7 @@ CSEET can arrange the whole editor like the editor you already know, so you can 
 
 ## Show only Hammer++ features
 
-**Settings > Interface > Show only Hammer++ features** folds away every Hammer Pro / CSEET-only button, panel and toolbar so the editor looks like Hammer++. They are grouped; each group can be opened again on its own (Settings > Interface, the **⋯** button under the tool palette, a right click on the toolbar or **Tools > CSEET extras**). The state is saved with the settings.
+**Settings > Interface > Show only Hammer++ features** folds away every Hammer Pro / CSEET-only button, panel and toolbar so the editor looks like Hammer++. They are grouped; each group can be opened again on its own (Settings > Interface, the **⋯** button under the tool palette, a right click on the toolbar or **Tools > CSEET extras**). The same switch is in **View > Show / hide** (the overlay panel), and the guided tour points at it. The state is saved with the settings.
 
 | Group id | What it holds |
 |---|---|

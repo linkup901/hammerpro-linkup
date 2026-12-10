@@ -165,6 +165,12 @@ pub const TR: TrTable = &[
         "When this step fails, the next steps still run.",
         "Quand cette étape échoue, les étapes suivantes tournent quand même.",
     ),
+    ("compilers.exclusive_gpu", "Exclusive GPU", "GPU exclusif"),
+    (
+        "compilers.exclusive_gpu_tip",
+        "This step works the graphics card hard (a GPU lighting compiler): when several maps compile at once, only one such step runs at a time.",
+        "Cette étape sollicite fortement la carte graphique (un compilateur d'éclairage GPU) : quand plusieurs maps sont compilées en même temps, une seule étape de ce type tourne à la fois.",
+    ),
     ("compilers.options", "Options", "Options"),
     ("compilers.options_count", "Options ({0} on)", "Options ({0} activées)"),
     (

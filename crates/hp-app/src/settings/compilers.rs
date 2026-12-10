@@ -83,6 +83,8 @@ pub struct CompilerStep {
     pub options: BTreeMap<String, String>,
     pub workdir: String,
     pub continue_on_error: bool,
+    /// CSEET: heavy graphics-card work: in a parallel batch only one such step runs at a time.
+    pub exclusive_gpu: bool,
 }
 
 impl Default for CompilerStep {
@@ -96,6 +98,7 @@ impl Default for CompilerStep {
             options: BTreeMap::new(),
             workdir: String::new(),
             continue_on_error: false,
+            exclusive_gpu: false,
         }
     }
 }

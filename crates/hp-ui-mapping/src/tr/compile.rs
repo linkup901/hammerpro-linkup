@@ -685,6 +685,22 @@ pub const TR: TrTable = &[
     ),
     ("compile.batch.too_large", "{0} is too large to compile.", "{0} est trop volumineux pour être compilé."),
     ("compile.batch.vmf_filter", "Hammer maps", "Maps Hammer"),
+    ("compile.parallel", "Parallel jobs", "Tâches parallèles"),
+    (
+        "compile.parallel_tip",
+        "Batch compiles: how many maps compile at the same time. 1 compiles one map after another. Big maps start first and small ones fill the free places. Steps marked as exclusive GPU, copies into the game's maps folder and game launches still run one at a time.",
+        "Compilations par lots : combien de maps sont compilées en même temps. 1 compile une map après l'autre. Les grandes maps commencent d'abord et les petites remplissent les places libres. Les étapes marquées GPU exclusif, les copies dans le dossier maps du jeu et les lancements du jeu tournent toujours une à la fois.",
+    ),
+    ("compile.parallel_one", "1 (one after another)", "1 (l'une après l'autre)"),
+    ("compile.parallel_n", "{0} at once", "{0} à la fois"),
+    ("compile.parallel_auto_n", "Auto ({0} here)", "Auto ({0} ici)"),
+    ("compile.parallel_ram_cap", "Memory cap", "Plafond mémoire"),
+    (
+        "compile.parallel_ram_cap_tip",
+        "Start no more maps while the estimated memory of the running ones would pass this. 0: no cap. A map always starts when nothing else runs.",
+        "Ne plus démarrer de maps tant que la mémoire estimée de celles en cours dépasserait ce plafond. 0 : aucun plafond. Une map démarre toujours quand rien d'autre ne tourne.",
+    ),
+    ("compile.batch.summary", "Summary", "Résumé"),
     (
         "compile.notice.no_previous_bsp",
         "{0} does not exist yet: a full compile runs instead of the partial one.",

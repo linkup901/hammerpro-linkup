@@ -8,6 +8,7 @@ use egui::{RichText, Ui};
 use hp_app::settings::{CompilePresetSetting, CompileSettings, Settings};
 use hp_app::{AppState, Severity, t, tf, theme};
 use hp_compile::CompileEvent;
+use hp_compile::parallel::{self, JobSpec, SummaryRow};
 
 use super::plan::{self, PrepInput};
 use super::snapshot::{self, used_assets};
@@ -16,7 +17,7 @@ use crate::util::{fmt_duration_ms, icon_title};
 const MAX_VMF_BYTES: u64 = 1024 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
-enum RowStatus {
+pub enum RowStatus {
     Waiting,
     Running { step: String, fraction: f32 },
     Done { ms: u64 },
@@ -31,9 +32,27 @@ struct Row {
     status: RowStatus,
 }
 
-enum BatchEvent {
+pub enum BatchEvent {
     Row(usize, RowStatus),
+    Summary(String),
     Done,
+}
+
+/// One map of a batch compile.
+#[derive(Clone, Debug)]
+pub struct BatchJob {
+    pub vmf: PathBuf,
+    pub preset: CompilePresetSetting,
+}
+
+/// What a whole batch gave.
+#[derive(Clone, Debug)]
+pub struct BatchReport {
+    pub statuses: Vec<RowStatus>,
+    pub summary: String,
+    pub wall_ms: u64,
+    pub jobs: usize,
+    pub summary_file: Option<PathBuf>,
 }
 
 pub(crate) struct BatchDialog {
@@ -41,11 +60,12 @@ pub(crate) struct BatchDialog {
     worker: Option<(Receiver<BatchEvent>, Arc<AtomicBool>)>,
     pick: Option<Receiver<Option<Vec<PathBuf>>>>,
     copy_to_maps: bool,
+    summary: Option<String>,
 }
 
 impl Default for BatchDialog {
     fn default() -> Self {
-        Self { rows: Vec::new(), worker: None, pick: None, copy_to_maps: true }
+        Self { rows: Vec::new(), worker: None, pick: None, copy_to_maps: true, summary: None }
     }
 }
 
@@ -105,6 +125,7 @@ impl BatchDialog {
                         r.status = status;
                     }
                 }
+                Ok(BatchEvent::Summary(s)) => self.summary = Some(s),
                 Ok(BatchEvent::Done) | Err(TryRecvError::Disconnected) => {
                     done = true;
                     break;
@@ -123,7 +144,7 @@ impl BatchDialog {
 
     fn ui(&mut self, ui: &mut Ui, state: &mut AppState) {
         let running = self.worker.is_some();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.add_enabled(!running && self.pick.is_none(), egui::Button::new(t!("compile.batch.add"))).clicked() {
                 self.pick_maps(ui.ctx(), state);
             }
@@ -132,11 +153,20 @@ impl BatchDialog {
             }
             ui.checkbox(&mut self.copy_to_maps, t!("compile.copy_to_maps"));
         });
+        ui.add_enabled_ui(!running, |ui| {
+            let before = (state.settings.compile.parallel_jobs, state.settings.compile.parallel_ram_cap_mb);
+            parallel_row(ui, &mut state.settings.compile, "hp_compile_batch_parallel");
+            if before != (state.settings.compile.parallel_jobs, state.settings.compile.parallel_ram_cap_mb) {
+                state.settings_dirty = true;
+            }
+        });
         ui.separator();
         let mut remove = None;
-        egui::ScrollArea::vertical().id_salt("hp_compile_batch_rows").max_height(ui.available_height() - 40.0).show(
-            ui,
-            |ui| {
+        let below = if self.summary.is_some() { 150.0 } else { 40.0 };
+        egui::ScrollArea::vertical()
+            .id_salt("hp_compile_batch_rows")
+            .max_height((ui.available_height() - below).max(60.0))
+            .show(ui, |ui| {
                 egui::Grid::new("hp_compile_batch_grid").num_columns(4).striped(true).spacing([10.0, 4.0]).show(
                     ui,
                     |ui| {
@@ -182,10 +212,19 @@ impl BatchDialog {
                         }
                     },
                 );
-            },
-        );
+            });
         if let Some(i) = remove {
             self.rows.remove(i);
+        }
+        if let Some(summary) = &self.summary {
+            egui::CollapsingHeader::new(t!("compile.batch.summary")).id_salt("hp_compile_batch_summary").show(
+                ui,
+                |ui| {
+                    egui::ScrollArea::both().id_salt("hp_compile_batch_summary_text").max_height(110.0).show(ui, |ui| {
+                        ui.label(RichText::new(summary.as_str()).monospace());
+                    });
+                },
+            );
         }
         ui.separator();
         ui.horizontal(|ui| {
@@ -227,12 +266,13 @@ impl BatchDialog {
                 r.status = RowStatus::Waiting;
             }
         }
-        let jobs: Vec<(usize, PathBuf, CompilePresetSetting)> = self
+        self.summary = None;
+        let picked: Vec<(usize, BatchJob)> = self
             .rows
             .iter()
             .enumerate()
             .filter(|(_, r)| r.status == RowStatus::Waiting)
-            .map(|(i, r)| (i, r.vmf.clone(), r.preset))
+            .map(|(i, r)| (i, BatchJob { vmf: r.vmf.clone(), preset: r.preset }))
             .collect();
         let mut settings = state.settings.compile.clone();
         settings.launch_game = false;
@@ -244,17 +284,25 @@ impl BatchDialog {
         let c2 = Arc::clone(&cancel);
         let repaint = ctx.clone();
         let spawned = std::thread::Builder::new().name("hp-compile-batch".into()).spawn(move || {
-            for (i, vmf, preset) in jobs {
-                if c2.load(Ordering::Relaxed) {
-                    let _ = tx.send(BatchEvent::Row(i, RowStatus::Cancelled));
-                    continue;
+            let (rows, jobs): (Vec<usize>, Vec<BatchJob>) = picked.into_iter().unzip();
+            let (inner_tx, inner_rx) = mpsc::channel::<BatchEvent>();
+            let fwd_tx = tx.clone();
+            let fwd_repaint = repaint.clone();
+            let forward = std::thread::spawn(move || {
+                for ev in inner_rx {
+                    let ev = match ev {
+                        BatchEvent::Row(i, s) => BatchEvent::Row(rows.get(i).copied().unwrap_or(i), s),
+                        other => other,
+                    };
+                    let _ = fwd_tx.send(ev);
+                    fwd_repaint.request_repaint();
                 }
-                let mut s = settings.clone();
-                plan::apply_preset(&mut s, preset);
-                let status = compile_one(&vmf, s, root.clone(), fs.clone(), &c2, &tx, i, &repaint);
-                let _ = tx.send(BatchEvent::Row(i, status));
-                repaint.request_repaint();
-            }
+            });
+            let report = run_batch(&jobs, &settings, root, fs, &c2, &inner_tx, Some(&repaint));
+            log::info!("batch compile ({} at once):\n{}", report.jobs, report.summary);
+            let _ = inner_tx.send(BatchEvent::Summary(report.summary));
+            drop(inner_tx);
+            let _ = forward.join();
             let _ = tx.send(BatchEvent::Done);
             repaint.request_repaint();
         });
@@ -262,6 +310,53 @@ impl BatchDialog {
             self.worker = Some((rx, cancel));
         }
     }
+}
+
+/// The "Parallel jobs" choice: 1 (one map after another), 2 to 4, or Auto. True when changed.
+pub(crate) fn parallel_combo(ui: &mut Ui, s: &mut CompileSettings, salt: &str) -> bool {
+    let label = |n: u32| -> String {
+        match n {
+            0 => tf!("compile.parallel_auto_n", parallel::resolve_jobs(0)),
+            1 => t!("compile.parallel_one").to_owned(),
+            n => tf!("compile.parallel_n", n),
+        }
+    };
+    let before = s.parallel_jobs;
+    egui::ComboBox::from_id_salt(salt)
+        .selected_text(label(s.parallel_jobs))
+        .show_ui(ui, |ui| {
+            for n in [1, 2, 3, 4, 0] {
+                ui.selectable_value(&mut s.parallel_jobs, n, label(n));
+            }
+        })
+        .response
+        .on_hover_text(t!("compile.parallel_tip"));
+    s.parallel_jobs != before
+}
+
+/// The Parallel jobs choice and the memory cap, without a label (Settings > Compile).
+pub fn parallel_jobs_ui(ui: &mut Ui, s: &mut CompileSettings) {
+    ui.horizontal_wrapped(|ui| {
+        parallel_combo(ui, s, "hp_settings_parallel");
+        ui.add_enabled_ui(s.parallel_jobs != 1, |ui| {
+            ui.label(t!("compile.parallel_ram_cap"));
+            ui.add(egui::DragValue::new(&mut s.parallel_ram_cap_mb).range(0..=1_048_576).speed(256.0).suffix(" MB"))
+                .on_hover_text(t!("compile.parallel_ram_cap_tip"));
+        });
+    });
+}
+
+/// The batch row of the compile options: parallel jobs and the memory cap.
+pub(crate) fn parallel_row(ui: &mut Ui, s: &mut CompileSettings, salt: &str) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(t!("compile.parallel"));
+        parallel_combo(ui, s, salt);
+        ui.add_enabled_ui(s.parallel_jobs != 1, |ui| {
+            ui.label(t!("compile.parallel_ram_cap"));
+            ui.add(egui::DragValue::new(&mut s.parallel_ram_cap_mb).range(0..=1_048_576).speed(256.0).suffix(" MB"))
+                .on_hover_text(t!("compile.parallel_ram_cap_tip"));
+        });
+    });
 }
 
 fn preset_name(p: CompilePresetSetting) -> &'static str {
@@ -273,21 +368,172 @@ fn preset_name(p: CompilePresetSetting) -> &'static str {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+fn last_compile_ms(vmf: &Path) -> Option<u64> {
+    let abs = std::path::absolute(vmf).unwrap_or_else(|_| vmf.to_path_buf());
+    let file = super::history_file(&hp_app::sidecar::map_key(Some(&abs)));
+    hp_compile::history::load(&file).iter().rev().find(|e| e.success).map(|e| e.total_ms)
+}
+
+/// The scheduler's view of each job: work folder, output, expected cost (last compile time when every map has one,
+/// else file size), memory estimate.
+pub(crate) fn job_specs(jobs: &[BatchJob], s: &CompileSettings) -> Vec<JobSpec> {
+    let times: Vec<Option<u64>> = jobs.iter().map(|j| last_compile_ms(&j.vmf)).collect();
+    let all_timed = times.iter().all(Option::is_some);
+    jobs.iter()
+        .enumerate()
+        .map(|(id, j)| {
+            let size = std::fs::metadata(&j.vmf).map(|m| m.len()).unwrap_or(0);
+            let untitled = Settings::cache_dir().join("untitled");
+            let target = snapshot::target_for(Some(&j.vmf), false, &untitled, s.bsp_beside_vmf).ok();
+            let (work_dir, mut output) = match &target {
+                Some(t) => {
+                    let bsp = format!("{}.bsp", t.name);
+                    let out = match t.source.as_deref().and_then(Path::parent) {
+                        Some(dir) if s.bsp_beside_vmf => dir.join(&bsp),
+                        _ => t.build_dir.join(&bsp),
+                    };
+                    (t.build_dir.clone(), out)
+                }
+                None => (j.vmf.clone(), j.vmf.with_extension("bsp")),
+            };
+            if s.copy_to_maps
+                && let Some(name) = output.file_name()
+            {
+                output = Path::new("<game maps folder>").join(name);
+            }
+            JobSpec {
+                id,
+                weight: if all_timed { times[id].unwrap_or(0) } else { size },
+                work_dir,
+                output,
+                ram_mb: if s.parallel_ram_cap_mb > 0 { parallel::estimate_ram_mb(size) } else { 0 },
+            }
+        })
+        .collect()
+}
+
+fn map_label(vmf: &Path) -> String {
+    vmf.file_name().map_or_else(|| vmf.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+/// Compiles every job, `settings.parallel_jobs` at a time (see [`hp_compile::parallel`]). Row events carry job
+/// indices. Each job writes its log beside its build files; the summary is also saved in the cache folder.
+pub fn run_batch(
+    jobs: &[BatchJob],
+    settings: &CompileSettings,
+    root: Option<PathBuf>,
+    fs: Option<hp_fs::GameFs>,
+    cancel: &AtomicBool,
+    tx: &Sender<BatchEvent>,
+    repaint: Option<&egui::Context>,
+) -> BatchReport {
+    let t0 = std::time::Instant::now();
+    let specs = job_specs(jobs, settings);
+    let slots = parallel::resolve_jobs(settings.parallel_jobs).min(jobs.len().max(1));
+    let mut notes = Vec::new();
+    if slots > 1 {
+        for (a, b, why) in parallel::conflicts(&specs) {
+            let what = match why {
+                parallel::Conflict::SameWorkDir => "share a work folder",
+                parallel::Conflict::SameOutput => "write the same output file",
+            };
+            notes.push(format!(
+                "warning: {} and {} {what}: they run one after the other.",
+                map_label(&jobs[a].vmf),
+                map_label(&jobs[b].vmf)
+            ));
+        }
+    }
+    let gates = (slots > 1).then(hp_compile::Gates::new);
+    let results = parallel::run_jobs(specs, slots, u64::from(settings.parallel_ram_cap_mb), cancel, |spec, slot| {
+        let job = &jobs[spec.id];
+        if cancel.load(Ordering::Relaxed) {
+            return (RowStatus::Cancelled, None);
+        }
+        let mut s = settings.clone();
+        plan::apply_preset(&mut s, job.preset);
+        let ctx = JobCtx { slot, gates: gates.clone(), tx, row: spec.id, repaint };
+        let (status, log) = compile_one(&job.vmf, s, root.clone(), fs.clone(), cancel, &ctx);
+        let _ = tx.send(BatchEvent::Row(spec.id, status.clone()));
+        if let Some(r) = repaint {
+            r.request_repaint();
+        }
+        (status, log)
+    });
+    let mut statuses = vec![RowStatus::Cancelled; jobs.len()];
+    let mut logs: Vec<Option<PathBuf>> = vec![None; jobs.len()];
+    for (id, r) in results {
+        match r {
+            Some((status, log)) => {
+                statuses[id] = status;
+                logs[id] = log;
+            }
+            None if cancel.load(Ordering::Relaxed) => {
+                let _ = tx.send(BatchEvent::Row(id, RowStatus::Cancelled));
+            }
+            None => {
+                statuses[id] = RowStatus::Failed("the compile thread crashed".to_owned());
+                let _ = tx.send(BatchEvent::Row(id, statuses[id].clone()));
+            }
+        }
+    }
+    let wall_ms = u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let rows: Vec<SummaryRow> = jobs
+        .iter()
+        .zip(&statuses)
+        .map(|(j, st)| {
+            let (result, ms) = match st {
+                RowStatus::Done { ms } => ("ok".to_owned(), Some(*ms)),
+                RowStatus::Failed(e) => {
+                    let first = e.lines().next().unwrap_or("").chars().take(70).collect::<String>();
+                    (if first.is_empty() { "failed".to_owned() } else { format!("failed: {first}") }, None)
+                }
+                RowStatus::Cancelled => ("cancelled".to_owned(), None),
+                RowStatus::Waiting | RowStatus::Running { .. } => ("not run".to_owned(), None),
+            };
+            SummaryRow { map: map_label(&j.vmf), result, ms }
+        })
+        .collect();
+    let mut summary = format!("{} map(s), {} at once\n", jobs.len(), slots);
+    for n in &notes {
+        summary.push_str(n);
+        summary.push('\n');
+    }
+    summary.push_str(&parallel::summary_table(&rows, wall_ms));
+    for (j, l) in jobs.iter().zip(&logs) {
+        if let Some(l) = l {
+            summary.push_str(&format!("log {}: {}\n", map_label(&j.vmf), l.display()));
+        }
+    }
+    let dir = Settings::cache_dir().join("compile_batch");
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let file = dir.join(format!("batch-{stamp}.txt"));
+    let summary_file = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&file, &summary)).ok().map(|()| file);
+    BatchReport { statuses, summary, wall_ms, jobs: slots, summary_file }
+}
+
+struct JobCtx<'a> {
+    slot: usize,
+    gates: Option<Arc<hp_compile::Gates>>,
+    tx: &'a Sender<BatchEvent>,
+    row: usize,
+    repaint: Option<&'a egui::Context>,
+}
+
 fn compile_one(
     vmf: &Path,
     settings: CompileSettings,
     root: Option<PathBuf>,
     fs: Option<hp_fs::GameFs>,
     cancel: &AtomicBool,
-    tx: &Sender<BatchEvent>,
-    row: usize,
-    repaint: &egui::Context,
-) -> RowStatus {
+    cx: &JobCtx<'_>,
+) -> (RowStatus, Option<PathBuf>) {
     let t0 = std::time::Instant::now();
     let send = |step: String, fraction: f32| {
-        let _ = tx.send(BatchEvent::Row(row, RowStatus::Running { step, fraction }));
-        repaint.request_repaint_after(hp_app::widgets::PROGRESS_REPAINT);
+        let _ = cx.tx.send(BatchEvent::Row(cx.row, RowStatus::Running { step, fraction }));
+        if let Some(r) = cx.repaint {
+            r.request_repaint_after(hp_app::widgets::PROGRESS_REPAINT);
+        }
     };
     send(t!("compile.preparing").to_owned(), 0.0);
     let target = match snapshot::target_for(
@@ -297,20 +543,29 @@ fn compile_one(
         settings.bsp_beside_vmf,
     ) {
         Ok(t) => t,
-        Err(e) => return RowStatus::Failed(e),
+        Err(e) => return (RowStatus::Failed(e), None),
     };
     if std::fs::metadata(vmf).map(|m| m.len()).unwrap_or(u64::MAX) > MAX_VMF_BYTES {
-        return RowStatus::Failed(tf!("compile.batch.too_large", vmf.display()));
+        return (RowStatus::Failed(tf!("compile.batch.too_large", vmf.display())), None);
     }
     let mut map = match hp_vmf::load(vmf) {
         Ok(m) => m,
-        Err(e) => return RowStatus::Failed(e.to_string()),
+        Err(e) => return (RowStatus::Failed(e.to_string()), None),
     };
     let (materials, models) = used_assets(&map);
     let dir = &target.build_dir;
     if let Err(e) = std::fs::create_dir_all(dir) {
-        return RowStatus::Failed(format!("{}: {e}", dir.display()));
+        return (RowStatus::Failed(format!("{}: {e}", dir.display())), None);
     }
+    let log_path = dir.join(format!("{}.batch.log", target.name));
+    let mut log = std::fs::File::create(&log_path).ok().map(std::io::BufWriter::new);
+    let mut write_log = |line: &str| {
+        if let Some(f) = log.as_mut() {
+            use std::io::Write as _;
+            let _ = writeln!(f, "[{:7.1}s] {line}", t0.elapsed().as_secs_f64());
+        }
+    };
+    write_log(&format!("map: {}", vmf.display()));
     let copy = target.vmf();
     let staged = if settings.bsp_beside_vmf {
         if let Some(parent) = target.source.as_deref().and_then(Path::parent) {
@@ -323,9 +578,13 @@ fn compile_one(
         std::fs::copy(vmf, &copy).map_err(|e| e.to_string())
     };
     if let Err(e) = staged {
-        return RowStatus::Failed(format!("{}: {e}", copy.display()));
+        write_log(&e);
+        return (RowStatus::Failed(format!("{}: {e}", copy.display())), Some(log_path));
     }
     let output_settings = settings.clone();
+    let history = settings.history;
+    let preset_label = format!("{:?}", settings.preset).to_lowercase();
+    let suffix = if cx.slot == 0 { String::new() } else { format!("_job{}", cx.slot) };
     let out = plan::prepare(PrepInput {
         vmf: copy,
         settings,
@@ -334,16 +593,26 @@ fn compile_one(
         materials,
         models,
         roots: snapshot::pack_roots(&map),
-        cache_dir: Settings::cache_dir().join("pack"),
-        content_dir: Settings::cache_dir().join("compile_content"),
+        cache_dir: Settings::cache_dir().join(format!("pack{suffix}")),
+        content_dir: Settings::cache_dir().join(format!("compile_content{suffix}")),
     });
+    for (_, m) in &out.messages {
+        write_log(m);
+    }
     let (mut plan, workdir) = match out.result {
         Ok(p) => p,
-        Err(e) => return RowStatus::Failed(e),
+        Err(e) => {
+            write_log(&e);
+            return (RowStatus::Failed(e), Some(log_path));
+        }
     };
     snapshot::publish_bsp_step(&mut plan, &target, &output_settings);
+    if cx.gates.is_some() {
+        plan.gates = hp_compile::SharedGates(cx.gates.clone());
+    }
     let steps = plan.steps.len().max(1) as f32;
     let kinds: Vec<hp_compile::StepKind> = plan.steps.iter().map(|s| s.kind).collect();
+    let modes = plan.modes;
     let handle = hp_compile::start(plan, &workdir);
     let mut current = 0usize;
     let mut last_error = String::new();
@@ -352,32 +621,57 @@ fn compile_one(
             handle.cancel();
         }
         match handle.events.recv_timeout(Duration::from_millis(100)) {
-            Ok(CompileEvent::StepStarted { index, kind, .. }) => {
+            Ok(CompileEvent::StepStarted { index, kind, command_line }) => {
                 current = index;
+                write_log(&format!("== {} ==\n{command_line}", kind.english()));
                 send(super::step_name(kind).to_owned(), index as f32 / steps);
             }
+            Ok(CompileEvent::Log { line, .. }) => write_log(&line),
             Ok(CompileEvent::Progress { step, fraction, .. }) => {
                 let kind = kinds.get(step).copied().unwrap_or(hp_compile::StepKind::Custom);
                 send(super::step_name(kind).to_owned(), (current as f32 + fraction) / steps);
             }
-            Ok(CompileEvent::Notice { notice, .. }) if notice.severity() == hp_compile::Severity::Error => {
-                last_error = super::notice_text(&notice);
+            Ok(CompileEvent::Notice { notice, .. }) => {
+                let text = super::notice_text(&notice);
+                write_log(&text);
+                if notice.severity() == hp_compile::Severity::Error {
+                    last_error = text;
+                }
             }
-            Ok(CompileEvent::Finished { success, cancelled, leaked, .. }) => {
+            Ok(CompileEvent::Finished { success, cancelled, leaked, total_ms }) => {
                 handle.wait();
-                return if cancelled {
+                let ms = u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX);
+                write_log(&format!("finished: success={success} cancelled={cancelled} leaked={leaked} ms={ms}"));
+                if history && !cancelled {
+                    let entry = hp_compile::history::HistoryEntry {
+                        when: std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_or(0, |d| d.as_secs()),
+                        preset: preset_label,
+                        modes,
+                        total_ms,
+                        success,
+                        leaked,
+                        background: true,
+                        ..Default::default()
+                    };
+                    let key = hp_app::sidecar::map_key(target.source.as_deref());
+                    let _ = hp_compile::history::append(&super::history_file(&key), &entry);
+                }
+                let status = if cancelled {
                     RowStatus::Cancelled
                 } else if success {
-                    RowStatus::Done { ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX) }
+                    RowStatus::Done { ms }
                 } else if leaked {
                     RowStatus::Failed(t!("compile.batch.leaked").to_owned())
                 } else {
                     RowStatus::Failed(last_error)
                 };
+                return (status, Some(log_path));
             }
             Ok(_) => {}
             Err(mpsc_timeout) if mpsc_timeout.is_timeout() => {}
-            Err(_) => return RowStatus::Failed(t!("compile.err_prep_crashed").to_owned()),
+            Err(_) => return (RowStatus::Failed(t!("compile.err_prep_crashed").to_owned()), Some(log_path)),
         }
     }
 }
@@ -385,6 +679,10 @@ fn compile_one(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cx<'a>(tx: &'a Sender<BatchEvent>, ctx: &'a egui::Context) -> JobCtx<'a> {
+        JobCtx { slot: 0, gates: None, tx, row: 0, repaint: Some(ctx) }
+    }
 
     #[test]
     fn batch_rows_fail_cleanly_without_a_game() {
@@ -395,13 +693,60 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let ctx = egui::Context::default();
         let cancel = AtomicBool::new(false);
-        let status =
-            compile_one(&vmf, CompileSettings::default(), Some(dir.join("no_game")), None, &cancel, &tx, 0, &ctx);
+        let (status, log) =
+            compile_one(&vmf, CompileSettings::default(), Some(dir.join("no_game")), None, &cancel, &cx(&tx, &ctx));
         assert!(matches!(status, RowStatus::Failed(_)), "{status:?}");
+        assert!(log.is_some_and(|l| l.is_file()), "a per-map log");
         assert!(rx.try_iter().count() >= 1, "progress was reported");
         assert!(dir.join(snapshot::BUILD_DIR).join("gm_batch.vmf").is_file());
-        let bad = compile_one(&dir.join("my map.vmf"), CompileSettings::default(), None, None, &cancel, &tx, 0, &ctx);
+        let (bad, _) =
+            compile_one(&dir.join("my map.vmf"), CompileSettings::default(), None, None, &cancel, &cx(&tx, &ctx));
         assert!(matches!(bad, RowStatus::Failed(_)));
+    }
+
+    #[test]
+    fn parallel_batch_reports_every_map_and_one_failure_does_not_stop_the_rest() {
+        crate::register_translations();
+        let dir = crate::test_scratch("compile_batch_parallel");
+        let mut jobs = Vec::new();
+        for (i, name) in ["gm_one", "gm_two", "gm_three"].iter().enumerate() {
+            let sub = dir.join(format!("m{i}"));
+            std::fs::create_dir_all(&sub).expect("dir");
+            let vmf = sub.join(format!("{name}.vmf"));
+            std::fs::write(&vmf, "world { \"id\" \"1\" \"classname\" \"worldspawn\" }").expect("vmf");
+            jobs.push(BatchJob { vmf, preset: CompilePresetSetting::Draft });
+        }
+        jobs.push(BatchJob { vmf: dir.join("missing.vmf"), preset: CompilePresetSetting::Draft });
+        let s = CompileSettings { parallel_jobs: 2, copy_to_maps: false, history: false, ..CompileSettings::default() };
+        let (tx, _rx) = mpsc::channel();
+        let cancel = AtomicBool::new(false);
+        let report = run_batch(&jobs, &s, Some(dir.join("no_game")), None, &cancel, &tx, None);
+        assert_eq!(report.jobs, 2);
+        assert_eq!(report.statuses.len(), 4);
+        assert!(report.statuses.iter().all(|st| matches!(st, RowStatus::Failed(_))), "{:?}", report.statuses);
+        for name in ["gm_one.vmf", "gm_two.vmf", "gm_three.vmf", "missing.vmf"] {
+            assert!(report.summary.contains(name), "{}", report.summary);
+        }
+        assert!(report.summary.contains("wall clock"));
+    }
+
+    #[test]
+    fn maps_in_one_folder_are_flagged_and_kept_apart() {
+        let dir = crate::test_scratch("compile_batch_conflict");
+        let a = dir.join("gm_a.vmf");
+        let b = dir.join("gm_b.vmf");
+        for p in [&a, &b] {
+            std::fs::write(p, "world { }").expect("vmf");
+        }
+        let s = CompileSettings { copy_to_maps: false, bsp_beside_vmf: false, ..CompileSettings::default() };
+        let specs = job_specs(
+            &[BatchJob { vmf: a, preset: CompilePresetSetting::Draft }, BatchJob {
+                vmf: b,
+                preset: CompilePresetSetting::Draft,
+            }],
+            &s,
+        );
+        assert_eq!(parallel::conflicts(&specs).len(), 1, "{specs:?}");
     }
 
     #[test]
@@ -427,6 +772,7 @@ mod tests {
             preset: CompilePresetSetting::Normal,
             status: RowStatus::Failed("x".into()),
         });
+        d.summary = Some("map  result  time\n".into());
         hp_app::testing::run_ctx(&mut state, |ctx, state| d.show(ctx, state));
         hp_app::i18n::set_lang(hp_app::i18n::Lang::Fr);
         hp_app::testing::run_ctx(&mut state, |ctx, state| d.show(ctx, state));

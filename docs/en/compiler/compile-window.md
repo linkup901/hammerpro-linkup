@@ -121,6 +121,18 @@ Tokens are replaced in the arguments and the program (case insensitive; unknown 
 
 **File > Compile > Batch compile...** compiles several maps one after the other, each with its own preset. **Add maps...**, **Remove finished**, **Copy to the maps folder**, **Compile all**, **Cancel**. Each VMF is copied into the `.hammerpro_build` folder next to it and compiled there, so your files are never written.
 
+**Parallel jobs** (in the batch window, the compile window and Settings > Compile) sets how many maps compile at the same time: **1 (one after another)**, the default, **2**, **3**, **4** or **Auto** (one map per 4 processor cores and per 4 GB of memory, 1 to 4; the menu shows what Auto picks on this computer). With more than one:
+
+- Big maps start first (the last successful compile time of each map when every map has one, else the file size) and small maps fill the free places while a big one runs.
+- Steps of a compiler marked **Exclusive GPU** (Settings > Compilers, for a GPU lighting compiler) run one at a time across the batch; the other steps overlap. Copies into the game's maps folder, copy steps of a compiler and game launches also run one at a time.
+- Each map compiles in its own build folder with its own staging and packing folders. Two maps that share a build folder (two maps in one folder without **Save BSP beside VMF**, whose build folder is the shared `.hammerpro_build`) or write the same output never run together; the summary says so.
+- **Memory cap** (MB, 0: none) holds a map back while the estimated memory of the running ones would pass it; a map always starts when nothing else runs.
+- One failing map does not stop the others. Each map writes its log as `<map>.batch.log` in its build folder; at the end the **Summary** (map, result, time, wall clock, log paths) is shown in the window and saved in Hammer Pro's cache folder under `compile_batch`.
+
+Each compiler still uses its own thread setting, so the maps share the processor: parallel jobs help most when single threaded stages (geometry, parts of visibility, file copies) or a GPU stage would otherwise leave cores idle.
+
+From a command line (no editor window): `hammerpro --batch-compile [--jobs N|auto] [--preset draft|normal|final] [--copy|--no-copy] [--beside|--no-beside] [--ram-cap MB] [--summary FILE] [--settings FILE] map.vmf...` uses the same settings, compilers and scheduler, never starts the game, prints the summary and exits with 0 when every map compiled. `--settings` reads another settings file (never written). MCP: `set_compile_options` takes `parallel_jobs` and `parallel_ram_cap_mb`; compiler steps take `exclusive_gpu`.
+
 ## Tips
 
 - Iterate with **Draft** plus **Smart recompile**: moving an entity recompiles entities only, in seconds.

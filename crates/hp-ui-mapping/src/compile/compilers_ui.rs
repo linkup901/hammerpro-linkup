@@ -707,6 +707,10 @@ fn step_panel(
             ui.add_enabled(editable, egui::Checkbox::new(&mut st.continue_on_error, t!("compilers.keep_going")))
                 .on_hover_text(t!("compilers.keep_going_tip"));
             ui.end_row();
+            ui.label("");
+            ui.add_enabled(editable, egui::Checkbox::new(&mut st.exclusive_gpu, t!("compilers.exclusive_gpu")))
+                .on_hover_text(t!("compilers.exclusive_gpu_tip"));
+            ui.end_row();
         });
         if st.kind.is_compile() {
             ui.add_space(6.0);

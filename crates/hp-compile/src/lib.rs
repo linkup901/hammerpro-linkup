@@ -10,6 +10,7 @@ pub mod launch;
 mod log;
 mod notice;
 mod pack;
+pub mod parallel;
 mod plan;
 mod pointfile;
 pub mod power;
@@ -39,6 +40,7 @@ pub use plan::{
     StepAction, StepKind, StepModes, VisMode, command_line_string, quote_arg, rad_step_flags, split_args,
     validated_map_name,
 };
+pub use parallel::{Gates, SharedGates, StepResource};
 pub use pointfile::{find_pointfile, parse_pointfile, read_pointfile};
 pub use progress::{LightProgress, parse_light_progress};
 pub use raytracing::RayTracingOptions;

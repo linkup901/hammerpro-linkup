@@ -190,6 +190,12 @@ domain! { "compile and play";
                 <model.mdl> lines. Absolute, or relative to the map folder ($path works too). A non empty value turns \
                 rad_file_enabled on unless it is given; empty turns it off. The file must exist (edit_rad_file creates it)."),
             "threads": integer("Compiler threads (0: automatic).", 0, 256),
+            "parallel_jobs": integer("Batch compile (File > Run > Batch compile): maps compiled at the same time. 1 (default): one \
+                after another; 2 to 8; 0: automatic from the processor cores and memory. Big maps start first; steps of \
+                compilers marked exclusive_gpu, copies into the game's maps folder and game launches still run one at a \
+                time; maps sharing a work folder or output never run together.", 0, 8),
+            "parallel_ram_cap_mb": integer("Batch compile: start no more maps while their estimated memory would pass \
+                this many MB (0: no cap).", 0, 1_048_576),
             "low_priority": boolean("Keep a processor core for the editor."),
             "stop_on_leak": boolean("Stop after the geometry when the map leaks."),
             "cordon_only": boolean("With an active cordon, compile only the cordoned area."),
@@ -642,6 +648,8 @@ fn compile_options_json(state: &AppState) -> Value {
         "background_precompile": s.background_precompile,
         "compile_hidden": s.compile_hidden,
         "threads": s.threads,
+        "parallel_jobs": s.parallel_jobs,
+        "parallel_ram_cap_mb": s.parallel_ram_cap_mb,
         "low_priority": s.low_priority,
         "stop_on_leak": s.stop_on_leak,
         "load_pointfile_on_leak": s.load_pointfile_on_leak,
@@ -841,6 +849,12 @@ fn set_compile_options(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         if let Some(v) = a.opt_bool(key)? {
             *slot = v;
         }
+    }
+    if let Some(n) = a.opt_u64("parallel_jobs", 0, 8)? {
+        s.parallel_jobs = u32::try_from(n).unwrap_or(1);
+    }
+    if let Some(n) = a.opt_u64("parallel_ram_cap_mb", 0, 1_048_576)? {
+        s.parallel_ram_cap_mb = u32::try_from(n).unwrap_or(0);
     }
     if let Some(p) = a.opt_enum("progressive_preset", &["normal", "final"])? {
         s.progressive_preset = preset_of(&p);

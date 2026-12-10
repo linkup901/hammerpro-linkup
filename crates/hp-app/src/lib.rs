@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod anchors;
 pub mod checks;
 pub mod chrome;
 pub mod console;
@@ -16,7 +17,6 @@ pub mod i18n;
 pub mod layout;
 pub mod model_compiler;
 pub mod model_inventory;
-pub mod transition_sync;
 pub mod native_window;
 pub mod os;
 pub mod pick;
@@ -32,7 +32,10 @@ pub mod strings;
 pub mod testing;
 pub mod theme;
 pub mod tool;
+pub mod tour;
+pub mod transition_sync;
 pub mod view;
+pub mod view_overlays;
 pub mod vtf_external;
 pub mod widgets;
 

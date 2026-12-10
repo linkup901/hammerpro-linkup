@@ -19,6 +19,11 @@ pub use hp_app::layout::collapsible_groups;
 /// Stable id of the Settings > Interface page.
 pub const PAGE_ID: &str = "interface";
 
+/// Hooks the "Show only Hammer++ features" switch into the View > Show / hide overlay panel (cseet-tour).
+pub fn register_hooks() {
+    hp_app::view_overlays::register_hammerpp_only(|s| s.settings.layout.hammerpp_only, set_hammerpp_only);
+}
+
 /// Applies a preset live: settings, key bindings, controls and theme.
 /// `Custom` only marks the current layout as custom.
 pub fn apply_layout(state: &mut AppState, preset: LayoutPreset) {
@@ -93,6 +98,7 @@ pub fn group_checkboxes(ui: &mut Ui, state: &mut AppState, place: Option<GroupPl
     for g in collapsible_groups().iter().filter(|g| place.is_none_or(|p| g.place == p)) {
         let mut open = state.settings.layout.group_shown(g.id);
         let r = ui.push_id(g.widget_id(), |ui| ui.checkbox(&mut open, group_label(g))).inner;
+        hp_app::anchors::record(ui.ctx(), g.id, r.rect);
         if r.on_hover_text(t!("shell.layout.group_tip")).changed() {
             set_group_open(state, g.id, open);
         }
@@ -108,6 +114,7 @@ pub fn palette_extras_button(ui: &mut Ui, state: &mut AppState, size: egui::Vec2
     let text = if folded > 0 { format!("⋯ {folded}") } else { "⋯".to_owned() };
     let id = egui::Id::unique(hp_app::layout::PALETTE_EXTRAS_BUTTON);
     let r = ui.push_id(id, |ui| ui.add_sized(size, egui::Button::new(text).frame(true))).inner;
+    hp_app::anchors::record(ui.ctx(), hp_app::anchors::LAYOUT_PALETTE_EXTRAS, r.rect);
     let r = r.on_hover_text(t!("shell.layout.more_tools_tip"));
     egui::Popup::menu(&r).id(id.with("popup")).show(|ui| {
         ui.label(RichText::new(t!("shell.layout.more_tools")).strong());
@@ -153,7 +160,7 @@ pub fn interface_ui(ui: &mut Ui, state: &mut AppState) {
     ui.label(RichText::new(t!("shell.layout.intro")).small());
     ui.add_space(4.0);
     let current = state.settings.layout.preset;
-    ui.horizontal_wrapped(|ui| {
+    let row = ui.horizontal_wrapped(|ui| {
         for p in LayoutPreset::CHOICES {
             let on = current == p;
             let b = egui::Button::selectable(on, t!(p.label_key())).min_size(egui::vec2(140.0, 28.0));
@@ -167,14 +174,17 @@ pub fn interface_ui(ui: &mut Ui, state: &mut AppState) {
             }
         }
     });
+    hp_app::anchors::record(ui.ctx(), hp_app::anchors::LAYOUT_PRESETS, row.response.rect);
     let base = state.settings.layout.reset_target();
     let reset = ui.push_id("hp_layout/reset", |ui| ui.button(t!("shell.layout.reset"))).inner;
+    hp_app::anchors::record(ui.ctx(), hp_app::anchors::LAYOUT_RESET, reset.rect);
     if reset.on_hover_text(format!("{} ({})", t!("shell.layout.reset_tip"), t!(base.label_key()))).clicked() {
         reset_layout(state);
     }
     ui.add_space(8.0);
     let mut only = state.settings.layout.hammerpp_only;
     let r = ui.push_id("hp_layout/hammerpp_only", |ui| ui.checkbox(&mut only, t!("shell.layout.hammerpp_only"))).inner;
+    hp_app::anchors::record(ui.ctx(), hp_app::anchors::LAYOUT_HAMMERPP_ONLY, r.rect);
     if r.on_hover_text(t!("shell.layout.hammerpp_only_tip")).changed() {
         set_hammerpp_only(state, only);
     }
@@ -286,6 +296,18 @@ mod tests {
         set_group_open(&mut state, "extras.menus", false);
         let l = &state.settings.layout;
         assert!(l.hammerpp_only && !l.group_shown("extras.menus") && l.group_shown("extras.mesh_tools"));
+    }
+
+    #[test]
+    fn the_overlay_panel_drives_the_switch() {
+        register_hooks();
+        let (get, set) = hp_app::view_overlays::hammerpp_only_hook().expect("registered");
+        let mut state = hp_app::testing::test_state();
+        assert!(!get(&state));
+        set(&mut state, true);
+        assert!(get(&state) && state.settings.layout.hammerpp_only);
+        set(&mut state, false);
+        assert!(!get(&state));
     }
 
     #[test]
