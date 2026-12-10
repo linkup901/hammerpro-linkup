@@ -24,6 +24,7 @@ mod livelink;
 mod mcp;
 mod mesh;
 mod nav;
+mod overlays;
 mod physics;
 mod placement;
 mod render;
@@ -70,9 +71,9 @@ pub use launch::{LaunchSettings, LaunchTiming};
 pub use lighting::{BakePriority, LightingQuality, LightingSettings};
 pub use livelink::LiveLinkSettings;
 pub use mcp::McpSettings;
-pub use transitions::{MapOrder, PairAnswer, TransitionSettings};
 pub use mesh::{MergePrompt, MeshSettings, VertexSettings};
 pub use nav::{NavEffect, NavInput};
+pub use overlays::{OverlaySettings, TourSettings};
 pub use physics::PhysicsSettings;
 pub use placement::{PlacementSettings, SprinkleMode, SprinkleSettings};
 pub use render::{
@@ -87,6 +88,7 @@ pub use shell::{
     EditSettings, KeyboardLayout, RenderModeSetting, SelectModeSetting, ThemeChoice, UiSettings, ViewSettings,
 };
 pub use startup::{CustomDirSetting, GameSettings, MapGame, StartupSettings, profile_of};
+pub use transitions::{MapOrder, PairAnswer, TransitionSettings};
 pub use update::UpdateSettings;
 pub use visibility::VisibilitySettings;
 pub use vtf::VtfSettings;
@@ -190,6 +192,12 @@ pub struct Settings {
     /// CSEET: transition sync and the mod map order.
     #[serde(skip_serializing_if = "is_default")]
     pub transitions: TransitionSettings,
+    /// CSEET: overlay switches that had none (View > Show / hide).
+    #[serde(skip_serializing_if = "is_default")]
+    pub overlays: OverlaySettings,
+    /// CSEET: guided tour progress and first-open hints.
+    #[serde(skip_serializing_if = "is_default")]
+    pub tour: TourSettings,
 }
 
 impl Default for Settings {
@@ -235,6 +243,8 @@ impl Default for Settings {
             livelink: LiveLinkSettings::default(),
             vertex: VertexSettings::default(),
             transitions: TransitionSettings::default(),
+            overlays: OverlaySettings::default(),
+            tour: TourSettings::default(),
         }
     }
 }

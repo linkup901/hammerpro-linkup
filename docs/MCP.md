@@ -397,7 +397,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 
 <!-- BEGIN TOOL LIST: generated from the registry, see tools_help.rs -->
 
-460 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
+469 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
 
 ### Help
 
@@ -1077,6 +1077,20 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 | Tool | What it does | Arguments |
 |---|---|---|
 | `get_discord_status` | The state of the Discord Rich Presence: status (connected, connecting, discord_not_running, refused, disabled, no_application_id, bad_application_id, off in automated runs) with its text as shown in Settings > Discord, the application ID in use (Hammer Pro's own one unless the setting discord.application_id replaces it) and the details and state lines sent to Discord. The options themselves are the discord.* settings (get_settings, set_setting). | none |
+
+### View overlays and tutorials
+
+| Tool | What it does | Arguments |
+|---|---|---|
+| `list_view_overlays` | Every overlay and helper the 2D and 3D views can draw (View > Show / hide, "What's on screen"): id, group, label, one-line explanation, whether it is on, whether it can be switched now, its shortcut, the value Hammer++ starts with (null: not a Hammer++ overlay) and whether stock Hammer++ has it. Also whether the Show / hide window is open and whether hints are off. | none |
+| `set_view_overlay` | Switch one overlay by id (from list_view_overlays), exactly like its checkbox in View > Show / hide. Overlays switched through a menu action change on the next frame. | `id`*: text; `on`*: true or false |
+| `apply_hammerpp_overlay_defaults` | The Hammer++ defaults button of View > Show / hide: show what Hammer++ shows at start and hide the Hammer Pro extras. Returns how many overlays changed. | none |
+| `show_overlays_panel` | Open or close the "What's on screen" window. | `open`: true or false |
+| `list_tutorials` | The guided tutorial tracks (Help > Tutorials) with their steps, the saved progress of each (step to resume at, finished or not), the running track and step, and the tour and hint options. | none |
+| `start_tutorial` | Start a tutorial track (hammerpp, whats_new, turn_off) from its first step, or resume where it stopped. Steps whose target widget is not on screen are skipped by the editor. | `resume`: true or false; `track`*: text |
+| `step_tutorial` | Next, back, or skip (ends the tour and keeps its progress, like the Skip button). Returns the step shown now, or running false when the tour ended. | `move`*: one of next, back, skip |
+| `stop_tutorial` | End the running tutorial and keep its progress so it can resume. | none |
+| `set_tutorial_options` | Turn the first-open overlay hints on or off ("No hints"), show every hint again, and set "Don't show again" for the tour offered after the setup assistant. Only the given options change. | `dont_offer`: true or false; `hints`: true or false; `reset_hints`: true or false |
 
 ### Light files
 

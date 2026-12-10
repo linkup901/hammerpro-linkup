@@ -46,7 +46,7 @@ impl OverlayLayer for ProblemFaceLayer {
     }
 
     fn add(&self, state: &AppState, view: &ViewInfo, out: &mut Overlay) {
-        if view.is_2d() {
+        if view.is_2d() || !state.settings.overlays.problem_faces {
             return;
         }
         let player = state.runtime.lab.player.active;

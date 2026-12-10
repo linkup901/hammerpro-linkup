@@ -16,16 +16,23 @@ pub enum Builtin {
     Recent,
     Language,
     FirstRun,
+    /// CSEET: View > Show / hide... ("What's on screen").
+    ShowHide,
+    /// CSEET: Help > Tutorials.
+    Tutorials,
 }
 
 impl Builtin {
-    const ALL: [Builtin; 3] = [Builtin::Recent, Builtin::Language, Builtin::FirstRun];
+    const ALL: [Builtin; 5] =
+        [Builtin::Recent, Builtin::Language, Builtin::FirstRun, Builtin::ShowHide, Builtin::Tutorials];
 
     fn slot(self) -> (Category, u16, u16) {
         match self {
             Builtin::Recent => (Category::File, 10, 5),
             Builtin::Language => (Category::View, 50, 10),
             Builtin::FirstRun => (Category::Help, 20, 10),
+            Builtin::ShowHide => (Category::View, 20, 0),
+            Builtin::Tutorials => (Category::Help, 20, 11),
         }
     }
 }
@@ -528,10 +535,11 @@ fn menus(ui: &mut Ui, state: &mut AppState, extensions: &mut [MenuExtension]) ->
         if !menu_has_entries(cat, extensions) {
             continue;
         }
-        ui.menu_button(t!(cat.label_key()), |ui| {
+        let r = ui.menu_button(t!(cat.label_key()), |ui| {
             category_menu(ui, state, cat, extensions);
             close_on_escape(ui);
         });
+        hp_app::anchors::record(ui.ctx(), cat.label_key(), r.response.rect);
     }
     let unread = state.runtime.collaboration.unread;
     let team = if unread > 0 { format!("Team Mapping ({unread})") } else { "Team Mapping".to_owned() };
@@ -747,6 +755,13 @@ fn menu_item(ui: &mut Ui, state: &mut AppState, item: MenuItem, extensions: &mut
                     state.ui.show_first_run = true;
                 }
             }
+            MenuItem::Builtin(Builtin::ShowHide) => {
+                let on = state.ui.show_overlays_panel;
+                if menu_entry(ui, t!("overlays.menu"), None, true, Check::Toggle(on)).clicked() {
+                    state.ui.show_overlays_panel = !on;
+                }
+            }
+            MenuItem::Builtin(Builtin::Tutorials) => crate::tour_ui::tutorials_menu(ui, state),
             MenuItem::Extension(i) => (extensions[i].ui)(ui, state),
         }
     }
@@ -946,7 +961,10 @@ mod tests {
         }
         let top = |key: &str| all.iter().find(|(t, _)| t == key).map(|(_, n)| *n).unwrap_or(0);
         for key in ["menu.file", "menu.edit", "menu.map", "menu.view", "menu.tools", "menu.window", "menu.help"] {
-            assert!(top(key) <= 21, "{key} has {} entries", top(key));
+            // CSEET: View has one more, "Show / hide..." (every overlay in one window), at the top level so the
+            // extra lines can be found and turned off.
+            let max = if key == "menu.view" { 22 } else { 21 };
+            assert!(top(key) <= max, "{key} has {} entries", top(key));
         }
         assert!(menu_layout(Category::Other, &[]).is_empty(), "the particle editor moved to Tools");
     }
@@ -1139,6 +1157,7 @@ mod tests {
                 "menu.render_mode >",
                 A::TogglePlayerView.id(),
                 "|",
+                "ShowHide",
                 "menu.display >",
                 "menu.environment >",
                 "menu.effects >",
@@ -1208,6 +1227,7 @@ mod tests {
                 A::CheckForUpdates.id(),
                 A::CopyPerformanceReport.id(),
                 "FirstRun",
+                "Tutorials",
                 "|",
                 A::About.id(),
             ]
