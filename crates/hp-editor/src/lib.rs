@@ -52,6 +52,7 @@ pub mod prefab;
 pub mod prop_export;
 pub mod quadbounds;
 pub mod rename_refs;
+pub mod review;
 pub mod side_index;
 pub mod sky;
 pub mod terrain_ops;

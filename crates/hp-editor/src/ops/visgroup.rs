@@ -32,7 +32,7 @@ fn name_used(groups: &[VisGroup], name: &str) -> bool {
     false
 }
 
-fn clean_visgroup_name(name: &str) -> String {
+pub(crate) fn clean_visgroup_name(name: &str) -> String {
     let s: String = name.chars().filter(|c| !c.is_control() && *c != '"').take(MAX_VISGROUP_NAME).collect();
     s.trim().to_owned()
 }

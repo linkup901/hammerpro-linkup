@@ -688,4 +688,31 @@ pub const TR: TrTable = &[
     ("problems.kind.breakable_surf_not_quad", "breakable glass not a quad", "verre cassable non quadrilatère"),
     ("problems.kind.breakable_surf_size", "breakable glass too small", "verre cassable trop petit"),
     ("problems.kind.breakable_surf_crack", "glass without crack material", "verre sans matériau brisé"),
+    ("problems.fixed_visgroup", "Fixed checks visgroup", "Visgroup des corrections"),
+    (
+        "problems.fixed_visgroup_tip",
+        "Fix and Fix all also put the objects they changed in the visgroup \"Fixed checks\" (same undo step), so you can review what the fixes did",
+        "Corriger et Tout corriger mettent aussi les objets modifiés dans le visgroup « Fixed checks » (même étape d'annulation), pour vérifier ce que les corrections ont fait",
+    ),
+    ("problems.review.name", "Visgroup:", "Visgroup :"),
+    (
+        "problems.review.to_visgroup",
+        "Put every \"{0}\" in visgroup \"{1}\"",
+        "Mettre tous les « {0} » dans le visgroup « {1} »",
+    ),
+    (
+        "problems.review.tip",
+        "Adds the objects and the brushes of the faces of every problem of this kind to the visgroup (created when missing), in one undo step",
+        "Ajoute les objets et les brushes des faces de tous les problèmes de ce type au visgroup (créé s'il n'existe pas), en une étape d'annulation",
+    ),
+    (
+        "problems.review.done",
+        "{0} problems: {1} objects added to the visgroup \"{2}\"",
+        "{0} problèmes : {1} objets ajoutés au visgroup « {2} »",
+    ),
+    (
+        "problems.review.failed",
+        "Cannot fill the review visgroup: {0}",
+        "Impossible de remplir le visgroup de vérification : {0}",
+    ),
 ];

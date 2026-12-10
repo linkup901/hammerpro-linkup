@@ -50,6 +50,7 @@ const HANDLED: &[Action] = &[
     Action::PlaceNextTo,
     Action::SettleFloating,
     Action::FitToGround,
+    Action::DropToGround,
     Action::ShowShapePreview,
     Action::ToggleRealDimensions,
 ];

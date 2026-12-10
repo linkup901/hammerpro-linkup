@@ -25,8 +25,25 @@ Open it with **Map > Check for problems** (`Alt+P`) or by clicking the problem c
 | **Visible objects only** | Lists only the problems of objects shown in the views, like Hammer's "Check visible objects only". Saved as `health.visible_only` (off by default). Hidden objects stay counted in the status bar. |
 | **Check again** | Runs the checks now. |
 | **Fix all (N)** | Fixes every fixable problem that is not ignored, in one undo step. |
+| **Fixed checks visgroup** | CSEET: **Fix** and **Fix all** also put the objects they changed into the visgroup **Fixed checks** (created when missing), in the same undo step, so you can isolate and review what the automatic fixes did. Objects a fix deleted are not added. Saved as `health.fixed_visgroup` (off by default). |
 
-Each row shows the severity icon, the description (full text in the tooltip), the number of objects or faces involved, and the buttons **Go to** (selects the objects and centers the views on them) and **Fix** when the problem can be fixed automatically (the tooltip says what the fix does). A click or double click on the row also goes to it. Right click a row for **Go to**, **Fix**, **Ignore** (hide this problem for this map, remembered with the map), **Ignore every "kind"**, **Stop ignoring** and **Copy text**.
+Each row shows the severity icon, the description (full text in the tooltip), the number of objects or faces involved, and the buttons **Go to** (selects the objects and centers the views on them) and **Fix** when the problem can be fixed automatically (the tooltip says what the fix does). A click or double click on the row also goes to it. Right click a row for **Go to**, **Fix**, **Ignore** (hide this problem for this map, remembered with the map), **Ignore every "kind"**, **Stop ignoring**, **Put every "kind" in visgroup "NAME"** (see [Review visgroups](#review-visgroups)) and **Copy text**.
+
+### Review visgroups
+
+CSEET (from the Map Audit Tool): the right click menu of a row puts every problem of that kind (ignored ones left out) into a named visgroup, in one undo step, so you can isolate, hide or walk through them later in Hammer Pro or in Hammer. Objects go in as they are; faces put their brush in the visgroup (a visgroup holds objects, not faces). The visgroup is created at the top level when no visgroup of that name exists (case ignored), otherwise the objects are added to it. Type a name in the **Visgroup:** field of the menu, or leave it empty for the default of the check:
+
+| Check | Default visgroup |
+| --- | --- |
+| nodraw sliver (`nodraw_sliver`) | `MUST CHECK GAP` |
+| texture seam, displacement power seam | `MUST CHECK SEAM` |
+| floating object, sunk object | `MUST CHECK GROUND` |
+| overlapping objects | `MUST CHECK OVERLAP` |
+| any other check | `MUST CHECK` and the code in capitals, for example `MUST CHECK MISSING MODEL` |
+
+The same command is the MCP tool `review_visgroup` (`code`, a pattern like `*_seam` works, optional `name` and `include_ignored`) and the script command `review_visgroup CODE [NAME]`. `fix_problems` takes `fixed_visgroup` to record what it changed, like the **Fixed checks visgroup** option.
+
+Differences from Hammer++: Hammer++ has no review visgroups and no record of automatic fixes; its Check for problems only selects the object of one problem at a time.
 
 Messages at the top tell you when the map is being checked, when the leak check runs and when the game content is still loading (missing materials and models may not be listed yet).
 
@@ -68,7 +85,7 @@ Messages at the top tell you when the map is being checked, when the leak check 
 | breakable glass with several faces | Put nodraw on every face but the glass one (the largest) |
 | glass without crack material | Use the stock breakable glass material `glass/glasswindowbreak070b` |
 | duplicate brush, brush inside a brush, stacked duplicate entity | Delete the redundant copies and keep the originals |
-| floating object | Drop the prop onto the surface below (stacked props move together with **Fix all**) |
+| floating object | Drop the prop onto the surface below (stacked props move together with **Fix all**); see also **Drop to ground** in [Placement on real shapes](real-shape-placement.md) |
 | sunk object | Lift the prop so it rests on the surface (16 units at most) |
 | overlapping objects | Push the prop out of the other object by the shortest way (16 units at most) |
 
@@ -113,7 +130,7 @@ Each row (**Solid N**, its number of faces, *small* or *complex*) selects the br
 
 ## Map information
 
-**Map > Map information** opens a window with two tabs.
+**Map > Map information** opens a window with three tabs.
 
 **Overview**: numbers of solids, world solids, faces, entities (point and brush), displacements, unique materials, groups, visgroups and invalid solids; the bounds (min, max, size); the navigation mesh (areas, areas cut off); the submaps of the map when it has some; and **Used materials (N)**, sortable **By use** or **By name** with a filter. Double click a material to select the objects using it; right click for **Select the objects using it**, **Use as the current texture** and **Copy text**.
 
@@ -122,6 +139,18 @@ Each row (**Solid N**, its number of faces, *small* or *complex*) selects the br
 - **Edicts (Garry's Mod)**: entities that still exist when the map runs, against the 8192 Garry's Mod networks, with advice (keep about 2000 free for what players spawn, unused `prop_dynamic`, named lights, unnamed `func_brush`/`func_wall`/`func_illusionary`).
 - **Lightmaps**: the estimated lighting data against the engine limit, the most expensive faces, faces with a very fine lightmap scale, faces VBSP has to split and displacements too wide for VBSP.
 - **Texture memory**: click **Compute** to add up the texture files of the used materials (needs the game content).
+
+**Models** (CSEET, model inventory from the Map Audit Tool): every studio model (`.mdl`) the map's entities use in their `model` key, most used first, with:
+
+- the number of entities using it, and how many are `prop_static` (*× 12 (8 static)*); the tooltip gives the count per class;
+- whether the mounted game content has it: ✔ found (in a loose folder, a VPK or another mounted source), ❌ **missing** (content is mounted and no source has the file), **?** **not checked** (no game content is mounted, so nothing was looked up: a model is never called missing without a look-up);
+- ⚠ when it is placed as `prop_static` but the model was not compiled with `$staticprop`: the compiler leaves such props out of the map. Use `prop_dynamic` or `prop_physics` for that model.
+
+The top lines give the totals: models and entities, `prop_static` used against the static prop limit of the active limit profile (`MAX_STATIC_PROPS`: 65535 for Source SDK 2013, 16384 for the Garry's Mod and VBSP++ profiles) and the number of models placed as `prop_static`, the missing models and the rejected static props. **All**, **Missing** and **prop_static** filter the list, the field filters by path. Double click a row (or right click, **Select its entities**) to select the entities using the model. **Copy CSV** copies the whole inventory (`model, count, prop_static, status, source, staticprop_flag, limit_share, classes`). The inventory is read on a worker thread again when the map, the mounted content or the limit profile changes.
+
+MCP: `model_inventory` (`only`: `all`, `missing`, `not_checked`, `static`, `static_rejected`; `entities` to list the ids) returns the same rows and totals. Script: `model_inventory [PATH]` prints the totals and writes the CSV to `PATH`.
+
+Differences from Hammer++: Hammer++ has no model inventory; missing models only show as errors one entity at a time, and nothing warns about a `prop_static` whose model lacks `$staticprop` before the compile.
 
 ### Limit profiles
 

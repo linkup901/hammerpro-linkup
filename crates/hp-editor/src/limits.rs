@@ -160,6 +160,12 @@ impl LimitProfile {
         if self == LimitProfile::Stock { l.sdk } else { l.gmod }
     }
 
+    /// CSEET: the static prop limit (MAX_STATIC_PROPS) of this profile.
+    pub fn max_static_props(self) -> u64 {
+        let l = hp_bsp::limits::STATIC_PROPS;
+        if self == LimitProfile::Stock { l.sdk } else { l.gmod }
+    }
+
     pub fn max_switchable_lights(self) -> usize {
         let l = hp_bsp::limits::SWITCHED_LIGHTS;
         (if self == LimitProfile::Stock { l.sdk } else { l.gmod }) as usize

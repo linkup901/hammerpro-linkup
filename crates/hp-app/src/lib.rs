@@ -14,6 +14,7 @@ pub mod grid_rotate;
 pub mod hover;
 pub mod i18n;
 pub mod model_compiler;
+pub mod model_inventory;
 pub mod native_window;
 pub mod os;
 pub mod pick;

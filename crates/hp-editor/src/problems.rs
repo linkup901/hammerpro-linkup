@@ -524,9 +524,16 @@ impl Document {
     }
 
     pub fn fix_problems(&mut self, problems: &[Problem]) -> EditResult<usize> {
+        self.fix_problems_into(problems, None)
+    }
+
+    /// CSEET: [`Document::fix_problems`], and when `visgroup` is given, the objects of every problem that was
+    /// fixed (and still exist) go into that visgroup (e.g. "Fixed checks"), in the same undo step.
+    pub fn fix_problems_into(&mut self, problems: &[Problem], visgroup: Option<&str>) -> EditResult<usize> {
         let batch = Document::placement_batch(problems);
         self.tx("Fix problems", |doc| {
             let mut n = 0;
+            let mut fixed_problems: Vec<&Problem> = Vec::new();
             for p in problems {
                 let fixed = if p.fixable && crate::placement_fix::is_placement_code(p.code) {
                     doc.fix_placement(p, Some(&batch))?
@@ -535,6 +542,14 @@ impl Document {
                 };
                 if fixed {
                     n += 1;
+                    fixed_problems.push(p);
+                }
+            }
+            if let Some(name) = visgroup.filter(|v| !v.trim().is_empty()) {
+                let owned: Vec<Problem> = fixed_problems.into_iter().cloned().collect();
+                let objs = doc.problem_members(&owned);
+                if !objs.is_empty() {
+                    doc.add_to_named_visgroup(name, &objs)?;
                 }
             }
             Ok(n)

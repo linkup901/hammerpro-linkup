@@ -302,6 +302,48 @@ pub(crate) fn settle(state: &mut AppState, objs: Option<&[ObjRef]>, label: &str)
     Ok(rep)
 }
 
+/// CSEET: "Drop to ground": only the prop entities among `objs` (model entities, not brushes, groups or
+/// other entities) move straight down onto the surface below them (brush, displacement or other model,
+/// measured on the real meshes), or up out of it when sunk by at most `MAX_SINK_FIX` units. Props within
+/// `tol` units of the surface stay. One undo step named `label`; nothing else changes.
+pub(crate) fn drop_to_ground(
+    state: &mut AppState,
+    objs: &[ObjRef],
+    tol: f64,
+    label: &str,
+) -> Result<SettleReport, String> {
+    let props: Vec<ObjRef> = objs
+        .iter()
+        .copied()
+        .filter(|o| matches!(o, ObjRef::Entity(id) if place_scan::prop_entity(state, *id)))
+        .collect();
+    if props.is_empty() {
+        return Ok(SettleReport::default());
+    }
+    let units = tp::units_from(state, Vec::new(), props, false, true);
+    let (mut world, cands) = settle_world(state, units);
+    let tol = if tol.is_finite() { tol.clamp(0.0, 64.0) } else { place_scan::FLOAT_TOLERANCE };
+    let opts = ScanOpts { tol, overlaps: false, skip_hanging: false, ..ScanOpts::default() };
+    let findings = place_scan::scan(&mut world, &cands, &opts, None);
+    let mut rep = SettleReport { checked: cands.len(), ..SettleReport::default() };
+    let mut moves: tp::Moves = Vec::new();
+    for f in &findings {
+        if f.chain == DVec3::ZERO {
+            continue;
+        }
+        match f.class {
+            Class::Floating(_) => rep.floating += 1,
+            Class::Sunk(_) => rep.sunk += 1,
+            _ => continue,
+        }
+        moves.push((world.objs[f.idx].refs.clone(), DMat4::from_translation(f.chain)));
+    }
+    if !moves.is_empty() {
+        apply(state, label, |doc| tp::apply_moves(doc, &moves))?;
+    }
+    Ok(rep)
+}
+
 pub(crate) fn auto_settle_created(state: &mut AppState, created: &[ObjRef], amend: bool) -> usize {
     let props: Vec<ObjRef> = created
         .iter()

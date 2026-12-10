@@ -22,6 +22,7 @@ pub(crate) const HANDLED: &[Action] = &[
     Action::PlaceNextTo,
     Action::SettleFloating,
     Action::FitToGround,
+    Action::DropToGround,
     Action::ShowShapePreview,
     Action::ToggleRealDimensions,
 ];
@@ -57,6 +58,7 @@ pub(crate) fn handle(app: &mut HammerProApp, action: Action) -> bool {
         Action::PlaceAgainstWall | Action::PlaceAgainstWallAway => against(app, action),
         Action::SettleFloating => settle(app),
         Action::FitToGround => fit(app),
+        Action::DropToGround => drop_to_ground(app),
         Action::ShowShapePreview => {
             let rt = &mut app.state.runtime.placement;
             rt.shape_preview_open = !rt.shape_preview_open;
@@ -199,6 +201,22 @@ fn fit(app: &mut HammerProApp) {
     let movers = app.selected();
     let result = mcp::place_objects(&mut app.state, &movers, None, UiPlace::Fit, "Fit to ground");
     notify_report(app, Action::FitToGround, result);
+}
+
+/// CSEET: "Drop to ground" on the selected props only, with the grounding tolerance of the settings.
+fn drop_to_ground(app: &mut HammerProApp) {
+    if !app.require_selection() {
+        return;
+    }
+    let sel = app.selected();
+    let tol = app.state.settings.placement.ground_tolerance();
+    match mcp::drop_to_ground(&mut app.state, &sel, tol, "Drop to ground") {
+        Ok(r) if r.checked == 0 => app.state.notify(Severity::Info, t!("placeops.no_props_selected")),
+        Ok(r) if r.moved() == 0 => app.state.notify(Severity::Info, t!("placeops.nothing_floating")),
+        Ok(r) => app.state.notify(Severity::Success, tf!("placeops.dropped", r.floating, r.sunk)),
+        Err(e) => app.state.notify(Severity::Warning, tf!("app.op_failed", Action::DropToGround.label(), e)),
+    }
+    app.state.runtime.health.recheck = true;
 }
 
 fn settle(app: &mut HammerProApp) {
@@ -648,6 +666,16 @@ pub(crate) const TR: TrTable = &[
         "placeops.settled",
         "Settled objects: {0} floating dropped, {1} sunk lifted",
         "Objets reposés : {0} flottants descendus, {1} enfoncés remontés",
+    ),
+    (
+        "placeops.dropped",
+        "Dropped to ground: {0} floating props lowered, {1} sunk props lifted",
+        "Posé au sol : {0} props flottants descendus, {1} props enfoncés remontés",
+    ),
+    (
+        "placeops.no_props_selected",
+        "No prop in the selection: Drop to ground only moves the selected props",
+        "Aucun prop dans la sélection : Poser au sol ne déplace que les props sélectionnés",
     ),
     ("placeops.preview_title", "Shape preview", "Aperçu de la forme"),
     ("placeops.preview_selection", "Selection", "Sélection"),

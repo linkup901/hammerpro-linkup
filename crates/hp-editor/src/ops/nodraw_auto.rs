@@ -307,7 +307,8 @@ impl Document {
         }
     }
 
-    fn visgroup_by_name(&self, name: &str) -> Option<Id> {
+    /// The visgroup called `name` (case ignored, any level), if there is one.
+    pub fn visgroup_by_name(&self, name: &str) -> Option<Id> {
         let mut stack: Vec<&hp_vmf::VisGroup> = self.scene.visgroups.iter().collect();
         while let Some(g) = stack.pop() {
             if g.name.eq_ignore_ascii_case(name) {

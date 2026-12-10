@@ -1810,6 +1810,46 @@ impl HammerProApp {
                     None => eprintln!("script: view_problem {code}: no such problem"),
                 }
             }
+            Command::ReviewVisgroup { code, name } => {
+                let rt = &self.state.runtime.health;
+                let chosen: Vec<hp_editor::Problem> = rt
+                    .problems
+                    .iter()
+                    .filter(|p| hp_editor::glob_match(&code, p.code) && !rt.is_ignored(p))
+                    .cloned()
+                    .collect();
+                match chosen.first() {
+                    None => eprintln!("script: review_visgroup {code}: no such problem"),
+                    Some(first) => {
+                        let name = name.unwrap_or_else(|| hp_editor::review::default_review_visgroup(first.code));
+                        match self.state.doc.review_visgroup(&chosen, &name) {
+                            Ok((_, n)) => eprintln!(
+                                "script: review_visgroup {code}: {} problems, {n} objects added to \"{name}\"",
+                                chosen.len()
+                            ),
+                            Err(e) => eprintln!("script: review_visgroup {code}: {e}"),
+                        }
+                    }
+                }
+            }
+            Command::ModelInventory(path) => {
+                let inv = hp_app::model_inventory::for_state(&self.state);
+                eprintln!(
+                    "script: model_inventory: {} models, {} instances, {} prop_static (limit {}), {} missing, {} not checked, {} prop_static without $staticprop",
+                    inv.rows.len(),
+                    inv.instances(),
+                    inv.static_props(),
+                    inv.static_limit,
+                    inv.missing(),
+                    inv.not_checked(),
+                    inv.static_rejected()
+                );
+                if let Some(path) = path
+                    && let Err(e) = std::fs::write(&path, inv.to_csv())
+                {
+                    eprintln!("script: model_inventory: cannot write {}: {e}", path.display());
+                }
+            }
             Command::SelectId(id) => {
                 let obj = if self.state.doc.scene().entity(id).is_some() {
                     hp_editor::ObjRef::Entity(id)

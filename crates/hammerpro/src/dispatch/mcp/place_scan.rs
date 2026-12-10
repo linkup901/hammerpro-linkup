@@ -392,6 +392,7 @@ pub(crate) struct MapScan {
     cands: Vec<Key>,
     skies: Vec<DVec3>,
     overlaps: bool,
+    tol: f64,
     pub(crate) serial: u64,
 }
 
@@ -489,6 +490,7 @@ impl MapScanBuilder {
             cands,
             skies: sky_cameras(state),
             overlaps: state.settings.placement.overlap_check,
+            tol: state.settings.placement.ground_tolerance(),
             serial: self.serial,
         })
     }
@@ -509,6 +511,7 @@ pub(crate) fn prepare_map_scan(state: &AppState) -> MapScan {
         cands,
         skies: sky_cameras(state),
         overlaps: state.settings.placement.overlap_check,
+        tol: state.settings.placement.ground_tolerance(),
         serial: state.doc.content_serial(),
     }
 }
@@ -519,6 +522,7 @@ pub(crate) struct ScanMemory {
     problems: Vec<Problem>,
     skies: Vec<DVec3>,
     overlaps: bool,
+    tol: f64,
     pub(crate) scanned: usize,
 }
 
@@ -627,7 +631,7 @@ pub(crate) fn run_map_scan_since(
     cancel: &AtomicBool,
     old: Option<&ScanMemory>,
 ) -> Option<(Vec<Problem>, ScanMemory)> {
-    let MapScan { env, cands, skies, overlaps, .. } = job;
+    let MapScan { env, cands, skies, overlaps, tol, .. } = job;
     let prints: HashMap<Key, u64> = env.iter().map(|o| (o.key, fingerprint_of(o))).collect();
     let empty = |prints| ScanMemory {
         prints,
@@ -635,18 +639,21 @@ pub(crate) fn run_map_scan_since(
         problems: Vec::new(),
         skies: skies.clone(),
         overlaps,
+        tol,
         scanned: 0,
     };
     if cands.is_empty() {
         return Some((Vec::new(), empty(prints)));
     }
-    if let Some(m) = old.filter(|m| m.overlaps == overlaps && m.skies == skies && m.prints == prints) {
+    let same = |m: &&ScanMemory| m.overlaps == overlaps && m.tol == tol && m.skies == skies;
+    if let Some(m) = old.filter(|m| same(m) && m.prints == prints) {
         let memory = ScanMemory {
             prints,
             bounds: m.bounds.clone(),
             problems: m.problems.clone(),
             skies: skies.clone(),
             overlaps,
+            tol,
             scanned: 0,
         };
         return Some((m.problems.clone(), memory));
@@ -667,8 +674,8 @@ pub(crate) fn run_map_scan_since(
         .collect();
     let rooms = sky_rooms(&world, &skies);
     let idx = outside_sky(&world, idx, &rooms);
-    let opts = ScanOpts { overlaps, skip_hanging: true, quick: true, ..ScanOpts::default() };
-    let reuse = old.filter(|m| m.overlaps == overlaps && m.skies == skies).and_then(|m| plan(&world, &idx, &prints, m));
+    let opts = ScanOpts { tol, overlaps, skip_hanging: true, quick: true, ..ScanOpts::default() };
+    let reuse = old.filter(same).and_then(|m| plan(&world, &idx, &prints, m));
     let (todo, kept) = match reuse {
         Some(p) => (p.rescan, p.kept),
         None => (idx.clone(), Vec::new()),
@@ -687,7 +694,7 @@ pub(crate) fn run_map_scan_since(
     let mut found = kept;
     found.extend(problems(&world, &findings, &opts));
     let bounds: HashMap<Key, Aabb> = world.objs.iter().enumerate().map(|(i, o)| (o.key, world.bounds_of(i))).collect();
-    let memory = ScanMemory { prints, bounds, problems: found.clone(), skies, overlaps, scanned: todo.len() };
+    let memory = ScanMemory { prints, bounds, problems: found.clone(), skies, overlaps, tol, scanned: todo.len() };
     Some((found, memory))
 }
 

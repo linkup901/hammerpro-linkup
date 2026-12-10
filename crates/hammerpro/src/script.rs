@@ -42,6 +42,8 @@ pub enum Command {
     Player { eye: glam::DVec3, yaw: f64, pitch: f64 },
     SelectId(u32),
     ViewProblem { code: String, as_player: bool },
+    ReviewVisgroup { code: String, name: Option<String> },
+    ModelInventory(Option<PathBuf>),
     Grid(f64),
     ToolOption { key: String, value: String },
     ImportModel { path: PathBuf, confirm: bool, scale: Option<f64> },
@@ -241,6 +243,11 @@ pub fn parse(text: &str) -> Result<Vec<Command>, String> {
                     Some(_) => return Err(err()),
                 },
             },
+            "review_visgroup" => Command::ReviewVisgroup {
+                code: arg(0).ok_or_else(err)?.to_owned(),
+                name: tail.split_once(char::is_whitespace).map(|(_, n)| n.trim().to_owned()).filter(|n| !n.is_empty()),
+            },
+            "model_inventory" => Command::ModelInventory((!tail.is_empty()).then(|| PathBuf::from(&tail))),
             "select_id" => Command::SelectId(arg(0).and_then(|v| v.parse().ok()).ok_or_else(err)?),
             "grid" => Command::Grid(arg(0).and_then(|v| v.parse().ok()).ok_or_else(err)?),
             "tool_option" => Command::ToolOption {
@@ -546,6 +553,18 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn parses_review_and_inventory() {
+        let cmds = parse("review_visgroup nodraw_sliver\nreview_visgroup texture_seam MUST CHECK SEAM 2\nmodel_inventory\nmodel_inventory C:/out dir/models.csv\n").unwrap();
+        assert!(matches!(&cmds[0], Command::ReviewVisgroup { code, name: None } if code == "nodraw_sliver"));
+        assert!(
+            matches!(&cmds[1], Command::ReviewVisgroup { code, name: Some(n) } if code == "texture_seam" && n == "MUST CHECK SEAM 2")
+        );
+        assert!(matches!(&cmds[2], Command::ModelInventory(None)));
+        assert!(matches!(&cmds[3], Command::ModelInventory(Some(p)) if p == &PathBuf::from("C:/out dir/models.csv")));
+        assert!(parse("review_visgroup\n").is_err());
     }
 
     #[test]
