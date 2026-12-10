@@ -121,6 +121,18 @@ Les jetons sont remplacés dans les arguments et le programme (sans tenir compte
 
 **Fichier > Compiler > Compilation par lots...** compile plusieurs maps à la suite, chacune avec son préréglage. **Ajouter des maps...**, **Retirer les terminées**, **Copier dans le dossier maps**, **Tout compiler**, **Annuler**. Chaque VMF est copié dans le dossier `.hammerpro_build` à côté de lui et compilé là, vos fichiers ne sont jamais écrits.
 
+**Tâches parallèles** (dans la fenêtre de compilation par lots, la fenêtre de compilation et Réglages > Compilation) fixe combien de maps sont compilées en même temps : **1 (l'une après l'autre)**, par défaut, **2**, **3**, **4** ou **Auto** (une map par tranche de 4 cœurs et de 4 Go de mémoire, de 1 à 4 ; le menu montre ce qu'Auto choisit sur cet ordinateur). Avec plus d'une :
+
+- Les grandes maps commencent d'abord (la dernière durée de compilation réussie de chaque map quand toutes en ont une, sinon la taille du fichier) et les petites remplissent les places libres pendant qu'une grande tourne.
+- Les étapes d'un compilateur marquées **GPU exclusif** (Réglages > Compilateurs, pour un compilateur d'éclairage GPU) tournent une à la fois sur tout le lot ; les autres étapes se chevauchent. Les copies dans le dossier maps du jeu, les étapes de copie d'un compilateur et les lancements du jeu tournent aussi une à la fois.
+- Chaque map est compilée dans son propre dossier de compilation avec ses propres dossiers de préparation et d'empaquetage. Deux maps qui partagent un dossier de compilation (deux maps d'un même dossier sans **Enregistrer le BSP à côté du VMF**, dont le dossier de compilation est le `.hammerpro_build` commun) ou écrivent la même sortie ne tournent jamais ensemble ; le résumé le signale.
+- **Plafond mémoire** (Mo, 0 : aucun) retient une map tant que la mémoire estimée de celles en cours le dépasserait ; une map démarre toujours quand rien d'autre ne tourne.
+- Une map en échec n'arrête pas les autres. Chaque map écrit son journal `<map>.batch.log` dans son dossier de compilation ; à la fin le **Résumé** (map, résultat, durée, temps total, chemins des journaux) s'affiche dans la fenêtre et est enregistré dans le dossier cache de Hammer Pro sous `compile_batch`.
+
+Chaque compilateur garde son propre réglage de threads, les maps se partagent donc le processeur : les tâches parallèles aident surtout quand des étapes sur un seul thread (géométrie, une partie de la visibilité, copies de fichiers) ou une étape GPU laisseraient sinon des cœurs inoccupés.
+
+En ligne de commande (sans fenêtre d'éditeur) : `hammerpro --batch-compile [--jobs N|auto] [--preset draft|normal|final] [--copy|--no-copy] [--beside|--no-beside] [--ram-cap Mo] [--summary FICHIER] [--settings FICHIER] map.vmf...` utilise les mêmes réglages, compilateurs et ordonnanceur, ne lance jamais le jeu, affiche le résumé et se termine avec 0 quand toutes les maps ont été compilées. `--settings` lit un autre fichier de réglages (jamais écrit). MCP : `set_compile_options` accepte `parallel_jobs` et `parallel_ram_cap_mb` ; les étapes de compilateur acceptent `exclusive_gpu`.
+
 ## Astuces
 
 - Itérez en **Brouillon** avec la **Recompilation intelligente** : déplacer une entité ne recompile que les entités, en quelques secondes.

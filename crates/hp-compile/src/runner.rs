@@ -212,7 +212,7 @@ impl Worker {
             let outcome = match self.restore_cached(index, step.kind) {
                 Some(outcome) => outcome,
                 None => {
-                    let outcome = self.run_step(index, step);
+                    let outcome = self.run_gated(index, step);
                     self.store_cached(index, step.kind, outcome);
                     outcome
                 }
@@ -278,6 +278,26 @@ impl Worker {
         let prt = self.plan.prt_path();
         cache.store(stage, key, &self.plan.bsp_path(), (kind == StepKind::Bsp).then_some(prt.as_path()));
         cache.store_stats(stage, key, &self.step_stats);
+    }
+
+    /// CSEET: in a parallel batch, waits for the step's token (GPU or serial) before running it.
+    fn run_gated(&mut self, index: usize, step: &Step) -> Outcome {
+        let Some(gates) = self.plan.gates.0.clone() else { return self.run_step(index, step) };
+        let resource = crate::parallel::resource_of(step);
+        if resource != crate::parallel::StepResource::Cpu {
+            let what = if resource == crate::parallel::StepResource::Gpu { "GPU" } else { "shared-folder" };
+            self.emit(CompileEvent::Log {
+                step: index,
+                line: format!("Waiting for the {what} token (another map of the batch may hold it)..."),
+                severity: Severity::Info,
+                location: None,
+            });
+        }
+        let cancel = Arc::clone(&self.cancel);
+        let Some(_guard) = gates.acquire(resource, &cancel) else {
+            return Outcome { success: false, exit_code: None, cancelled: true, started: false };
+        };
+        self.run_step(index, step)
     }
 
     fn run_step(&mut self, index: usize, step: &Step) -> Outcome {
@@ -1555,6 +1575,7 @@ mod tests {
             continue_on_error: false,
             action,
             workdir: None,
+            resource: Default::default(),
         };
         plan.steps.push(op(StepAction::Rename { from: a.clone(), to: b.clone() }));
         plan.steps.push(op(StepAction::Delete { path: b.clone() }));

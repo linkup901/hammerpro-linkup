@@ -111,6 +111,7 @@ fn compiler_steps() -> Value {
                 "workdir": { "type": "string" },
                 "enabled": { "type": "boolean" },
                 "continue_on_error": { "type": "boolean" },
+                "exclusive_gpu": { "type": "boolean", "description": "Heavy graphics-card step (a GPU lighting compiler): in a parallel batch compile only one such step runs at a time." },
             },
             "required": ["kind"],
             "additionalProperties": false,
@@ -155,6 +156,7 @@ fn step_json(st: &CompilerStep) -> Value {
         "args": st.args,
         "workdir": st.workdir,
         "continue_on_error": st.continue_on_error,
+        "exclusive_gpu": st.exclusive_gpu,
     });
     if st.kind.is_compile() {
         v["options"] = options_json(st);
@@ -272,7 +274,7 @@ fn parse_steps(v: &Value) -> R<Vec<CompilerStep>> {
     for (i, item) in list.iter().enumerate() {
         let m = item.as_object().ok_or_else(|| format!("steps[{i}] must be an object"))?;
         for k in m.keys() {
-            if !["kind", "exe", "options", "extra", "args", "workdir", "enabled", "continue_on_error"]
+            if !["kind", "exe", "options", "extra", "args", "workdir", "enabled", "continue_on_error", "exclusive_gpu"]
                 .contains(&k.as_str())
             {
                 return Err(format!("steps[{i}]: unknown field {k}"));
@@ -300,6 +302,7 @@ fn parse_steps(v: &Value) -> R<Vec<CompilerStep>> {
             workdir: text_field(m, "workdir", i)?,
             enabled: bool_field(m, "enabled", i, true)?,
             continue_on_error: bool_field(m, "continue_on_error", i, false)?,
+            exclusive_gpu: bool_field(m, "exclusive_gpu", i, false)?,
         });
     }
     Ok(out)

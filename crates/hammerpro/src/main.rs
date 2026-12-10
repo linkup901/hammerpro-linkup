@@ -1,5 +1,5 @@
 #![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 
 #[cfg(not(test))]
 #[allow(unused_macros)]
@@ -42,6 +42,7 @@ macro_rules! eprint {
 mod app;
 mod autosave;
 mod batch;
+mod batch_compile_cli;
 mod blender;
 mod bspc_cli;
 mod bspc_game;
@@ -456,6 +457,10 @@ fn main() -> eframe::Result<()> {
     if std::env::args().nth(1).as_deref() == Some(bspc_cli::CUBEMAPS_ARG) {
         let args: Vec<String> = std::env::args().skip(2).collect();
         std::process::exit(bspc_cli::run_cubemaps(&args));
+    }
+    if std::env::args().nth(1).as_deref() == Some(batch_compile_cli::ARG) {
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        std::process::exit(batch_compile_cli::run(&args));
     }
     if std::env::args().nth(1).as_deref() == Some(batch::IMPORT_ARG) {
         let args: Vec<String> = std::env::args().skip(2).collect();

@@ -455,6 +455,10 @@ pub struct CompileSettings {
     pub window: Option<WindowPlacement>,
     pub compilers: Vec<super::compilers::CompilerProfile>,
     pub compiler_by_game: BTreeMap<String, String>,
+    /// CSEET: maps a batch compile runs at once (1: one after another; 0: automatic from cores and memory).
+    pub parallel_jobs: u32,
+    /// CSEET: in a parallel batch, start no more maps while their estimated memory would pass this (MB, 0: no cap).
+    pub parallel_ram_cap_mb: u32,
     #[serde(skip)]
     pub target: Option<String>,
     #[serde(skip)]
@@ -530,6 +534,8 @@ impl Default for CompileSettings {
             window: None,
             compilers: Vec::new(),
             compiler_by_game: BTreeMap::new(),
+            parallel_jobs: 1,
+            parallel_ram_cap_mb: 0,
         }
     }
 }
