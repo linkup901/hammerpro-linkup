@@ -301,38 +301,40 @@ pub(crate) fn build_clusters(
             v.push(*c);
         }
     }
-    let parts: Vec<(Vec<u32>, Vec<u32>)> = by_slice
-        .par_iter()
-        .map(|ids| {
-            let mut counts = vec![0u32; plane];
-            for c in ids {
-                let [x0, x1, y0, y1] = c.rect;
-                for y in y0 as usize..=y1 as usize {
-                    for n in &mut counts[y * tx + x0 as usize..=y * tx + x1 as usize] {
-                        *n += 1;
+    let parts: Vec<(Vec<u32>, Vec<u32>)> = crate::pool::run(|| {
+        by_slice
+            .par_iter()
+            .map(|ids| {
+                let mut counts = vec![0u32; plane];
+                for c in ids {
+                    let [x0, x1, y0, y1] = c.rect;
+                    for y in y0 as usize..=y1 as usize {
+                        for n in &mut counts[y * tx + x0 as usize..=y * tx + x1 as usize] {
+                            *n += 1;
+                        }
                     }
                 }
-            }
-            let mut offsets = vec![0u32; plane];
-            let mut total = 0u32;
-            for (o, n) in offsets.iter_mut().zip(&counts) {
-                *o = total;
-                total += n;
-            }
-            let mut list = vec![0u32; total as usize];
-            let mut fill = offsets;
-            for c in ids {
-                let [x0, x1, y0, y1] = c.rect;
-                for y in y0 as usize..=y1 as usize {
-                    for at in y * tx + x0 as usize..=y * tx + x1 as usize {
-                        list[fill[at] as usize] = c.light;
-                        fill[at] += 1;
+                let mut offsets = vec![0u32; plane];
+                let mut total = 0u32;
+                for (o, n) in offsets.iter_mut().zip(&counts) {
+                    *o = total;
+                    total += n;
+                }
+                let mut list = vec![0u32; total as usize];
+                let mut fill = offsets;
+                for c in ids {
+                    let [x0, x1, y0, y1] = c.rect;
+                    for y in y0 as usize..=y1 as usize {
+                        for at in y * tx + x0 as usize..=y * tx + x1 as usize {
+                            list[fill[at] as usize] = c.light;
+                            fill[at] += 1;
+                        }
                     }
                 }
-            }
-            (counts, list)
-        })
-        .collect();
+                (counts, list)
+            })
+            .collect()
+    });
     let mut table = vec![[0u32; 2]; grid.count()];
     let mut list: Vec<u32> = Vec::with_capacity(parts.iter().map(|(_, l)| l.len()).sum());
     for (s, (counts, part)) in parts.iter().enumerate() {
@@ -421,51 +423,53 @@ fn finish_clusters(
             Vec3::new(delta.dot(cam.right), delta.dot(cam.up), delta.dot(cam.forward))
         })
         .collect();
-    jobs.into_par_iter().for_each(|(ci, slice, t)| {
-        let (s, rest) = (ci / plane, ci % plane);
-        let (x, y) = (rest % grid.tiles_x, rest / grid.tiles_x);
-        if t[1] > MAX_PER_CLUSTER {
-            let center = grid.center(cam, x, y, s);
-            let mut scored: Vec<(f32, u32)> = slice
-                .iter()
-                .map(|&i| {
-                    (
-                        lights.get(i as usize).map_or(0.0, |l| {
-                            let mut scored = *l;
-                            if delta_only {
-                                scored.color = l.delta_color.map(f32::abs);
-                            }
-                            light_score(&scored, center)
-                        }),
-                        i,
-                    )
-                })
-                .collect();
-            let keep = MAX_PER_CLUSTER as usize;
-            let order = |a: &(f32, u32), b: &(f32, u32)| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1));
-            scored.select_nth_unstable_by(keep - 1, order);
-            scored.truncate(keep);
-            scored.sort_unstable_by(order);
-            for (slot, (_, i)) in slice.iter_mut().zip(scored) {
-                *slot = i;
-            }
-            t[1] = MAX_PER_CLUSTER;
-        }
-        if tighten {
-            let bounds = ClusterBounds::new(cam, grid, x, y, s);
-            let mut kept = 0usize;
-            for at in 0..t[1] as usize {
-                let index = slice[at];
-                let visible = lights.get(index as usize).is_none_or(|l| {
-                    l.cone[3] > l.cone[2] || bounds.intersects(view_lights[index as usize], l.pos_range[3])
-                });
-                if visible {
-                    slice[kept] = index;
-                    kept += 1;
+    crate::pool::run(|| {
+        jobs.into_par_iter().for_each(|(ci, slice, t)| {
+            let (s, rest) = (ci / plane, ci % plane);
+            let (x, y) = (rest % grid.tiles_x, rest / grid.tiles_x);
+            if t[1] > MAX_PER_CLUSTER {
+                let center = grid.center(cam, x, y, s);
+                let mut scored: Vec<(f32, u32)> = slice
+                    .iter()
+                    .map(|&i| {
+                        (
+                            lights.get(i as usize).map_or(0.0, |l| {
+                                let mut scored = *l;
+                                if delta_only {
+                                    scored.color = l.delta_color.map(f32::abs);
+                                }
+                                light_score(&scored, center)
+                            }),
+                            i,
+                        )
+                    })
+                    .collect();
+                let keep = MAX_PER_CLUSTER as usize;
+                let order = |a: &(f32, u32), b: &(f32, u32)| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1));
+                scored.select_nth_unstable_by(keep - 1, order);
+                scored.truncate(keep);
+                scored.sort_unstable_by(order);
+                for (slot, (_, i)) in slice.iter_mut().zip(scored) {
+                    *slot = i;
                 }
+                t[1] = MAX_PER_CLUSTER;
             }
-            t[1] = kept as u32;
-        }
+            if tighten {
+                let bounds = ClusterBounds::new(cam, grid, x, y, s);
+                let mut kept = 0usize;
+                for at in 0..t[1] as usize {
+                    let index = slice[at];
+                    let visible = lights.get(index as usize).is_none_or(|l| {
+                        l.cone[3] > l.cone[2] || bounds.intersects(view_lights[index as usize], l.pos_range[3])
+                    });
+                    if visible {
+                        slice[kept] = index;
+                        kept += 1;
+                    }
+                }
+                t[1] = kept as u32;
+            }
+        })
     });
     let mut end = 0usize;
     for t in &mut table {

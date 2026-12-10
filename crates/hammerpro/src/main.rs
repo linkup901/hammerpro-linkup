@@ -471,6 +471,7 @@ fn main() -> eframe::Result<()> {
     }
     timing::init_process_start();
     hp_sched::configure_global();
+    hp_sched::mark_ui_thread();
     let cli = parse_cli();
     let log_rx = logger::init(!cli.is_automated());
     if !cli.is_automated() {

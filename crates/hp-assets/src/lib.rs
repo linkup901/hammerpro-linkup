@@ -732,6 +732,11 @@ impl hp_app::AssetsApi for AssetManager {
         self.sync_stats.averages()
     }
 
+    fn set_stream_focus(&mut self, eye: [f64; 3]) {
+        let eye = glam::DVec3::from_array(eye);
+        self.scene.stream_focus = eye.is_finite().then_some(eye);
+    }
+
     fn sync_detail_preview(
         &mut self,
         doc: &hp_editor::Document,

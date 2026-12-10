@@ -1202,7 +1202,7 @@ impl Scene {
         let jobs: Vec<&Chunk> = ids.iter().filter_map(|&c| self.chunk(c)).collect();
         let objects = &self.objects;
         if parallel && jobs.len() > 4 {
-            jobs.into_par_iter().flat_map_iter(|ch| assemble_chunk(ch, objects)).collect()
+            crate::pool::run(|| jobs.into_par_iter().flat_map_iter(|ch| assemble_chunk(ch, objects)).collect())
         } else {
             jobs.into_iter().flat_map(|ch| assemble_chunk(ch, objects)).collect()
         }
@@ -1229,11 +1229,13 @@ impl Scene {
             out.casters |= caster;
         }
 
-        let packed: Vec<(ObjectId, Option<Packed>)> = if parallel && jobs.len() > 64 {
-            jobs.into_par_iter().map(|(id, slot, mesh)| (id, mesh.map(|m| pack_mesh(m, slot)))).collect()
-        } else {
-            jobs.into_iter().map(|(id, slot, mesh)| (id, mesh.map(|m| pack_mesh(m, slot)))).collect()
-        };
+        let packed: Vec<(ObjectId, Option<Packed>)> = crate::pool::run(|| {
+            if parallel && jobs.len() > 64 {
+                jobs.into_par_iter().map(|(id, slot, mesh)| (id, mesh.map(|m| pack_mesh(m, slot)))).collect()
+            } else {
+                jobs.into_iter().map(|(id, slot, mesh)| (id, mesh.map(|m| pack_mesh(m, slot)))).collect()
+            }
+        });
 
         let mut inserts: Vec<(ObjectId, Insert)> = Vec::new();
         let mut touched: Vec<u32> = Vec::new();

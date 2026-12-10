@@ -977,7 +977,7 @@ impl AssetManager {
             use rayon::prelude::*;
             let settle = world.is_none();
             let lit: Vec<(ModelLighting, bool)> =
-                planned.par_iter().map(|(_, _, plan)| plan.finish(props, settle)).collect();
+                hp_sched::ui(|| planned.par_iter().map(|(_, _, plan)| plan.finish(props, settle)).collect());
             for ((inst, at, _), (lighting, waits)) in planned.iter().zip(lit) {
                 self.play_world.model_lights.insert(inst.object, (inst.model, inst.transform, *at, lighting, waits));
             }

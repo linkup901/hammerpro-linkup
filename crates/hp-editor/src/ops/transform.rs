@@ -136,30 +136,34 @@ impl Document {
         }
         let (lock, scale_lock) = (self.options.texture_lock, self.options.texture_scale_lock);
         let scene = &self.scene;
-        let results: Vec<Result<(Id, Solid), GeomError>> = solid_ids
-            .par_iter()
-            .filter_map(|id| scene.solids.get(id).map(|n| (*id, n)))
-            .map(|(id, n)| {
-                let mut s = n.solid.clone();
-                match xf {
-                    Xform::Translate(d) => translate_solid(&mut s, d, lock),
-                    Xform::Matrix(m, anchor) => transform_solid_anchored(&mut s, m, lock, scale_lock, anchor)?,
-                }
-                Ok((id, s))
-            })
-            .collect();
+        let results: Vec<Result<(Id, Solid), GeomError>> = hp_sched::ui(|| {
+            solid_ids
+                .par_iter()
+                .filter_map(|id| scene.solids.get(id).map(|n| (*id, n)))
+                .map(|(id, n)| {
+                    let mut s = n.solid.clone();
+                    match xf {
+                        Xform::Translate(d) => translate_solid(&mut s, d, lock),
+                        Xform::Matrix(m, anchor) => transform_solid_anchored(&mut s, m, lock, scale_lock, anchor)?,
+                    }
+                    Ok((id, s))
+                })
+                .collect()
+        });
         let mut updates = Vec::with_capacity(results.len());
         for r in results {
             updates.push(r?);
         }
-        let ent_updates: Vec<(Id, Entity)> = entity_ids
-            .par_iter()
-            .filter_map(|eid| {
-                let n = scene.entities.get(eid)?;
-                let mut e = n.entity.clone();
-                transform_entity(&mut e, xf, scene.is_brush_entity(*eid), scale_lock).then_some((*eid, e))
-            })
-            .collect();
+        let ent_updates: Vec<(Id, Entity)> = hp_sched::ui(|| {
+            entity_ids
+                .par_iter()
+                .filter_map(|eid| {
+                    let n = scene.entities.get(eid)?;
+                    let mut e = n.entity.clone();
+                    transform_entity(&mut e, xf, scene.is_brush_entity(*eid), scale_lock).then_some((*eid, e))
+                })
+                .collect()
+        });
         let overlays: Vec<Id> = ent_updates.iter().filter(|(_, e)| overlay::is_overlay(e)).map(|(id, _)| *id).collect();
         let moved: IdSet = if overlays.is_empty() { id_set(0) } else { solid_ids.iter().copied().collect() };
         let run = move |doc: &mut Self| -> EditResult<()> {

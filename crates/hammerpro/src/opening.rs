@@ -121,7 +121,7 @@ struct LoadOut {
 fn open_pool() -> Option<&'static rayon::ThreadPool> {
     static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
     POOL.get_or_init(|| {
-        hp_sched::builder("hp-open", hp_sched::foreground_threads(), hp_sched::Level::BelowNormal)
+        hp_sched::builder("hp-open", hp_sched::foreground_threads(), hp_sched::Level::Normal)
             .build()
             .map_err(|e| log::warn!("cannot make the open thread pool: {e}"))
             .ok()
@@ -456,13 +456,32 @@ pub struct Bench {
     open: Option<crate::timing::OpenReport>,
     drawn: Option<Instant>,
     done: bool,
+    started: Instant,
+    worst_frame: Duration,
+    frames_over_100: u32,
+    frames: u32,
+}
+
+/// Seconds the open benchmark keeps measuring frames after the first draw, even once loading settled
+/// (`HP_BENCH_HOLD_SECS`, default 0).
+fn bench_hold() -> Duration {
+    Duration::from_secs(std::env::var("HP_BENCH_HOLD_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
 }
 
 const BENCH_SETTLE_TIMEOUT: Duration = Duration::from_secs(120);
 
 impl Bench {
     pub fn new(map: PathBuf) -> Self {
-        Self { map, open: None, drawn: None, done: false }
+        Self {
+            map,
+            open: None,
+            drawn: None,
+            done: false,
+            started: Instant::now(),
+            worst_frame: Duration::ZERO,
+            frames_over_100: 0,
+            frames: 0,
+        }
     }
 
     pub fn map(&self) -> &Path {
@@ -741,6 +760,16 @@ impl crate::app::HammerProApp {
                 );
             }
         }
+        if let Some(bench) = &mut self.bench
+            && !bench.done
+            && bench.started.elapsed() < Duration::from_secs(60)
+        {
+            bench.frames += 1;
+            bench.worst_frame = bench.worst_frame.max(frame_time);
+            if frame_time > Duration::from_millis(100) {
+                bench.frames_over_100 += 1;
+            }
+        }
         self.bench_tick(ctx);
     }
 
@@ -756,14 +785,14 @@ impl crate::app::HammerProApp {
         let mounting = matches!(self.state.assets.status(), hp_app::state::AssetStatus::Mounting);
         let busy = mounting || self.state.assets.pending_work() > 0;
         let timed_out = drawn.elapsed() > BENCH_SETTLE_TIMEOUT;
-        if busy && !timed_out {
+        if (busy || drawn.elapsed() < bench_hold()) && !timed_out {
             return;
         }
         let Some(open) = &bench.open else { return };
         let stats = self.state.doc.stats();
         let settled = if timed_out { "timeout".to_owned() } else { crate::timing::ms(drawn.elapsed()).to_string() };
         println!(
-            "bench-open map={} bytes={} solids={} faces={} entities={} {} {} sync_ms={} longest_frame_ms={} settled_after_draw_ms={}",
+            "bench-open map={} bytes={} solids={} faces={} entities={} {} {} sync_ms={} longest_frame_ms={} settled_after_draw_ms={} frames_60s={} worst_frame_ms={} frames_over_100ms={}",
             open.name,
             open.bytes,
             stats.solids,
@@ -774,6 +803,9 @@ impl crate::app::HammerProApp {
             crate::timing::ms(open.sync),
             crate::timing::ms(open.longest_frame),
             settled,
+            bench.frames,
+            crate::timing::ms(bench.worst_frame),
+            bench.frames_over_100,
         );
         bench.done = true;
     }

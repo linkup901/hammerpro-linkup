@@ -13,7 +13,9 @@ use crate::ids::{IdSet, id_set};
 use crate::scene::{EntityNode, Owner, Renumbered, SolidNode};
 use crate::{Document, Id, IdMap, ObjRef};
 
-const CHUNK: usize = 2048;
+/// Solids or entities read per slice: small enough that a live-check snapshot step stays inside its frame
+/// budget even on a busy machine.
+const CHUNK: usize = 512;
 const MAX_LIGHTMAP_DIM: f64 = 32.0;
 
 #[derive(Default)]

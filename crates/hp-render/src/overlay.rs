@@ -95,7 +95,9 @@ fn encode_section<T: Prim + Sync>(
             }
         };
         if group.len() > TASK_PRIMS {
-            scratch.par_chunks_mut(TASK_PRIMS * verts).zip(group.par_chunks(TASK_PRIMS)).for_each(fill);
+            crate::pool::run(|| {
+                scratch.par_chunks_mut(TASK_PRIMS * verts).zip(group.par_chunks(TASK_PRIMS)).for_each(fill)
+            });
         } else {
             fill((&mut scratch[..], group));
         }
@@ -150,11 +152,13 @@ fn section_chunks<T: Prim + Sync>(prims: &[T], first: u32) -> Vec<Chunk> {
         }
         if min.is_finite() && max.is_finite() { (min, max) } else { (Vec3::splat(f32::MIN), Vec3::splat(f32::MAX)) }
     };
-    let boxes: Vec<(Vec3, Vec3)> = if prims.len() > TASK_PRIMS {
-        prims.par_chunks(CHUNK_PRIMS).map(bounds).collect()
-    } else {
-        prims.chunks(CHUNK_PRIMS).map(bounds).collect()
-    };
+    let boxes: Vec<(Vec3, Vec3)> = crate::pool::run(|| {
+        if prims.len() > TASK_PRIMS {
+            prims.par_chunks(CHUNK_PRIMS).map(bounds).collect()
+        } else {
+            prims.chunks(CHUNK_PRIMS).map(bounds).collect()
+        }
+    });
     let mut start = first;
     prims
         .chunks(CHUNK_PRIMS)

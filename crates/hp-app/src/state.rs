@@ -447,6 +447,9 @@ pub trait AssetsApi {
     fn scene_sync_stages(&self) -> Vec<(&'static str, f32, f32)> {
         Vec::new()
     }
+    /// Where the user is looking from: a map that streams in after opening uploads the geometry near this
+    /// point first.
+    fn set_stream_focus(&mut self, _eye: [f64; 3]) {}
     fn sync_detail_preview(
         &mut self,
         doc: &hp_editor::Document,

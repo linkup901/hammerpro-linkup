@@ -28,7 +28,11 @@ use crate::render::{CollisionState, EnvState, SkyRoom};
 
 const PARALLEL_SOLIDS: usize = 32;
 const DEFAULT_AMBIENT: [f32; 3] = [0.06, 0.06, 0.07];
-pub(crate) const PROGRESSIVE_MIN: usize = 16_384;
+/// A full rebuild with more solids than this streams in over several frames (near the camera first)
+/// instead of building every solid in one frame.
+pub(crate) const PROGRESSIVE_MIN: usize = BIG_REBUILD;
+/// Width of the distance rings that order a streamed upload around the camera.
+const FOCUS_RING: f64 = 1024.0;
 const UPLOAD_BATCH: usize = 256;
 const PREP_SLICE: usize = 2_048;
 const UPLOAD_BUDGET: Duration = Duration::from_millis(6);
@@ -92,6 +96,7 @@ pub(crate) struct SceneSync {
     pub collision: CollisionState,
     pub shadow_hulls: crate::shadow_hulls::ShadowHulls,
     pub no_progressive: bool,
+    pub stream_focus: Option<glam::DVec3>,
     pub revision: Option<u64>,
     pub epoch_floor: u64,
     pub cube_assign: Option<Arc<crate::cubemaps::CubeAssign>>,
@@ -385,6 +390,13 @@ pub(crate) fn smoothing_color(bits: u32) -> [u8; 4] {
     [c(r), c(g), c(b), 255]
 }
 
+/// Put solids near `eye` first, ring by ring, keeping the spatial order inside each ring (the sort is stable),
+/// so the area the user looks at draws first while the far parts of a large map fill in.
+fn stream_order(keyed: &mut [([i32; 9], Id)], eye: Option<glam::DVec3>, center: impl Fn(Id) -> Option<glam::DVec3>) {
+    let Some(eye) = eye else { return };
+    keyed.sort_by_cached_key(|(_, id)| center(*id).map_or(u64::MAX, |c| (c.distance(eye) / FOCUS_RING) as u64));
+}
+
 fn spatial_key(n: &SolidNode) -> [i32; 9] {
     let cell = |v: f64, size: f64| if v.is_finite() { (v / size).floor().clamp(-1.0e6, 1.0e6) as i32 } else { 0 };
     let c = if n.bounds.is_empty() { glam::DVec3::ZERO } else { n.bounds.center() };
@@ -480,6 +492,9 @@ fn transform_mesh(mesh: &mut hp_render::ObjectMesh, m: &glam::DMat4) {
         mesh.aabb_max = max.to_array();
     }
 }
+
+/// A scene sync this slow logs its stages, so a hitch on a large map can be traced to its cause.
+const SLOW_SYNC_LOG_MS: f32 = 50.0;
 
 impl AssetManager {
     pub(crate) fn sync_scene_impl(&mut self, doc: &mut Document, renderer: &mut Renderer, opts: &SceneOptions) {
@@ -605,6 +620,7 @@ impl AssetManager {
                 self.refresh_wire_colors(doc, renderer, &display);
             }
         }
+        lap.mark("geometry");
         if std::mem::take(&mut self.game_hidden_dirty) {
             let _span = hp_app::runtime::Span::new("game_hidden");
             renderer.set_game_hidden(self.game_hidden.iter().copied().collect());
@@ -687,6 +703,7 @@ impl AssetManager {
         if !full {
             self.drain_entities(doc, renderer, opts, &display);
         }
+        lap.mark("drain_entities");
         self.realize_loaded_models(doc, renderer, opts, &display);
         lap.mark("models_loaded");
         self.lods.on |= opts.model_lods;
@@ -699,6 +716,7 @@ impl AssetManager {
             let owners: Vec<Id> = changes.entities_changed.iter().copied().collect();
             self.scene.derived.refresh_owner_flags(doc, renderer, &owners);
         }
+        lap.mark("producers");
         let draining = !self.scene.entity_queue.is_empty()
             && self.scene.instances_built.is_some_and(|t| t.elapsed() < INSTANCE_STREAM_INTERVAL);
         if !draining {
@@ -749,7 +767,24 @@ impl AssetManager {
             }
         }
         lap.mark("rest");
-        self.sync_stats.add(lap.done());
+        let stages = lap.done();
+        let total: f32 = stages.iter().map(|s| s.1).sum();
+        if total >= SLOW_SYNC_LOG_MS {
+            let mut slow: Vec<_> = stages.iter().filter(|s| s.1 >= 1.0).collect();
+            slow.sort_by(|a, b| b.1.total_cmp(&a.1));
+            log::info!(
+                target: "hammerpro::perf",
+                "scene_sync {total:.0} ms (full={full} solids_changed={} solids_removed={} entities_changed={} entities_removed={} forced_entities={entities_forced} visibility={} selection={}): {}",
+                changes.solids_changed.len(),
+                changes.solids_removed.len(),
+                changes.entities_changed.len(),
+                changes.entities_removed.len(),
+                changes.visibility_changed,
+                changes.selection_changed,
+                slow.iter().map(|(n, ms)| format!("{n} {ms:.0}")).collect::<Vec<_>>().join(" "),
+            );
+        }
+        self.sync_stats.add(stages);
     }
 
     fn sync_editor_cubes(
@@ -783,12 +818,14 @@ impl AssetManager {
             return Vec::new();
         }
         let scene = doc.scene();
-        let mut ids: Vec<Id> = scene
-            .solids()
-            .par_iter()
-            .filter(|(_, n)| old.solid_faces(n) != new.solid_faces(n))
-            .map(|(id, _)| *id)
-            .collect();
+        let mut ids: Vec<Id> = hp_sched::ui(|| {
+            scene
+                .solids()
+                .par_iter()
+                .filter(|(_, n)| old.solid_faces(n) != new.solid_faces(n))
+                .map(|(id, _)| *id)
+                .collect()
+        });
         ids.sort_unstable();
         ids
     }
@@ -996,6 +1033,9 @@ impl AssetManager {
         }
         renderer.set_bulk_upload(true);
         prep.keyed.sort_unstable();
+        stream_order(&mut prep.keyed, self.scene.stream_focus, |id| {
+            scene.solid(id).filter(|n| !n.bounds.is_empty()).map(|n| n.bounds.center())
+        });
         self.scene.upload_queue.extend(prep.keyed.into_iter().map(|(_, id)| id));
         self.collect_garbage(renderer);
         self.collect_model_variants(renderer);
@@ -1003,7 +1043,7 @@ impl AssetManager {
     }
 
     fn ensure_world_materials<'a>(&mut self, solids: impl ParallelIterator<Item = &'a SolidNode>) {
-        let names: AHashSet<&'a str> = {
+        let names: AHashSet<&'a str> = hp_sched::ui(|| {
             solids
                 .fold(AHashSet::new, |mut set, n| {
                     for side in &n.solid.sides {
@@ -1015,7 +1055,7 @@ impl AssetManager {
                     a.extend(b);
                     a
                 })
-        };
+        });
         for name in names {
             self.world_material(name);
         }
@@ -1095,7 +1135,7 @@ impl AssetManager {
             BuiltSolid { id: *id, mesh, wire, classic, flags, tint, placement }
         };
         if parallel && nodes.len() >= PARALLEL_SOLIDS {
-            nodes.par_iter().map(build).collect()
+            hp_sched::ui(|| nodes.par_iter().map(build).collect())
         } else {
             nodes.iter().map(build).collect()
         }
@@ -1201,15 +1241,16 @@ impl AssetManager {
 
     fn refresh_wire_colors(&mut self, doc: &Document, renderer: &mut Renderer, display: &RenderDisplay) {
         let fgd = self.fgd.clone();
-        let looks: Vec<(Id, [u8; 3], [u8; 3])> = doc
-            .scene()
-            .solids()
-            .par_iter()
-            .map(|(id, n)| {
-                let classic = solid_look(doc, n, fgd.as_deref(), display).0;
-                (*id, object_color(doc, n, classic), classic)
-            })
-            .collect();
+        let looks: Vec<(Id, [u8; 3], [u8; 3])> = hp_sched::ui(|| {
+            doc.scene()
+                .solids()
+                .par_iter()
+                .map(|(id, n)| {
+                    let classic = solid_look(doc, n, fgd.as_deref(), display).0;
+                    (*id, object_color(doc, n, classic), classic)
+                })
+                .collect()
+        });
         for (id, wire, classic) in looks {
             renderer.set_object_wire_colors(id, wire, classic);
         }
@@ -1607,12 +1648,13 @@ impl AssetManager {
 
     fn refresh_all_flags(&mut self, doc: &Document, renderer: &mut Renderer, display: &RenderDisplay) {
         let room = self.scene.env.room.as_ref();
-        let flags: Vec<(Id, ObjectFlags)> = doc
-            .scene()
-            .solids()
-            .par_iter()
-            .map(|(id, _)| (*id, solid_flags(doc, *id, display, room, &self.scene.see_through)))
-            .collect();
+        let flags: Vec<(Id, ObjectFlags)> = hp_sched::ui(|| {
+            doc.scene()
+                .solids()
+                .par_iter()
+                .map(|(id, _)| (*id, solid_flags(doc, *id, display, room, &self.scene.see_through)))
+                .collect()
+        });
         for (id, f) in flags {
             renderer.set_object_flags(id, f);
         }
@@ -1995,6 +2037,24 @@ fn target_origins(doc: &Document) -> AHashMap<String, glam::DVec3> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn streamed_upload_starts_near_the_camera_and_keeps_spatial_order_within_a_ring() {
+        let center = |id: Id| match id {
+            1 => Some(glam::DVec3::new(10_000.0, 0.0, 0.0)),
+            2 => Some(glam::DVec3::new(100.0, 0.0, 0.0)),
+            3 => Some(glam::DVec3::new(5_000.0, 0.0, 0.0)),
+            4 => Some(glam::DVec3::new(-50.0, 0.0, 0.0)),
+            _ => None,
+        };
+        let base: Vec<([i32; 9], Id)> = (1..=5).map(|id| ([id as i32; 9], id)).collect();
+        let mut keyed = base.clone();
+        stream_order(&mut keyed, None, center);
+        assert_eq!(keyed, base, "without a camera the spatial order stays");
+        stream_order(&mut keyed, Some(glam::DVec3::ZERO), center);
+        let order: Vec<Id> = keyed.iter().map(|k| k.1).collect();
+        assert_eq!(order, vec![2, 4, 3, 1, 5]);
+    }
 
     #[test]
     fn dynamic_models_keep_game_shadows_but_do_not_occlude_baked_light_changes() {
