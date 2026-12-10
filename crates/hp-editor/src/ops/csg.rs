@@ -460,7 +460,11 @@ const OPAQUE_TOOLS: [&str; 4] = ["tools/toolsnodraw", "tools/toolsblack", "tools
 const SEE_THROUGH_HINTS: [&str; 8] =
     ["glass", "water", "window", "fence", "grate", "chainlink", "translucent", "alpha"];
 
-fn may_be_see_through(material: &str) -> bool {
+pub(crate) fn is_nodraw(material: &str) -> bool {
+    material.trim().eq_ignore_ascii_case(NODRAW_MATERIAL)
+}
+
+pub(crate) fn may_be_see_through(material: &str) -> bool {
     let m = material.trim().to_ascii_lowercase().replace('\\', "/");
     let m = m.strip_prefix("materials/").unwrap_or(&m);
     if m.starts_with("tools/") {

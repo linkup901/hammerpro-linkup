@@ -413,6 +413,7 @@ pub fn check_snapshot(snap: &MapSnapshot, k: &dyn CheckKnowledge, opts: &CheckOp
     check_water_rules(snap, &mut mats, &mut out);
     check_fades_and_fog(snap, &mut out);
     check_nodraw_slivers(snap, &mut mats, &mut out);
+    super::auto_nodraw::check_auto_nodraw(snap, &mut out);
     out.sort_by_key(|p| std::cmp::Reverse(p.severity));
     out
 }
