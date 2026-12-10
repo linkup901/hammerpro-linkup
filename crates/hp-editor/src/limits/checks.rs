@@ -333,7 +333,13 @@ fn faces_objects(faces: &[FaceRef]) -> Vec<ObjRef> {
     faces.iter().filter(|f| seen.insert(f.solid)).map(|f| ObjRef::Solid(f.solid)).collect()
 }
 
-pub(crate) fn problem(severity: Severity, code: &'static str, message: String, objects: Vec<ObjRef>, fixable: bool) -> Problem {
+pub(crate) fn problem(
+    severity: Severity,
+    code: &'static str,
+    message: String,
+    objects: Vec<ObjRef>,
+    fixable: bool,
+) -> Problem {
     Problem::new(severity, code, message, objects, fixable)
 }
 
@@ -390,6 +396,25 @@ fn target_names(snap: &MapSnapshot, k: &dyn CheckKnowledge) -> HashSet<String> {
 }
 
 pub fn check_snapshot(snap: &MapSnapshot, k: &dyn CheckKnowledge, opts: &CheckOptions) -> Vec<Problem> {
+    check_snapshot_timed(snap, k, opts, None)
+}
+
+/// [`check_snapshot`], also recording how long each check took (milliseconds) when `timings` is given.
+pub fn check_snapshot_timed(
+    snap: &MapSnapshot,
+    k: &dyn CheckKnowledge,
+    opts: &CheckOptions,
+    mut timings: Option<&mut Vec<(&'static str, f64)>>,
+) -> Vec<Problem> {
+    macro_rules! timed {
+        ($name:expr, $e:expr) => {{
+            let t = timings.as_ref().map(|_| std::time::Instant::now());
+            $e;
+            if let (Some(v), Some(t)) = (timings.as_mut(), t) {
+                v.push(($name, t.elapsed().as_secs_f64() * 1e3));
+            }
+        }};
+    }
     let mut out = Vec::new();
     if snap.is_empty() {
         out.push(problem(Severity::Info, "empty_map", "The map is empty".to_owned(), Vec::new(), false));
@@ -397,26 +422,27 @@ pub fn check_snapshot(snap: &MapSnapshot, k: &dyn CheckKnowledge, opts: &CheckOp
     }
     let mut mats = Materials::new(snap, k);
     let names = target_names(snap, k);
-    check_solids(snap, &mut mats, &mut out);
-    check_ids(snap, &mut out);
-    check_classes(snap, k, &names, &mut out);
-    check_outputs(snap, k, &names, &mut out);
-    check_placement(snap, &mut mats, &mut out);
-    check_editor_refs(snap, &mut out);
-    check_target_keys(snap, k, &names, &mut out);
-    check_side_lists(snap, &mut out);
-    check_assets(snap, k, &mut mats, &mut out);
-    check_entity_rules(snap, k, opts, &mut mats, &mut out);
-    super::breakable::check_breakable_surfs(snap, k, &mut out);
-    check_sky_cameras(snap, &mut out);
-    check_redundant(snap, &mut mats, &mut out);
-    check_water_rules(snap, &mut mats, &mut out);
-    check_fades_and_fog(snap, &mut out);
-    check_nodraw_slivers(snap, &mut mats, &mut out);
-    super::audit_ports::check_lightmap_scales(snap, &mut mats, &mut out);
-    super::audit_ports::check_texture_seams(snap, &mut mats, &mut out);
-    super::audit_ports::check_disp_power_seams(snap, &mut out);
-    super::audit_ports::check_changelevels(snap, &mut out);
+    timed!("check_solids", check_solids(snap, &mut mats, &mut out));
+    timed!("check_ids", check_ids(snap, &mut out));
+    timed!("check_classes", check_classes(snap, k, &names, &mut out));
+    timed!("check_outputs", check_outputs(snap, k, &names, &mut out));
+    timed!("check_placement", check_placement(snap, &mut mats, &mut out));
+    timed!("check_editor_refs", check_editor_refs(snap, &mut out));
+    timed!("check_target_keys", check_target_keys(snap, k, &names, &mut out));
+    timed!("check_side_lists", check_side_lists(snap, &mut out));
+    timed!("check_assets", check_assets(snap, k, &mut mats, &mut out));
+    timed!("check_entity_rules", check_entity_rules(snap, k, opts, &mut mats, &mut out));
+    timed!("check_breakable_surfs", super::breakable::check_breakable_surfs(snap, k, &mut out));
+    timed!("check_sky_cameras", check_sky_cameras(snap, &mut out));
+    timed!("check_redundant", check_redundant(snap, &mut mats, &mut out));
+    timed!("check_water_rules", check_water_rules(snap, &mut mats, &mut out));
+    timed!("check_fades_and_fog", check_fades_and_fog(snap, &mut out));
+    timed!("check_nodraw_slivers", check_nodraw_slivers(snap, &mut mats, &mut out));
+    timed!("check_lightmap_scales", super::audit_ports::check_lightmap_scales(snap, &mut mats, &mut out));
+    timed!("check_texture_seams", super::audit_ports::check_texture_seams(snap, &mut mats, &mut out));
+    timed!("check_disp_power_seams", super::audit_ports::check_disp_power_seams(snap, &mut out));
+    timed!("check_changelevels", super::audit_ports::check_changelevels(snap, &mut out));
+    timed!("check_auto_nodraw", super::auto_nodraw::check_auto_nodraw(snap, &mut out));
     out.sort_by_key(|p| std::cmp::Reverse(p.severity));
     out
 }
@@ -581,13 +607,94 @@ fn subtract_convex(poly: &[DVec3], planes: &[(DVec3, f64)], n: DVec3) -> Vec<Vec
     pieces
 }
 
+/// Uniform grid over solid bounds, so a face only tests the solids near it (the live check runs on every edit).
+struct SolidGrid {
+    cell: f64,
+    cells: HashMap<(i64, i64, i64), Vec<u32>>,
+    big: Vec<u32>,
+}
+
+impl SolidGrid {
+    const MAX_CELLS: i64 = 512;
+
+    fn new(boxes: &[Aabb], cell: f64) -> Self {
+        let mut g = SolidGrid { cell, cells: HashMap::new(), big: Vec::new() };
+        for (i, b) in boxes.iter().enumerate() {
+            let (lo, hi) = (g.idx(b.min), g.idx(b.max));
+            let n = (hi.0 - lo.0 + 1) * (hi.1 - lo.1 + 1) * (hi.2 - lo.2 + 1);
+            if n > Self::MAX_CELLS {
+                g.big.push(i as u32);
+                continue;
+            }
+            for x in lo.0..=hi.0 {
+                for y in lo.1..=hi.1 {
+                    for z in lo.2..=hi.2 {
+                        g.cells.entry((x, y, z)).or_default().push(i as u32);
+                    }
+                }
+            }
+        }
+        g
+    }
+
+    fn idx(&self, p: DVec3) -> (i64, i64, i64) {
+        ((p.x / self.cell).floor() as i64, (p.y / self.cell).floor() as i64, (p.z / self.cell).floor() as i64)
+    }
+
+    /// Indices of the solids whose cells meet `lo..hi`, sorted and unique.
+    fn query(&self, lo: DVec3, hi: DVec3, out: &mut Vec<u32>) {
+        out.clear();
+        out.extend_from_slice(&self.big);
+        let (a, b) = (self.idx(lo), self.idx(hi));
+        for x in a.0..=b.0 {
+            for y in a.1..=b.1 {
+                for z in a.2..=b.2 {
+                    if let Some(v) = self.cells.get(&(x, y, z)) {
+                        out.extend_from_slice(v);
+                    }
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+    }
+}
+
+fn poly_bounds(p: &[DVec3]) -> (DVec3, DVec3) {
+    p.iter().fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), v| (lo.min(*v), hi.max(*v)))
+}
+
+fn boxes_meet(alo: DVec3, ahi: DVec3, b: &Aabb) -> bool {
+    !(b.min.x > ahi.x || b.max.x < alo.x || b.min.y > ahi.y || b.max.y < alo.y || b.min.z > ahi.z || b.max.z < alo.z)
+}
+
+fn thin_piece(c: &[DVec3], n: DVec3) -> bool {
+    let per = poly_perimeter(c);
+    per > 0.0 && 2.0 * poly_area(c, n) / per <= SLIVER_MAX_WIDTH
+}
+
 fn check_nodraw_slivers(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut Vec<Problem>) {
     const OUT: f64 = 0.5;
-    let solids: Vec<&SolidRec> =
-        snap.solids.iter().map(|s| s.as_ref()).filter(|s| s.geom.valid && snap.is_visible(ObjRef::Solid(s.id))).collect();
+    let solids: Vec<&SolidRec> = snap
+        .solids
+        .iter()
+        .map(|s| s.as_ref())
+        .filter(|s| s.geom.valid && snap.is_visible(ObjRef::Solid(s.id)))
+        .collect();
+    let boxes: Vec<Aabb> = solids.iter().map(|s| s.geom.aabb).collect();
+    let grid = SolidGrid::new(&boxes, 256.0);
+    let mut near: Vec<u32> = Vec::new();
     let mut faces: Vec<FaceRef> = Vec::new();
     let mut strips: Vec<SliverStrip> = Vec::new();
     for s in &solids {
+        // A solid with no drawn side at all (every side a tool texture) shows nothing, so a strip of one of its
+        // nodraw faces left uncovered opens no gap in a drawn surface.
+        // Water: nodraw sides on a water brush are normal (only its surface draws), exposed or not.
+        if s.sides.iter().all(|x| mats.facts(x.material).tool.is_some())
+            || s.sides.iter().any(|x| mats.facts(x.material).water)
+        {
+            continue;
+        }
         for f in &s.geom.faces {
             let Some(side) = s.sides.get(f.side_index) else { continue };
             if side.disp || mats.facts(side.material).tool != Some(ToolUse::Nodraw) || f.vertices.len() < 3 {
@@ -595,31 +702,28 @@ fn check_nodraw_slivers(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut 
             }
             let n = f.plane.normal;
             let poly: Vec<DVec3> = f.vertices.iter().map(|v| *v + n * OUT).collect();
-            let area = poly_area(&poly, n);
-            if area < 1.0 {
+            // A face that is itself a thin strip (the edge of a thin pane or trim) is thin by design, covered or not.
+            if poly_area(&poly, n) < 1.0 || thin_piece(&poly, n) {
                 continue;
             }
-            let mut lo = poly[0];
-            let mut hi = poly[0];
-            for v in &poly {
-                lo = lo.min(*v);
-                hi = hi.max(*v);
-            }
-            let mut pieces = vec![poly.clone()];
+            let (lo, hi) = poly_bounds(&poly);
+            grid.query(lo, hi, &mut near);
+            near.retain(|&i| solids[i as usize].id != s.id && boxes_meet(lo, hi, &boxes[i as usize]));
+            let mut pieces = vec![poly];
             let mut touched = false;
-            for o in &solids {
-                if o.id == s.id {
-                    continue;
-                }
-                let b = o.geom.aabb;
-                if b.min.x > hi.x || b.max.x < lo.x || b.min.y > hi.y || b.max.y < lo.y || b.min.z > hi.z || b.max.z < lo.z {
-                    continue;
-                }
+            let mut wide = false;
+            for (k, &oi) in near.iter().enumerate() {
+                let o = solids[oi as usize];
                 let planes: Vec<(DVec3, f64)> = o.geom.faces.iter().map(|g| (g.plane.normal, g.plane.dist)).collect();
-                let mut next = Vec::new();
-                for piece in &pieces {
-                    let cut = subtract_convex(piece, &planes, n);
-                    let before = poly_area(piece, n);
+                let mut next = Vec::with_capacity(pieces.len());
+                for piece in pieces {
+                    let (plo, phi) = poly_bounds(&piece);
+                    if !boxes_meet(plo, phi, &o.geom.aabb) {
+                        next.push(piece);
+                        continue;
+                    }
+                    let cut = subtract_convex(&piece, &planes, n);
+                    let before = poly_area(&piece, n);
                     let after: f64 = cut.iter().map(|c| poly_area(c, n)).sum();
                     if after < before - 1e-4 {
                         touched = true;
@@ -630,20 +734,26 @@ fn check_nodraw_slivers(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut 
                 if pieces.is_empty() {
                     break;
                 }
+                // A wide piece that no later solid reaches stays wide: the face is no sliver, stop early.
+                if k % 8 == 7 {
+                    let rest = &near[k + 1..];
+                    wide = pieces.iter().any(|c| {
+                        let (plo, phi) = poly_bounds(c);
+                        !thin_piece(c, n) && !rest.iter().any(|&j| boxes_meet(plo, phi, &boxes[j as usize]))
+                    });
+                    if wide {
+                        break;
+                    }
+                }
             }
-            if !touched {
+            if !touched || wide {
                 continue;
             }
             let exposed: f64 = pieces.iter().map(|c| poly_area(c, n)).sum();
             if exposed < 0.01 {
                 continue;
             }
-            let thin = pieces.iter().all(|c| {
-                let a = poly_area(c, n);
-                let per = poly_perimeter(c);
-                per > 0.0 && 2.0 * a / per <= SLIVER_MAX_WIDTH
-            });
-            if thin {
+            if pieces.iter().all(|c| thin_piece(c, n)) {
                 faces.push(FaceRef { solid: s.id, side: f.side_index });
                 strips.push(SliverStrip { owner: s.id, normal: n, pieces });
             }
@@ -659,7 +769,11 @@ fn check_nodraw_slivers(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut 
         if seen[i].is_some() { shown.push((f, i)) } else { hidden.push((f, i)) }
     }
     for (list, severity, text) in [
-        (shown, Severity::Warning, "nodraw faces are almost covered but leave a thin visible strip (a see-through gap in game)"),
+        (
+            shown,
+            Severity::Warning,
+            "nodraw faces are almost covered but leave a thin visible strip (a see-through gap in game)",
+        ),
         (
             hidden,
             Severity::Info,
@@ -672,7 +786,10 @@ fn check_nodraw_slivers(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut 
         let n = list.len();
         let focus = sliver_focus(&strips[list[0].1], seen[list[0].1]);
         let faces: Vec<FaceRef> = list.into_iter().map(|(f, _)| f).collect();
-        out.push(face_problem(severity, "nodraw_sliver", format!("{n} {text}"), faces, false).with_args(vec![n.to_string(), focus]));
+        out.push(
+            face_problem(severity, "nodraw_sliver", format!("{n} {text}"), faces, false)
+                .with_args(vec![n.to_string(), focus]),
+        );
     }
 }
 
@@ -701,8 +818,14 @@ const SLIVER_EYE_RANGE: f64 = 6144.0;
 
 /// For each strip: a player eye that sees it, if any. Eyes stand on walkable floors (upward faces of sight-blocking
 /// brushes) at crouch and stand height, plus the player starts. Only run for the few sliver faces found.
-fn slivers_seen(snap: &MapSnapshot, mats: &mut Materials<'_>, solids: &[&SolidRec], strips: &[SliverStrip]) -> Vec<Option<DVec3>> {
+fn slivers_seen(
+    snap: &MapSnapshot,
+    mats: &mut Materials<'_>,
+    solids: &[&SolidRec],
+    strips: &[SliverStrip],
+) -> Vec<Option<DVec3>> {
     use crate::ops::nodraw_vis::{Blocker, BlockerGrid, VisParams, eye_points};
+    use rayon::prelude::*;
     let mut lo = DVec3::splat(f64::MAX);
     let mut hi = DVec3::splat(f64::MIN);
     for s in strips {
@@ -721,16 +844,20 @@ fn slivers_seen(snap: &MapSnapshot, mats: &mut Materials<'_>, solids: &[&SolidRe
             continue;
         }
         let b = s.geom.aabb;
-        owner_index.insert(s.id, blockers.len());
-        blockers.push(Blocker {
-            planes: s.geom.faces.iter().map(|g| (g.plane.normal, g.plane.dist)).collect(),
-            min: b.min,
-            max: b.max,
-        });
-        let near = !(b.min.x > hi.x || b.max.x < lo.x || b.min.y > hi.y || b.max.y < lo.y || b.min.z > hi.z || b.max.z < lo.z);
+        // Only blockers within eye range of some strip can cut a ray (keeps the blocker grid small).
+        let near =
+            !(b.min.x > hi.x || b.max.x < lo.x || b.min.y > hi.y || b.max.y < lo.y || b.min.z > hi.z || b.max.z < lo.z);
         if !near {
             continue;
         }
+        owner_index.insert(s.id, blockers.len());
+        blockers.push(Blocker {
+            planes: s.geom.faces.iter().map(|g| (g.plane.normal, g.plane.dist)).collect(),
+            // Clamped to the eye region: rays never leave it, and a huge brush (a skybox shell) would otherwise
+            // fill every cell of the grid.
+            min: b.min.max(lo),
+            max: b.max.min(hi),
+        });
         for f in &s.geom.faces {
             let sky = s.sides.get(f.side_index).is_some_and(|x| mats.facts(x.material).sky());
             if f.plane.normal.z >= 0.7 && !sky && f.vertices.len() >= 3 {
@@ -750,41 +877,125 @@ fn slivers_seen(snap: &MapSnapshot, mats: &mut Materials<'_>, solids: &[&SolidRe
         .collect();
     let grid = BlockerGrid::new(&blockers, 256.0);
     let params = VisParams { floor_step: 64.0, eye_heights: &[28.0, 64.0], margin: 0.0, face_samples: 1 };
-    let eyes = eye_points(&floors, &fixed, &grid, &params);
-    let mut scratch = Vec::new();
-    strips
-        .iter()
-        .map(|s| {
-            let skip = owner_index.get(&s.owner).copied();
-            let samples: Vec<DVec3> = s
-                .pieces
-                .iter()
-                .flat_map(|p| {
-                    let c = p.iter().copied().sum::<DVec3>() / p.len().max(1) as f64;
-                    std::iter::once(c).chain(p.iter().map(move |v| c + (*v - c) * 0.8))
-                })
-                .collect();
-            // The eye that sees the strip most face-on (best for "view as player"); the cheap angle test
-            // comes first so rays are only cast for eyes in front of the strip and in range.
-            let mut best: Option<(f64, DVec3)> = None;
-            for e in &eyes {
-                for q in &samples {
-                    let d = *e - *q;
-                    let len = d.length();
-                    if len < 1e-6 || len > SLIVER_EYE_RANGE {
-                        continue;
-                    }
-                    let facing = d.dot(s.normal) / len;
-                    if facing <= 0.0 || best.is_some_and(|(f, _)| f >= facing) {
-                        continue;
-                    }
-                    if grid.clear(*q, *e, skip, &mut scratch) {
-                        best = Some((facing, *e));
-                        break;
+    let mut eyes = eye_points(&floors, &fixed, &grid, &params);
+    // De-duplicate eyes (overlapping floors give the same points) and bucket them in a coarse grid, so a strip
+    // only looks at eyes within range of it.
+    const EYE_CELL: f64 = 1024.0;
+    let key =
+        |p: DVec3| ((p.x / EYE_CELL).floor() as i64, (p.y / EYE_CELL).floor() as i64, (p.z / EYE_CELL).floor() as i64);
+    {
+        let mut uniq: std::collections::HashSet<(i64, i64, i64)> = std::collections::HashSet::new();
+        eyes.retain(|e| uniq.insert((e.x.round() as i64, e.y.round() as i64, e.z.round() as i64)));
+    }
+    let mut eye_cells: HashMap<(i64, i64, i64), Vec<u32>> = HashMap::new();
+    for (i, e) in eyes.iter().enumerate() {
+        eye_cells.entry(key(*e)).or_default().push(i as u32);
+    }
+    let reach = (SLIVER_EYE_RANGE / EYE_CELL).ceil() as i64;
+    let see = |s: &SliverStrip, hint: Option<DVec3>| -> Option<DVec3> {
+        let skip = owner_index.get(&s.owner).copied();
+        let mut slo = DVec3::splat(f64::MAX);
+        let mut shi = DVec3::splat(f64::MIN);
+        let samples: Vec<DVec3> = s
+            .pieces
+            .iter()
+            .flat_map(|p| {
+                let c = p.iter().copied().sum::<DVec3>() / p.len().max(1) as f64;
+                std::iter::once(c).chain(p.iter().map(move |v| c + (*v - c) * 0.8))
+            })
+            .inspect(|q| {
+                slo = slo.min(*q);
+                shi = shi.max(*q);
+            })
+            .collect();
+        let centres: Vec<DVec3> =
+            s.pieces.iter().map(|p| p.iter().copied().sum::<DVec3>() / p.len().max(1) as f64).collect();
+        if samples.is_empty() {
+            return None;
+        }
+        let mid = (slo + shi) * 0.5;
+        let half = (shi - slo).length() * 0.5;
+        // A strip next to the previous one is usually seen by the same eye: try it first.
+        if let Some(e) = hint {
+            let mut scratch = Vec::new();
+            for q in &samples {
+                let d = e - *q;
+                if d.length() <= SLIVER_EYE_RANGE && d.dot(s.normal) > 0.0 && grid.clear(*q, e, skip, &mut scratch) {
+                    return Some(e);
+                }
+            }
+        }
+        // Eyes in front of the strip and in range, best facing first: the first clear ray is the most face-on
+        // eye that sees it (best for "view as player"), and a visible strip stops at once.
+        let a = key(mid);
+        let mut scratch = Vec::new();
+        // Near eyes first (most strips are seen from close by, so this pass usually ends it), then the rest
+        // of the range.
+        const NEAR_PASS: f64 = 1536.0;
+        for (pass_lo, pass_hi, r) in
+            [(0.0, NEAR_PASS, (NEAR_PASS / EYE_CELL).ceil() as i64), (NEAR_PASS, SLIVER_EYE_RANGE, reach)]
+        {
+            let mut cand: Vec<(f64, DVec3)> = Vec::new();
+            for x in a.0 - r..=a.0 + r {
+                for y in a.1 - r..=a.1 + r {
+                    for z in a.2 - r..=a.2 + r {
+                        let Some(list) = eye_cells.get(&(x, y, z)) else { continue };
+                        for &i in list {
+                            let e = eyes[i as usize];
+                            let d = e - mid;
+                            let len = d.length();
+                            if len < 1e-6 || len <= pass_lo || len > pass_hi + half {
+                                continue;
+                            }
+                            let facing = d.dot(s.normal) / len;
+                            if facing > 0.0 {
+                                // Near pass: closest first (short rays, most likely clear); far pass: most face-on first.
+                                cand.push((if pass_lo == 0.0 { -len } else { facing }, e));
+                            }
+                        }
                     }
                 }
             }
-            best.map(|(_, e)| e)
+            cand.sort_by(|x, y| y.0.total_cmp(&x.0));
+            // One ray per eye to each piece's centre first (the strip is 1-2 units wide, so the centre
+            // speaks for the piece); only if none is clear, the full sample set on the best candidates.
+            for (round, list) in [(0, &centres), (1, &samples)] {
+                let take = if round == 0 { cand.len() } else { cand.len().min(256) };
+                for (_, e) in &cand[..take] {
+                    let e = *e;
+                    for q in list.iter() {
+                        if round == 1 && centres.contains(q) {
+                            continue;
+                        }
+                        let d = e - *q;
+                        let len = d.length();
+                        if len < 1e-6 || len > SLIVER_EYE_RANGE || d.dot(s.normal) <= 0.0 {
+                            continue;
+                        }
+                        if grid.clear(*q, e, skip, &mut scratch) {
+                            return Some(e);
+                        }
+                    }
+                }
+            }
+        }
+        None
+    };
+    // Neighbouring strips (consecutive in the list) share work through the hint.
+    strips
+        .par_chunks(32)
+        .flat_map_iter(|chunk| {
+            let mut last = None;
+            chunk
+                .iter()
+                .map(|s| {
+                    let r = see(s, last);
+                    if r.is_some() {
+                        last = r;
+                    }
+                    r
+                })
+                .collect::<Vec<_>>()
         })
         .collect()
 }
@@ -843,7 +1054,8 @@ fn check_fades_and_fog(snap: &MapSnapshot, out: &mut Vec<Problem>) {
         let w = fog_of(world[0]);
         for s in &skies {
             let f = fog_of(s);
-            let keys: Vec<&str> = FOG.iter().zip(w.iter().zip(&f)).filter(|(_, (a, b))| a != b).map(|(k, _)| *k).collect();
+            let keys: Vec<&str> =
+                FOG.iter().zip(w.iter().zip(&f)).filter(|(_, (a, b))| a != b).map(|(k, _)| *k).collect();
             if !keys.is_empty() {
                 out.push(
                     problem(
@@ -908,7 +1120,8 @@ fn check_water_rules(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut Vec
         heights.sort_by_key(|(k, ids)| (std::cmp::Reverse(ids.len()), *k));
         let list: Vec<String> =
             heights.iter().map(|(k, ids)| format!("z {} ({} brushes)", *k as f64 / 2.0, ids.len())).collect();
-        let objects: Vec<ObjRef> = heights.iter().skip(1).flat_map(|(_, ids)| ids.iter().map(|i| ObjRef::Solid(*i))).collect();
+        let objects: Vec<ObjRef> =
+            heights.iter().skip(1).flat_map(|(_, ids)| ids.iter().map(|i| ObjRef::Solid(*i))).collect();
         out.push(
             problem(
                 Severity::Warning,
@@ -945,7 +1158,12 @@ fn check_water_rules(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut Vec
         }
     }
     let overlaps = |a: &Aabb, b: &Aabb| {
-        a.max.x > b.min.x && a.min.x < b.max.x && a.max.y > b.min.y && a.min.y < b.max.y && a.max.z > b.min.z && a.min.z < b.max.z
+        a.max.x > b.min.x
+            && a.min.x < b.max.x
+            && a.max.y > b.min.y
+            && a.min.y < b.max.y
+            && a.max.z > b.min.z
+            && a.min.z < b.max.z
     };
     let mut ids: Vec<Id> = cluster_bounds.keys().copied().collect();
     ids.sort_unstable();
@@ -2382,10 +2600,21 @@ mod tests {
     fn nodraw_sliver_found_and_full_cover_ignored() {
         let mut doc = base();
         // A wall whose top face is nodraw; a ceiling block covers it except a 1-unit strip.
-        doc.create_solid(box_sides(DVec3::new(0.0, 0.0, 0.0), DVec3::new(64.0, 16.0, 64.0), "TOOLS/TOOLSNODRAW"), Owner::World)
-            .expect("wall");
-        doc.create_solid(box_sides(DVec3::new(1.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"), Owner::World)
-            .expect("ceiling");
+        let wall = |doc: &mut Document, all_nodraw: bool| {
+            let mut sides = box_sides(DVec3::new(0.0, 0.0, 0.0), DVec3::new(64.0, 16.0, 64.0), "BRICK/WALL");
+            for (i, s) in sides.iter_mut().enumerate() {
+                if i == 0 || all_nodraw {
+                    s.material = "TOOLS/TOOLSNODRAW".to_owned();
+                }
+            }
+            doc.create_solid(sides, Owner::World).expect("wall");
+        };
+        wall(&mut doc, false);
+        doc.create_solid(
+            box_sides(DVec3::new(1.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"),
+            Owner::World,
+        )
+        .expect("ceiling");
         let snap = MapSnapshot::capture(&doc);
         let p = check_snapshot(&snap, &Know, &CheckOptions::default());
         let s = p.iter().find(|x| x.code == "nodraw_sliver").expect("sliver");
@@ -2397,12 +2626,49 @@ mod tests {
         let eye = s.focus_eye().expect("the eye that sees it");
         assert!(eye.z > 80.0, "an eye standing on the ceiling block: {eye:?}");
         assert!(focus.0.x < 1.0 && (focus.0.z - 64.5).abs() < 0.01, "focus on the strip: {:?}", focus.0);
+        // The same strip on a brush with no drawn side (an all-nodraw helper brush) opens no visible gap.
+        let mut doc = base();
+        wall(&mut doc, true);
+        doc.create_solid(
+            box_sides(DVec3::new(1.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"),
+            Owner::World,
+        )
+        .expect("ceiling");
+        let p = check_snapshot(&MapSnapshot::capture(&doc), &Know, &CheckOptions::default());
+        assert!(!p.iter().any(|x| x.code == "nodraw_sliver"), "all-nodraw brush");
+        // A pane 1 unit thick: its nodraw edge faces are strips by design.
+        let mut doc = base();
+        let mut pane = box_sides(DVec3::new(0.0, 0.0, 0.0), DVec3::new(64.0, 1.0, 64.0), "TOOLS/TOOLSNODRAW");
+        pane[2].material = "GLASS/A".to_owned();
+        pane[3].material = "GLASS/A".to_owned();
+        doc.create_solid(pane, Owner::World).expect("pane");
+        doc.create_solid(
+            box_sides(DVec3::new(1.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"),
+            Owner::World,
+        )
+        .expect("lintel");
+        let p = check_snapshot(&MapSnapshot::capture(&doc), &Know, &CheckOptions::default());
+        assert!(!p.iter().any(|x| x.code == "nodraw_sliver"), "thin pane edge");
+        // Far apart in the spatial grid: a sliver is still found when the cover spans many cells.
+        let mut doc = base();
+        let mut sides = box_sides(DVec3::new(1000.0, 1000.0, 0.0), DVec3::new(1800.0, 1016.0, 64.0), "BRICK/WALL");
+        sides[0].material = "TOOLS/TOOLSNODRAW".to_owned();
+        doc.create_solid(sides, Owner::World).expect("long wall");
+        doc.create_solid(
+            box_sides(DVec3::new(1001.0, 992.0, 64.0), DVec3::new(1900.0, 1024.0, 80.0), "BRICK/WALL"),
+            Owner::World,
+        )
+        .expect("long ceiling");
+        let p = check_snapshot(&MapSnapshot::capture(&doc), &Know, &CheckOptions::default());
+        assert_eq!(p.iter().find(|x| x.code == "nodraw_sliver").expect("long sliver").faces.len(), 1);
         // Covered completely: no sliver.
         let mut doc = base();
-        doc.create_solid(box_sides(DVec3::new(0.0, 0.0, 0.0), DVec3::new(64.0, 16.0, 64.0), "TOOLS/TOOLSNODRAW"), Owner::World)
-            .expect("wall");
-        doc.create_solid(box_sides(DVec3::new(-8.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"), Owner::World)
-            .expect("ceiling");
+        wall(&mut doc, false);
+        doc.create_solid(
+            box_sides(DVec3::new(-8.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"),
+            Owner::World,
+        )
+        .expect("ceiling");
         let snap = MapSnapshot::capture(&doc);
         let p = check_snapshot(&snap, &Know, &CheckOptions::default());
         assert!(!p.iter().any(|x| x.code == "nodraw_sliver"));
@@ -2412,19 +2678,36 @@ mod tests {
     fn nodraw_sliver_out_of_sight_is_info() {
         // The same sliver, but under a sealed lid with no floor the player can reach: only information.
         let mut doc = base();
-        doc.create_solid(box_sides(DVec3::new(0.0, 0.0, 0.0), DVec3::new(64.0, 16.0, 64.0), "TOOLS/TOOLSNODRAW"), Owner::World)
-            .expect("wall");
-        doc.create_solid(box_sides(DVec3::new(1.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"), Owner::World)
-            .expect("ceiling");
+        // A drawn wall with a nodraw top (an all-nodraw brush is skipped as a helper).
+        let mut sides = box_sides(DVec3::new(0.0, 0.0, 0.0), DVec3::new(64.0, 16.0, 64.0), "BRICK/WALL");
+        sides[0].material = "TOOLS/TOOLSNODRAW".to_owned();
+        doc.create_solid(sides, Owner::World).expect("wall");
+        doc.create_solid(
+            box_sides(DVec3::new(1.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"),
+            Owner::World,
+        )
+        .expect("ceiling");
         // A thick lid above everything (its top is far out of range) and walls closing the space around the strip.
-        doc.create_solid(box_sides(DVec3::new(-64.0, -64.0, 80.0), DVec3::new(128.0, 80.0, 8000.0), "BRICK/WALL"), Owner::World)
-            .expect("lid");
-        doc.create_solid(box_sides(DVec3::new(-64.0, -64.0, 0.0), DVec3::new(0.0, 80.0, 80.0), "BRICK/WALL"), Owner::World)
-            .expect("side");
-        doc.create_solid(box_sides(DVec3::new(0.0, -64.0, 0.0), DVec3::new(64.0, 0.0, 80.0), "BRICK/WALL"), Owner::World)
-            .expect("front");
-        doc.create_solid(box_sides(DVec3::new(0.0, 16.0, 0.0), DVec3::new(64.0, 80.0, 80.0), "BRICK/WALL"), Owner::World)
-            .expect("back");
+        doc.create_solid(
+            box_sides(DVec3::new(-64.0, -64.0, 80.0), DVec3::new(128.0, 80.0, 8000.0), "BRICK/WALL"),
+            Owner::World,
+        )
+        .expect("lid");
+        doc.create_solid(
+            box_sides(DVec3::new(-64.0, -64.0, 0.0), DVec3::new(0.0, 80.0, 80.0), "BRICK/WALL"),
+            Owner::World,
+        )
+        .expect("side");
+        doc.create_solid(
+            box_sides(DVec3::new(0.0, -64.0, 0.0), DVec3::new(64.0, 0.0, 80.0), "BRICK/WALL"),
+            Owner::World,
+        )
+        .expect("front");
+        doc.create_solid(
+            box_sides(DVec3::new(0.0, 16.0, 0.0), DVec3::new(64.0, 80.0, 80.0), "BRICK/WALL"),
+            Owner::World,
+        )
+        .expect("back");
         let snap = MapSnapshot::capture(&doc);
         let p = check_snapshot(&snap, &Know, &CheckOptions::default());
         let s: Vec<_> = p.iter().filter(|x| x.code == "nodraw_sliver").collect();
@@ -2453,13 +2736,26 @@ mod tests {
         let mut doc = base();
         let kv = |k: &str, v: &str| (k.to_owned(), v.to_owned());
         let bad = doc
-            .create_point_entity("prop_static", DVec3::ZERO, &[kv("model", "models/x.mdl"), kv("fademindist", "900"), kv("fademaxdist", "600")])
+            .create_point_entity(
+                "prop_static",
+                DVec3::ZERO,
+                &[kv("model", "models/x.mdl"), kv("fademindist", "900"), kv("fademaxdist", "600")],
+            )
             .expect("bad");
-        doc.create_point_entity("prop_static", DVec3::splat(64.0), &[kv("model", "models/x.mdl"), kv("fademindist", "-1"), kv("fademaxdist", "600")])
-            .expect("ok");
-        doc.create_point_entity("env_fog_controller", DVec3::ZERO, &[kv("fogenable", "1"), kv("fogend", "4000")]).expect("fog");
-        doc.create_point_entity("sky_camera", DVec3::splat(-2000.0), &[kv("scale", "16"), kv("fogenable", "1"), kv("fogend", "8000")])
-            .expect("sky");
+        doc.create_point_entity(
+            "prop_static",
+            DVec3::splat(64.0),
+            &[kv("model", "models/x.mdl"), kv("fademindist", "-1"), kv("fademaxdist", "600")],
+        )
+        .expect("ok");
+        doc.create_point_entity("env_fog_controller", DVec3::ZERO, &[kv("fogenable", "1"), kv("fogend", "4000")])
+            .expect("fog");
+        doc.create_point_entity(
+            "sky_camera",
+            DVec3::splat(-2000.0),
+            &[kv("scale", "16"), kv("fogenable", "1"), kv("fogend", "8000")],
+        )
+        .expect("sky");
         let snap = MapSnapshot::capture(&doc);
         let p = check_snapshot(&snap, &Know, &CheckOptions::default());
         let f = p.iter().find(|x| x.code == "prop_fade_abrupt").expect("fade");

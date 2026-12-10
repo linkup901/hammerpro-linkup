@@ -4,6 +4,7 @@ pub mod bridge;
 mod create;
 mod csg;
 pub mod nodraw_vis;
+pub mod nodraw_auto;
 mod daynight;
 mod detail;
 pub(crate) mod disp;
@@ -39,6 +40,7 @@ pub use slice::MAX_SLICE_PLANES;
 pub use transform::AlignMode;
 
 pub(crate) use create::Fragment;
+pub(crate) use csg::may_be_see_through;
 
 use glam::DVec3;
 

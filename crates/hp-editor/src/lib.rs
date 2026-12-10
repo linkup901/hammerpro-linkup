@@ -14,6 +14,8 @@ mod history;
 mod ids;
 mod ops;
 pub use ops::bridge::DEFAULT_BRIDGE_THICKNESS;
+pub use ops::nodraw_auto::{AutoNodrawJob, AutoNodrawStats, merge_faces};
+pub use ops::nodraw_vis::NodrawMode;
 pub use ops::skybox::{DEFAULT_SKY_SCALE, SkyboxResult};
 mod pick;
 pub mod placement_fix;

@@ -136,6 +136,10 @@ pub struct MapSnapshot {
     pub hidden_entities: IdSet,
     pub groups: IdSet,
     pub visgroups: IdSet,
+    /// CSEET: "Auto nodraw (<mode>)" visgroups and their mode.
+    pub auto_nodraw_groups: Vec<(Id, crate::ops::nodraw_vis::NodrawMode)>,
+    /// CSEET: side ids turned into nodraw by auto-nodraw.
+    pub auto_nodraw_sides: IdSet,
     pub renumbered: (Vec<ObjRef>, usize),
     pub materials: Arc<Vec<MaterialName>>,
     pub cordons: Arc<Vec<Aabb>>,
@@ -541,9 +545,13 @@ impl SnapshotBuilder {
         let mut groups = id_set(scene.groups().len());
         groups.extend(scene.groups().keys().copied());
         let mut visgroups = id_set(0);
+        let mut auto_nodraw_groups = Vec::new();
         let mut stack: Vec<&hp_vmf::VisGroup> = scene.visgroups().iter().collect();
         while let Some(v) = stack.pop() {
             visgroups.insert(v.id);
+            if let Some(m) = crate::ops::nodraw_auto::mode_of_visgroup(&v.name) {
+                auto_nodraw_groups.push((v.id, m));
+            }
             stack.extend(v.children.iter());
         }
         let renumbered: Vec<ObjRef> = doc
@@ -569,6 +577,14 @@ impl SnapshotBuilder {
             hidden_entities: pass.hidden_entities,
             groups,
             visgroups,
+            auto_nodraw_sides: if auto_nodraw_groups.is_empty() {
+                IdSet::default()
+            } else {
+                crate::ops::nodraw_auto::recorded_sides(doc.extra_block(crate::ops::nodraw_auto::SIDES_BLOCK))
+                    .into_iter()
+                    .collect()
+            },
+            auto_nodraw_groups,
             renumbered: (renumbered, doc.renumbered.len()),
             materials: Arc::clone(&self.materials.names),
             cordons: Arc::new(doc.cordon_boxes()),

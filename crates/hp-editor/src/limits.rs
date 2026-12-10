@@ -1,5 +1,6 @@
 pub mod areaportal;
 pub mod audit_ports;
+pub mod auto_nodraw;
 pub mod breakable;
 pub mod checks;
 pub mod cost;
