@@ -453,6 +453,7 @@ pub fn check_snapshot_timed(
     timed!("check_changelevel_pairs", super::audit_ports::check_changelevel_pairs(snap, k, &mut out));
     timed!("check_auto_nodraw", super::auto_nodraw::check_auto_nodraw(snap, &mut out));
     timed!("check_integrity", super::integrity::check_integrity(snap, &mut mats, &mut out));
+    timed!("check_lights", super::light_checks::check_lights(snap, &mut out));
     out.sort_by_key(|p| std::cmp::Reverse(p.severity));
     out
 }
@@ -2089,20 +2090,28 @@ fn check_entity_rules(
         .filter(|r| r.entity.get("targetname").is_some_and(|t| !t.trim().is_empty()))
         .map(|r| ObjRef::Entity(r.entity.id))
         .collect();
-    if named.len() > opts.max_switchable_lights {
+    // CSEET: each different targetname takes one switchable style; lights sharing a name share it.
+    let names: std::collections::HashSet<String> = snap
+        .entities
+        .iter()
+        .filter(|r| named.contains(&ObjRef::Entity(r.entity.id)))
+        .filter_map(|r| r.entity.get("targetname").map(|t| t.trim().to_ascii_lowercase()))
+        .collect();
+    if names.len() > opts.max_switchable_lights {
         out.push(
             problem(
                 Severity::Error,
                 "too_many_named_lights",
                 format!(
-                    "{} named lights are switchable, the compiler accepts {} at most",
+                    "{} different light names are switchable ({} named lights), the compiler accepts {} at most",
+                    names.len(),
                     named.len(),
                     opts.max_switchable_lights
                 ),
                 named,
                 false,
             )
-            .with_args(vec![opts.max_switchable_lights.to_string()]),
+            .with_args(vec![opts.max_switchable_lights.to_string(), names.len().to_string()]),
         );
     }
     check_areaportals(snap, mats, out);

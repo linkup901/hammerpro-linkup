@@ -329,8 +329,8 @@ pub const TR: TrTable = &[
     ),
     (
         "problems.too_many_named_lights",
-        "{0} named lights are switchable, the compiler accepts {1} at most",
-        "{0} lumières nommées sont commutables, le compilateur en accepte {1} au maximum",
+        "{0} different light names are switchable, the compiler accepts {1} at most",
+        "{0} noms de lumières différents sont commutables, le compilateur en accepte {1} au maximum",
     ),
     (
         "problems.areaportal_brushes",
@@ -770,6 +770,69 @@ pub const TR: TrTable = &[
     ("problems.fix.disp_unlinked_join", "Smart sew these displacements (snap, re-patch, fill, sew) in one undo step; not part of Fix all", "Couture intelligente de ces displacements (alignement, redécoupage, bouche-trous, couture) en une étape ; hors Tout corriger"),
     ("problems.kind.disp_unlinked_join", "unlinked displacement join", "jointure de displacement non reliée"),
     ("problems.kind.terrain_tiling", "visible terrain tiling", "répétition visible du terrain"),
+    (
+        "problems.light_group_mismatch",
+        "{0} lights differ in colour or brightness from the other lights of their switch group ({1} groups sharing a targetname or style): one switch turns on mismatched lights",
+        "{0} lumières diffèrent en couleur ou en luminosité des autres lumières de leur groupe commuté ({1} groupes partageant un targetname ou un style) : un même interrupteur allume des lumières dépareillées",
+    ),
+    (
+        "problems.light_no_falloff",
+        "{0} lights have no falloff set (no attenuation and no distances): the compiler assumes quadratic",
+        "{0} lumières n'ont aucune atténuation définie (ni atténuation ni distances) : le compilateur suppose une atténuation quadratique",
+    ),
+    (
+        "problems.fix.light_group_mismatch",
+        "Give them the colour, brightness and falloff that most lights of their group share (one undo step)",
+        "Leur donner la couleur, la luminosité et l'atténuation que partagent la plupart des lumières de leur groupe (une étape d'annulation)",
+    ),
+    (
+        "problems.fix.light_no_falloff",
+        "Write the quadratic falloff the compiler assumes (_quadratic_attn 1), so the intent is explicit (one undo step)",
+        "Écrire l'atténuation quadratique que suppose le compilateur (_quadratic_attn 1), pour que l'intention soit explicite (une étape d'annulation)",
+    ),
+    ("problems.kind.light_group_mismatch", "mismatched switch group", "groupe commuté dépareillé"),
+    ("problems.kind.light_no_falloff", "light without falloff", "lumière sans atténuation"),
+    ("problems.kind.tonemap_settings", "tonemap settings", "réglages du tonemap"),
+    (
+        "problems.tonemap.tonemap_multiple",
+        "Several env_tonemap_controller entities: only one drives the exposure at a time",
+        "Plusieurs entités env_tonemap_controller : une seule pilote l'exposition à la fois",
+    ),
+    (
+        "problems.tonemap.tonemap_missing_target",
+        "Entities send tonemap inputs to a name no env_tonemap_controller has",
+        "Des entités envoient des entrées de tonemap à un nom qu'aucun env_tonemap_controller ne porte",
+    ),
+    (
+        "problems.tonemap.tonemap_no_controller",
+        "Tonemap inputs are sent but the map has no env_tonemap_controller",
+        "Des entrées de tonemap sont envoyées mais la map n'a pas d'env_tonemap_controller",
+    ),
+    (
+        "problems.tonemap.tonemap_min_above_max",
+        "Auto exposure min is above max: the exposure jumps between them",
+        "L'exposition automatique minimale dépasse la maximale : l'exposition saute de l'une à l'autre",
+    ),
+    (
+        "problems.tonemap.tonemap_exposure_zero",
+        "An auto exposure limit is 0 or below: the screen goes black or the engine ignores it",
+        "Une limite d'exposition automatique vaut 0 ou moins : l'écran devient noir ou le moteur l'ignore",
+    ),
+    (
+        "problems.tonemap.tonemap_exposure_high",
+        "Auto exposure max above 16: dark places get washed out and noisy",
+        "Exposition automatique maximale au-dessus de 16 : les endroits sombres deviennent délavés et bruités",
+    ),
+    (
+        "problems.tonemap.tonemap_bloom",
+        "Bloom scale outside 0 to 4: bloom vanishes or floods the screen",
+        "Échelle de bloom hors de 0 à 4 : le bloom disparaît ou inonde l'écran",
+    ),
+    (
+        "problems.tonemap.tonemap_rate",
+        "Tonemap rate outside 0 to 10: the exposure never adapts or flickers",
+        "Vitesse du tonemap hors de 0 à 10 : l'exposition ne s'adapte jamais ou scintille",
+    ),
     (
         "problems.review.to_visgroup",
         "Put every \"{0}\" in visgroup \"{1}\"",

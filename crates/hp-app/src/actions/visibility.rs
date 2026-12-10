@@ -73,6 +73,11 @@ pub(super) const TR: TrTable = &[
     ("shell.undo.visgroup_from_hidden_objects", "Visgroup from hidden objects", "Visgroup des objets masqués"),
     ("shell.undo.review_visgroup", "Review visgroup", "Visgroup de vérification"),
     ("shell.undo.reorder_visgroup", "Reorder visgroup", "Changement d'ordre du visgroup"),
+    ("shell.undo.add_glow_sprites", "Add glow sprites", "Ajout de sprites de halo"),
+    ("shell.undo.remove_glow_sprites", "Remove glow sprites", "Suppression des sprites de halo"),
+    ("shell.undo.put_into_visgroups", "Put into visgroups", "Placement dans des visgroups"),
+    ("shell.undo.edit_lighting_audit_settings", "Edit lighting audit settings", "Modification des réglages de l'audit d'éclairage"),
+    ("shell.undo.set_lightmap_scales", "Set lightmap scales", "Échelles de lightmap"),
 ];
 
 #[cfg(test)]

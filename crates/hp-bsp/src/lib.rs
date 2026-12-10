@@ -10,6 +10,7 @@ pub mod gamelump;
 pub mod hunk;
 mod header;
 pub mod layout;
+pub mod lighting;
 pub mod limits;
 pub mod lzma;
 pub mod nav;

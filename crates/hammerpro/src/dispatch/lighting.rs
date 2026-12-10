@@ -255,7 +255,7 @@ fn material_kind(assets: &mut dyn hp_app::state::AssetsApi, raw: &str) -> Lightm
     if info.tool.is_some() || info.is_water || unlit { LightmapKind::None } else { LightmapKind::Flat }
 }
 
-fn material_kinds(state: &mut AppState) -> HashMap<String, LightmapKind> {
+pub(crate) fn material_kinds(state: &mut AppState) -> HashMap<String, LightmapKind> {
     use rayon::prelude::*;
     let names: Vec<String> = {
         let set: HashSet<&str> = state

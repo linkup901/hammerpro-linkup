@@ -146,6 +146,7 @@ pub(crate) const DOMAINS: &[&Domain] = &[
     &super::tools_compile::DOMAIN,
     &super::tools_compilers::DOMAIN,
     &super::tools_health::DOMAIN,
+    &super::tools_lightaudit::DOMAIN,
     &super::tools_optimize::DOMAIN,
     &super::tools_cubemaps::DOMAIN,
     &super::tools_content::DOMAIN,

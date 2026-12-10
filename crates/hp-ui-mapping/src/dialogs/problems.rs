@@ -145,7 +145,10 @@ pub(crate) fn describe(p: &Problem, doc: &Document) -> String {
         "key_too_long" => tf!("problems.key_too_long", a(0), a(1), a(2)),
         "entity_in_solid" => tf!(plural(n, "problems.entity_in_solid_one", "problems.entity_in_solid"), n),
         "overlay_too_many_faces" => tf!("problems.overlay_too_many_faces", a(0), a(1), a(2)),
-        "too_many_named_lights" => tf!("problems.too_many_named_lights", n, a(0)),
+        "too_many_named_lights" => {
+            let names = if p.arg(1).is_empty() { n.to_string() } else { a(1).to_string() };
+            tf!("problems.too_many_named_lights", names, a(0))
+        }
         "areaportal_brushes" => tf!("problems.areaportal_brushes", a(0), a(1), a(2)),
         "areaportal_not_door" => tf!("problems.areaportal_not_door", a(0), a(1), a(2)),
         "areaportal_water" => tf!("problems.areaportal_water", a(0), a(1)),
@@ -211,6 +214,13 @@ pub(crate) fn describe(p: &Problem, doc: &Document) -> String {
         "parent_ambiguous" => tf!("problems.parent_ambiguous", a(0), a(1), a(2), a(3)),
         "terrain_tiling" => tf!("problems.terrain_tiling", a(1), a(2), a(0)),
         "disp_unlinked_join" => tf!("problems.disp_unlinked_join", a(0), a(1), a(2)),
+        "light_group_mismatch" => tf!("problems.light_group_mismatch", a(0), a(1)),
+        "light_no_falloff" => tf!("problems.light_no_falloff", a(0)),
+        "tonemap_settings" => {
+            let key = format!("problems.tonemap.{}", a(0));
+            let text = t!(&key);
+            if text == key { p.message.clone() } else { text.to_owned() }
+        }
         _ => p.message.clone(),
     }
 }
@@ -227,6 +237,8 @@ pub(crate) fn fix_hint(code: &str) -> &'static str {
         "fog_farz_beyond_fog" => t!("problems.fix.fog_farz_beyond_fog"),
         "prop_fade_beyond_fog" => t!("problems.fix.prop_fade_beyond_fog"),
         "fogged_out_drawn" => t!("problems.fix.fogged_out_drawn"),
+        "light_group_mismatch" => t!("problems.fix.light_group_mismatch"),
+        "light_no_falloff" => t!("problems.fix.light_no_falloff"),
         "missing_output_target" => t!("problems.fix.missing_output_target"),
         "brush_entity_without_solids" => t!("problems.fix.brush_entity_without_solids"),
         "disp_not_quad" => t!("problems.fix.disp_not_quad"),
