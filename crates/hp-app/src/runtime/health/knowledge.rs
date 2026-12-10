@@ -274,6 +274,106 @@ impl CheckKnowledge for Knowledge {
 mod tests {
     use super::*;
 
+    /// CSEET: model fixer / edict optimizer trial on copies of real maps, with the real mounted content.
+    /// `CSEET_MODELFIX_GAME` game dir, `CSEET_MODELFIX_EXTRA` extra game dirs (`;`), `CSEET_MODELFIX_VMFS` VMF
+    /// copies (`;`), `CSEET_MODELFIX_OUT` folder for the fixed copies and `report.txt`.
+    /// `cargo test -p hp-app --release --lib modelfix_trial -- --ignored --nocapture`
+    #[test]
+    #[ignore = "needs CSEET_MODELFIX_* and game content"]
+    #[allow(clippy::print_stderr, clippy::unwrap_used, clippy::expect_used)]
+    fn modelfix_trial() {
+        use std::fmt::Write as _;
+
+        use hp_editor::edicts::estimate_edicts;
+        use hp_editor::limits::checks::{CheckOptions, check_snapshot};
+        use hp_editor::{Document, Problem};
+        let (Ok(game), Ok(vmfs), Ok(out)) = (
+            std::env::var("CSEET_MODELFIX_GAME"),
+            std::env::var("CSEET_MODELFIX_VMFS"),
+            std::env::var("CSEET_MODELFIX_OUT"),
+        ) else {
+            return;
+        };
+        let extra: Vec<std::path::PathBuf> = std::env::var("CSEET_MODELFIX_EXTRA")
+            .unwrap_or_default()
+            .split(';')
+            .filter(|s| !s.trim().is_empty())
+            .map(std::path::PathBuf::from)
+            .collect();
+        let profile = hp_fs::games::GameProfile::from_game_dir(std::path::Path::new(&game), &[]).expect("game");
+        let opts = hp_fs::MountOptions { extra_game_dirs: extra, ..hp_fs::MountOptions::default() };
+        let fs = GameFs::for_game(&profile, &opts).expect("mount");
+        eprintln!("mounted {} models", fs.models().len());
+        let codes = [
+            "static_physics_model",
+            "static_not_staticprop",
+            "physics_no_collision",
+            "bad_skin",
+            "bad_body",
+            "missing_model",
+            "texture_seam",
+            "edict_dynamic_to_static",
+            "edict_physics_to_static",
+            "edict_brush_to_detail",
+            "edict_light_name",
+            "edict_merge_logic_auto",
+        ];
+        let mut report = String::new();
+        for vmf in vmfs.split(';').filter(|s| !s.trim().is_empty()) {
+            let t = std::time::Instant::now();
+            let mut doc = Document::open(std::path::Path::new(vmf)).expect("open");
+            let k = Knowledge {
+                classes: None,
+                materials: Arc::new(HashMap::new()),
+                fs: Some(fs.clone()),
+                answers: Arc::default(),
+                deps_cache: Arc::new(DepsCache::new()),
+                instance_names: Arc::new(Vec::new()),
+            };
+            let snap = MapSnapshot::capture(&doc);
+            let before = estimate_edicts(&snap).used;
+            let problems = check_snapshot(&snap, &k, &CheckOptions::default());
+            let _ = writeln!(report, "== {vmf}\nedicts before: {before} (checked in {:.1} s)", t.elapsed().as_secs_f64());
+            for code in codes {
+                let list: Vec<&Problem> = problems.iter().filter(|p| p.code == code).collect();
+                if list.is_empty() {
+                    let _ = writeln!(report, "  {code}: 0");
+                    continue;
+                }
+                let objects: usize = list.iter().map(|p| p.objects.len()).sum();
+                let with_fix = list.iter().filter(|p| p.fixable).count();
+                let _ = writeln!(report, "  {code}: {} problems, {objects} objects, {with_fix} fixable", list.len());
+                for p in list.iter().take(3) {
+                    let _ = writeln!(report, "    e.g. {}", p.message);
+                }
+                if code == "missing_model" {
+                    continue; // suggestions are reviewed one by one, never applied in bulk
+                }
+                let mut fixed = 0;
+                for p in &list {
+                    if doc.fix_problem(p).expect("fix") {
+                        fixed += 1;
+                    }
+                }
+                let _ = writeln!(report, "    fixed {fixed}");
+            }
+            let snap = MapSnapshot::capture(&doc);
+            let after = estimate_edicts(&snap).used;
+            let left = check_snapshot(&snap, &k, &CheckOptions::default());
+            let _ = writeln!(report, "edicts after: {after} (saved {})", before.saturating_sub(after));
+            for code in codes {
+                let n = left.iter().filter(|p| p.code == code).map(|p| p.objects.len()).sum::<usize>();
+                let _ = writeln!(report, "  left {code}: {n} objects");
+            }
+            let name = std::path::Path::new(vmf).file_stem().unwrap().to_string_lossy().into_owned();
+            let dest = std::path::Path::new(&out).join(format!("{name}_MODELFIX.vmf"));
+            std::fs::write(&dest, hp_vmf::write(&doc.to_map())).expect("save");
+            let _ = writeln!(report, "saved {}\n", dest.display());
+            eprintln!("{report}");
+        }
+        std::fs::write(std::path::Path::new(&out).join("report.txt"), &report).expect("report");
+    }
+
     #[test]
     fn model_bodies_and_bad_files() {
         let mut d = vec![0u8; 400];
