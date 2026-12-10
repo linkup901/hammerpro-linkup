@@ -81,11 +81,19 @@ fn map_report() {
         let snap_ms = t.elapsed().as_secs_f64() * 1e3;
         // Warm-up run (allocator, caches), then the timed run.
         let _ = check_snapshot(&snap, &NoKnowledge, &LimitProfile::Stock.check_options());
-        let t = Instant::now();
+        // Best of three timed runs: the machine may be busy, the minimum is the check's own cost.
         let mut per: Vec<(&'static str, f64)> = Vec::new();
-        let mut problems =
-            check_snapshot_timed(&snap, &NoKnowledge, &LimitProfile::Stock.check_options(), Some(&mut per));
-        let checks_ms = t.elapsed().as_secs_f64() * 1e3;
+        let mut problems = Vec::new();
+        let mut checks_ms = f64::MAX;
+        for _ in 0..3 {
+            let mut p = Vec::new();
+            let t = Instant::now();
+            let r = check_snapshot_timed(&snap, &NoKnowledge, &LimitProfile::Stock.check_options(), Some(&mut p));
+            let ms = t.elapsed().as_secs_f64() * 1e3;
+            if ms < checks_ms {
+                (checks_ms, per, problems) = (ms, p, r);
+            }
+        }
         let t = Instant::now();
         let limits = estimate_limits(&snap, &NoKnowledge, LimitProfile::Stock);
         let limits_ms = t.elapsed().as_secs_f64() * 1e3;
