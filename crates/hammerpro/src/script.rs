@@ -51,6 +51,7 @@ pub enum Command {
     ImportModelsBatch(PathBuf),
     MeshToDisp { path: PathBuf, confirm: bool },
     Theme(hp_app::settings::ThemeChoice),
+    Layout(hp_app::layout::LayoutPreset),
     Setting { path: String, value: String },
     /// CSEET: Checks and automation (`automation [global|map] quiet on|off | reset | <id> <key> <value>`).
     Automation(String),
@@ -284,6 +285,7 @@ pub fn parse(text: &str) -> Result<Vec<Command>, String> {
                 }
                 Command::ImportModel { path: PathBuf::from(path), confirm: true, scale: Some(scale) }
             }
+            "layout" => Command::Layout(arg(0).and_then(hp_app::layout::LayoutPreset::from_id).ok_or_else(err)?),
             "theme" => Command::Theme(match arg(0).ok_or_else(err)? {
                 "dark" => hp_app::settings::ThemeChoice::Dark,
                 "light" => hp_app::settings::ThemeChoice::Light,

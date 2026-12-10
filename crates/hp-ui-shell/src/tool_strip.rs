@@ -130,12 +130,19 @@ pub fn palette_items() -> Vec<PaletteItem> {
     out
 }
 
+#[cfg(test)]
 fn shown_items() -> Vec<PaletteItem> {
+    shown_items_for(&hp_app::layout::LayoutSettings::default())
+}
+
+/// The palette buttons the layout shows (the folded CSEET extras left out).
+pub fn shown_items_for(layout: &hp_app::layout::LayoutSettings) -> Vec<PaletteItem> {
     let mut out: Vec<PaletteItem> = Vec::new();
     for item in palette_items() {
         match item {
-            PaletteItem::Tool(tool) if !tool.is_ready() => {}
-            PaletteItem::Action(action) if !action.is_ready() => {}
+            PaletteItem::Tool(tool) if !tool.is_ready() || !layout.tool_shown(tool) => {}
+            PaletteItem::Action(action) if !action.is_ready() || !layout.action_shown(action) => {}
+            PaletteItem::Isolate if !layout.widget_shown(hp_app::layout::PALETTE_ISOLATE) => {}
             PaletteItem::Separator if out.last().is_none_or(|l| *l == PaletteItem::Separator) => {}
             other => out.push(other),
         }
@@ -235,6 +242,8 @@ fn palette_menu(ui: &mut Ui, state: &mut AppState) {
         }
     }
     ui.separator();
+    crate::layout::group_checkboxes(ui, state, Some(hp_app::layout::GroupPlace::ToolPalette));
+    ui.separator();
     if ui.button(t!("shell.strip.hide")).clicked() {
         state.settings.workflow.show_tool_palette = false;
         state.settings_dirty = true;
@@ -245,7 +254,8 @@ fn palette_menu(ui: &mut Ui, state: &mut AppState) {
 
 pub fn tool_palette(ui: &mut Ui, state: &mut AppState) {
     let columns = palette_columns(&state.settings.workflow);
-    let rows = strip_rows(&shown_items(), columns);
+    let rows = strip_rows(&shown_items_for(&state.settings.layout), columns);
+    let extras = state.settings.layout.hammerpp_only;
     let separators = rows.iter().filter(|r| **r == StripRow::Line).count();
     let button_rows = rows.len() - separators;
     let height = button_height(ui.available_height(), button_rows, separators);
@@ -284,6 +294,10 @@ pub fn tool_palette(ui: &mut Ui, state: &mut AppState) {
                                 r.context_menu(|ui| palette_menu(ui, state));
                             }
                         });
+                    }
+                    if extras {
+                        group_line(ui, line_width);
+                        crate::layout::palette_extras_button(ui, state, egui::vec2(line_width, height));
                     }
                 });
         })

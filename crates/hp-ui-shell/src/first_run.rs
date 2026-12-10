@@ -225,8 +225,16 @@ impl ComingFrom {
     }
 }
 
+impl ComingFrom {
+    /// The GUI layout that goes with the controls.
+    pub fn layout(self) -> hp_app::layout::LayoutPreset {
+        hp_app::layout::LayoutPreset::from_keymap(self.preset())
+    }
+}
+
+/// The controls style also sets the whole GUI layout (CSEET).
 pub fn apply_coming_from(state: &mut AppState, from: ComingFrom) {
-    crate::settings_dialog::apply_keymap_preset(state, from.preset());
+    crate::layout::apply_layout(state, from.layout());
     state.settings.workflow.nav_scheme = from.scheme();
     state.settings_dirty = true;
 }
@@ -297,8 +305,8 @@ pub(crate) const TR: hp_app::i18n::TrTable = &[
     ("shell.wizard.from_title", "Coming from Hammer or Hammer++?", "Vous venez de Hammer ou de Hammer++ ?"),
     (
         "shell.wizard.from_intro",
-        "Hammer Pro can use their shortcuts and camera controls. You can change this later in the settings (Keyboard and Viewport).",
-        "Hammer Pro peut reprendre leurs raccourcis et leurs contrôles de caméra. Vous pourrez changer cela plus tard dans les paramètres (Clavier et Vues).",
+        "Hammer Pro can use their shortcuts, camera controls and whole layout (menus, toolbars, views, colours). You can change this later in Settings > Interface.",
+        "Hammer Pro peut reprendre leurs raccourcis, leurs contrôles de caméra et toute leur disposition (menus, barres d'outils, vues, couleurs). Vous pourrez changer cela plus tard dans Paramètres > Interface.",
     ),
     ("shell.wizard.from_none", "No, Hammer Pro defaults", "Non, réglages Hammer Pro"),
     ("shell.wizard.from_hammer", "Hammer", "Hammer"),
@@ -346,8 +354,14 @@ mod tests {
         assert_eq!(state.settings.workflow.nav_scheme, NavScheme::HammerPlusPlus);
         assert_eq!(ComingFrom::current(&state), Some(ComingFrom::HammerPlusPlus));
         assert!(state.settings_dirty);
+        assert_eq!(state.settings.layout.preset, hp_app::layout::LayoutPreset::HammerPlusPlus);
+        assert!(state.settings.layout.hammerpp_only, "the layout follows the controls");
         apply_coming_from(&mut state, ComingFrom::Hammer);
         assert_eq!(ComingFrom::current(&state), Some(ComingFrom::Hammer));
+        assert_eq!(state.settings.layout.preset, hp_app::layout::LayoutPreset::ClassicHammer);
+        apply_coming_from(&mut state, ComingFrom::HammerPro);
+        assert!(!state.settings.layout.hammerpp_only);
+        hp_app::theme::set_hammer_grey(false);
         crate::register_translations();
         hp_app::testing::run_ui(&mut state, language_step);
     }

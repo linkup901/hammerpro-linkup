@@ -166,6 +166,7 @@ pub(crate) const DOMAINS: &[&Domain] = &[
     &super::tools_fgd::DOMAIN,
     &super::tools_games::DOMAIN,
     &super::tools_discord::DOMAIN,
+    &super::tools_layout::DOMAIN,
     &super::tools_tour::DOMAIN,
     &super::tools_rad::DOMAIN,
     &super::tools_update::DOMAIN,

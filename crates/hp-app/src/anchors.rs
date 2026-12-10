@@ -18,6 +18,15 @@ pub const OVERLAYS_HAMMERPP_ONLY: &str = "overlays.hammerpp_only";
 pub const OVERLAYS_NO_HINTS: &str = "overlays.no_hints";
 /// Reserved for cseet-layout: the layout preset picker.
 pub const LAYOUT_PRESETS: &str = "layout.presets";
+/// cseet-layout: Settings > Interface "Show only Hammer++ features" checkbox.
+pub const LAYOUT_HAMMERPP_ONLY: &str = "layout.hammerpp_only";
+/// cseet-layout: "Reset layout to preset" button.
+pub const LAYOUT_RESET: &str = "layout.reset";
+/// cseet-layout: the "More tools" button under the tool palette (only while extras are folded).
+pub const LAYOUT_PALETTE_EXTRAS: &str = "layout.palette_extras";
+/// cseet-layout: Tools > CSEET extras submenu (only while menus are folded).
+pub const LAYOUT_MENU_EXTRAS: &str = "layout.menu_extras";
+/// cseet-layout: each extras group checkbox records under its group id (hp_app::layout::collapsible_groups()).
 
 #[derive(Clone, Copy, Debug)]
 struct Mark {

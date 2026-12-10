@@ -199,6 +199,9 @@ pub struct Settings {
     /// CSEET: transition sync and the mod map order.
     #[serde(skip_serializing_if = "is_default")]
     pub transitions: TransitionSettings,
+    /// CSEET: GUI layout preset (Hammer Pro, classic Hammer, Hammer++) and the folded extras.
+    #[serde(skip_serializing_if = "is_default")]
+    pub layout: crate::layout::LayoutSettings,
     /// CSEET: overlay switches that had none (View > Show / hide).
     #[serde(skip_serializing_if = "is_default")]
     pub overlays: OverlaySettings,
@@ -257,6 +260,7 @@ impl Default for Settings {
             vertex: VertexSettings::default(),
             automation: crate::automation::AutomationSettings::default(),
             transitions: TransitionSettings::default(),
+            layout: crate::layout::LayoutSettings::default(),
             overlays: OverlaySettings::default(),
             tour: TourSettings::default(),
             privacy: PrivacySettings::default(),

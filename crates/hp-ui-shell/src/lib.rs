@@ -10,6 +10,7 @@ pub mod help;
 pub mod icons;
 pub mod jobs;
 pub mod keys;
+pub mod layout;
 pub mod loading;
 pub mod menu;
 pub mod overlays_panel;
@@ -35,6 +36,7 @@ pub use settings_dialog::{SettingsTab, discord_shown_status};
 pub use tr::{TABLES, TR};
 
 pub fn register_translations() {
+    layout::register_hooks();
     for table in tr::all_tables() {
         hp_app::i18n::register(table);
     }

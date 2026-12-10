@@ -189,6 +189,7 @@ New to Hammer Pro? Read [Installation](getting-started/installation.md), [Game s
 
 | Guide | What you will do |
 | --- | --- |
+| [Coming from Hammer or Hammer++](guides/coming-from-hammerplusplus.md) | Layout presets, "Show only Hammer++ features" and where every Hammer++ command is. |
 | [Compile and test in Garry's Mod](guides/compile-and-test-gmod.md) | The fastest loop from editing to playing. |
 | [Make a prop with Propper](guides/make-a-prop-with-propper.md) | Turn brushes into a static prop with LODs and collision. |
 | [Sculpt displacements](guides/sculpt-displacements.md) | Terrain from a brush to painted blends. |

@@ -397,7 +397,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 
 <!-- BEGIN TOOL LIST: generated from the registry, see tools_help.rs -->
 
-492 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
+497 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
 
 ### Help
 
@@ -1115,6 +1115,16 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 | Tool | What it does | Arguments |
 |---|---|---|
 | `get_discord_status` | The state of the Discord Rich Presence: status (connected, connecting, discord_not_running, refused, disabled, no_application_id, bad_application_id, off in automated runs) with its text as shown in Settings > Discord, the application ID in use (Hammer Pro's own one unless the setting discord.application_id replaces it) and the details and state lines sent to Discord. The options themselves are the discord.* settings (get_settings, set_setting). | none |
+
+### Layout
+
+| Tool | What it does | Arguments |
+|---|---|---|
+| `get_layout` | The CSEET GUI layout (Settings > Interface): preset (hammerpro, hammer for classic Hammer, hammerpp, or custom after a hand change), base (the preset that reset goes back to), hammerpp_only ("Show only Hammer++ features": the extras groups are folded), hammer_grey (the Windows grey look), the folded and open group ids, the keymap preset and camera controls, the theme and the 2D/3D background and selection colours. | none |
+| `set_layout` | Apply a layout preset live, like Settings > Interface or the first-run setup: menus, toolbar order, tool palette, 2x2 views (3D top-left, Top, Front, Side), dock, status bar, colours, theme, shortcuts and camera controls. preset custom keeps the current layout and marks it custom. reset true applies the base preset again ("Reset layout to preset") and folds the groups. hammer_grey turns the grey look on or off. | `hammer_grey`: true or false; `preset`: one of hammerpro, hammer, hammerpp, custom; `reset`: true or false |
+| `list_layout_groups` | Every collapsible group of Hammer Pro / CSEET-only GUI: id (stable), label, place (tool_palette, toolbar, dock, status_bar, menu_bar), widget_id (egui id salt of its checkbox), open (drawn now), and its tools, actions and widgets (toolbar item, dock tab, status segment or menu ids). | none |
+| `set_layout_group` | Open (open true) or fold (open false) one collapsible group by id (list_layout_groups). Folding a group while every group is shown turns on hammerpp_only with the other groups open. The layout becomes custom. | `id`*: text; `open`*: true or false |
+| `set_hammerpp_only` | Turn the "Show only Hammer++ features" switch on or off: on folds every extras group that was not opened again by hand, so the editor looks like Hammer++. | `on`*: true or false |
 
 ### View overlays and tutorials
 
