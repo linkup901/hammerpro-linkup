@@ -696,6 +696,78 @@ pub const TR: TrTable = &[
     ),
     ("problems.review.name", "Visgroup:", "Visgroup :"),
     (
+        "problems.disp_info_mismatch_one",
+        "{0} displacement has dispinfo data that does not match its power (wrong row count, or values that are not numbers)",
+        "{0} displacement a des données dispinfo qui ne correspondent pas à sa puissance (mauvais nombre de lignes, ou valeurs qui ne sont pas des nombres)",
+    ),
+    (
+        "problems.disp_info_mismatch",
+        "{0} displacements have dispinfo data that does not match their power (wrong row count, or values that are not numbers)",
+        "{0} displacements ont des données dispinfo qui ne correspondent pas à leur puissance (mauvais nombre de lignes, ou valeurs qui ne sont pas des nombres)",
+    ),
+    (
+        "problems.disp_start_mismatch_one",
+        "{0} displacement has a start position that is not a corner of its face: the compiler picks the nearest corner, which can turn it",
+        "{0} displacement a une position de départ qui n'est pas un coin de sa face : le compilateur prend le coin le plus proche, ce qui peut le faire tourner",
+    ),
+    (
+        "problems.disp_start_mismatch",
+        "{0} displacements have a start position that is not a corner of their face: the compiler picks the nearest corner, which can turn them",
+        "{0} displacements ont une position de départ qui n'est pas un coin de leur face : le compilateur prend le coin le plus proche, ce qui peut les faire tourner",
+    ),
+    (
+        "problems.solid_unused_plane_one",
+        "{0} face lies outside its solid and builds no polygon: the solid is not the convex shape its planes describe",
+        "{0} face est hors de son solide et ne forme aucun polygone : le solide n'est pas la forme convexe que décrivent ses plans",
+    ),
+    (
+        "problems.solid_unused_plane",
+        "{0} faces lie outside their solid and build no polygon: the solids are not the convex shapes their planes describe",
+        "{0} faces sont hors de leur solide et ne forment aucun polygone : les solides ne sont pas les formes convexes que décrivent leurs plans",
+    ),
+    ("problems.parent_cycle", "Entities are parented in a loop: {0}", "Des entités sont parentées en boucle : {0}"),
+    (
+        "problems.parent_ambiguous",
+        "Entity {0} ({1}) is parented to \"{2}\", a name {3} entities share: the game uses only one",
+        "L'entité {0} ({1}) a pour parent « {2} », un nom que {3} entités partagent : le jeu n'en utilise qu'une",
+    ),
+    (
+        "problems.terrain_tiling",
+        "{0} neighbouring displacements ({1} units) use {2} with the same texture scale and alignment, so its tiling repeats in plain view: rotate or offset the texture, or add blend variation",
+        "{0} displacements voisins ({1} unités) utilisent {2} avec la même échelle et le même alignement de texture, la répétition se voit : tournez ou décalez la texture, ou ajoutez de la variation de mélange",
+    ),
+    (
+        "problems.fix.repair_ids",
+        "Repair ids: give new ids to the duplicates and move overlay and cubemap face references with them (one undo step)",
+        "Réparer les ids : donner de nouveaux ids aux doublons et mettre à jour les références de faces des overlays et des cubemaps (une seule étape d'annulation)",
+    ),
+    (
+        "problems.fix.disp_start_mismatch",
+        "Move the start position to the nearest corner",
+        "Placer la position de départ sur le coin le plus proche",
+    ),
+    (
+        "problems.fix.solid_unused_plane",
+        "Remove the faces that build no polygon",
+        "Supprimer les faces qui ne forment aucun polygone",
+    ),
+    (
+        "problems.fix.parent_cycle",
+        "Clear the parent of the first entity of the loop",
+        "Effacer le parent de la première entité de la boucle",
+    ),
+    (
+        "problems.fix.terrain_tiling",
+        "Rotate and offset the texture at random, the same way on all these displacements so their seams stay continuous (one undo step, not part of Fix all)",
+        "Tourner et décaler la texture au hasard, de la même façon sur tous ces displacements pour garder leurs jointures continues (une seule étape d'annulation, hors Tout corriger)",
+    ),
+    ("problems.kind.disp_info_mismatch", "broken dispinfo", "dispinfo cassé"),
+    ("problems.kind.disp_start_mismatch", "displacement start off corner", "départ de displacement hors coin"),
+    ("problems.kind.solid_unused_plane", "unused solid plane", "plan de solide inutilisé"),
+    ("problems.kind.parent_cycle", "parent loop", "boucle de parents"),
+    ("problems.kind.parent_ambiguous", "ambiguous parent", "parent ambigu"),
+    ("problems.kind.terrain_tiling", "visible terrain tiling", "répétition visible du terrain"),
+    (
         "problems.review.to_visgroup",
         "Put every \"{0}\" in visgroup \"{1}\"",
         "Mettre tous les « {0} » dans le visgroup « {1} »",

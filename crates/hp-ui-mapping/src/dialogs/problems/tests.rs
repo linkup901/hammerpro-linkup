@@ -123,6 +123,12 @@ fn descriptions_for_every_code() {
         "duplicate_brush",
         "contained_brush",
         "duplicate_entity",
+        "disp_info_mismatch",
+        "disp_start_mismatch",
+        "solid_unused_plane",
+        "parent_cycle",
+        "parent_ambiguous",
+        "terrain_tiling",
         "something_new",
     ];
     for lang in [hp_app::i18n::Lang::En, hp_app::i18n::Lang::Fr] {

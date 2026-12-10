@@ -443,6 +443,7 @@ pub fn check_snapshot_timed(
     timed!("check_disp_power_seams", super::audit_ports::check_disp_power_seams(snap, &mut out));
     timed!("check_changelevels", super::audit_ports::check_changelevels(snap, &mut out));
     timed!("check_auto_nodraw", super::auto_nodraw::check_auto_nodraw(snap, &mut out));
+    timed!("check_integrity", super::integrity::check_integrity(snap, &mut mats, &mut out));
     out.sort_by_key(|p| std::cmp::Reverse(p.severity));
     out
 }

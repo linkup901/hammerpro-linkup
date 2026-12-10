@@ -194,9 +194,10 @@ fn fix_problems(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
             }
             ix.iter().map(|i| problems[*i].clone()).collect()
         }
-        None => {
-            problems.into_iter().filter(|p| all || codes.iter().any(|c| hp_editor::glob_match(c, p.code))).collect()
-        }
+        None => problems
+            .into_iter()
+            .filter(|p| (all && !p.manual_fix_only()) || codes.iter().any(|c| hp_editor::glob_match(c, p.code)))
+            .collect(),
     };
     let fixable: Vec<Problem> = chosen.into_iter().filter(|p| p.fixable).collect();
     if fixable.is_empty() {

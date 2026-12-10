@@ -189,6 +189,18 @@ pub(crate) fn describe(p: &Problem, doc: &Document) -> String {
         "sunk_object" if a(2).is_empty() => tf!("problems.sunk_object_nothing", a(0), a(1)),
         "sunk_object" => tf!("problems.sunk_object", a(0), a(1), a(2)),
         "overlapping_objects" => tf!("problems.overlapping_objects", a(0), a(2), a(1)),
+        "disp_info_mismatch" => {
+            tf!(plural(faces, "problems.disp_info_mismatch_one", "problems.disp_info_mismatch"), faces)
+        }
+        "disp_start_mismatch" => {
+            tf!(plural(faces, "problems.disp_start_mismatch_one", "problems.disp_start_mismatch"), faces)
+        }
+        "solid_unused_plane" => {
+            tf!(plural(faces, "problems.solid_unused_plane_one", "problems.solid_unused_plane"), faces)
+        }
+        "parent_cycle" => tf!("problems.parent_cycle", a(0)),
+        "parent_ambiguous" => tf!("problems.parent_ambiguous", a(0), a(1), a(2), a(3)),
+        "terrain_tiling" => tf!("problems.terrain_tiling", a(1), a(2), a(0)),
         _ => p.message.clone(),
     }
 }
@@ -196,7 +208,11 @@ pub(crate) fn describe(p: &Problem, doc: &Document) -> String {
 pub(crate) fn fix_hint(code: &str) -> &'static str {
     match code {
         "invalid_solid" => t!("problems.fix.invalid_solid"),
-        "duplicate_object_id" | "duplicate_side_id" => t!("problems.fix.renumber"),
+        "duplicate_object_id" | "duplicate_side_id" => t!("problems.fix.repair_ids"),
+        "disp_start_mismatch" => t!("problems.fix.disp_start_mismatch"),
+        "solid_unused_plane" => t!("problems.fix.solid_unused_plane"),
+        "parent_cycle" => t!("problems.fix.parent_cycle"),
+        "terrain_tiling" => t!("problems.fix.terrain_tiling"),
         "missing_output_target" => t!("problems.fix.missing_output_target"),
         "brush_entity_without_solids" => t!("problems.fix.brush_entity_without_solids"),
         "disp_not_quad" => t!("problems.fix.disp_not_quad"),
@@ -392,7 +408,7 @@ impl ProblemsDialog {
         {
             return n;
         }
-        let n = rt.problems.iter().filter(|p| p.fixable && !rt.is_ignored(p)).count();
+        let n = rt.problems.iter().filter(|p| p.fixable && !p.manual_fix_only() && !rt.is_ignored(p)).count();
         self.fixable = Some((key, n));
         n
     }
@@ -418,7 +434,8 @@ impl ProblemsDialog {
 
     pub(crate) fn fix_all(&mut self, state: &mut AppState) {
         let rt = &state.runtime.health;
-        let fixable: Vec<Problem> = rt.problems.iter().filter(|p| p.fixable && !rt.is_ignored(p)).cloned().collect();
+        let fixable: Vec<Problem> =
+            rt.problems.iter().filter(|p| p.fixable && !p.manual_fix_only() && !rt.is_ignored(p)).cloned().collect();
         if fixable.is_empty() {
             return;
         }

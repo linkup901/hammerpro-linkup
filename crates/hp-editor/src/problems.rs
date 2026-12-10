@@ -94,6 +94,12 @@ impl Problem {
         (eye, yaw, pitch)
     }
 
+    /// CSEET: problems whose fix is a matter of taste (random texture variation): "Fix all" leaves them out,
+    /// they are fixed only when asked one by one or by code.
+    pub fn manual_fix_only(&self) -> bool {
+        self.code == "terrain_tiling"
+    }
+
     pub fn key(&self) -> String {
         let mut ids: Vec<String> = self
             .objects
@@ -321,8 +327,11 @@ impl Document {
                 let faces: Vec<FaceRef> = problem.faces.clone();
                 Ok(self.tx("Fix problems", |doc| doc.destroy_displacements(&faces))? > 0)
             }
-            "duplicate_side_id" => Ok(self.renumber_duplicate_sides() > 0),
-            "duplicate_object_id" => Ok(self.renumber_shared_object_ids() > 0),
+            "duplicate_side_id" | "duplicate_object_id" => Ok(!self.repair_ids()?.is_empty()),
+            "disp_start_mismatch" => Ok(self.snap_disp_starts(&problem.faces)? > 0),
+            "solid_unused_plane" => Ok(self.remove_unused_planes(&problem.faces)? > 0),
+            "parent_cycle" => self.break_parent_cycle(problem),
+            "terrain_tiling" => Ok(self.vary_texture_alignment(&problem.faces, crate::repair_ids::clock_seed())? > 0),
             "missing_group" => {
                 let objs = problem.objects.clone();
                 self.fix_editor_refs(&objs, true)

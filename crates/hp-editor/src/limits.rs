@@ -5,6 +5,7 @@ pub mod breakable;
 pub mod budget;
 pub mod checks;
 pub mod cost;
+pub mod integrity;
 pub mod leak;
 pub mod portals;
 pub mod snapshot;
