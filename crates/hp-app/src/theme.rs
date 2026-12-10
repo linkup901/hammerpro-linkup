@@ -834,10 +834,10 @@ mod tests {
             ctx.set_theme(egui::ThemePreference::System);
             apply(&ctx, choice, 1.0);
             for _ in 0..2 {
-                let _ = ctx.run_ui(egui::RawInput { system_theme: Some(system), ..Default::default() }, |ui| {
+                ctx.run_ui(egui::RawInput { system_theme: Some(system), ..Default::default() }, |ui| {
                     assert_eq!(ui.visuals().dark_mode, dark);
                     assert_eq!(ui.visuals().panel_fill, palette_of(choice).bg1);
-                });
+                }).textures_delta.clear();
             }
         }
     }

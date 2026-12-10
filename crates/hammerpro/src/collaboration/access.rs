@@ -563,7 +563,8 @@ mod tests {
             let text = super::refusal_text(&refused);
             assert!(!text.contains('{') && !text.is_empty(), "{text}");
         }
-        let banned = super::refusal_text(&Refused::with(Refusal::Banned, "griefing", None));
+        // English on this thread: other tests switch the global language while this one runs.
+        let banned = hp_app::i18n::with_lang(hp_app::i18n::Lang::En, || super::refusal_text(&Refused::with(Refusal::Banned, "griefing", None)));
         assert!(banned.contains("griefing") && banned.contains("until the session ends"), "{banned}");
         let error = anyhow::Error::new(Refused::new(Refusal::HostOutdated));
         assert!(super::error_text(&error).contains("1.x"));

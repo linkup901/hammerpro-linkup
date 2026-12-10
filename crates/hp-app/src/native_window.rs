@@ -776,7 +776,7 @@ mod tests {
     #[test]
     fn builders_follow_the_frame_setting() {
         let ctx = egui::Context::default();
-        let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+        ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
         let b = builder(&ctx, "UV editor", egui::vec2(600.0, 800.0), egui::vec2(300.0, 300.0), None, true);
         assert_eq!(b.decorations, Some(true));
         assert_eq!(b.transparent, Some(false));

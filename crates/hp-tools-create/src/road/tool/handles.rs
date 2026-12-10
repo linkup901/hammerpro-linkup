@@ -238,7 +238,7 @@ mod tests {
             vec![Event::PointerMoved(to)],
             vec![pointer(to, false)],
         ] {
-            let _ = ctx.run_ui(RawInput { screen_rect: Some(view.rect), events, ..Default::default() }, |ui| {
+            ctx.run_ui(RawInput { screen_rect: Some(view.rect), events, ..Default::default() }, |ui| {
                 let response = ui.allocate_rect(view.rect, Sense::click_and_drag());
                 view.rect = response.rect;
                 let input = hp_app::ViewInput {
@@ -249,7 +249,7 @@ mod tests {
                     navigating: false,
                 };
                 tool.view_input(&mut state, &input);
-            });
+            }).textures_delta.clear();
         }
         assert_eq!(tool.points[0].xyz(), origin + DVec3::Z * 160.0);
     }
