@@ -12,12 +12,14 @@ pub mod jobs;
 pub mod keys;
 pub mod loading;
 pub mod menu;
+pub mod overlays_panel;
 pub mod palette;
 pub mod settings_dialog;
 pub mod status;
 pub mod toasts;
 pub mod tool_strip;
 pub mod toolbar;
+pub mod tour_ui;
 mod tr;
 
 #[cfg(test)]
@@ -50,6 +52,8 @@ pub struct Shell {
     game_jobs: game_ui::GameJobs,
     loading: loading::LoadingOverlay,
     grid_manager: grids::GridManager,
+    overlays: overlays_panel::OverlaysPanel,
+    tour: tour_ui::TourUi,
 }
 
 impl Shell {
@@ -66,11 +70,16 @@ impl Shell {
     }
 
     pub fn toolbar(&mut self, ui: &mut egui::Ui, state: &mut AppState) {
-        toolbar::toolbar(ui, state);
+        let r = ui.scope(|ui| toolbar::toolbar(ui, state)).response;
+        hp_app::anchors::record(ui.ctx(), hp_app::anchors::TOOLBAR, r.rect);
     }
 
     pub fn tool_strip(&mut self, ui: &mut egui::Ui, state: &mut AppState) -> Option<egui::Rect> {
-        tool_strip::tool_strip(ui, state)
+        let rect = tool_strip::tool_strip(ui, state);
+        if let Some(r) = rect {
+            hp_app::anchors::record(ui.ctx(), hp_app::anchors::TOOL_PALETTE, r);
+        }
+        rect
     }
 
     pub fn tool_palette(&mut self, ui: &mut egui::Ui, state: &mut AppState) {
@@ -82,6 +91,7 @@ impl Shell {
     }
 
     pub fn status_bar(&mut self, ui: &mut egui::Ui, state: &mut AppState, tool_hint: Option<String>) {
+        hp_app::anchors::record(ui.ctx(), hp_app::anchors::STATUS_BAR, ui.max_rect());
         let out = self.status.ui(ui, state, tool_hint);
         if let Some(page) = out.open_settings {
             self.open_settings(state, SettingsTab::from_id(page));
@@ -110,6 +120,11 @@ impl Shell {
         }
         help::about_window(ctx, state);
         self.grid_manager.show(ctx, state);
+        self.overlays.show(ctx, state);
+        if let Some(tour_ui::Open::Settings(page)) = self.tour.show(ctx, state) {
+            let page: &'static str = Box::leak(page.into_boxed_str());
+            self.open_settings(state, SettingsTab::from_id(page));
+        }
     }
 
     pub fn toasts(&mut self, ctx: &egui::Context, state: &mut AppState) {
