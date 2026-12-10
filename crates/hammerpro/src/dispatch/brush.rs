@@ -4,7 +4,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use hp_app::i18n::TrTable;
 use hp_app::state::RightTab;
 use hp_app::{Action, Severity, ToolId, t, tf};
-use hp_editor::{Document, EditError, FaceRef, Id, ObjRef, Owner, SelectOp};
+use hp_editor::{Document, EditError, FaceRef, Id, NodrawMode, ObjRef, Owner, SelectOp};
 use hp_geom::{CoverageSolid, HiddenFace, SolidGeom};
 
 use super::Package;
@@ -18,6 +18,10 @@ pub(crate) struct Brush;
 pub(crate) struct State {
     nodraw_scan: Option<NodrawScan>,
     nodraw_prompt: Option<NodrawPrompt>,
+    /// CSEET: the mode chooser is open; the last mode chosen (Smart when never chosen).
+    nodraw_choose: bool,
+    nodraw_mode: Option<NodrawMode>,
+    nodraw_auto: Option<AutoNodrawScan>,
     pub(super) inset: super::inset::InsetPrompt,
     pub(crate) inset_modal: Option<hp_tools_create::InsetModal>,
     pub(crate) detail: func_detail::DetailState,
@@ -43,6 +47,33 @@ struct NodrawScan {
 struct NodrawPrompt {
     faces: Vec<FaceRef>,
     deps: Vec<(Id, Arc<SolidGeom>)>,
+    mode: NodrawMode,
+}
+
+struct AutoNodrawScan {
+    mode: NodrawMode,
+    deps: Vec<(Id, Arc<SolidGeom>)>,
+    rx: Receiver<Vec<FaceRef>>,
+}
+
+const NODRAW_MODES: [NodrawMode; 3] = [NodrawMode::Safe, NodrawMode::Smart, NodrawMode::Aggressive];
+
+fn nodraw_mode_name(mode: NodrawMode) -> String {
+    match mode {
+        NodrawMode::Safe => t!("brush.nodraw_mode_safe"),
+        NodrawMode::Smart => t!("brush.nodraw_mode_smart"),
+        NodrawMode::Aggressive => t!("brush.nodraw_mode_aggressive"),
+    }
+    .to_string()
+}
+
+fn nodraw_mode_tip(mode: NodrawMode) -> String {
+    match mode {
+        NodrawMode::Safe => t!("brush.nodraw_mode_safe_tip"),
+        NodrawMode::Smart => t!("brush.nodraw_mode_smart_tip"),
+        NodrawMode::Aggressive => t!("brush.nodraw_mode_aggressive_tip"),
+    }
+    .to_string()
 }
 
 const HANDLED: &[Action] = &[
@@ -173,7 +204,7 @@ impl Package for Brush {
                     }
                 }
             }
-            Action::NodrawHiddenFaces => app.start_nodraw_scan(),
+            Action::NodrawHiddenFaces => app.open_nodraw_modes(),
             Action::NodrawUnderDisplacements => {
                 let solids: Vec<hp_editor::Id> = app
                     .selected_solids()
@@ -393,7 +424,111 @@ impl HammerProApp {
         }
     }
 
+    fn open_nodraw_modes(&mut self) {
+        if self.pkg.brush.nodraw_scan.is_some() || self.pkg.brush.nodraw_auto.is_some() {
+            return;
+        }
+        self.pkg.brush.nodraw_prompt = None;
+        self.pkg.brush.nodraw_choose = true;
+    }
+
+    fn nodraw_mode_dialog(&mut self, ctx: &egui::Context) {
+        if !self.pkg.brush.nodraw_choose {
+            return;
+        }
+        let mut mode = self.pkg.brush.nodraw_mode.unwrap_or(NodrawMode::Smart);
+        let mut open = true;
+        let mut search = false;
+        let mut cancel = false;
+        hp_app::chrome::Window::new(t!("brush.nodraw_mode_title"))
+            .id(egui::Id::unique("hp_brush_nodraw_mode"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_TOP, [0.0, 60.0])
+            .show(ctx, |ui| {
+                ui.set_max_width(420.0);
+                for m in NODRAW_MODES {
+                    ui.radio_value(&mut mode, m, nodraw_mode_name(m)).on_hover_text(nodraw_mode_tip(m));
+                    ui.indent(m.id(), |ui| ui.weak(nodraw_mode_tip(m)));
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    search = ui.button(t!("brush.nodraw_search")).clicked();
+                    cancel = ui.button(t!("common.cancel")).clicked();
+                });
+            });
+        self.pkg.brush.nodraw_mode = Some(mode);
+        if search {
+            self.pkg.brush.nodraw_choose = false;
+            match mode.params() {
+                None => self.start_nodraw_scan(),
+                Some(_) => self.start_auto_nodraw_scan(mode),
+            }
+        } else if cancel || !open {
+            self.pkg.brush.nodraw_choose = false;
+        }
+    }
+
+    fn start_auto_nodraw_scan(&mut self, mode: NodrawMode) {
+        let Some(params) = mode.params() else { return };
+        let job = self.state.doc.auto_nodraw_job();
+        let deps = job.deps();
+        // Smart and Aggressive include everything Safe finds.
+        let (ids, solids) = self.state.doc.hidden_face_scan();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new().name("hp-auto-nodraw".to_owned()).spawn(move || {
+            hp_sched::lower_current_thread(hp_sched::Level::BelowNormal);
+            let found = hp_editor::background::run(|| {
+                let safe: Vec<FaceRef> = hp_geom::hidden_faces(&solids)
+                    .into_iter()
+                    .filter_map(|h| {
+                        let side = solids.get(h.solid)?.geom.faces.get(h.face)?.side_index;
+                        Some(FaceRef { solid: *ids.get(h.solid)?, side })
+                    })
+                    .collect();
+                hp_editor::merge_faces(safe, job.run(&params).0)
+            });
+            let _ = tx.send(found);
+        });
+        match spawned {
+            Ok(_) => {
+                self.pkg.brush.nodraw_auto = Some(AutoNodrawScan { mode, deps, rx });
+                self.state.log(Severity::Info, tf!("brush.nodraw_auto_searching", nodraw_mode_name(mode)));
+            }
+            Err(e) => self.state.notify(Severity::Error, tf!("brush.nodraw_failed", e)),
+        }
+    }
+
+    fn poll_auto_nodraw_scan(&mut self, ctx: &egui::Context) {
+        let Some(scan) = self.pkg.brush.nodraw_auto.take() else { return };
+        let faces = match scan.rx.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => {
+                self.pkg.brush.nodraw_auto = Some(scan);
+                ctx.request_repaint_after(std::time::Duration::from_millis(30));
+                return;
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.state.notify(Severity::Error, tf!("brush.nodraw_failed", "worker stopped"));
+                return;
+            }
+        };
+        if !geometry_unchanged(&self.state.doc, &scan.deps) {
+            self.state.notify(Severity::Warning, t!("brush.nodraw_changed"));
+            return;
+        }
+        if faces.is_empty() {
+            self.state.notify(Severity::Info, t!("brush.nodraw_none"));
+            return;
+        }
+        self.state.set_tool(ToolId::Texture);
+        self.state.doc.select_faces(&faces, SelectOp::Replace);
+        self.pkg.brush.nodraw_prompt = Some(NodrawPrompt { faces, deps: scan.deps, mode: scan.mode });
+    }
+
     fn poll_nodraw_scan(&mut self, ctx: &egui::Context) {
+        self.poll_auto_nodraw_scan(ctx);
         let Some(scan) = self.pkg.brush.nodraw_scan.take() else { return };
         let (solids, found) = match scan.rx.try_recv() {
             Ok(result) => result,
@@ -432,12 +567,14 @@ impl HammerProApp {
         }
         self.state.set_tool(ToolId::Texture);
         self.state.doc.select_faces(&faces, SelectOp::Replace);
-        self.pkg.brush.nodraw_prompt = Some(NodrawPrompt { faces, deps });
+        self.pkg.brush.nodraw_prompt = Some(NodrawPrompt { faces, deps, mode: NodrawMode::Safe });
     }
 
     fn nodraw_dialog(&mut self, ctx: &egui::Context) {
+        self.nodraw_mode_dialog(ctx);
         let Some(prompt) = &self.pkg.brush.nodraw_prompt else { return };
         let count = prompt.faces.len();
+        let mode = prompt.mode;
         let mut open = true;
         let mut apply = false;
         let mut cancel = false;
@@ -449,7 +586,11 @@ impl HammerProApp {
             .anchor(egui::Align2::CENTER_TOP, [0.0, 60.0])
             .show(ctx, |ui| {
                 ui.set_max_width(380.0);
-                ui.label(tf!("brush.nodraw_found", count));
+                if mode == NodrawMode::Safe {
+                    ui.label(tf!("brush.nodraw_found", count));
+                } else {
+                    ui.label(tf!("brush.nodraw_auto_found", count, nodraw_mode_name(mode)));
+                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     apply = ui.button(t!("brush.nodraw_apply")).clicked();
@@ -459,7 +600,11 @@ impl HammerProApp {
         if apply {
             let Some(prompt) = self.pkg.brush.nodraw_prompt.take() else { return };
             if geometry_unchanged(&self.state.doc, &prompt.deps) {
-                let result = self.state.doc.apply_nodraw(&prompt.faces);
+                let result = if prompt.mode == NodrawMode::Safe {
+                    self.state.doc.apply_nodraw(&prompt.faces)
+                } else {
+                    self.state.doc.apply_auto_nodraw(&prompt.faces, prompt.mode)
+                };
                 if let Some(n) = self.report(Action::NodrawHiddenFaces, result) {
                     self.state.log(Severity::Info, tf!("brush.nodraw_done", n));
                 }
@@ -683,6 +828,32 @@ const TR: TrTable = &[
         "{0} face(s) sont entièrement couvertes par d'autres brushes et ne sont jamais visibles. Elles sont sélectionnées : vérifiez-les dans les vues, puis appliquez tools/toolsnodraw pour économiser leur rendu et leur lightmap.",
     ),
     ("brush.nodraw_apply", "Apply nodraw", "Appliquer nodraw"),
+    ("brush.nodraw_mode_title", "Auto nodraw", "Nodraw automatique"),
+    ("brush.nodraw_mode_safe", "Safe", "Sûr"),
+    ("brush.nodraw_mode_smart", "Smart", "Intelligent"),
+    ("brush.nodraw_mode_aggressive", "Aggressive", "Agressif"),
+    (
+        "brush.nodraw_mode_safe_tip",
+        "Only faces entirely covered by other brushes.",
+        "Seulement les faces entièrement couvertes par d'autres brushes.",
+    ),
+    (
+        "brush.nodraw_mode_smart_tip",
+        "Also faces no player can see from any floor, player start or camera. Faces near a walkable place are kept.",
+        "Aussi les faces qu'aucun joueur ne voit depuis un sol, un point de départ ou une caméra. Les faces proches d'un endroit praticable sont gardées.",
+    ),
+    (
+        "brush.nodraw_mode_aggressive_tip",
+        "Like Smart with fewer viewpoints and a smaller safety margin: more faces, more risk. Check the result in game.",
+        "Comme Intelligent avec moins de points de vue et une marge plus petite : plus de faces, plus de risque. Vérifiez en jeu.",
+    ),
+    ("brush.nodraw_search", "Search", "Rechercher"),
+    ("brush.nodraw_auto_searching", "Searching for unseen faces ({0})...", "Recherche des faces invisibles ({0})..."),
+    (
+        "brush.nodraw_auto_found",
+        "{0} face(s) can't be seen by the player ({1}). They are selected: check them in the views, then apply tools/toolsnodraw. Their brushes go in the visgroup \"Auto nodraw\" of this mode, and a problem check warns if one becomes visible later.",
+        "{0} face(s) ne sont pas visibles par le joueur ({1}). Elles sont sélectionnées : vérifiez-les dans les vues, puis appliquez tools/toolsnodraw. Leurs brushes vont dans le visgroup \"Auto nodraw\" de ce mode, et une vérification signale si l'une devient visible plus tard.",
+    ),
     ("brush.nodraw_done", "Nodraw applied to {0} face(s)", "Nodraw appliqué à {0} face(s)"),
     ("brush.nodraw_none", "No hidden face found", "Aucune face cachée trouvée"),
     (

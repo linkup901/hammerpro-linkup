@@ -417,6 +417,7 @@ pub fn check_snapshot(snap: &MapSnapshot, k: &dyn CheckKnowledge, opts: &CheckOp
     super::audit_ports::check_texture_seams(snap, &mut mats, &mut out);
     super::audit_ports::check_disp_power_seams(snap, &mut out);
     super::audit_ports::check_changelevels(snap, &mut out);
+    super::auto_nodraw::check_auto_nodraw(snap, &mut out);
     out.sort_by_key(|p| std::cmp::Reverse(p.severity));
     out
 }
