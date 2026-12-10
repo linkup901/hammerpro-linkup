@@ -8,6 +8,7 @@ mod util;
 mod visgroups;
 
 pub mod areaportals;
+pub mod budget;
 pub mod cordons;
 pub mod cubemaps;
 pub mod inspector;
@@ -42,6 +43,7 @@ fn package_dialogs() -> Vec<Box<dyn dialogs::MapDialog>> {
     list.extend(cordons::dialogs());
     list.extend(portals::dialogs());
     list.extend(areaportals::dialogs());
+    list.extend(budget::dialogs());
     list.extend(optimize::dialogs());
     list.extend(cubemaps::dialogs());
     list.extend(release::dialogs());

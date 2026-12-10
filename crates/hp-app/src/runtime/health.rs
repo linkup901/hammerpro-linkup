@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use glam::DVec3;
 use hp_editor::edicts::edict_problems;
+use hp_editor::limits::budget::{BUDGET_NEAR, BudgetRise, SNOOZE_SECS, budget_muted, budget_rises};
 use hp_editor::limits::cost::{RenderCost, RenderCosts};
 use hp_editor::limits::leak::LeakPath;
 use hp_editor::limits::portals::{BspVis, PortalFile};
@@ -29,6 +30,29 @@ pub struct IgnoredProblems {
 
 impl SidecarSection for IgnoredProblems {
     const NAME: &'static str = "health_ignored";
+}
+
+/// CSEET: per-map mute state of the budget-near-limit popup ("Don't show again for this map",
+/// "Snooze for 1 hour"), kept in the map's sidecar so it follows the map, not the game.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BudgetMute {
+    pub never: bool,
+    pub snooze_until: u64,
+}
+
+impl SidecarSection for BudgetMute {
+    const NAME: &'static str = "budget_popup";
+}
+
+impl BudgetMute {
+    pub fn muted(&self, now: u64) -> bool {
+        budget_muted(self.never, self.snooze_until, now)
+    }
+}
+
+pub fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -109,6 +133,9 @@ pub struct HealthRuntime {
     pub placement_serial: Option<u64>,
     pub placement_checking: bool,
     pub placement_ms: u64,
+    /// CSEET: limits the last edit raised while near their maximum (shown as a popup).
+    pub budget_popup: Vec<BudgetRise>,
+    pub budget_mute: BudgetMute,
 
     engine: engine::Engine,
 }
@@ -132,6 +159,7 @@ impl HealthRuntime {
         rt.profile = profile;
         let mut changed = false;
         if let Some(c) = tick.checks {
+            rt.note_budget(&c, unix_now());
             rt.checks = Some(Arc::new(c));
             if !leak && rt.leak.take().is_some() {
                 rt.leak_version += 1;
@@ -152,6 +180,35 @@ impl HealthRuntime {
             rt.merge();
         }
         tick.busy
+    }
+
+    /// Compare a new check result with the previous one and queue the budget popup when an edit
+    /// raised a limit that is near its maximum (unless muted for this map).
+    pub fn note_budget(&mut self, new: &CheckResult, now: u64) {
+        let Some(old) = &self.checks else { return };
+        if old.serial == new.serial || self.budget_mute.muted(now) {
+            return;
+        }
+        let rises = budget_rises(&old.limits, &new.limits, BUDGET_NEAR);
+        if !rises.is_empty() {
+            self.budget_popup = rises;
+        }
+    }
+
+    /// Close the budget popup; `never` mutes it for this map, `snooze` for an hour. Saved in the sidecar.
+    pub fn dismiss_budget(state: &mut AppState, never: bool, snooze: bool) {
+        let rt = &mut state.runtime.health;
+        rt.budget_popup.clear();
+        if never {
+            rt.budget_mute.never = true;
+        }
+        if snooze {
+            rt.budget_mute.snooze_until = unix_now().saturating_add(SNOOZE_SECS);
+        }
+        if never || snooze {
+            let mute = rt.budget_mute;
+            state.sidecar.set(&mute);
+        }
     }
 
     fn leak_mode(state: &AppState, on: bool) -> engine::LeakMode {
@@ -271,10 +328,17 @@ impl HealthRuntime {
 
     pub fn map_loaded(state: &mut AppState) {
         let ignored: IgnoredProblems = state.sidecar.get();
+        let budget_mute: BudgetMute = state.sidecar.get();
         let rt = &mut state.runtime.health;
         let show_window = rt.show_portal_window;
         let show_detail = rt.show_detail;
-        *rt = HealthRuntime { ignored, show_portal_window: show_window, show_detail, ..HealthRuntime::default() };
+        *rt = HealthRuntime {
+            ignored,
+            budget_mute,
+            show_portal_window: show_window,
+            show_detail,
+            ..HealthRuntime::default()
+        };
         rt.recount();
     }
 
@@ -536,6 +600,38 @@ mod tests {
         HealthRuntime::map_loaded(&mut state);
         assert_eq!(state.runtime.health.ignored.keys, vec!["x".to_owned()]);
         assert!(state.runtime.health.problems.is_empty());
+    }
+
+    #[test]
+    fn budget_popup_follows_rises_and_per_map_mutes() {
+        use hp_editor::limits::Limit;
+        let mut state = crate::testing::test_state();
+        HealthRuntime::check_now(&mut state);
+        let base = (*state.runtime.health.checks.clone().expect("checks")).clone();
+        let with = |serial: u64, used: u64| {
+            let mut c = base.clone();
+            c.serial = serial;
+            c.limits = vec![LimitUse { limit: Limit::Displacements, used, max: 2048, top: Vec::new() }];
+            c
+        };
+        let rt = &mut state.runtime.health;
+        rt.checks = Some(Arc::new(with(1, 1900)));
+        rt.note_budget(&with(1, 1950), 0);
+        assert!(rt.budget_popup.is_empty(), "same content serial: not an edit");
+        rt.note_budget(&with(2, 1950), 0);
+        assert_eq!(rt.budget_popup.len(), 1);
+        assert_eq!(rt.budget_popup[0].delta(), 50);
+        HealthRuntime::dismiss_budget(&mut state, false, true);
+        assert!(state.runtime.health.budget_popup.is_empty());
+        assert!(state.sidecar.get::<BudgetMute>().snooze_until > unix_now());
+        state.runtime.health.note_budget(&with(3, 1990), unix_now());
+        assert!(state.runtime.health.budget_popup.is_empty(), "snoozed");
+        HealthRuntime::dismiss_budget(&mut state, true, false);
+        HealthRuntime::map_loaded(&mut state);
+        assert!(state.runtime.health.budget_mute.never, "never again is kept per map");
+        state.sidecar.set(&BudgetMute::default());
+        HealthRuntime::map_loaded(&mut state);
+        assert!(!state.runtime.health.budget_mute.muted(unix_now()));
     }
 
     #[test]

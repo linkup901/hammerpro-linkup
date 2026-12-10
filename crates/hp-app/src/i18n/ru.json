@@ -1,4 +1,10 @@
 {
+  "budget.title": "Близко к лимиту карты",
+  "budget.intro": "Это изменение увеличило лимит, который уже близок к максимуму:",
+  "budget.rise": "{0}: +{1} (сейчас {2} из {3}, {4}%)",
+  "budget.never": "Больше не показывать для этой карты",
+  "budget.snooze": "Скрыть на 1 час",
+  "budget.ok": "OK",
   "compile.parallax_cubemaps.auto": "Авто (трассировка Final или Optimal)",
   "compile.parallax_cubemaps.off": "Выкл. (обычные отражения)",
   "compile.cubemaps_row": "Кубмапы",

@@ -135,6 +135,17 @@ Limits differ between Source builds. **Limits of:** (in the Map information wind
 | **Garry's Mod 64-bit** | The 64-bit build of Garry's Mod. |
 | **VBSP++ (Tools++)** | Maps compiled with the Hammer++ tools. |
 
+### Near-limit warning popup (CSEET)
+
+When an edit raises an engine limit that is already at 85% or more of its maximum, a **Near a map limit** popup names each limit and how much the edit added, for example `Displacements: +7 (now 1947 of 2048, 95%)`. It compares the limit estimate after the edit with the one before it, so it covers every limit in **Map information**: displacements, texinfo, lightmaps (raising a displacement's power from 3 to 4 shows here as lightmap and vertex growth), edicts, the hunk estimate and the others. The maximums come from the active limit profile, so the popup works the same for any game or map.
+
+| Option | What it does |
+| --- | --- |
+| **Don't show again for this map** | Never shows the popup again for this map. |
+| **Snooze for 1 hour** | Hides it for one hour, for this map. |
+
+Both choices are saved in the map's sidecar (section `budget_popup`), not in the global settings, so other maps still warn. To get the popup back, delete that section from the sidecar. Edits that lower a limit, and the first check after opening a map, never show it.
+
 ## Go to an id or a position
 
 **Map > Go to brush or entity id...** (`Ctrl+Shift+G`) opens **Go to**. Type an object id (`1234`, `#1234`, `id 1234`) or three coordinates (`0 0 512`, `(1, 2, 3)`, `[1 2 3]`) and press **Go**. A line pasted from a compile log works too: the brush it names, else the first coordinates in parentheses, else its last three numbers. An id selects the solid or entity and centers the views on it (a hidden object is only centered); coordinates center the views.

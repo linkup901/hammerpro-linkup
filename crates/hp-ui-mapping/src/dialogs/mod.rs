@@ -10,8 +10,9 @@ mod transform;
 use hp_app::AppState;
 
 pub use pointfile::go_to_leak_start;
-pub use problems::{problem_viewpoint, view_problem};
 pub(crate) use pointfile::{leak_entity_index, window_id as pointfile_window_id};
+pub(crate) use problems::limit_name;
+pub use problems::{problem_viewpoint, view_problem};
 
 pub(crate) trait MapDialog {
     fn show(&mut self, ctx: &egui::Context, state: &mut AppState);
