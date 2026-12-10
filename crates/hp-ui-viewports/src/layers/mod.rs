@@ -13,6 +13,7 @@ pub mod optimize;
 pub mod paste_preview;
 pub mod pointfile;
 pub mod portals;
+pub mod problem_faces;
 pub mod render;
 pub mod roadside;
 pub mod selection;
@@ -49,6 +50,7 @@ pub fn default_layers() -> Vec<Box<dyn OverlayLayer>> {
     list.extend(contours::layers());
     list.extend(compiled::layers());
     list.extend(portals::layers());
+    list.extend(problem_faces::layers());
     list.extend(optimize::layers());
     list.extend(cubemaps::layers());
     list.extend(roadside::layers());

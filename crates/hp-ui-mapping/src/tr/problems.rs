@@ -16,6 +16,18 @@ pub const TR: TrTable = &[
     ("problems.none", "No problems found", "Aucun problème trouvé"),
     ("problems.fix", "Fix", "Corriger"),
     ("problems.goto", "Go to", "Aller à"),
+    ("problems.look_at", "Look at it", "Regarder"),
+    (
+        "problems.look_at_tip",
+        "Move the 3D camera in front of the faces, looking at them",
+        "Place la caméra 3D devant les faces, tournée vers elles",
+    ),
+    ("problems.view_as_player", "View as player", "Vue joueur"),
+    (
+        "problems.view_as_player_tip",
+        "Open the player view (F6) in front of the faces, looking at them, in noclip",
+        "Ouvre la vue joueur (F6) devant les faces, tournée vers elles, en noclip",
+    ),
     ("problems.objects_one", "{0} object", "{0} objet"),
     ("problems.objects", "{0} objects", "{0} objets"),
     ("problems.faces_one", "{0} face", "{0} face"),

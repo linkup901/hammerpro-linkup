@@ -1800,6 +1800,16 @@ impl HammerProApp {
                 cam.yaw_deg = yaw;
                 cam.pitch_deg = pitch;
             }
+            Command::ViewProblem { code, as_player } => {
+                let p = self.state.runtime.health.problems.iter().find(|p| p.code == code).cloned();
+                match p {
+                    Some(p) if hp_ui_mapping::view_problem(&mut self.state, &p, as_player) => {
+                        eprintln!("script: view_problem {code}: {}", p.message);
+                    }
+                    Some(_) => eprintln!("script: view_problem {code}: no face to look at"),
+                    None => eprintln!("script: view_problem {code}: no such problem"),
+                }
+            }
             Command::SelectId(id) => {
                 let obj = if self.state.doc.scene().entity(id).is_some() {
                     hp_editor::ObjRef::Entity(id)

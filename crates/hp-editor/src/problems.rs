@@ -47,6 +47,53 @@ impl Problem {
         self.args.get(i).map_or("", String::as_str)
     }
 
+    /// CSEET: a point to look at and the direction it faces, for problems that carry one (the exposed strip
+    /// of a `nodraw_sliver`, in `args[1]` as "x y z nx ny nz").
+    pub fn focus(&self) -> Option<(glam::DVec3, glam::DVec3)> {
+        if self.code == "nodraw_sliver" {
+            let v: Vec<f64> = self.arg(1).split_whitespace().filter_map(|x| x.parse().ok()).collect();
+            if v.len() >= 6 {
+                return Some((glam::DVec3::new(v[0], v[1], v[2]), glam::DVec3::new(v[3], v[4], v[5])));
+            }
+        }
+        None
+    }
+
+    /// CSEET: the player eye that sees the focus, when the check found one (`nodraw_sliver` warnings).
+    pub fn focus_eye(&self) -> Option<glam::DVec3> {
+        if self.code != "nodraw_sliver" {
+            return None;
+        }
+        let v: Vec<f64> = self.arg(1).split_whitespace().filter_map(|x| x.parse().ok()).collect();
+        (v.len() == 9).then(|| glam::DVec3::new(v[6], v[7], v[8]))
+    }
+
+    /// CSEET: a viewpoint on the clear line from `point` to `eye`, at most `dist` units from `point`, looking at it.
+    pub fn view_toward(point: glam::DVec3, eye: glam::DVec3, dist: f64) -> (glam::DVec3, f64, f64) {
+        let d = eye - point;
+        let len = d.length();
+        if len < 1e-6 {
+            return (eye, 0.0, 0.0);
+        }
+        let dir = d / len;
+        let at = point + dir * len.min(dist);
+        let look = -dir;
+        (at, look.y.atan2(look.x).to_degrees(), look.z.clamp(-1.0, 1.0).asin().to_degrees().clamp(-89.0, 89.0))
+    }
+
+    /// CSEET: a viewpoint `dist` units in front of `point` (on the side `normal` points to), looking back at it:
+    /// (eye, yaw, pitch) in degrees, pitch up positive.
+    pub fn view_from(point: glam::DVec3, normal: glam::DVec3, dist: f64) -> (glam::DVec3, f64, f64) {
+        let n = normal.normalize_or_zero();
+        // A face looking straight up or down is seen a bit from the side so the yaw stays meaningful.
+        let dir = if n.z.abs() > 0.95 { (n + glam::DVec3::X * 0.35).normalize() } else { n };
+        let eye = point + dir * dist;
+        let look = -dir;
+        let yaw = look.y.atan2(look.x).to_degrees();
+        let pitch = look.z.clamp(-1.0, 1.0).asin().to_degrees().clamp(-89.0, 89.0);
+        (eye, yaw, pitch)
+    }
+
     pub fn key(&self) -> String {
         let mut ids: Vec<String> = self
             .objects

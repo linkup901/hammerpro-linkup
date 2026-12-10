@@ -240,6 +240,74 @@ pub(crate) fn go_to_problem(state: &mut AppState, p: &Problem) {
     crate::util::request_center(state);
 }
 
+/// CSEET: how far in front of a problem face the camera or the player eyes are put.
+const VIEW_DISTANCE: f64 = 96.0;
+
+/// CSEET: a viewpoint in front of a face problem, looking at it: the problem's own focus (the exposed strip of a
+/// `nodraw_sliver`) or else the middle of its first face. (eye, yaw, pitch), pitch up positive.
+pub fn problem_viewpoint(state: &AppState, p: &Problem) -> Option<(glam::DVec3, f64, f64)> {
+    let (point, normal) = match p.focus() {
+        Some(f) => f,
+        None => {
+            let face = *p.faces.first()?;
+            let poly = state.doc.face_polygon(face)?;
+            if poly.len() < 3 {
+                return None;
+            }
+            let c = poly.iter().copied().sum::<glam::DVec3>() / poly.len() as f64;
+            let mut n = (poly[1] - poly[0]).cross(poly[2] - poly[0]).normalize_or_zero();
+            // Outward: away from the middle of the solid's other faces.
+            let mut mid = glam::DVec3::ZERO;
+            let mut count = 0.0;
+            for side in 0..256 {
+                let Some(q) = state.doc.face_polygon(hp_editor::FaceRef { solid: face.solid, side }) else { break };
+                for v in q {
+                    mid += *v;
+                    count += 1.0;
+                }
+            }
+            if count > 0.0 && (c - mid / count).dot(n) < 0.0 {
+                n = -n;
+            }
+            (c, n)
+        }
+    };
+    if let Some(eye) = p.focus_eye() {
+        // The check found a player eye that sees the strip: look from that side, so nothing is in between.
+        return Some(Problem::view_toward(point, eye, VIEW_DISTANCE));
+    }
+    (normal != glam::DVec3::ZERO).then(|| Problem::view_from(point, normal, VIEW_DISTANCE))
+}
+
+/// CSEET: selects the problem's faces and moves the 3D camera in front of them (`as_player`: drops into the
+/// player view there, in noclip, looking at them). Returns false when the problem has no face to look at.
+pub fn view_problem(state: &mut AppState, p: &Problem, as_player: bool) -> bool {
+    let Some((eye, yaw, pitch)) = problem_viewpoint(state, p) else { return false };
+    let objs = HealthRuntime::existing_objects(&state.doc, p);
+    state.doc.set_selection(&objs);
+    if !p.faces.is_empty() {
+        state.doc.select_faces(&p.faces, hp_editor::SelectOp::Replace);
+    }
+    let cam = &mut state.cameras.cam3d;
+    cam.pos = eye;
+    cam.yaw_deg = yaw;
+    cam.pitch_deg = pitch;
+    if as_player {
+        let pl = &mut state.runtime.lab.player;
+        if !pl.active {
+            pl.start_request = true;
+        }
+        pl.place_request = Some(hp_app::runtime::PlayerPlace {
+            feet: None,
+            eye: Some(eye),
+            yaw: Some(yaw),
+            pitch: Some(pitch),
+            noclip: Some(true),
+        });
+    }
+    true
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct RowsKey {
     revision: u64,
@@ -519,6 +587,12 @@ impl ProblemsDialog {
         match action {
             Some(RowAction::Fix(i)) => self.fix(state, i),
             Some(RowAction::GoTo(i)) => self.go_to(state, i),
+            Some(RowAction::View(i, as_player)) => {
+                if let Some(p) = state.runtime.health.problems.get(i).cloned() {
+                    self.selected = Some(p.key());
+                    view_problem(state, &p, as_player);
+                }
+            }
             Some(RowAction::Ignore(i)) => {
                 if let Some(p) = state.runtime.health.problems.get(i).cloned() {
                     HealthRuntime::ignore(state, &p);
@@ -548,6 +622,7 @@ enum RowAction {
     ShowDetail,
     Fix(usize),
     GoTo(usize),
+    View(usize, bool),
     Ignore(usize),
     IgnoreKind(&'static str),
     Unignore(usize),
@@ -620,6 +695,11 @@ fn row_ui(
             action = Some(RowAction::ShowDetail);
         }
         let can_go = !p.objects.is_empty() || !p.faces.is_empty();
+        if p.focus().is_some()
+            && ui.button(t!("problems.view_as_player")).on_hover_text(t!("problems.view_as_player_tip")).clicked()
+        {
+            action = Some(RowAction::View(index, true));
+        }
         if ui.add_enabled(can_go, egui::Button::new(t!("problems.goto"))).clicked() {
             action = Some(RowAction::GoTo(index));
         }
@@ -640,6 +720,16 @@ fn row_ui(
         if ui.button(t!("problems.goto")).clicked() {
             action = Some(RowAction::GoTo(index));
             ui.close();
+        }
+        if !p.faces.is_empty() {
+            if ui.button(t!("problems.look_at")).on_hover_text(t!("problems.look_at_tip")).clicked() {
+                action = Some(RowAction::View(index, false));
+                ui.close();
+            }
+            if ui.button(t!("problems.view_as_player")).on_hover_text(t!("problems.view_as_player_tip")).clicked() {
+                action = Some(RowAction::View(index, true));
+                ui.close();
+            }
         }
         if p.fixable && !ignored && ui.button(t!("problems.fix")).on_hover_text(fix_hint(p.code)).clicked() {
             action = Some(RowAction::Fix(index));

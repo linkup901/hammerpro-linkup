@@ -41,6 +41,7 @@ pub enum Command {
     Camera { pos: glam::DVec3, yaw: f64, pitch: f64 },
     Player { eye: glam::DVec3, yaw: f64, pitch: f64 },
     SelectId(u32),
+    ViewProblem { code: String, as_player: bool },
     Grid(f64),
     ToolOption { key: String, value: String },
     ImportModel { path: PathBuf, confirm: bool, scale: Option<f64> },
@@ -232,6 +233,14 @@ pub fn parse(text: &str) -> Result<Vec<Command>, String> {
                 }
                 Command::Player { eye: glam::DVec3::new(n[0], n[1], n[2]), yaw: n[3], pitch: n[4] }
             }
+            "view_problem" => Command::ViewProblem {
+                code: arg(0).ok_or_else(err)?.to_owned(),
+                as_player: match arg(1) {
+                    None | Some("player") => true,
+                    Some("camera") => false,
+                    Some(_) => return Err(err()),
+                },
+            },
             "select_id" => Command::SelectId(arg(0).and_then(|v| v.parse().ok()).ok_or_else(err)?),
             "grid" => Command::Grid(arg(0).and_then(|v| v.parse().ok()).ok_or_else(err)?),
             "tool_option" => Command::ToolOption {

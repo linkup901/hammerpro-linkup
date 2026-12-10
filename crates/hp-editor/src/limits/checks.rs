@@ -586,6 +586,7 @@ fn check_nodraw_slivers(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut 
     let solids: Vec<&SolidRec> =
         snap.solids.iter().map(|s| s.as_ref()).filter(|s| s.geom.valid && snap.is_visible(ObjRef::Solid(s.id))).collect();
     let mut faces: Vec<FaceRef> = Vec::new();
+    let mut strips: Vec<SliverStrip> = Vec::new();
     for s in &solids {
         for f in &s.geom.faces {
             let Some(side) = s.sides.get(f.side_index) else { continue };
@@ -644,22 +645,148 @@ fn check_nodraw_slivers(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut 
             });
             if thin {
                 faces.push(FaceRef { solid: s.id, side: f.side_index });
+                strips.push(SliverStrip { owner: s.id, normal: n, pieces });
             }
         }
     }
-    if !faces.is_empty() {
-        let n = faces.len();
-        out.push(
-            face_problem(
-                Severity::Warning,
-                "nodraw_sliver",
-                format!("{n} nodraw faces are almost covered but leave a thin visible strip (a see-through gap in game)"),
-                faces,
-                false,
-            )
-            .with_args(vec![n.to_string()]),
-        );
+    if faces.is_empty() {
+        return;
     }
+    let seen = slivers_seen(snap, mats, &solids, &strips);
+    let mut shown: Vec<(FaceRef, usize)> = Vec::new();
+    let mut hidden: Vec<(FaceRef, usize)> = Vec::new();
+    for (i, f) in faces.into_iter().enumerate() {
+        if seen[i].is_some() { shown.push((f, i)) } else { hidden.push((f, i)) }
+    }
+    for (list, severity, text) in [
+        (shown, Severity::Warning, "nodraw faces are almost covered but leave a thin visible strip (a see-through gap in game)"),
+        (
+            hidden,
+            Severity::Info,
+            "nodraw faces leave a thin strip, not visible from any walkable spot (no gap the player can see)",
+        ),
+    ] {
+        if list.is_empty() {
+            continue;
+        }
+        let n = list.len();
+        let focus = sliver_focus(&strips[list[0].1], seen[list[0].1]);
+        let faces: Vec<FaceRef> = list.into_iter().map(|(f, _)| f).collect();
+        out.push(face_problem(severity, "nodraw_sliver", format!("{n} {text}"), faces, false).with_args(vec![n.to_string(), focus]));
+    }
+}
+
+/// The exposed strip of a sliver face: pieces of the face (pushed 0.5 units out) not covered by other brushes.
+struct SliverStrip {
+    owner: Id,
+    normal: DVec3,
+    pieces: Vec<Vec<DVec3>>,
+}
+
+/// "x y z nx ny nz [ex ey ez]": the middle of the largest piece of the strip, the face normal and, when a player
+/// eye sees it, that eye (see `Problem::focus` and `Problem::focus_eye`).
+fn sliver_focus(s: &SliverStrip, eye: Option<DVec3>) -> String {
+    let n = s.normal;
+    let best = s.pieces.iter().max_by(|a, b| poly_area(a, n).total_cmp(&poly_area(b, n)));
+    let c = best.map_or(DVec3::ZERO, |p| p.iter().copied().sum::<DVec3>() / p.len().max(1) as f64);
+    let mut text = format!("{} {} {} {} {} {}", c.x, c.y, c.z, n.x, n.y, n.z);
+    if let Some(e) = eye {
+        text.push_str(&format!(" {} {} {}", e.x, e.y, e.z));
+    }
+    text
+}
+
+/// Eyes farther than this from a strip are not tried (keeps the live check fast on big maps).
+const SLIVER_EYE_RANGE: f64 = 6144.0;
+
+/// For each strip: a player eye that sees it, if any. Eyes stand on walkable floors (upward faces of sight-blocking
+/// brushes) at crouch and stand height, plus the player starts. Only run for the few sliver faces found.
+fn slivers_seen(snap: &MapSnapshot, mats: &mut Materials<'_>, solids: &[&SolidRec], strips: &[SliverStrip]) -> Vec<Option<DVec3>> {
+    use crate::ops::nodraw_vis::{Blocker, BlockerGrid, VisParams, eye_points};
+    let mut lo = DVec3::splat(f64::MAX);
+    let mut hi = DVec3::splat(f64::MIN);
+    for s in strips {
+        for v in s.pieces.iter().flatten() {
+            lo = lo.min(*v);
+            hi = hi.max(*v);
+        }
+    }
+    lo -= DVec3::splat(SLIVER_EYE_RANGE);
+    hi += DVec3::splat(SLIVER_EYE_RANGE);
+    let mut blockers: Vec<Blocker> = Vec::new();
+    let mut owner_index: HashMap<Id, usize> = HashMap::new();
+    let mut floors: Vec<Vec<DVec3>> = Vec::new();
+    for s in solids {
+        if !s.sides.iter().all(|x| mats.facts(x.material).seals()) {
+            continue;
+        }
+        let b = s.geom.aabb;
+        owner_index.insert(s.id, blockers.len());
+        blockers.push(Blocker {
+            planes: s.geom.faces.iter().map(|g| (g.plane.normal, g.plane.dist)).collect(),
+            min: b.min,
+            max: b.max,
+        });
+        let near = !(b.min.x > hi.x || b.max.x < lo.x || b.min.y > hi.y || b.max.y < lo.y || b.min.z > hi.z || b.max.z < lo.z);
+        if !near {
+            continue;
+        }
+        for f in &s.geom.faces {
+            let sky = s.sides.get(f.side_index).is_some_and(|x| mats.facts(x.material).sky());
+            if f.plane.normal.z >= 0.7 && !sky && f.vertices.len() >= 3 {
+                floors.push(f.vertices.to_vec());
+            }
+        }
+    }
+    let fixed: Vec<DVec3> = snap
+        .entities
+        .iter()
+        .map(|r| &r.entity)
+        .filter(|e| e.classname.to_ascii_lowercase().starts_with("info_player_"))
+        .filter_map(|e| {
+            let v: Vec<f64> = e.get("origin")?.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+            (v.len() == 3).then(|| DVec3::new(v[0], v[1], v[2] + 64.0))
+        })
+        .collect();
+    let grid = BlockerGrid::new(&blockers, 256.0);
+    let params = VisParams { floor_step: 64.0, eye_heights: &[28.0, 64.0], margin: 0.0, face_samples: 1 };
+    let eyes = eye_points(&floors, &fixed, &grid, &params);
+    let mut scratch = Vec::new();
+    strips
+        .iter()
+        .map(|s| {
+            let skip = owner_index.get(&s.owner).copied();
+            let samples: Vec<DVec3> = s
+                .pieces
+                .iter()
+                .flat_map(|p| {
+                    let c = p.iter().copied().sum::<DVec3>() / p.len().max(1) as f64;
+                    std::iter::once(c).chain(p.iter().map(move |v| c + (*v - c) * 0.8))
+                })
+                .collect();
+            // The eye that sees the strip most face-on (best for "view as player"); the cheap angle test
+            // comes first so rays are only cast for eyes in front of the strip and in range.
+            let mut best: Option<(f64, DVec3)> = None;
+            for e in &eyes {
+                for q in &samples {
+                    let d = *e - *q;
+                    let len = d.length();
+                    if len < 1e-6 || len > SLIVER_EYE_RANGE {
+                        continue;
+                    }
+                    let facing = d.dot(s.normal) / len;
+                    if facing <= 0.0 || best.is_some_and(|(f, _)| f >= facing) {
+                        continue;
+                    }
+                    if grid.clear(*q, *e, skip, &mut scratch) {
+                        best = Some((facing, *e));
+                        break;
+                    }
+                }
+            }
+            best.map(|(_, e)| e)
+        })
+        .collect()
 }
 
 /// CSEET (ported from the Map Audit Tool's fog/fade audit):
@@ -2263,6 +2390,13 @@ mod tests {
         let p = check_snapshot(&snap, &Know, &CheckOptions::default());
         let s = p.iter().find(|x| x.code == "nodraw_sliver").expect("sliver");
         assert_eq!(s.faces.len(), 1);
+        // The ceiling top is a floor the player can stand on, from where the strip shows: a warning.
+        assert_eq!(s.severity, Severity::Warning);
+        let focus = s.focus().expect("focus");
+        assert!(focus.1.z > 0.9, "the strip faces up");
+        let eye = s.focus_eye().expect("the eye that sees it");
+        assert!(eye.z > 80.0, "an eye standing on the ceiling block: {eye:?}");
+        assert!(focus.0.x < 1.0 && (focus.0.z - 64.5).abs() < 0.01, "focus on the strip: {:?}", focus.0);
         // Covered completely: no sliver.
         let mut doc = base();
         doc.create_solid(box_sides(DVec3::new(0.0, 0.0, 0.0), DVec3::new(64.0, 16.0, 64.0), "TOOLS/TOOLSNODRAW"), Owner::World)
@@ -2272,6 +2406,46 @@ mod tests {
         let snap = MapSnapshot::capture(&doc);
         let p = check_snapshot(&snap, &Know, &CheckOptions::default());
         assert!(!p.iter().any(|x| x.code == "nodraw_sliver"));
+    }
+
+    #[test]
+    fn nodraw_sliver_out_of_sight_is_info() {
+        // The same sliver, but under a sealed lid with no floor the player can reach: only information.
+        let mut doc = base();
+        doc.create_solid(box_sides(DVec3::new(0.0, 0.0, 0.0), DVec3::new(64.0, 16.0, 64.0), "TOOLS/TOOLSNODRAW"), Owner::World)
+            .expect("wall");
+        doc.create_solid(box_sides(DVec3::new(1.0, -8.0, 64.0), DVec3::new(72.0, 24.0, 80.0), "BRICK/WALL"), Owner::World)
+            .expect("ceiling");
+        // A thick lid above everything (its top is far out of range) and walls closing the space around the strip.
+        doc.create_solid(box_sides(DVec3::new(-64.0, -64.0, 80.0), DVec3::new(128.0, 80.0, 8000.0), "BRICK/WALL"), Owner::World)
+            .expect("lid");
+        doc.create_solid(box_sides(DVec3::new(-64.0, -64.0, 0.0), DVec3::new(0.0, 80.0, 80.0), "BRICK/WALL"), Owner::World)
+            .expect("side");
+        doc.create_solid(box_sides(DVec3::new(0.0, -64.0, 0.0), DVec3::new(64.0, 0.0, 80.0), "BRICK/WALL"), Owner::World)
+            .expect("front");
+        doc.create_solid(box_sides(DVec3::new(0.0, 16.0, 0.0), DVec3::new(64.0, 80.0, 80.0), "BRICK/WALL"), Owner::World)
+            .expect("back");
+        let snap = MapSnapshot::capture(&doc);
+        let p = check_snapshot(&snap, &Know, &CheckOptions::default());
+        let s: Vec<_> = p.iter().filter(|x| x.code == "nodraw_sliver").collect();
+        assert_eq!(s.len(), 1, "{s:?}");
+        assert_eq!(s[0].severity, Severity::Info);
+        assert!(s[0].message.contains("not visible"));
+        assert!(s[0].focus().is_some() && s[0].focus_eye().is_none());
+    }
+
+    #[test]
+    fn view_from_looks_back_at_the_point() {
+        let (eye, yaw, pitch) = Problem::view_from(DVec3::ZERO, DVec3::X, 64.0);
+        assert!((eye - DVec3::new(64.0, 0.0, 0.0)).length() < 1e-9);
+        assert!((yaw.abs() - 180.0).abs() < 1e-6 && pitch.abs() < 1e-6);
+        let (eye, _, pitch) = Problem::view_from(DVec3::ZERO, DVec3::Z, 64.0);
+        assert!(eye.z > 50.0 && pitch < -60.0);
+        // Toward a far eye: stops at the distance, on the line to it.
+        let (eye, yaw, _) = Problem::view_toward(DVec3::ZERO, DVec3::new(0.0, 500.0, 0.0), 96.0);
+        assert!((eye - DVec3::new(0.0, 96.0, 0.0)).length() < 1e-9 && (yaw + 90.0).abs() < 1e-6);
+        let (eye, _, _) = Problem::view_toward(DVec3::ZERO, DVec3::new(0.0, 40.0, 0.0), 96.0);
+        assert!((eye.y - 40.0).abs() < 1e-9);
     }
 
     #[test]
