@@ -7,6 +7,7 @@ mod error;
 mod facts;
 pub mod format;
 pub mod gamelump;
+pub mod hunk;
 mod header;
 pub mod layout;
 pub mod limits;
