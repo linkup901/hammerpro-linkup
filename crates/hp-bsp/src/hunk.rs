@@ -133,4 +133,13 @@ mod tests {
         assert_eq!((u.other, u.lighting), (1000, 500));
         assert!(hunk_use_from_header(b"nope").is_none());
     }
+
+    /// Prints the hunk use of the BSP named by HUNK_BSP (run with --ignored --nocapture).
+    #[test]
+    #[ignore]
+    fn real_bsp_from_env() {
+        let Ok(p) = std::env::var("HUNK_BSP") else { return };
+        let u = hunk_use_of_file(std::path::Path::new(&p)).expect("bsp");
+        println!("HUNK {p}: other {} lighting {} total {} ({:.1}%)", u.other, u.lighting, u.total(), u.fraction() * 100.0);
+    }
 }
