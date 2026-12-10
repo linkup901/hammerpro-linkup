@@ -129,6 +129,9 @@ fn descriptions_for_every_code() {
         "parent_cycle",
         "parent_ambiguous",
         "terrain_tiling",
+        "light_group_mismatch",
+        "light_no_falloff",
+        "tonemap_settings",
         "something_new",
     ];
     for lang in [hp_app::i18n::Lang::En, hp_app::i18n::Lang::Fr] {

@@ -169,7 +169,30 @@ fn map_material(map: &hp_vmf::Map, f: &Face) -> String {
     e.solids[f.solid].sides[f.side].material.clone()
 }
 
+/// CSEET: one face whose scale the automatic lightmap scale changes (entity 0 = world, else entity index + 1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScaleChange {
+    pub entity: usize,
+    pub solid: usize,
+    pub side: usize,
+    pub from: i32,
+    pub to: i32,
+    pub area: f64,
+    pub skybox: bool,
+}
+
 pub fn apply(map: &mut hp_vmf::Map, materials: &dyn MaterialSource) -> AutoScaleReport {
+    let (changes, report) = plan(map, materials);
+    for c in changes {
+        let e = if c.entity == 0 { &mut map.world } else { &mut map.entities[c.entity - 1] };
+        e.solids[c.solid].sides[c.side].lightmap_scale = c.to;
+    }
+    report
+}
+
+/// The scales -autolightmapscale would give, without changing the map (CSEET: the editor's coarser-scale
+/// suggestions reuse it).
+pub fn plan(map: &hp_vmf::Map, materials: &dyn MaterialSource) -> (Vec<ScaleChange>, AutoScaleReport) {
     let mut cache: AHashMap<String, (u32, u32)> = AHashMap::new();
     let mut names: Vec<String> = Vec::new();
     for e in std::iter::once(&map.world).chain(map.entities.iter()).filter(|e| eligible(&e.classname)) {
@@ -300,6 +323,7 @@ pub fn apply(map: &mut hp_vmf::Map, materials: &dyn MaterialSource) -> AutoScale
         .collect();
 
     let mut report = AutoScaleReport::default();
+    let mut changes = Vec::new();
     for (f, d) in faces.iter().zip(decided) {
         let Some((scale, sky)) = d else { continue };
         report.faces += 1;
@@ -320,10 +344,17 @@ pub fn apply(map: &mut hp_vmf::Map, materials: &dyn MaterialSource) -> AutoScale
         } else {
             report.finer += 1;
         }
-        let e = if f.entity == 0 { &mut map.world } else { &mut map.entities[f.entity - 1] };
-        e.solids[f.solid].sides[f.side].lightmap_scale = scale;
+        changes.push(ScaleChange {
+            entity: f.entity,
+            solid: f.solid,
+            side: f.side,
+            from: before,
+            to: scale,
+            area: f.area,
+            skybox: sky,
+        });
     }
-    report
+    (changes, report)
 }
 
 #[cfg(test)]

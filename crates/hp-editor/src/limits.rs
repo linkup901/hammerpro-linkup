@@ -6,6 +6,7 @@ pub mod budget;
 pub mod checks;
 pub mod cost;
 pub mod integrity;
+pub mod light_checks;
 pub mod leak;
 pub mod portals;
 pub mod snapshot;

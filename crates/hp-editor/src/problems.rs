@@ -331,6 +331,19 @@ impl Document {
             "disp_start_mismatch" => Ok(self.snap_disp_starts(&problem.faces)? > 0),
             "solid_unused_plane" => Ok(self.remove_unused_planes(&problem.faces)? > 0),
             "parent_cycle" => self.break_parent_cycle(problem),
+            "light_group_mismatch" | "light_no_falloff" => {
+                let report = self.light_consistency();
+                let ids: Vec<Id> = problem.objects.iter().filter_map(|o| if let ObjRef::Entity(id) = o { Some(*id) } else { None }).collect();
+                let fixes: Vec<(Id, String, String)> = self
+                    .light_consistency_fixes(&report, problem.code == "light_group_mismatch", problem.code == "light_no_falloff")
+                    .into_iter()
+                    .filter(|f| ids.contains(&f.0))
+                    .collect();
+                if fixes.is_empty() {
+                    return Ok(false);
+                }
+                Ok(self.set_entity_values("Fix problems", &fixes)? > 0)
+            }
             "terrain_tiling" => Ok(self.vary_texture_alignment(&problem.faces, crate::repair_ids::clock_seed())? > 0),
             "missing_group" => {
                 let objs = problem.objects.clone();
