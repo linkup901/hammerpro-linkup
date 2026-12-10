@@ -23,6 +23,7 @@ hp-fgd = { path = "crates/hp-fgd" }
 hp-mdl = { path = "crates/hp-mdl" }
 hp-fs = { path = "crates/hp-fs" }
 hp-compile = { path = "crates/hp-compile" }
+hp-workers = { path = "crates/hp-workers" }
 hp-render = { path = "crates/hp-render" }
 hp-editor = { path = "crates/hp-editor" }
 hp-physics = { path = "crates/hp-physics" }

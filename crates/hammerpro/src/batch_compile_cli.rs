@@ -1,24 +1,29 @@
 //! CSEET: `hammerpro --batch-compile` compiles several maps without opening the editor, with the same pipeline,
-//! settings and parallel scheduler as File > Run > Batch compile.
+//! settings and parallel scheduler as File > Run > Batch compile, on this PC and the configured compile workers.
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
 
-use hp_app::settings::{CompilePresetSetting, Settings};
+use hp_app::settings::{CompilePresetSetting, LanWorker, Settings};
 use hp_ui_mapping::{BatchEvent, BatchJob, BatchStatus};
 
 pub const ARG: &str = "--batch-compile";
 
 const USAGE: &str = "usage: hammerpro --batch-compile [--jobs N|auto] [--preset draft|normal|final] [--copy|--no-copy] \
-[--beside|--no-beside] [--ram-cap MB] [--summary FILE] [--settings FILE] map.vmf...\n\
-  --jobs      maps compiled at the same time (default: the Parallel jobs setting; auto picks from cores and memory)\n\
+[--beside|--no-beside] [--ram-cap MB] [--summary FILE] [--settings FILE] [workers] map.vmf...\n\
+  --jobs      maps compiled at the same time on this PC (default: the Parallel jobs setting; auto picks from cores and memory)\n\
   --preset    preset of every map (default: the compile window's preset)\n\
   --copy      copy each BSP into the game's maps folder (default: the setting)\n\
   --beside    save each BSP beside its VMF (default: the setting)\n\
   --ram-cap   start no more maps while their estimated memory would pass this (MB, 0: none)\n\
   --summary   also write the summary table to FILE\n\
   --settings  read the settings from FILE instead of Hammer Pro's own (never written)\n\
+workers (default: Settings > Compile > Workers):\n\
+  --local             this PC only\n\
+  --worker ADDR       also use the worker at ADDR (host or host:port; repeat for more)\n\
+  --password-file F   the workers' shared password file\n\
+  --no-this-pc        only the workers compile (this PC still packs and copies)\n\
 The game is never launched. Exit code 0 when every map compiled.";
 
 #[derive(Debug, Default, PartialEq)]
@@ -31,6 +36,10 @@ struct Options {
     ram_cap: Option<u32>,
     summary: Option<PathBuf>,
     settings: Option<PathBuf>,
+    local: bool,
+    workers: Vec<String>,
+    password_file: Option<PathBuf>,
+    no_this_pc: bool,
 }
 
 fn parse(args: &[String]) -> Result<Options, String> {
@@ -62,6 +71,10 @@ fn parse(args: &[String]) -> Result<Options, String> {
             "--ram-cap" => o.ram_cap = Some(value("--ram-cap")?.parse().map_err(|_| "--ram-cap takes megabytes")?),
             "--summary" => o.summary = Some(PathBuf::from(value("--summary")?)),
             "--settings" => o.settings = Some(PathBuf::from(value("--settings")?)),
+            "--local" => o.local = true,
+            "--worker" => o.workers.push(value("--worker")?),
+            "--password-file" => o.password_file = Some(PathBuf::from(value("--password-file")?)),
+            "--no-this-pc" => o.no_this_pc = true,
             "-h" | "--help" => return Err(String::new()),
             other if other.starts_with("--") => return Err(format!("unknown option {other}")),
             map => o.maps.push(PathBuf::from(map)),
@@ -69,6 +82,9 @@ fn parse(args: &[String]) -> Result<Options, String> {
     }
     if o.maps.is_empty() {
         return Err("give at least one .vmf".to_owned());
+    }
+    if o.local && (!o.workers.is_empty() || o.no_this_pc) {
+        return Err("--local does not go with --worker or --no-this-pc".to_owned());
     }
     Ok(o)
 }
@@ -89,6 +105,26 @@ fn mount(settings: &Settings) -> (Option<PathBuf>, Option<hp_fs::GameFs>) {
     let fs = fs.map_err(|e| eprintln!("batch: the game files could not be mounted ({e}); custom content is not packed")).ok();
     let root = if g.is_gmod() { profile.root.clone() } else { profile.game_dir.clone() };
     (Some(root).filter(|p| !p.as_os_str().is_empty()), fs)
+}
+
+fn apply_worker_options(o: &Options, w: &mut hp_app::settings::WorkerSettings) {
+    if o.local {
+        w.lan_enabled = false;
+        w.use_this_pc = true;
+        return;
+    }
+    for a in &o.workers {
+        if !w.lan.iter().any(|x| hp_workers::with_default_port(&x.address) == hp_workers::with_default_port(a)) {
+            w.lan.push(LanWorker { address: a.clone(), name: String::new(), enabled: true });
+        }
+        w.lan_enabled = true;
+    }
+    if let Some(p) = &o.password_file {
+        w.password_file = Some(p.clone());
+    }
+    if o.no_this_pc {
+        w.use_this_pc = false;
+    }
 }
 
 pub fn run(args: &[String]) -> i32 {
@@ -120,6 +156,7 @@ pub fn run(args: &[String]) -> i32 {
     if let Some(r) = o.ram_cap {
         s.parallel_ram_cap_mb = r;
     }
+    apply_worker_options(&o, &mut s.workers);
     let preset = o.preset.unwrap_or(s.preset);
     let jobs: Vec<BatchJob> = o
         .maps
@@ -149,7 +186,12 @@ pub fn run(args: &[String]) -> i32 {
         }
     });
     let cancel = AtomicBool::new(false);
-    let report = hp_ui_mapping::run_batch(&jobs, &s, root, fs, &cancel, &tx, None);
+    let report = if s.workers.any_remote() {
+        let say = |m: String| eprintln!("batch: {m}");
+        hp_ui_mapping::workers::run_batch_on_workers(&jobs, &s, root, fs, &cancel, &tx, None, &say)
+    } else {
+        hp_ui_mapping::run_batch(&jobs, &s, root, fs, &cancel, &tx, None)
+    };
     drop(tx);
     let _ = printer.join();
     println!("{}", report.summary);
@@ -183,5 +225,19 @@ mod tests {
         assert!(parse(&args(&["--jobs", "0", "x.vmf"])).is_err());
         assert!(parse(&args(&["--jobs", "2"])).is_err(), "no map");
         assert!(parse(&args(&["--bogus", "x.vmf"])).is_err());
+    }
+
+    #[test]
+    fn worker_options() {
+        let o = parse(&args(&["--worker", "10.0.0.2", "--worker", "pc:9000", "a.vmf"])).unwrap();
+        let mut w = hp_app::settings::WorkerSettings::default();
+        apply_worker_options(&o, &mut w);
+        assert!(w.lan_enabled && w.use_this_pc);
+        assert_eq!(w.lan.len(), 2);
+        let o = parse(&args(&["--local", "a.vmf"])).unwrap();
+        apply_worker_options(&o, &mut w);
+        assert!(!w.any_remote());
+        assert!(parse(&args(&["--local", "--worker", "pc", "a.vmf"])).is_err());
+        assert!(parse(&args(&["--cloud", "a.vmf"])).is_err(), "no cloud in CSEET");
     }
 }

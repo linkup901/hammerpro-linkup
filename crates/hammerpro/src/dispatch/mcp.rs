@@ -47,6 +47,7 @@ mod tools_curve;
 mod tools_detail;
 mod tools_discord;
 mod tools_layout;
+mod tools_workers;
 mod tools_disp;
 mod tools_disp_level;
 mod tools_docs;

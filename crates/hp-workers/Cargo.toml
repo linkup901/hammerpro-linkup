@@ -1,0 +1,20 @@
+[package]
+name = "hp-workers"
+description = "CSEET compile workers: compile whole maps on other PCs of the network (worker mode, protocol, discovery)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+hp-compile.workspace = true
+hp-net = { path = "../hp-net" }
+flate2 = "1"
+getrandom = "0.3"
+log.workspace = true
+serde.workspace = true
+serde_json = "1"
+sha2 = "0.11"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation"] }

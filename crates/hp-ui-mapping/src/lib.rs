@@ -24,11 +24,13 @@ pub mod release;
 mod scatter;
 
 pub use compile::{
-    BatchEvent, BatchJob, BatchReport, BatchStatus, parallel_jobs_ui, run_batch,
+    BatchEvent, BatchJob, BatchReport, BatchStatus, parallel_jobs_ui, run_batch, run_batch_with,
     CompileDialog, bsp_compile_args, compile_content_args, compile_export_of, compile_options_ui, compiler_commands,
     compiler_list, compiler_name, compiler_problems, compiler_tools, compilers_settings_ui, effective_step_flags,
     raytracing_preview_args, valve_flag_text, valve_group_text, valve_managed_text, viewport_id as compile_viewport_id,
 };
+/// CSEET compile workers (batch compiles on other PCs of the network).
+pub use compile::{workers, workers_ui};
 pub use dialogs::{MapDialogs, go_to_leak_start, problem_viewpoint, view_problem};
 pub use outliner::Outliner;
 pub use tr::TABLES;

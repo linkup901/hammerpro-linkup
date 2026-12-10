@@ -2213,6 +2213,7 @@ dependencies = [
  "hp-vmf",
  "hp-vmt",
  "hp-vtf",
+ "hp-workers",
  "image",
  "log",
  "pollster 1.0.1",
@@ -2942,6 +2943,7 @@ dependencies = [
  "hp-vmt",
  "hp-vpk",
  "hp-vtf",
+ "hp-workers",
  "image",
  "log",
  "rayon",
@@ -3067,6 +3069,21 @@ dependencies = [
  "rayon",
  "texpresso",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "hp-workers"
+version = "2.5.0"
+dependencies = [
+ "flate2",
+ "getrandom 0.3.4",
+ "hp-compile",
+ "hp-net",
+ "log",
+ "serde",
+ "serde_json",
+ "sha2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

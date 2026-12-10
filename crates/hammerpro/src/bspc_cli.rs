@@ -221,7 +221,12 @@ impl LazyModels {
                     .clone()
                     .or_else(|| self.game.as_deref().and_then(gmod_root_of))
                     .or_else(hp_fs::detect_gmod_root);
-                let fs = mount_content(self.profile.as_ref(), root.as_deref(), &self.mount)?.ok()?;
+                // No installed game (a compile worker, a bare folder): the -game folder and the search paths still hold
+                // the models, as for the geometry step.
+                let fs = match mount_content(self.profile.as_ref(), root.as_deref(), &self.mount) {
+                    Some(Ok(fs)) => fs,
+                    Some(Err(_)) | None => hp_fs::GameFs::empty(),
+                };
                 let own = self.profile.as_ref().map(|p| p.game_dir.clone());
                 for g in self.game.iter().filter(|g| Some(*g) != own.as_ref()).chain(&self.search_paths) {
                     say(&format!("Mounting search path: {}", g.display()));

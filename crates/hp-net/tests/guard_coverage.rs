@@ -40,6 +40,9 @@ const ENTRY_POINTS: &[(&str, &str)] = &[
     ("hp-ui-mapping/src/release/publish.rs", "Workshop"),
     ("hp-discord/src/transport.rs", "Discord"),
     ("hp-sniffer/src/query.rs", "ServerQuery"),
+    ("hp-workers/src/server.rs", "WorkerServer"),
+    ("hp-workers/src/client.rs", "WorkerClient"),
+    ("hp-workers/src/discovery.rs", "WorkerDiscovery"),
 ];
 
 fn crates_dir() -> PathBuf {
@@ -100,7 +103,14 @@ fn every_network_primitive_is_behind_the_guard() {
         }
     }
     assert!(missing.is_empty(), "network entry points that skip the guard:\n{}", missing.join("\n"));
-    for must in ["hp-mcp/src/server.rs", "hp-collab/src/transport/host.rs", "hp-update/src/http.rs"] {
+    for must in [
+        "hp-mcp/src/server.rs",
+        "hp-collab/src/transport/host.rs",
+        "hp-update/src/http.rs",
+        "hp-workers/src/server.rs",
+        "hp-workers/src/client.rs",
+        "hp-workers/src/discovery.rs",
+    ] {
         assert!(users.contains(&must.to_owned()), "the scan no longer sees {must}: {users:?}");
     }
 }

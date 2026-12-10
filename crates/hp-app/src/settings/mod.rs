@@ -8,6 +8,7 @@ use crate::i18n::Lang;
 mod blender;
 mod brush;
 mod compile;
+mod workers;
 pub mod compilers;
 mod content;
 mod discord;
@@ -54,6 +55,7 @@ pub use compile::{
 pub use compilers::{CompilerProfile, CompilerStep, CompilerStepKind};
 pub use content::{ContentSettings, ReleaseMode};
 pub use discord::DiscordSettings;
+pub use workers::{LanWorker, WorkerSettings};
 pub use entities::{BrowserSettings, EntitiesSettings, PathToolSettings};
 pub use grid::{
     GRID_COORD_LIMIT, GridMode, GridSettings, GridSpec, MAX_CUSTOM_GRIDS, MAX_MAJOR_EVERY, PerViewGrids, ViewGrid,

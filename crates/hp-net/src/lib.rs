@@ -35,10 +35,16 @@ pub enum Entry {
     Discord,
     /// Source server info query (A2S_INFO over UDP) used by the sniffer.
     ServerQuery,
+    /// A compile worker listening for jobs (`hammerpro --worker`).
+    WorkerServer,
+    /// The main PC connecting to a compile worker.
+    WorkerClient,
+    /// Compile worker discovery on the LAN (UDP broadcast).
+    WorkerDiscovery,
 }
 
 impl Entry {
-    pub const ALL: [Entry; 8] = [
+    pub const ALL: [Entry; 11] = [
         Entry::McpServer,
         Entry::McpBridge,
         Entry::CollabHost,
@@ -47,6 +53,9 @@ impl Entry {
         Entry::Workshop,
         Entry::Discord,
         Entry::ServerQuery,
+        Entry::WorkerServer,
+        Entry::WorkerClient,
+        Entry::WorkerDiscovery,
     ];
 
     pub fn name(self) -> &'static str {
@@ -59,6 +68,9 @@ impl Entry {
             Entry::Workshop => "Workshop publish",
             Entry::Discord => "Discord presence",
             Entry::ServerQuery => "game server query",
+            Entry::WorkerServer => "compile worker",
+            Entry::WorkerClient => "compile workers",
+            Entry::WorkerDiscovery => "worker discovery",
         }
     }
 }

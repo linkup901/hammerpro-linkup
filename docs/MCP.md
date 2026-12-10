@@ -397,7 +397,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 
 <!-- BEGIN TOOL LIST: generated from the registry, see tools_help.rs -->
 
-497 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
+506 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
 
 ### Help
 
@@ -1139,6 +1139,20 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 | `step_tutorial` | Next, back, or skip (ends the tour and keeps its progress, like the Skip button). Returns the step shown now, or running false when the tour ended. | `move`*: one of next, back, skip |
 | `stop_tutorial` | End the running tutorial and keep its progress so it can resume. | none |
 | `set_tutorial_options` | Turn the first-open overlay hints on or off ("No hints"), show every hint again, and set "Don't show again" for the tour offered after the setup assistant. Only the given options change. | `dont_offer`: true or false; `hints`: true or false; `reset_hints`: true or false |
+
+### Compile workers
+
+| Tool | What it does | Arguments |
+|---|---|---|
+| `list_workers` | The machines a batch compile uses (Settings > Compile > Workers): use_this_pc, the other PCs of the network (lan_enabled, each worker's address, enabled flag and last known state: online, busy, offline, refused, disabled, unknown, with its name, cores, slots, the map it compiles and its last error) and the shared password file (its path only; the password is never shown). offline_only tells whether workers are off by the network guard. get_worker_status checks the workers now. | none |
+| `add_worker` | Adds another PC that runs hammerpro --worker (host or host:port, default port 27960), turns the network workers on and checks it at once (state, name, cores, slots). It must use the same password file (list_workers gives its path). | `address`*: text; `name`: text |
+| `remove_worker` | Removes a network worker from the list (by its address). | `address`*: text |
+| `set_workers` | Changes the workers settings: use_this_pc, lan_enabled, password_file. Returns list_workers. | `lan_enabled`: true or false; `password_file`: text; `use_this_pc`: true or false |
+| `discover_workers` | Asks the network for workers (UDP broadcast; workers started with --lan answer) for `seconds` (default 2) and lists them. With add true they are added to the list. | `add`: true or false; `seconds`: number 0.2 to 10.0 |
+| `get_worker_status` | Checks every enabled network worker now (connects, proves the password both ways, asks how busy it is) and returns each one's state, plus the running batch (see get_batch_status). | none |
+| `dispatch_batch` | Starts a batch compile of these maps on this PC and the workers (as File > Run > Batch compile), in the background: biggest maps to the strongest machines, small ones fill the gaps; a worker that drops out has its map compiled here; packing, copies into the game folder and cubemaps stay here. One batch at a time. Poll get_batch_status; cancel_batch stops it. | `bsp_beside_vmf`: true or false; `copy_to_maps`: true or false; `jobs`: integer 0 to 8; `local_only`: true or false; `maps`*: list of text; `preset`: one of draft, normal, final |
+| `get_batch_status` | The batch of dispatch_batch: each map's state (waiting, the step and fraction, done with its time, failed with the reason, cancelled), what the workers said, and once done the summary (where each map ran). | none |
+| `cancel_batch` | Stops the running batch: maps not started are dropped, running ones stop. | none |
 
 ### Light files
 
