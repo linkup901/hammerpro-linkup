@@ -51,6 +51,7 @@ Up to 16 objects are measured (the size covers the whole selection). The values 
 | **floating object** | warning | a prop floats more than the grounding tolerance (0.5 unit by default) above the surface below it and touches nothing on its sides or above (lamps on a wall, signs under a ceiling are not floating) | drops it onto the surface |
 | **sunk object** | information | a prop sinks more than the grounding tolerance into the surface it stands on | lifts it so it rests on the surface (when it sinks 16 units or less) |
 | **overlapping objects** | information | only with **Also list props that overlap other objects** on: a prop goes more than 1 unit into another prop, a brush or a brush entity (the floor it stands on is the sunk case) | pushes it out by the shortest way (16 units at most); for two props the smaller one moves |
+| **prop base off the slope** (`prop_base_overhang`) | information | a tall or wide-based prop (see [Smart ground](#smart-ground)) touches the ground on one side of its base and hangs more than the grounding tolerance above it on the other: it was dropped flat on a slope | none here: select it and use **Drop to ground** in the Upright or Lean mode |
 
 Only props are checked (entities whose `model` key is a `.mdl`, without brushes and without a `parentname`), on their render mesh. The editor models of point entities (`info_node`, `info_player_start`...) are neither checked nor used as surfaces. **Go to** selects the object (and the other object of an overlap). **Fix** moves it by the measured distance, **Fix all** fixes every listed placement problem together with the others in one undo step, and stacked props move together. A problem whose object moved since the check is not fixed again (the next check lists it with its new distance).
 
@@ -63,7 +64,44 @@ The check runs on worker threads a moment after each change; the main thread onl
 
 **Grounding tolerance (units)** under it (`placement.ground_tolerance`, 0.5 by default, 0 to 64) is the gap or depth a prop may have before it is reported as floating or sunk; changing it checks the map again. **Drop to ground** uses the same tolerance. The props' shapes come from the mounted content (loose files and VPKs): a prop whose model cannot be loaded is not checked. To review the results later, right click a floating or sunk problem and choose **Put every "floating object" in visgroup "MUST CHECK GROUND"** (see [Review visgroups](check-problems.md#review-visgroups)).
 
-MCP: `drop_to_ground` (`ids`, default the selection; `tolerance`) does **Drop to ground**; `find_floating_objects` takes `tolerance` too.
+MCP: `drop_to_ground` (`ids`, default the selection; `tolerance`) does the flat **Drop to ground**; `smart_ground` does the Smart ground modes (below); `find_floating_objects` takes `tolerance` too.
+
+## Smart ground
+
+A tree, a post or a big rock dropped flat on a slope shows its base in the air on the downhill side. **Drop to ground** has three modes (**Settings > Prefabs > Drop to ground mode**, `placement.drop_mode`):
+
+| Mode | What it does |
+| --- | --- |
+| **Flat** (`flat`) | The plain drop: straight down until the mesh touches the surface. |
+| **Upright** (`upright`) | Sinks the prop by the drop of the ground across its base, plus 6 units; no lean. |
+| **Lean** (`lean`, default, "Smart ground") | Sinks it less and leans it downhill by a third of the slope angle, at most 6°, only on slopes steeper than 8°. |
+
+How it measures, on the real meshes of the mounted content:
+
+- **R**, the base radius of the model: the footprint radius, around the model origin, of the mesh vertices within 4 units of its lowest point (scaled by `modelscale`). Nothing is listed by hand: every model is measured.
+- **Which props**: a prop is **tall** (trees, posts, poles) when its height is at least **Tall prop ratio** base diameters (`placement.smart_tall_ratio`, 2 by default), **wide-based** when R is 32 units or more (rocks, stumps). Other props are small and always get the flat drop.
+- **The slope**: the ground is sampled straight down at the origin and at 16 points on a ring of radius R around it; the slope angle is atan(drop / R), the drop being the height between the origin's ground and the lowest ring point. The ground is any brush, displacement or model under the prop (other tall props are not ground, so neighbouring trunks and crowns do not count).
+- **Lean**: lean = min(slope / 3, 6°) above 8° of slope, toward the lowest ring point, written as pitch and roll for the prop's own yaw; origin z = ground - R·tan(slope - lean) - 6. **Upright**: origin z = ground - drop - 6. The sink from the slope is 90 units at most.
+- **Left alone**: props more than 60 units above or below the surface, props that already lean (a pitch or a roll is set) and props in the 3D skybox. Running it twice gives the same result.
+
+It changes only the selected props, in one undo step, and puts the moved props in the visgroup **Smart grounded** (**Put smart grounded props in a visgroup**, `placement.smart_ground_visgroup`, on by default) so they can be reviewed or hidden.
+
+### Suggestion in the background
+
+Every **Suggest Smart ground** minutes (`placement.smart_ground_interval`: 5, 15, 30 or 60, or 0 for off; **15 by default**) the map is analysed in the background, only when it changed since the last analysis: the props are gathered in slices of a few milliseconds and the analysis runs on a low-priority worker pool, so the editor never freezes. When tall or wide-based props would move (in the mode of **Drop to ground mode**; nothing is suggested in the Flat mode), a small window in the bottom right corner says **N props could be smart grounded** with:
+
+- **Preview**: selects them and draws, in the views, their base ring and up axis where they are (orange) and where they would go (green);
+- **Smart ground**: seats them now, in one undo step;
+- **Not now**: closes; asked again only after further edits;
+- **Don't ask for this map**: never again for this map (kept in the map's sidecar file, like the budget popup's choice).
+
+The **prop base off the slope** check above lists the same kind of props in **Check for problems**.
+
+MCP: `smart_ground` (`ids`, default the selection; `mode` flat, upright or lean; `dry_run` returns the moves without changing the map; `visgroup`; `tolerance` for the flat drop of small props). Each move has `from`, `to`, `angles_from`, `angles_to`, `base_radius`, `slope`, `lean` and `kind` (tall, wide or small). Script: `smart_ground [flat|upright|lean] [dry_run]` on the selection.
+
+MCP control of the suggestion: `smart_ground_prompt` returns its state (open, the props, previewing, `ask_for_this_map`, the interval and mode) and takes `answer` (`preview`, `apply`, `not_now`, `never`), `ask_for_this_map` (the per-map choice, true to ask again) and `check_now` (analyse on the next frame, whatever the interval). The settings `placement.drop_mode`, `placement.smart_ground_interval`, `placement.smart_ground_visgroup` and `placement.smart_tall_ratio` are read and set with `get_settings` and `set_setting`; **Drop to ground** is the action `drop_to_ground` (`run_action`), in the mode of `placement.drop_mode`.
+
+Differences from Hammer++: Hammer++ has no grounding on slopes; props are sunk and tilted by hand. Hammer Pro measures each model's base and the slope under it and seats tall and wide-based props in one step, and suggests it in the background.
 
 Differences from Hammer++: Hammer++ has no live grounding check and no drop to ground for a selection; props are put on the floor by hand. Hammer Pro measures the real meshes, reports floating and sunk props live with a tolerance you choose, and **Drop to ground** changes only the selected props.
 
@@ -83,6 +121,10 @@ Differences from Hammer++: Hammer++ has no live grounding check and no drop to g
 | Setting | Key | Default |
 | --- | --- | --- |
 | Check for floating and sunk props | `placement.problem_checks` | on |
+| Drop to ground mode (flat, upright, lean) | `placement.drop_mode` | lean |
+| Put smart grounded props in a visgroup | `placement.smart_ground_visgroup` | on |
+| Suggest Smart ground (minutes, 0 = off) | `placement.smart_ground_interval` | 15 |
+| Tall prop ratio (height / base diameter) | `placement.smart_tall_ratio` | 2 |
 | Also list props that overlap other objects | `placement.overlap_check` | off |
 | Drop new props onto the surface below | `placement.auto_settle_on_create` | off |
 | Show the real dimensions of the selection | `placement.show_real_dimensions` | off |

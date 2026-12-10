@@ -27,6 +27,7 @@ pub mod propper;
 pub mod raytrace;
 pub mod release;
 pub mod scatter;
+pub mod smart_ground;
 pub mod target;
 pub mod transform;
 pub mod transitions;
@@ -53,6 +54,7 @@ pub const TABLES: &[(&str, TrTable)] = &[
     ("cordons", cordons::TR),
     ("portals", portals::TR),
     ("budget", budget::TR),
+    ("smartground", smart_ground::TR),
     ("areaportals", areaportals::TR),
     ("release", release::TR),
     ("scatter", scatter::TR),

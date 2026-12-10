@@ -1842,6 +1842,46 @@ impl HammerProApp {
                     }
                 }
             }
+            Command::SmartGround { mode, dry_run } => {
+                let m = mode
+                    .as_deref()
+                    .and_then(hp_editor::smart_ground::SmartMode::parse)
+                    .unwrap_or_else(|| self.state.settings.placement.drop_mode());
+                let sel = self.selected();
+                let tol = self.state.settings.placement.ground_tolerance();
+                let vg = self
+                    .state
+                    .settings
+                    .placement
+                    .smart_ground_visgroup
+                    .then_some(crate::dispatch::mcp::SMART_VISGROUP);
+                match crate::dispatch::mcp::smart_ground(&mut self.state, &sel, m, tol, dry_run, vg, "Smart ground") {
+                    Ok(r) => {
+                        eprintln!(
+                            "script: smart_ground {}{}: {} props, {} moved ({} on slopes, {} leaned), {} skipped",
+                            m.name(),
+                            if dry_run { " (dry run)" } else { "" },
+                            r.checked,
+                            r.moves.len(),
+                            r.smart_moves(),
+                            r.leaned(),
+                            r.skipped.values().sum::<usize>()
+                        );
+                        for mv in &r.moves {
+                            eprintln!(
+                                "script: smart_ground   {} {} {} -> {} angles {} -> {}",
+                                mv.id,
+                                mv.model,
+                                crate::dispatch::mcp::smart_vec_text(mv.from),
+                                crate::dispatch::mcp::smart_vec_text(mv.to),
+                                crate::dispatch::mcp::smart_vec_text(mv.angles_from),
+                                crate::dispatch::mcp::smart_vec_text(mv.angles_to)
+                            );
+                        }
+                    }
+                    Err(e) => eprintln!("script: smart_ground: {e}"),
+                }
+            }
             Command::ModelInventory(path) => {
                 let inv = hp_app::model_inventory::for_state(&self.state);
                 eprintln!(

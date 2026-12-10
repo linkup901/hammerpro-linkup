@@ -44,6 +44,7 @@ pub enum Command {
     ViewProblem { code: String, as_player: bool },
     ReviewVisgroup { code: String, name: Option<String> },
     ModelInventory(Option<PathBuf>),
+    SmartGround { mode: Option<String>, dry_run: bool },
     Grid(f64),
     ToolOption { key: String, value: String },
     ImportModel { path: PathBuf, confirm: bool, scale: Option<f64> },
@@ -250,6 +251,15 @@ pub fn parse(text: &str) -> Result<Vec<Command>, String> {
                 name: tail.split_once(char::is_whitespace).map(|(_, n)| n.trim().to_owned()).filter(|n| !n.is_empty()),
             },
             "model_inventory" => Command::ModelInventory((!tail.is_empty()).then(|| PathBuf::from(&tail))),
+            "smart_ground" => {
+                let words: Vec<&str> = tail.split_whitespace().collect();
+                let dry_run = words.iter().any(|w| w.eq_ignore_ascii_case("dry_run") || w.eq_ignore_ascii_case("dry"));
+                let mode = words.iter().find(|w| !w.eq_ignore_ascii_case("dry_run") && !w.eq_ignore_ascii_case("dry"));
+                if mode.is_some_and(|m| hp_editor::smart_ground::SmartMode::parse(m).is_none()) {
+                    return Err(err());
+                }
+                Command::SmartGround { mode: mode.map(|m| (*m).to_owned()), dry_run }
+            }
             "select_id" => Command::SelectId(arg(0).and_then(|v| v.parse().ok()).ok_or_else(err)?),
             "grid" => Command::Grid(arg(0).and_then(|v| v.parse().ok()).ok_or_else(err)?),
             "tool_option" => Command::ToolOption {
@@ -581,6 +591,15 @@ mod tests {
         assert_eq!(cmds[0], Command::Automation("map check_texture_seams timing on_save".to_owned()));
         assert_eq!(cmds[1], Command::Automation("quiet on".to_owned()));
         assert!(parse("automation\n").is_err());
+    }
+
+    #[test]
+    fn parses_smart_ground() {
+        let cmds = parse("smart_ground\nsmart_ground upright dry_run\nsmart_ground lean\n").unwrap();
+        assert!(matches!(&cmds[0], Command::SmartGround { mode: None, dry_run: false }));
+        assert!(matches!(&cmds[1], Command::SmartGround { mode: Some(m), dry_run: true } if m == "upright"));
+        assert!(matches!(&cmds[2], Command::SmartGround { mode: Some(m), dry_run: false } if m == "lean"));
+        assert!(parse("smart_ground sideways\n").is_err());
     }
 
     #[test]

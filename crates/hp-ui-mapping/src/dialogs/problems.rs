@@ -195,6 +195,7 @@ pub(crate) fn describe(p: &Problem, doc: &Document) -> String {
         "floating_object" => tf!("problems.floating_object", a(0), a(1), a(2)),
         "sunk_object" if a(2).is_empty() => tf!("problems.sunk_object_nothing", a(0), a(1)),
         "sunk_object" => tf!("problems.sunk_object", a(0), a(1), a(2)),
+        "prop_base_overhang" => tf!("problems.prop_base_overhang", a(0), a(1)),
         "overlapping_objects" => tf!("problems.overlapping_objects", a(0), a(2), a(1)),
         "disp_info_mismatch" => {
             tf!(plural(faces, "problems.disp_info_mismatch_one", "problems.disp_info_mismatch"), faces)

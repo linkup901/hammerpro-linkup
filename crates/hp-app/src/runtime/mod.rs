@@ -55,7 +55,7 @@ pub use gpu::{
     GpuHardware, GpuRelease, GpuReleased, GpuRuntime, MemoryTier, TextureStreaming, VramBreakdown, VramPressure,
     VramSource,
 };
-pub use health::{HealthRuntime, LeakResult};
+pub use health::{HealthRuntime, LeakResult, SmartGroundMute, SmartOffer, SmartOfferAction};
 pub use helpers::HelpersRuntime;
 pub use instances::InstancesRuntime;
 pub use lab::{

@@ -79,7 +79,7 @@ fn obj_of_key(state: &AppState, k: Key) -> Option<Obj> {
     }
 }
 
-fn apply(
+pub(super) fn apply(
     state: &mut AppState,
     label: &str,
     f: impl FnOnce(&mut hp_editor::Document) -> hp_editor::EditResult<()>,
@@ -235,7 +235,7 @@ pub(crate) fn nearest_wall(state: &AppState, movers: &[ObjRef]) -> Option<DVec3>
     best.map(|b| b.1)
 }
 
-fn settle_world(state: &AppState, units: Vec<Unit>) -> (World, Vec<usize>) {
+pub(super) fn settle_world(state: &AppState, units: Vec<Unit>) -> (World, Vec<usize>) {
     let span = hp_app::runtime::Span::new("placement_env");
     let refs: Vec<ObjRef> = units.iter().flat_map(|u| u.refs.clone()).collect();
     let region = units

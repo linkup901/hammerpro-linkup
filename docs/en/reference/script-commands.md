@@ -73,6 +73,7 @@
 | `material NAME` | Sets the current material (the one new brushes and Apply get). |
 | `select_id ID` | Selects the entity with this id, or else the solid with this id. |
 | `review_visgroup CODE [NAME]` | Puts every problem of this code (a pattern like `*_seam` works; ignored ones left out) into the visgroup `NAME`, or the check's default (`MUST CHECK GAP` for `nodraw_sliver`...), in one undo step. Wait a few frames after `open` so the live checks have run. |
+| `smart_ground [flat\|upright\|lean] [dry_run]` | Smart ground on the selected props (the mode of the settings when none is given); `dry_run` prints the moves without changing the map. See [Smart ground](../features/real-shape-placement.md#smart-ground). |
 | `model_inventory [PATH]` | Prints the model inventory totals (models, instances, prop_static against the limit, missing, not checked) and writes the CSV to `PATH` when given. |
 | `view_problem CODE [player\|camera]` | Takes the first problem of this code in the Problems list (for example `nodraw_sliver`) and, like its **View as player** / **Look at it** buttons, opens the player view (default) or moves the 3D camera in front of its faces, looking at them. Wait a few frames after `open` so the live checks have run. |
 | `grid SIZE` | Sets the grid size. |

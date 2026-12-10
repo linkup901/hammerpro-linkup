@@ -61,6 +61,7 @@ pub mod review;
 pub mod side_index;
 pub mod sky;
 pub mod transition;
+pub mod smart_ground;
 pub mod terrain_ops;
 pub mod unprop;
 pub mod uv_fit;

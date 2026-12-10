@@ -96,6 +96,7 @@ impl Package for Placement {
 
     fn init(&self, app: &mut HammerProApp) {
         app.viewports.add_layer(Box::new(super::placement_ops::RealDimsLayer));
+        app.viewports.add_layer(Box::new(super::smart_ground::SmartGhostLayer));
         app.shell.add_status_segment(Box::new(super::placement_ops::RealDimsStatus));
         if hp_compile::sandbox::is_sandboxed() && app.state.settings.placement.prefab_library.is_none() {
             let dir = std::env::temp_dir().join(format!("hammerpro_sandbox_{}", std::process::id())).join("prefabs");

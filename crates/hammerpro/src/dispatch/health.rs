@@ -25,6 +25,7 @@ pub(crate) struct State {
     dup_serial: u64,
     optimize: Option<optimize::Job>,
     placement: placement::PlacementChecks,
+    smart: super::smart_ground::SmartChecks,
     cube_revision: u64,
     cube_changed: Option<std::time::Instant>,
     live: live_tris::LiveTriangles,
@@ -176,6 +177,10 @@ impl Package for Health {
         let span = hp_app::runtime::Span::new("placement_checks");
         let placing = app.pkg.health.placement.tick(&mut app.state);
         drop(span);
+        let span = hp_app::runtime::Span::new("smart_ground_suggestion");
+        let smart = app.pkg.health.smart.tick(&mut app.state);
+        let smart_worker = smart && app.pkg.health.smart.on_worker();
+        drop(span);
         if app.pkg.health.leak_report_wanted {
             report_leak(app);
         }
@@ -212,10 +217,17 @@ impl Package for Health {
         HealthRuntime::update_pvs(&mut app.state);
         HealthRuntime::update_play(&mut app.state);
         let on_worker = placing && app.pkg.health.placement.on_worker();
-        if busy || working || analyzing || cubes || live || (placing && !on_worker) || app.pkg.health.leak_report_wanted
+        if busy
+            || working
+            || analyzing
+            || cubes
+            || live
+            || (placing && !on_worker)
+            || (smart && !smart_worker)
+            || app.pkg.health.leak_report_wanted
         {
             ctx.request_repaint_after(std::time::Duration::from_millis(60));
-        } else if on_worker {
+        } else if on_worker || smart_worker {
             ctx.request_repaint_after(BACKGROUND_POLL);
         }
     }
@@ -241,6 +253,7 @@ impl Package for Health {
             ..Default::default()
         };
         app.pkg.health.placement.map_loaded();
+        app.pkg.health.smart.map_loaded();
     }
 
     fn translations(&self) -> TrTable {

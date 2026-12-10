@@ -257,8 +257,9 @@ const BUILTIN: &[Entry] = &[
     Entry::check("edicts"),
     Entry::check("leak"),
     Entry::task("budget_popup", Interval::Min15),
+    // Smart ground's background suggestion (hammerpro dispatch::smart_ground) calls task_due/task_ran.
+    Entry::task("smart_ground", Interval::Min15),
     // Hooks for features built on other branches: they call task_due/task_ran with these ids.
-    Entry::task("smart_ground", Interval::Min15).placeholder(),
     Entry::task("transition_sync", Interval::Min5),
 ];
 

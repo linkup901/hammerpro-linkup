@@ -18,6 +18,8 @@ const MAX_NUMBER: f64 = 1.0e7;
 
 pub(crate) const RANGES: &[(&str, f64, f64)] = &[
     ("view.fov_deg", 40.0, 120.0),
+    ("placement.smart_ground_interval", 0.0, 1440.0),
+    ("placement.smart_tall_ratio", 0.5, 20.0),
     ("input.trackpad_pan_speed", 0.25, 4.0),
     ("input.trackpad_zoom_speed", 0.25, 4.0),
     ("input.trackpad_orbit_speed", 0.25, 4.0),

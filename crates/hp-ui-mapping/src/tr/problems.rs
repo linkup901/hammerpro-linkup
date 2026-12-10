@@ -629,6 +629,12 @@ pub const TR: TrTable = &[
     ("problems.kind.duplicate_entity", "stacked duplicate entity", "entité empilée en double"),
     ("problems.kind.floating_object", "floating object", "objet flottant"),
     ("problems.kind.sunk_object", "sunk object", "objet enfoncé"),
+    ("problems.kind.prop_base_overhang", "prop base off the slope", "base de prop au-dessus de la pente"),
+    (
+        "problems.prop_base_overhang",
+        "{0}: its base hangs {1} units off the slope (Smart ground seats it)",
+        "{0} : sa base dépasse de {1} unités au-dessus de la pente (la pose intelligente la cale)",
+    ),
     ("problems.kind.overlapping_objects", "overlapping objects", "objets qui se chevauchent"),
     ("problems.floating_object", "{0} floats {1} units above {2}", "{0} flotte à {1} unités au-dessus de {2}"),
     ("problems.floating_object_nothing", "{0} floats {1} units above the floor", "{0} flotte à {1} unités du sol"),
