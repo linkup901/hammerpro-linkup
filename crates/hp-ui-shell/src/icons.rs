@@ -326,7 +326,7 @@ fn paint_tool(pen: &Pen, tool: ToolId) {
         }
         ToolId::LoopCut => {
             pen.rect_stroke((-7.0, -7.0), (7.0, 7.0), 0.5, pen.line);
-            pen.seg((-1.0, -9.0), (-1.0, 9.0), pen.heavy);
+            pen.seg((-1.0, -7.0), (-1.0, 7.0), pen.heavy);
             pen.dashed(&[(3.0, -7.0), (3.0, 7.0)], pen.thin);
         }
         ToolId::Knife => {

@@ -7,8 +7,8 @@ action_list! { brush_actions {
     ToolCurve => "tool_curve", Tools, ToolsSwitch, sc(SHIFT, Key::U), Ready;
     ToolExtrude => "tool_extrude", Tools, ToolsSwitch, sc(SHIFT, Key::I), Ready;
     ToolBevel => "tool_bevel", Tools, ToolsSwitch, sc(SHIFT, Key::J), Ready;
-    ToolLoopCut => "tool_loop_cut", Tools, ToolsSwitch, sc(SHIFT, Key::R), Ready;
-    ToolKnife => "tool_knife", Tools, ToolsSwitch, sc(ALT_SHIFT, Key::K), Ready;
+    ToolLoopCut => "tool_loop_cut", Tools, ToolsMesh, sc(ALT_SHIFT, Key::R), Ready;
+    ToolKnife => "tool_knife", Tools, ToolsMesh, sc(ALT_SHIFT, Key::K), Ready;
     MergeBrushes => "merge_brushes", Tools, ToolsBrushOps, sc(CTRL_SHIFT, Key::M), Ready;
     IntersectBrushes => "intersect_brushes", Tools, ToolsBrushOps, sc(CTRL_SHIFT, Key::K), Ready;
     UnionBrushes => "union_brushes", Tools, ToolsBrushOps, None, Ready;

@@ -4,9 +4,9 @@
 
 Two Source 2 Hammer style mesh tools that always leave valid convex brushes, plus **Extend face to plane**. See the [mesh modeling plan](../development/mesh-modeling-plan.md) for how each one maps to convex brushes.
 
-## Edge loop tool (`Shift+R`)
+## Edge loop tool (`Alt+Shift+R`)
 
-**Tools > Active tool > Edge loop tool**, the tool strip (square with a cut line, after the bevel tool) or `Shift+R`.
+**Tools > Vertices and edges > Edge loop tool**, the tool strip (square with a cut line, after the bevel tool) or `Shift+R`.
 
 1. Hover an edge in any view (3D: the visible edge under the cursor; 2D: edges seen as lines, selected brushes first). Its **edge ring** is highlighted in yellow, across every brush that shares it, and the cut outline of each loop is drawn in green inside every brush it crosses.
 2. Move the mouse **along the edge** to slide the loop. The position snaps to the grid along the edge; hold `Alt` for a free position and `Shift` to centre the loops. The label next to the cursor shows the number of loops and the position in percent.
@@ -17,7 +17,7 @@ Options bar: **Loops** and **Evenly spaced** (loops always evenly spaced along t
 
 ## Knife tool (`Alt+Shift+K`)
 
-**Tools > Active tool > Knife tool**, the tool strip (blade icon) or `Alt+Shift+K`.
+**Tools > Vertices and edges > Knife tool**, the tool strip (blade icon) or `Alt+Shift+K`.
 
 1. Click on a brush face: the face is picked and the first point is placed.
 2. Click more points. They stay on the plane of that face and snap to the face's **corners** (green marker), its **edges**, or the **grid**; hold `Alt` for a free point. The label shows the point count and the snap.

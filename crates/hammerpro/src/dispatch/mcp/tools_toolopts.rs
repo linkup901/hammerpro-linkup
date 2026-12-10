@@ -17,6 +17,8 @@ const TOOL_NAMES: &[&str] = &[
     "slice",
     "extrude",
     "bevel",
+    "loopcut",
+    "knife",
     "vertex",
     "path",
     "polygon",

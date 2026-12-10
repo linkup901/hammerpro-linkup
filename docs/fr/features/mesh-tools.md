@@ -4,9 +4,9 @@
 
 Deux outils de maillage à la manière de Hammer Source 2 qui laissent toujours des brushes convexes valides, plus **Étendre la face jusqu'au plan**.
 
-## Outil boucle d'arêtes (`Maj+R`)
+## Outil boucle d'arêtes (`Alt+Maj+R`)
 
-**Outils > Outil actif > Outil boucle d'arêtes**, la barre d'outils (après l'outil biseau) ou `Maj+R`.
+**Outils > Sommets et arêtes > Outil boucle d'arêtes**, la barre d'outils (après l'outil biseau) ou `Maj+R`.
 
 1. Survolez une arête dans n'importe quelle vue (3D : l'arête visible sous le curseur ; 2D : les arêtes vues comme des lignes, brushes sélectionnés d'abord). Son **anneau d'arêtes** s'affiche en jaune à travers tous les brushes qui le partagent, et le contour de chaque boucle en vert.
 2. Déplacez la souris **le long de l'arête** pour faire glisser la boucle (sur la grille ; `Alt` : libre ; `Maj` : centrée).

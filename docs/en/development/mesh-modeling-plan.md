@@ -32,7 +32,7 @@ This page lists what Hammer Pro already covers, what is missing, and how each mi
 | Multi-brush editing | Yes | Vertex tool, extrude, inset, bevel and slice all work on several brushes in one undo step | convex brushes |
 | Mesh to prop | Yes | Propper (brushes to model), Unpropper (model back to brushes) | static prop |
 | **Bridge two faces** | **Added in this phase** | **Bridge two faces**, MCP `bridge_faces` | one convex brush (hull) |
-| **Insert edge loop (loop cut)** | **Added in phase 1, interactive in phase 2** | [Edge loop tool](../features/mesh-tools.md) `Shift+R`, **Insert edge loop**, MCP `insert_edge_loop` | convex pieces |
+| **Insert edge loop (loop cut)** | **Added in phase 1, interactive in phase 2** | [Edge loop tool](../features/mesh-tools.md) `Alt+Shift+R`, **Insert edge loop**, MCP `insert_edge_loop` | convex pieces |
 | Knife (cut line on a face) | **Added in phase 2** | [Knife tool](../features/mesh-tools.md#knife-tool-altshiftk) `Alt+Shift+K` | convex pieces |
 | Face "pull" that keeps the brush convex by re-planing neighbours | Partial | Vertex tool refuses non-convex moves instead of fixing them | see below |
 | Extend face to plane | **Added in phase 2** | **Extend face to plane** (two selected faces) | one convex brush |
@@ -84,7 +84,7 @@ Covered: vertex, extrude, inset, bevel, slice and the new loop insert all take s
 
 ## Phase 2 (done)
 
-Interactive edge loop tool (`Shift+R`, mouse slides the loop, wheel sets the count, `Document::insert_edge_loops_at`), knife tool (`Alt+Shift+K`, `Document::knife_cut`) and extend face to plane (`Document::extend_face_to_plane`). See [Edge loop and knife tools](../features/mesh-tools.md).
+Interactive edge loop tool (`Alt+Shift+R`, mouse slides the loop, wheel sets the count, `Document::insert_edge_loops_at`), knife tool (`Alt+Shift+K`, `Document::knife_cut`) and extend face to plane (`Document::extend_face_to_plane`). See [Edge loop and knife tools](../features/mesh-tools.md).
 
 ## Next phase suggestions
 
