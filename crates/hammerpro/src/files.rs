@@ -538,6 +538,7 @@ pub fn save_map_to(state: &mut AppState, path: &Path) -> bool {
             if let Err(e) = state.sidecar.save_as(path) {
                 state.log(Severity::Warning, tf!("app.sidecar_failed", e));
             }
+            hp_app::runtime::HealthRuntime::map_saved(state);
             state.settings.add_recent(path);
             state.settings_dirty = true;
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

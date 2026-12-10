@@ -51,6 +51,8 @@ pub enum Command {
     MeshToDisp { path: PathBuf, confirm: bool },
     Theme(hp_app::settings::ThemeChoice),
     Setting { path: String, value: String },
+    /// CSEET: Checks and automation (`automation [global|map] quiet on|off | reset | <id> <key> <value>`).
+    Automation(String),
     WindowSize(f32, f32),
     WindowMaximize(bool),
     Exit,
@@ -277,6 +279,12 @@ pub fn parse(text: &str) -> Result<Vec<Command>, String> {
                 "light" => hp_app::settings::ThemeChoice::Light,
                 _ => return Err(err()),
             }),
+            "automation" => {
+                if tail.trim().is_empty() {
+                    return Err(err());
+                }
+                Command::Automation(tail.trim().to_owned())
+            }
             "setting" => {
                 let path = arg(0).ok_or_else(err)?.to_owned();
                 let value = tail.split_once(char::is_whitespace).map(|(_, v)| v.trim()).unwrap_or("");
@@ -565,6 +573,14 @@ mod tests {
         assert!(matches!(&cmds[2], Command::ModelInventory(None)));
         assert!(matches!(&cmds[3], Command::ModelInventory(Some(p)) if p == &PathBuf::from("C:/out dir/models.csv")));
         assert!(parse("review_visgroup\n").is_err());
+    }
+
+    #[test]
+    fn parses_automation() {
+        let cmds = parse("automation map check_texture_seams timing on_save\nautomation quiet on\n").unwrap();
+        assert_eq!(cmds[0], Command::Automation("map check_texture_seams timing on_save".to_owned()));
+        assert_eq!(cmds[1], Command::Automation("quiet on".to_owned()));
+        assert!(parse("automation\n").is_err());
     }
 
     #[test]

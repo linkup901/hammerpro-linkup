@@ -87,6 +87,27 @@ domain! { "map health";
         "Run the background problem and limit checks again now (get_problems shows the result when checking is \
         false).",
         {}, [];
+    get_automation: Read, "Checks and automation",
+        "Settings > Checks and automation: Quiet mode, every problem check (enabled, severity override \
+        default/error/warning/info/hidden, timing live/on_save/timer/manual, timer interval, safety reason when it \
+        can be hidden but not turned off), every background task or automatic prompt (interval off/5/15/30/60 min, \
+        placeholder when its feature is not in this build) and the default level of tools with levels (with the \
+        recommended level). Each value is the effective one, with the global and the map's own choice.",
+        {}, [];
+    set_automation: Editor, "Change checks and automation",
+        "Change one choice of Checks and automation, globally (settings.toml) or for this map only (its sidecar): \
+        quiet (pause all background checks and prompts), reset (back to recommended), or id + key + value: key \
+        enabled/severity/timing/every for checks, interval for tasks, level for tools with levels; value \
+        \"inherit\" clears the choice. Safety checks refuse enabled=off and timing=manual.",
+        {
+            "scope": choice("Where the choice is kept (default global).", &["global", "map"]),
+            "quiet": boolean("Quiet mode on or off."),
+            "reset": boolean("Forget every choice of the scope (recommended settings)."),
+            "id": string("Check, task or tool id from get_automation."),
+            "key": choice("Setting to change.", &["enabled", "severity", "timing", "every", "interval", "level"]),
+            "value": string("New value (on/off, error/warning/info/hidden/default, live/on_save/timer/manual, \
+                off/5/15/30/60, a level, or inherit)."),
+        }, [];
 }
 
 fn severity_rank(s: hp_editor::Severity) -> u8 {
@@ -449,6 +470,95 @@ fn find_hidden_faces(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
     }))
 }
 
+fn get_automation(state: &mut AppState, _a: &Args<'_>) -> R<ToolResult> {
+    use hp_app::automation::{self as auto, EntryKind, Layers};
+    let global = &state.settings.automation;
+    let map = &state.runtime.health.automation.map;
+    let l = Layers { global, map };
+    let mut checks = Vec::new();
+    let mut tasks = Vec::new();
+    for e in auto::entries() {
+        let label = hp_app::i18n::tr(&e.label_key());
+        match e.kind {
+            EntryKind::Check => {
+                let c = l.check(e.id);
+                checks.push(json!({
+                    "id": e.id,
+                    "label": label,
+                    "enabled": c.enabled,
+                    "severity": c.severity.id(),
+                    "timing": c.timing.id(),
+                    "every_min": c.every.minutes(),
+                    "recommended_timing": e.timing.id(),
+                    "safety": e.safety.map(hp_app::i18n::tr),
+                    "global": global.checks.get(e.id),
+                    "map": map.checks.get(e.id),
+                }));
+            }
+            EntryKind::Task => tasks.push(json!({
+                "id": e.id,
+                "label": label,
+                "interval_min": l.task(e.id).minutes(),
+                "recommended_min": e.interval.minutes(),
+                "placeholder": e.placeholder,
+                "global": global.tasks.get(e.id).map(|i| i.id()),
+                "map": map.tasks.get(e.id).map(|i| i.id()),
+            })),
+        }
+    }
+    let levels: Vec<Value> = auto::LEVEL_TOOLS
+        .iter()
+        .map(|t| {
+            json!({
+                "id": t.id,
+                "label": hp_app::i18n::tr(&t.label_key()),
+                "level": l.level(t.id),
+                "levels": t.levels,
+                "recommended": t.recommended,
+                "map": map.levels.get(t.id),
+                "global": global.levels.get(t.id),
+            })
+        })
+        .collect();
+    Ok(ToolResult::json(json!({
+        "quiet": l.quiet(),
+        "quiet_global": global.quiet,
+        "quiet_map": map.quiet,
+        "checks": checks,
+        "tasks": tasks,
+        "levels": levels,
+    })))
+}
+
+fn set_automation(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    use hp_app::automation::{self as auto, Scope};
+    let scope = match a.opt_enum("scope", &["global", "map"])?.as_deref() {
+        Some("map") => Scope::Map,
+        _ => Scope::Global,
+    };
+    let quiet = a.opt_bool("quiet")?;
+    let reset = a.opt_bool("reset")?.unwrap_or(false);
+    let id = a.opt_str("id", MAX_NAME)?.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    let key = a.opt_enum("key", &["enabled", "severity", "timing", "every", "interval", "level"])?;
+    let value = a.opt_str("value", MAX_NAME)?.map(str::to_owned);
+    if quiet.is_none() && !reset && id.is_none() {
+        return Err("give quiet, reset, or id with key and value".to_owned());
+    }
+    if reset {
+        auto::edit(state, scope, auto::reset);
+    }
+    if let Some(q) = quiet {
+        auto::edit(state, scope, |l| l.quiet = Some(q));
+    }
+    if let Some(id) = id {
+        let (Some(key), Some(value)) = (key, value) else {
+            return Err("id needs key and value".to_owned());
+        };
+        auto::edit(state, scope, |l| auto::set(l, &id, &key, &value))?;
+    }
+    get_automation(state, a)
+}
+
 fn recheck_map(state: &mut AppState, _a: &Args<'_>) -> R<ToolResult> {
     state.runtime.health.recheck = true;
     Ok(ToolResult::json(json!({ "requested": true })))
@@ -481,5 +591,30 @@ mod tests {
         assert!(h["total"].is_number());
         ok(&mut s, "recheck_map", json!({}));
         assert!(s.runtime.health.recheck);
+    }
+
+    #[test]
+    fn automation_get_and_set() {
+        let mut s = hp_app::testing::test_state();
+        let g = ok(&mut s, "get_automation", json!({}));
+        assert_eq!(g["quiet"], false);
+        assert!(g["checks"].as_array().unwrap().iter().any(|c| c["id"] == "check_ids" && !c["safety"].is_null()));
+        assert!(g["tasks"].as_array().unwrap().iter().any(|t| t["id"] == "transition_sync"));
+        assert!(g["levels"].as_array().unwrap().iter().any(|t| t["id"] == "smart_ground" && t["level"] == "lean"));
+        let r = ok(
+            &mut s,
+            "set_automation",
+            json!({ "scope": "map", "id": "check_texture_seams", "key": "timing", "value": "on_save" }),
+        );
+        let seams = r["checks"].as_array().unwrap().iter().find(|c| c["id"] == "check_texture_seams").unwrap().clone();
+        assert_eq!(seams["timing"], "on_save");
+        assert!(seams["global"].is_null());
+        err(&mut s, "set_automation", json!({ "id": "check_ids", "key": "enabled", "value": "off" }));
+        err(&mut s, "set_automation", json!({}));
+        let q = ok(&mut s, "set_automation", json!({ "quiet": true }));
+        assert_eq!(q["quiet"], true);
+        ok(&mut s, "set_automation", json!({ "reset": true }));
+        let back = ok(&mut s, "set_automation", json!({ "reset": true, "scope": "map" }));
+        assert_eq!(back["quiet"], false);
     }
 }

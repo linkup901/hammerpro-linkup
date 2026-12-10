@@ -185,6 +185,9 @@ pub struct Settings {
     pub livelink: LiveLinkSettings,
     #[serde(skip_serializing_if = "is_default")]
     pub vertex: VertexSettings,
+    /// CSEET: Checks and automation (per-map overrides live in the map's sidecar).
+    #[serde(skip_serializing_if = "is_default")]
+    pub automation: crate::automation::AutomationSettings,
 }
 
 impl Default for Settings {
@@ -229,6 +232,7 @@ impl Default for Settings {
             input: InputSettings::default(),
             livelink: LiveLinkSettings::default(),
             vertex: VertexSettings::default(),
+            automation: crate::automation::AutomationSettings::default(),
         }
     }
 }

@@ -397,7 +397,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 
 <!-- BEGIN TOOL LIST: generated from the registry, see tools_help.rs -->
 
-456 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
+458 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
 
 ### Help
 
@@ -541,6 +541,8 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 | `review_visgroup` | Puts the objects and the faces' solids flagged by one problem check (code, for example nodraw_sliver, texture_seam, floating_object) into a named visgroup, created when missing, in one undo step. The default name depends on the check: MUST CHECK GAP for nodraw_sliver, MUST CHECK SEAM for texture seams, MUST CHECK GROUND for floating and sunk props, otherwise MUST CHECK <CODE>. Ignored problems are left out unless include_ignored. | `code`*: text; `include_ignored`: true or false; `name`: text |
 | `drop_to_ground` | Drop to ground: moves only the given prop entities (default: the selected ones; brushes and other entities are left alone) straight down onto the brush, displacement or model surface below them, measured on the real meshes from the mounted content, or lifts them out when sunk (16 units at most). Props within the tolerance stay. One undo step. | `ids`: list of integer; `solid_ids`: list of integer; `tolerance`: number 0.0 to 64.0 |
 | `recheck_map` | Run the background problem and limit checks again now (get_problems shows the result when checking is false). | none |
+| `get_automation` | Settings > Checks and automation: Quiet mode, every problem check (enabled, severity override default/error/warning/info/hidden, timing live/on_save/timer/manual, timer interval, safety reason when it can be hidden but not turned off), every background task or automatic prompt (interval off/5/15/30/60 min, placeholder when its feature is not in this build) and the default level of tools with levels (with the recommended level). Each value is the effective one, with the global and the map's own choice. | none |
+| `set_automation` | Change one choice of Checks and automation, globally (settings.toml) or for this map only (its sidecar): quiet (pause all background checks and prompts), reset (back to recommended), or id + key + value: key enabled/severity/timing/every for checks, interval for tasks, level for tools with levels; value "inherit" clears the choice. Safety checks refuse enabled=off and timing=manual. | `id`: text; `key`: one of enabled, severity, timing, every, interval, level; `quiet`: true or false; `reset`: true or false; `scope`: one of global, map; `value`: text |
 
 ### Compile
 

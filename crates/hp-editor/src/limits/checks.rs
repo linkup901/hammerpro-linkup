@@ -399,26 +399,120 @@ pub fn check_snapshot(snap: &MapSnapshot, k: &dyn CheckKnowledge, opts: &CheckOp
     check_snapshot_timed(snap, k, opts, None)
 }
 
+/// The ids of the problem check groups [`check_snapshot`] runs, in order (the automation registry
+/// lists them; a [`CheckPlan`] turns them on or off and overrides their severity).
+pub const CHECK_GROUPS: &[&str] = &[
+    "check_solids",
+    "check_ids",
+    "check_classes",
+    "check_outputs",
+    "check_placement",
+    "check_editor_refs",
+    "check_target_keys",
+    "check_side_lists",
+    "check_assets",
+    "check_entity_rules",
+    "check_breakable_surfs",
+    "check_sky_cameras",
+    "check_redundant",
+    "check_water_rules",
+    "check_fades_and_fog",
+    "check_nodraw_slivers",
+    "check_lightmap_scales",
+    "check_texture_seams",
+    "check_disp_power_seams",
+    "check_changelevels",
+    "check_auto_nodraw",
+    "check_integrity",
+];
+
+/// What a check group's problems become: kept as found, forced to one severity, or hidden.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SeverityOverride {
+    #[default]
+    Default,
+    Force(Severity),
+    Hidden,
+}
+
+impl SeverityOverride {
+    /// Apply to a list of problems in place (hidden ones are removed).
+    pub fn apply(self, problems: &mut Vec<Problem>) {
+        match self {
+            SeverityOverride::Default => {}
+            SeverityOverride::Force(s) => problems.iter_mut().for_each(|p| p.severity = s),
+            SeverityOverride::Hidden => problems.clear(),
+        }
+    }
+}
+
+/// Which check groups run this pass and how their problems are shown. The default plan runs all.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CheckPlan {
+    /// Groups skipped this pass (not run at all, so they cost no time).
+    pub skip: Vec<&'static str>,
+    /// Severity overrides per group.
+    pub severity: Vec<(&'static str, SeverityOverride)>,
+}
+
+impl CheckPlan {
+    pub fn runs(&self, id: &str) -> bool {
+        !self.skip.contains(&id)
+    }
+
+    pub fn severity_of(&self, id: &str) -> SeverityOverride {
+        self.severity.iter().find(|(g, _)| *g == id).map_or(SeverityOverride::Default, |(_, s)| *s)
+    }
+}
+
+/// The problems one check group found in one pass.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CheckRun {
+    pub id: &'static str,
+    pub problems: Vec<Problem>,
+}
+
 /// [`check_snapshot`], also recording how long each check took (milliseconds) when `timings` is given.
 pub fn check_snapshot_timed(
     snap: &MapSnapshot,
     k: &dyn CheckKnowledge,
     opts: &CheckOptions,
-    mut timings: Option<&mut Vec<(&'static str, f64)>>,
+    timings: Option<&mut Vec<(&'static str, f64)>>,
 ) -> Vec<Problem> {
+    let mut out: Vec<Problem> =
+        check_groups(snap, k, opts, &CheckPlan::default(), timings).into_iter().flat_map(|r| r.problems).collect();
+    out.sort_by_key(|p| std::cmp::Reverse(p.severity));
+    out
+}
+
+/// Run the check groups the plan allows, one [`CheckRun`] per group that ran (skipped groups are
+/// absent, so a caller can keep their last result). Severity overrides are applied.
+pub fn check_groups(
+    snap: &MapSnapshot,
+    k: &dyn CheckKnowledge,
+    opts: &CheckOptions,
+    plan: &CheckPlan,
+    mut timings: Option<&mut Vec<(&'static str, f64)>>,
+) -> Vec<CheckRun> {
+    let mut runs: Vec<CheckRun> = Vec::new();
+    let mut out = Vec::new();
     macro_rules! timed {
         ($name:expr, $e:expr) => {{
-            let t = timings.as_ref().map(|_| std::time::Instant::now());
-            $e;
-            if let (Some(v), Some(t)) = (timings.as_mut(), t) {
-                v.push(($name, t.elapsed().as_secs_f64() * 1e3));
+            if plan.runs($name) {
+                let t = timings.as_ref().map(|_| std::time::Instant::now());
+                $e;
+                if let (Some(v), Some(t)) = (timings.as_mut(), t) {
+                    v.push(($name, t.elapsed().as_secs_f64() * 1e3));
+                }
+                let mut found = std::mem::take(&mut out);
+                plan.severity_of($name).apply(&mut found);
+                runs.push(CheckRun { id: $name, problems: found });
             }
         }};
     }
-    let mut out = Vec::new();
     if snap.is_empty() {
         out.push(problem(Severity::Info, "empty_map", "The map is empty".to_owned(), Vec::new(), false));
-        return out;
+        return vec![CheckRun { id: "empty_map", problems: out }];
     }
     let mut mats = Materials::new(snap, k);
     let names = target_names(snap, k);
@@ -444,8 +538,7 @@ pub fn check_snapshot_timed(
     timed!("check_changelevels", super::audit_ports::check_changelevels(snap, &mut out));
     timed!("check_auto_nodraw", super::auto_nodraw::check_auto_nodraw(snap, &mut out));
     timed!("check_integrity", super::integrity::check_integrity(snap, &mut mats, &mut out));
-    out.sort_by_key(|p| std::cmp::Reverse(p.severity));
-    out
+    runs
 }
 
 fn content_class(
@@ -2840,5 +2933,31 @@ mod tests {
         assert!(is_bad_content_path("models/my props/a.mdl"));
         assert!(is_bad_content_path("models/caf\u{e9}/a.mdl"));
         assert!(!is_bad_content_path("models/props/a.mdl"));
+    }
+
+    #[test]
+    fn a_plan_skips_groups_and_overrides_severity() {
+        let mut doc = base();
+        let kv = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        let ids: Vec<String> = (1..=70).map(|i| i.to_string()).collect();
+        doc.create_point_entity("info_overlay", DVec3::ZERO, &[kv("sides", &ids.join(" "))]).expect("overlay");
+        let snap = MapSnapshot::capture(&doc);
+        let all = check_groups(&snap, &NoKnowledge, &CheckOptions::default(), &CheckPlan::default(), None);
+        assert_eq!(all.len(), CHECK_GROUPS.len());
+        assert!(all.iter().map(|r| r.id).eq(CHECK_GROUPS.iter().copied()));
+        let flat: usize = all.iter().map(|r| r.problems.len()).sum();
+        assert_eq!(flat, check_snapshot(&snap, &NoKnowledge, &CheckOptions::default()).len());
+        let owner = all.iter().find(|r| r.problems.iter().any(|p| p.code == "overlay_too_many_faces")).expect("found").id;
+        let skip = CheckPlan { skip: vec![owner], severity: Vec::new() };
+        let some = check_groups(&snap, &NoKnowledge, &CheckOptions::default(), &skip, None);
+        assert!(some.iter().all(|r| r.id != owner));
+        assert_eq!(some.len(), CHECK_GROUPS.len() - 1);
+        let force = CheckPlan { skip: Vec::new(), severity: vec![(owner, SeverityOverride::Force(Severity::Info))] };
+        let forced = check_groups(&snap, &NoKnowledge, &CheckOptions::default(), &force, None);
+        let run = forced.iter().find(|r| r.id == owner).expect("ran");
+        assert!(!run.problems.is_empty() && run.problems.iter().all(|p| p.severity == Severity::Info));
+        let hide = CheckPlan { skip: Vec::new(), severity: vec![(owner, SeverityOverride::Hidden)] };
+        let hidden = check_groups(&snap, &NoKnowledge, &CheckOptions::default(), &hide, None);
+        assert!(hidden.iter().find(|r| r.id == owner).expect("ran").problems.is_empty());
     }
 }
