@@ -25,6 +25,8 @@ domain! { "map health";
             "codes": strings("Problem codes to fix.", 64),
             "indices": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "maxItems": 10000, "description": "Indices from get_problems (no filters)." },
             "all": boolean("Every fixable problem."),
+            "fixed_visgroup": string("Also put the objects the fix changed in this visgroup, created when \
+                missing (for example \"Fixed checks\"), in the same undo step."),
         }, [];
     get_map_limits: Read, "Engine limits",
         "How much of each engine limit the map uses (brushes, sides, planes, entities, overlays, lightmaps...) with \
@@ -50,6 +52,36 @@ domain! { "map health";
             "select": boolean("Select the redundant copies (default false)."),
             "delete": boolean("Delete the redundant copies (default false)."),
             "limit": limit(),
+        }, [];
+    model_inventory: Read, "Model inventory",
+        "Every studio model the map's entities use, with its count, count per class, prop_static count and share \
+        of the static prop limit of the active limit profile, whether the mounted content has it (found in a loose \
+        folder or a VPK/GMA, missing, or not_checked when no game content is mounted) and its $staticprop flag \
+        (a prop_static whose model lacks it is left out by the compiler). Totals for the map.",
+        {
+            "only": choice("Rows to list (default all).", &["all", "missing", "not_checked", "static", "static_rejected"]),
+            "entities": boolean("List the entity ids of each model (default false)."),
+            "limit": limit(), "offset": offset(),
+        }, [];
+    review_visgroup: Edit, "Put a check's problems in a review visgroup",
+        "Puts the objects and the faces' solids flagged by one problem check (code, for example nodraw_sliver, \
+        texture_seam, floating_object) into a named visgroup, created when missing, in one undo step. The default \
+        name depends on the check: MUST CHECK GAP for nodraw_sliver, MUST CHECK SEAM for texture seams, MUST CHECK \
+        GROUND for floating and sunk props, otherwise MUST CHECK <CODE>. Ignored problems are left out unless \
+        include_ignored.",
+        {
+            "code": string("Problem code (a pattern like \"*_seam\" is accepted)."),
+            "name": string("Visgroup name (default: from the code)."),
+            "include_ignored": boolean("Also take ignored problems (default false)."),
+        }, ["code"];
+    drop_to_ground: Edit, "Drop props to ground",
+        "Drop to ground: moves only the given prop entities (default: the selected ones; brushes and other entities \
+        are left alone) straight down onto the brush, displacement or model surface below them, measured on the \
+        real meshes from the mounted content, or lifts them out when sunk (16 units at most). Props within the \
+        tolerance stay. One undo step.",
+        {
+            "ids": target_ids(),
+            "tolerance": number("Gap or depth (units) left alone (default: the grounding tolerance of the settings).", 0.0, 64.0),
         }, [];
     recheck_map: Editor, "Check the map again",
         "Run the background problem and limit checks again now (get_problems shows the result when checking is \
@@ -169,9 +201,115 @@ fn fix_problems(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     if fixable.is_empty() {
         return Ok(ToolResult::json(json!({ "fixed": 0, "note": "nothing fixable among these problems" })));
     }
-    let n = edit(state, "fix_problems", |doc| doc.fix_problems(&fixable))?;
+    let visgroup = a.opt_str("fixed_visgroup", MAX_NAME)?.map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);
+    let n = edit(state, "fix_problems", |doc| doc.fix_problems_into(&fixable, visgroup.as_deref()))?;
     state.runtime.health.recheck = true;
-    Ok(ToolResult::json(json!({ "fixed": n, "asked": fixable.len() })))
+    let mut out = json!({ "fixed": n, "asked": fixable.len() });
+    if let Some(v) = visgroup.filter(|_| n > 0) {
+        out["visgroup"] = json!(v);
+    }
+    Ok(ToolResult::json(out))
+}
+
+fn model_inventory(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    use hp_app::model_inventory::{self as mi, ModelStatus};
+    let only = a.opt_enum("only", &["all", "missing", "not_checked", "static", "static_rejected"])?;
+    let with_ids = a.opt_bool("entities")?.unwrap_or(false);
+    let inv = mi::for_state(state);
+    let rows: Vec<Value> = inv
+        .rows
+        .iter()
+        .filter(|r| match only.as_deref() {
+            Some("missing") => r.status == ModelStatus::Missing,
+            Some("not_checked") => r.status == ModelStatus::NotChecked,
+            Some("static") => r.model.static_count > 0,
+            Some("static_rejected") => r.static_rejected() > 0,
+            _ => true,
+        })
+        .map(|r| {
+            let mut v = json!({
+                "model": r.model.path,
+                "count": r.model.count,
+                "prop_static": r.model.static_count,
+                "classes": r.model.classes,
+                "status": r.status.id(),
+                "source": r.source,
+                "staticprop_flag": r.static_flag,
+                "static_limit_share": (inv.share(r) * 10_000.0).round() / 10_000.0,
+            });
+            if r.static_rejected() > 0 {
+                v["static_rejected"] = json!(r.static_rejected());
+            }
+            if with_ids {
+                v["entities"] = json!(r.model.entities);
+            }
+            v
+        })
+        .collect();
+    let (rows, total) = page(rows, a)?;
+    Ok(ToolResult::json(json!({
+        "content_checked": inv.checked,
+        "models": inv.rows.len(),
+        "instances": inv.instances(),
+        "prop_static": inv.static_props(),
+        "static_models": inv.static_models(),
+        "static_prop_limit": inv.static_limit,
+        "missing": inv.missing(),
+        "not_checked": inv.not_checked(),
+        "static_rejected": inv.static_rejected(),
+        "total": total,
+        "rows": rows,
+    })))
+}
+
+fn review_visgroup(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    let code = a.str("code", MAX_NAME)?.trim().to_owned();
+    if code.is_empty() {
+        return Err("code is empty".to_owned());
+    }
+    let include_ignored = a.opt_bool("include_ignored")?.unwrap_or(false);
+    let (problems, source) = current_problems(state);
+    let rt = &state.runtime.health;
+    let chosen: Vec<Problem> = problems
+        .into_iter()
+        .filter(|p| hp_editor::glob_match(&code, p.code))
+        .filter(|p| include_ignored || !rt.is_ignored(p))
+        .collect();
+    if chosen.is_empty() {
+        return Ok(ToolResult::json(json!({ "problems": 0, "source": source, "note": "no problem has this code" })));
+    }
+    let name = match a.opt_str("name", MAX_NAME)?.map(str::trim).filter(|n| !n.is_empty()) {
+        Some(n) => n.to_owned(),
+        None => hp_editor::review::default_review_visgroup(chosen[0].code),
+    };
+    let (id, added) = edit(state, "review_visgroup", |doc| doc.review_visgroup(&chosen, &name))?;
+    let members = state.doc.visgroup_members(id).len();
+    Ok(ToolResult::json(json!({
+        "visgroup": name,
+        "visgroup_id": id,
+        "problems": chosen.len(),
+        "added": added,
+        "members": members,
+        "source": source,
+    })))
+}
+
+fn drop_to_ground(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    let objs = targets(state, a)?;
+    let tol = a.opt_f64("tolerance", 0.0, 64.0)?.unwrap_or_else(|| state.settings.placement.ground_tolerance());
+    if state.doc.in_transaction() {
+        return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
+    }
+    let label = super::tools::undo_label("drop_to_ground");
+    let r = super::place_ui::drop_to_ground(state, &objs, tol, &label)?;
+    state.runtime.health.recheck = true;
+    Ok(ToolResult::json(json!({
+        "props": r.checked,
+        "lowered": r.floating,
+        "lifted": r.sunk,
+        "tolerance": tol,
+        "note": if r.checked == 0 { "no prop entity among the targets" } else { "" },
+    })))
 }
 
 const DUPLICATE_KINDS: [(&str, &str); 3] = [

@@ -18,6 +18,8 @@ pub struct HealthSettings {
     pub warn_duplicates: bool,
     pub check_delay_ms: u32,
     pub pause_minimized: bool,
+    /// CSEET: put the objects an automatic fix changed into the "Fixed checks" visgroup.
+    pub fixed_visgroup: bool,
 }
 
 impl Default for HealthSettings {
@@ -37,6 +39,7 @@ impl Default for HealthSettings {
             warn_duplicates: true,
             check_delay_ms: 1500,
             pause_minimized: true,
+            fixed_visgroup: false,
         }
     }
 }

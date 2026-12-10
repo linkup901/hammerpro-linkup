@@ -169,6 +169,18 @@ impl SettingsPage for PlacementPage {
                     .checkbox(&mut s.overlap_check, t!("shell.placement.overlap_check"))
                     .on_hover_text(t!("shell.placement.overlap_check_tip"))
                     .changed();
+                ui.horizontal(|ui| {
+                    ui.label(t!("shell.placement.ground_tolerance"));
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut s.ground_tolerance)
+                                .range(hp_app::settings::PlacementSettings::GROUND_TOLERANCE_RANGE)
+                                .speed(0.1)
+                                .max_decimals(2),
+                        )
+                        .on_hover_text(t!("shell.placement.ground_tolerance_tip"))
+                        .changed();
+                });
             });
         });
 
@@ -224,6 +236,12 @@ pub(crate) const TR: TrTable = &[
         "Taille, écart au sol, chevauchement, empreinte et point de contact le plus bas mesurés sur le maillage réel (Affichage > Dimensions réelles)",
     ),
     ("shell.placement.problem_checks", "Check for floating and sunk props", "Vérifier les props flottants et enfoncés"),
+    ("shell.placement.ground_tolerance", "Grounding tolerance (units)", "Tolérance de pose au sol (unités)"),
+    (
+        "shell.placement.ground_tolerance_tip",
+        "A prop that floats above, or sinks into, the surface below it by more than this is reported; Drop to ground leaves props within it alone",
+        "Un prop qui flotte au-dessus de la surface en dessous, ou s'y enfonce, de plus que cette valeur est signalé ; Poser au sol laisse les props en deçà",
+    ),
     (
         "shell.placement.overlap_check",
         "Also list props that overlap other objects",

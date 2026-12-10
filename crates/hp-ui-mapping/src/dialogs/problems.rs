@@ -330,6 +330,8 @@ pub(crate) struct ProblemsDialog {
     fixable: Option<((u64, usize, usize), usize)>,
     selected: Option<String>,
     detail: detail::DetailWindow,
+    /// CSEET: visgroup name typed in a row's menu for "Put in review visgroup" (empty: the check's default).
+    pub(crate) review_name: String,
 }
 
 impl Default for ProblemsDialog {
@@ -345,6 +347,7 @@ impl Default for ProblemsDialog {
             fixable: None,
             selected: None,
             detail: detail::DetailWindow::default(),
+            review_name: String::new(),
         }
     }
 }
@@ -394,9 +397,18 @@ impl ProblemsDialog {
         n
     }
 
+    /// The visgroup that receives what a fix changed, when that option is on.
+    fn fixed_visgroup(state: &AppState) -> Option<&'static str> {
+        state.settings.health.fixed_visgroup.then_some(hp_editor::review::FIXED_CHECKS_VISGROUP)
+    }
+
     pub(crate) fn fix(&mut self, state: &mut AppState, index: usize) {
         let Some(p) = state.runtime.health.problems.get(index).cloned() else { return };
-        match state.doc.fix_problem(&p) {
+        let fixed = match Self::fixed_visgroup(state) {
+            Some(v) => state.doc.fix_problems_into(std::slice::from_ref(&p), Some(v)).map(|n| n > 0),
+            None => state.doc.fix_problem(&p),
+        };
+        match fixed {
             Ok(true) => state.notify(Severity::Success, t!("problems.fixed_one")),
             Ok(false) => state.notify(Severity::Info, t!("problems.nothing_fixed")),
             Err(e) => state.notify(Severity::Error, tf!("problems.fix_failed", e)),
@@ -410,13 +422,29 @@ impl ProblemsDialog {
         if fixable.is_empty() {
             return;
         }
-        match state.doc.fix_problems(&fixable) {
+        match state.doc.fix_problems_into(&fixable, Self::fixed_visgroup(state)) {
             Ok(n) => {
                 state.notify(Severity::Success, tf!(plural(n, "problems.fixed_many_one", "problems.fixed_many"), n))
             }
             Err(e) => state.notify(Severity::Error, tf!("problems.fix_failed", e)),
         }
         state.runtime.health.recheck = true;
+    }
+
+    /// CSEET: every problem of `code` (ignored ones left out) into the visgroup `name`, or the check's default.
+    pub(crate) fn review(&mut self, state: &mut AppState, code: &str, name: &str) {
+        let rt = &state.runtime.health;
+        let chosen: Vec<Problem> =
+            rt.problems.iter().filter(|p| p.code == code && !rt.is_ignored(p)).cloned().collect();
+        let name = if name.trim().is_empty() {
+            hp_editor::review::default_review_visgroup(code)
+        } else {
+            name.trim().to_owned()
+        };
+        match state.doc.review_visgroup(&chosen, &name) {
+            Ok((_, n)) => state.notify(Severity::Success, tf!("problems.review.done", chosen.len(), n, name)),
+            Err(e) => state.notify(Severity::Warning, tf!("problems.review.failed", e)),
+        }
     }
 
     pub(crate) fn show(&mut self, ctx: &egui::Context, state: &mut AppState) {
@@ -485,6 +513,15 @@ impl ProblemsDialog {
                 .changed()
             {
                 state.settings.health.visible_only = visible;
+                state.settings_dirty = true;
+            }
+            let mut mark = state.settings.health.fixed_visgroup;
+            if ui
+                .checkbox(&mut mark, t!("problems.fixed_visgroup"))
+                .on_hover_text(t!("problems.fixed_visgroup_tip"))
+                .changed()
+            {
+                state.settings.health.fixed_visgroup = mark;
                 state.settings_dirty = true;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -565,6 +602,7 @@ impl ProblemsDialog {
             let any_fixable =
                 self.rows.iter().filter_map(|&pi| rt.problems.get(pi)).any(|p| p.fixable && !rt.is_ignored(p));
             let fix_slot = if any_fixable { button_width(ui, t!("problems.fix")) } else { 0.0 };
+            let review_name = &mut self.review_name;
             egui::ScrollArea::vertical().id_salt("hp_problems_list").auto_shrink([false, false]).show_rows(
                 ui,
                 row_h,
@@ -574,7 +612,7 @@ impl ProblemsDialog {
                         let Some(&pi) = self.rows.get(i) else { continue };
                         let Some(p) = rt.problems.get(pi) else { continue };
                         let slots = RowSlots { row_h, fix: fix_slot };
-                        if let Some(a) = row_ui(ui, slots, p, pi, doc, rt.is_ignored(p), &self.selected) {
+                        if let Some(a) = row_ui(ui, slots, p, pi, doc, rt.is_ignored(p), &self.selected, review_name) {
                             action = Some(a);
                         }
                     }
@@ -606,6 +644,10 @@ impl ProblemsDialog {
             }
             Some(RowAction::Copy(text)) => ui.ctx().copy_text(text),
             Some(RowAction::ShowDetail) => detail::open(state),
+            Some(RowAction::Review(code)) => {
+                let name = self.review_name.clone();
+                self.review(state, code, &name);
+            }
             None => {}
         }
     }
@@ -625,6 +667,7 @@ enum RowAction {
     View(usize, bool),
     Ignore(usize),
     IgnoreKind(&'static str),
+    Review(&'static str),
     Unignore(usize),
     Copy(String),
 }
@@ -643,6 +686,7 @@ fn button_width(ui: &Ui, text: &str) -> f32 {
     w + 2.0 * ui.spacing().button_padding.x
 }
 
+#[allow(clippy::too_many_arguments)]
 fn row_ui(
     ui: &mut Ui,
     slots: RowSlots,
@@ -651,6 +695,7 @@ fn row_ui(
     doc: &Document,
     ignored: bool,
     selected: &Option<String>,
+    review_name: &mut String,
 ) -> Option<RowAction> {
     let mut action = None;
     let sev = severity_of(p);
@@ -748,6 +793,23 @@ fn row_ui(
             }
             if ui.button(tf!("problems.ignore_kind", kind_name(p.code))).clicked() {
                 action = Some(RowAction::IgnoreKind(p.code));
+                ui.close();
+            }
+        }
+        if !p.objects.is_empty() || !p.faces.is_empty() {
+            ui.separator();
+            let default = hp_editor::review::default_review_visgroup(p.code);
+            ui.horizontal(|ui| {
+                ui.label(t!("problems.review.name"));
+                ui.add(egui::TextEdit::singleline(review_name).hint_text(default.as_str()).desired_width(160.0));
+            });
+            let name = if review_name.trim().is_empty() { default.clone() } else { review_name.trim().to_owned() };
+            if ui
+                .button(tf!("problems.review.to_visgroup", kind_name(p.code), name))
+                .on_hover_text(t!("problems.review.tip"))
+                .clicked()
+            {
+                action = Some(RowAction::Review(p.code));
                 ui.close();
             }
         }

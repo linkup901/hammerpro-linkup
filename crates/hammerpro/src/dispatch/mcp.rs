@@ -76,7 +76,7 @@ pub(crate) use place_scan::{
 #[cfg(test)]
 pub(crate) use place_scan::{prepare_map_scan, run_map_scan};
 pub(crate) use place_ui::{
-    PlaceReport, Sheet, UiPlace, auto_settle_created, nearest_wall, place as place_objects, real_dims,
+    PlaceReport, Sheet, UiPlace, auto_settle_created, drop_to_ground, nearest_wall, place as place_objects, real_dims,
     settle as settle_objects, sheet_job_model, sheet_job_selection,
 };
 #[cfg(test)]

@@ -24,6 +24,7 @@ pub(crate) enum InfoTab {
     #[default]
     Overview,
     Limits,
+    Models,
 }
 
 #[derive(Default)]
@@ -38,6 +39,7 @@ pub(crate) struct MapInfoDialog {
     pub(crate) rows: Vec<usize>,
     texture_job: Option<Receiver<TextureMemory>>,
     pub(crate) textures: Option<TextureMemory>,
+    pub(crate) models: super::model_inventory::ModelsTab,
 }
 
 const LIGHTMAP_TOP: usize = 8;
@@ -468,8 +470,14 @@ impl MapInfoDialog {
                 _ => RichText::new(t!("mapinfo.limits")),
             };
             ui.selectable_value(&mut self.tab, InfoTab::Limits, label);
+            ui.selectable_value(&mut self.tab, InfoTab::Models, t!("mapinfo.tab_models"))
+                .on_hover_text(t!("mapinfo.tab_models_tip"));
         });
         ui.separator();
+        if self.tab == InfoTab::Models {
+            self.models.ui(ui, state);
+            return;
+        }
         if self.tab == InfoTab::Limits {
             egui::ScrollArea::vertical().id_salt("hp_map_info_limits_scroll").auto_shrink([false, false]).show(
                 ui,
@@ -614,6 +622,9 @@ mod tests {
         hp_app::testing::run_ctx(&mut state, |ctx, state| d.show(ctx, state));
         d.tab = InfoTab::Limits;
         hp_app::testing::run_ctx(&mut state, |ctx, state| d.show(ctx, state));
+        d.tab = InfoTab::Models;
+        hp_app::testing::run_ctx(&mut state, |ctx, state| d.show(ctx, state));
+        d.tab = InfoTab::Limits;
         hp_app::i18n::set_lang(hp_app::i18n::Lang::Fr);
         hp_app::testing::run_ctx(&mut state, |ctx, state| d.show(ctx, state));
         hp_app::i18n::set_lang(hp_app::i18n::Lang::En);

@@ -14,6 +14,7 @@ action_list! { placement_actions {
     PlaceNextTo => "place_next_to", Tools, ToolsPlaceObjects, sc(ALT, Key::X), Ready;
     SettleFloating => "settle_floating", Tools, ToolsPlaceObjects, sc(ALT_SHIFT, Key::N), Ready;
     FitToGround => "fit_to_ground", Tools, ToolsPlaceObjects, sc(ALT, Key::G), Ready;
+    DropToGround => "drop_to_ground", Tools, ToolsPlaceObjects, None, Ready;
     ShowShapePreview => "show_shape_preview", Tools, ToolsPlaceObjects, sc(ALT_SHIFT, Key::M), Ready;
     ToggleRealDimensions => "toggle_real_dimensions", View, ViewDisplayInfo, sc(ALT, Key::M), Ready;
     ToolFoliage => "tool_foliage", Tools, ToolsScatter, None, Ready;
@@ -23,9 +24,11 @@ pub(super) const REPEATS: &[Action] = &[];
 
 pub(super) fn enabled(state: &AppState, action: Action) -> Option<bool> {
     match action {
-        Action::CreatePrefab | Action::PlaceAgainstWall | Action::PlaceAgainstWallAway | Action::FitToGround => {
-            Some(!state.doc.selection().objects.is_empty())
-        }
+        Action::CreatePrefab
+        | Action::PlaceAgainstWall
+        | Action::PlaceAgainstWallAway
+        | Action::FitToGround
+        | Action::DropToGround => Some(!state.doc.selection().objects.is_empty()),
         Action::PlaceOnTop | Action::PlaceNextTo => Some(state.doc.selection().objects.len() >= 2),
         Action::InsertOriginalPrefab => {
             let rt = &state.runtime.placement;
@@ -54,6 +57,7 @@ pub(super) fn icon(action: Action) -> Option<&'static str> {
         Action::PlaceNextTo => Some("🔀"),
         Action::SettleFloating => Some("⬇"),
         Action::FitToGround => Some("⚖"),
+        Action::DropToGround => Some("⬇"),
         Action::ShowShapePreview => Some("▣"),
         Action::ToggleRealDimensions => Some("📏"),
         _ => None,
@@ -75,6 +79,8 @@ pub(super) const TR: TrTable = &[
     ("action.place_next_to", "Place next to target", "Placer à côté de la cible"),
     ("action.settle_floating", "Settle floating objects", "Reposer les objets flottants"),
     ("action.fit_to_ground", "Fit to ground (supports)", "Ajuster au sol (appuis)"),
+    ("action.drop_to_ground", "Drop to ground", "Poser au sol"),
+    ("shell.undo.drop_to_ground", "Drop to ground", "Poser au sol"),
     ("action.show_shape_preview", "Shape preview", "Aperçu de la forme"),
     ("action.toggle_real_dimensions", "Real dimensions", "Dimensions réelles"),
     ("shell.undo.place_on_top", "Place on top", "Poser dessus"),

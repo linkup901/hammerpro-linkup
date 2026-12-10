@@ -16,6 +16,9 @@ pub struct PlacementSettings {
     pub show_real_dimensions: bool,
     pub problem_checks: bool,
     pub overlap_check: bool,
+    /// CSEET: gap or depth (units) a prop may float above or sink into the surface below it before the
+    /// grounding check reports it.
+    pub ground_tolerance: f64,
     pub foliage: crate::foliage::FoliageSettings,
 }
 
@@ -33,6 +36,7 @@ impl Default for PlacementSettings {
             show_real_dimensions: false,
             problem_checks: true,
             overlap_check: false,
+            ground_tolerance: PlacementSettings::DEFAULT_GROUND_TOLERANCE,
             foliage: crate::foliage::FoliageSettings::default(),
         }
     }
@@ -41,6 +45,17 @@ impl Default for PlacementSettings {
 impl PlacementSettings {
     pub const DEFAULT_TILE: f32 = 96.0;
     pub const TILE_RANGE: std::ops::RangeInclusive<f32> = 56.0..=192.0;
+    pub const DEFAULT_GROUND_TOLERANCE: f64 = 0.5;
+    pub const GROUND_TOLERANCE_RANGE: std::ops::RangeInclusive<f64> = 0.0..=64.0;
+
+    /// The grounding tolerance, clamped to its range (the default when the file holds no number).
+    pub fn ground_tolerance(&self) -> f64 {
+        if self.ground_tolerance.is_finite() {
+            self.ground_tolerance.clamp(*Self::GROUND_TOLERANCE_RANGE.start(), *Self::GROUND_TOLERANCE_RANGE.end())
+        } else {
+            Self::DEFAULT_GROUND_TOLERANCE
+        }
+    }
 
     pub fn library_dir(&self) -> PathBuf {
         match &self.prefab_library {
@@ -157,5 +172,11 @@ mod tests {
         let p = PlacementSettings { prefab_tile: 1000.0, ..Default::default() };
         assert_eq!(p.tile_size(), 192.0);
         assert!(p.library_dir().ends_with("prefabs"));
+        let p = PlacementSettings { ground_tolerance: f64::NAN, ..Default::default() };
+        assert_eq!(p.ground_tolerance(), 0.5);
+        let p = PlacementSettings { ground_tolerance: 1000.0, ..Default::default() };
+        assert_eq!(p.ground_tolerance(), 64.0);
+        let old: PlacementSettings = toml::from_str("show_prefabs = true\n").expect("old file");
+        assert_eq!(old.ground_tolerance(), 0.5, "files without the key keep the old tolerance");
     }
 }

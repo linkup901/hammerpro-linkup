@@ -71,6 +71,7 @@ pub(super) const TR: TrTable = &[
     ("shell.undo.set_visgroups", "Set visgroups", "Affectation des visgroups"),
     ("shell.undo.move_to_visgroup", "Move to visgroup", "Déplacement vers un visgroup"),
     ("shell.undo.visgroup_from_hidden_objects", "Visgroup from hidden objects", "Visgroup des objets masqués"),
+    ("shell.undo.review_visgroup", "Review visgroup", "Visgroup de vérification"),
     ("shell.undo.reorder_visgroup", "Reorder visgroup", "Changement d'ordre du visgroup"),
 ];
 

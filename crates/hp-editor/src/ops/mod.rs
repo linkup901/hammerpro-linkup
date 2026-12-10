@@ -25,7 +25,7 @@ mod origins;
 mod path_nodes;
 mod random_rotate;
 mod slice;
-mod visgroup;
+pub(crate) mod visgroup;
 
 pub use bevel::{BevelOutcome, EdgeRef};
 pub use csg::ClipKeep;

@@ -2,6 +2,7 @@ mod array;
 mod goto;
 pub(crate) mod instance;
 mod mapinfo;
+mod model_inventory;
 mod paste;
 mod pointfile;
 mod problems;

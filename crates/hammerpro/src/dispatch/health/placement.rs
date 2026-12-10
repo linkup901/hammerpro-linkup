@@ -16,6 +16,7 @@ struct Want {
     serial: u64,
     content: u64,
     overlaps: bool,
+    tol_bits: u64,
 }
 
 struct Job {
@@ -125,6 +126,7 @@ impl PlacementChecks {
             serial: state.doc.content_serial(),
             content: content_generation(state),
             overlaps: state.settings.placement.overlap_check,
+            tol_bits: state.settings.placement.ground_tolerance().to_bits(),
         };
         if self.builder.as_ref().is_some_and(|(b, w)| b.serial() != want.serial || *w != want) {
             self.builder = None;

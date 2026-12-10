@@ -15,6 +15,7 @@ They are in **Tools > Placement and props** (first group), in the right click me
 | **Place against wall, facing away** | `Alt+Shift+L` | The same, but first turns each prop so its front (the model's +X axis) faces away from the wall, like a shelf or a vending machine. |
 | **Place next to target** | `Alt+X` | Puts the objects beside the target (selected last) on the side they come from, touching it without overlapping, then drops them onto the floor. |
 | **Settle floating objects** | `Alt+Shift+N` | Drops the selected objects that float and lifts the ones that sink into the floor (16 units at most). With nothing selected it settles every floating or sunk prop of the map, except the props of the 3D skybox and the hanging props (see below). Stacks settle together: a crate on a floating crate follows it down. |
+| **Drop to ground** | (none) | CSEET (Map Audit Tool grounding): moves only the selected props (entities with a `.mdl` model; selected brushes and other entities are left alone) straight down onto the brush, displacement or model surface below them, or lifts them out when they are sunk 16 units or less. Props within the grounding tolerance stay. One undo step. Unlike **Settle floating objects** it never touches the rest of the map, even with nothing selected (it then says to select props). |
 | **Fit to ground (supports)** | `Alt+G` | For tables, chairs, vehicles: drops each object and tilts it (up to 30 degrees) so that its lowest points (legs, wheels) all touch the uneven ground. |
 | **Shape preview** | `Alt+Shift+M` | Opens the shape preview window (see below). |
 
@@ -47,8 +48,8 @@ Up to 16 objects are measured (the size covers the whole selection). The values 
 
 | Problem | Severity | Found when | Fix |
 | --- | --- | --- | --- |
-| **floating object** | warning | a prop floats more than 0.5 unit above the surface below it and touches nothing on its sides or above (lamps on a wall, signs under a ceiling are not floating) | drops it onto the surface |
-| **sunk object** | information | a prop sinks more than 0.5 unit into the surface it stands on | lifts it so it rests on the surface (when it sinks 16 units or less) |
+| **floating object** | warning | a prop floats more than the grounding tolerance (0.5 unit by default) above the surface below it and touches nothing on its sides or above (lamps on a wall, signs under a ceiling are not floating) | drops it onto the surface |
+| **sunk object** | information | a prop sinks more than the grounding tolerance into the surface it stands on | lifts it so it rests on the surface (when it sinks 16 units or less) |
 | **overlapping objects** | information | only with **Also list props that overlap other objects** on: a prop goes more than 1 unit into another prop, a brush or a brush entity (the floor it stands on is the sunk case) | pushes it out by the shortest way (16 units at most); for two props the smaller one moves |
 
 Only props are checked (entities whose `model` key is a `.mdl`, without brushes and without a `parentname`), on their render mesh. The editor models of point entities (`info_node`, `info_player_start`...) are neither checked nor used as surfaces. **Go to** selects the object (and the other object of an overlap). **Fix** moves it by the measured distance, **Fix all** fixes every listed placement problem together with the others in one undo step, and stacked props move together. A problem whose object moved since the check is not fixed again (the next check lists it with its new distance).
@@ -59,6 +60,12 @@ Left out of the check (the MCP tools `find_floating_objects` and `check_placemen
 - the props meant to hang, for floating: a model whose file name contains `lamp`, `light`, `chain`, `hanging`, `sign`, `wire` or `cable`, a model with an attachment point in the top 15% of its height (a hook), or a prop that comes within 1 unit of a wall or a ceiling.
 
 The check runs on worker threads a moment after each change; the main thread only prepares it in slices of a few milliseconds. It is turned off by **Check for floating and sunk props** in **Settings > Map health** or **Settings > Prefabs** (`placement.problem_checks`, on by default). The overlaps are off by default because mappers often clip props into each other on purpose and the check is slower on big maps: turn on **Also list props that overlap other objects** under it (`placement.overlap_check`).
+
+**Grounding tolerance (units)** under it (`placement.ground_tolerance`, 0.5 by default, 0 to 64) is the gap or depth a prop may have before it is reported as floating or sunk; changing it checks the map again. **Drop to ground** uses the same tolerance. The props' shapes come from the mounted content (loose files and VPKs): a prop whose model cannot be loaded is not checked. To review the results later, right click a floating or sunk problem and choose **Put every "floating object" in visgroup "MUST CHECK GROUND"** (see [Review visgroups](check-problems.md#review-visgroups)).
+
+MCP: `drop_to_ground` (`ids`, default the selection; `tolerance`) does **Drop to ground**; `find_floating_objects` takes `tolerance` too.
+
+Differences from Hammer++: Hammer++ has no live grounding check and no drop to ground for a selection; props are put on the floor by hand. Hammer Pro measures the real meshes, reports floating and sunk props live with a tolerance you choose, and **Drop to ground** changes only the selected props.
 
 ## New props onto the surface
 

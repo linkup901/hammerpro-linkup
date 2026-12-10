@@ -86,6 +86,18 @@ impl SettingsPage for HealthPage {
                     .checkbox(&mut p.overlap_check, t!("shell.placement.overlap_check"))
                     .on_hover_text(t!("shell.placement.overlap_check_tip"))
                     .changed();
+                ui.horizontal(|ui| {
+                    ui.label(t!("shell.placement.ground_tolerance"));
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut p.ground_tolerance)
+                                .range(hp_app::settings::PlacementSettings::GROUND_TOLERANCE_RANGE)
+                                .speed(0.1)
+                                .max_decimals(2),
+                        )
+                        .on_hover_text(t!("shell.placement.ground_tolerance_tip"))
+                        .changed();
+                });
             });
         });
         let s = &mut state.settings.health;
