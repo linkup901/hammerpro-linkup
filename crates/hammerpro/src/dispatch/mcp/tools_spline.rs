@@ -71,7 +71,7 @@ domain! { "splines";
     generate_along_spline: Edit, "Generate along a spline",
         "Generate (or replace) the objects along an existing spline with a mode and its options in one undo \
         step: fence (model, spacing, fit_spacing, model_axis, post_model, posts_at_points, post_every_segment, \
-        start_cap, end_cap, corner_model, corner_angle, align_slope, prop_class; or fence rails with rail_count, post_height, post_size, \
+        start_cap, end_cap, corner_model, corner_angle, align_slope, prop_class, merge_model (merge the pieces into one model with combine_props), merge_name; or fence rails with rail_count, post_height, post_size, \
         rail_size, post_spacing), cable (rope or brush: slack, rope_width, rope_material, subdiv, rope_every, \
         radius, sides), sweep (profile pipe, curb, trim, rail_tube or custom with sides, radius, width, height, \
         custom, segment, detail, material, tex_scale), props (models, spacing, side, jitter, yaw_jitter, \
@@ -407,6 +407,17 @@ fn run_generate(state: &mut AppState, tool: &str, anchor: Option<Id>, m: &Spline
     if !done.pending_models.is_empty() {
         out["models_loading"] = json!(done.pending_models);
     }
+    if hp_tools_create::spline::merge::wants_merge(&entry.meta) {
+        out["merge"] = match hp_tools_create::spline::merge::target(&state.doc, entry.anchor) {
+            Ok((ids, t)) => json!({
+                "pieces": ids,
+                "model": t.model,
+                "visgroup": t.visgroup,
+                "next": format!("call combine_props with spline={} to compile the pieces into one model", entry.anchor),
+            }),
+            Err(e) => json!({ "error": e }),
+        };
+    }
     Ok(ToolResult::json(out))
 }
 
@@ -575,6 +586,24 @@ mod tests {
 
     fn line() -> serde_json::Value {
         json!([[0, 0, 0], [256, 64, 0], [512, 0, 32]])
+    }
+
+    #[test]
+    fn a_merged_fence_reports_its_pieces_for_combine_props() {
+        let mut s = hp_app::testing::test_state();
+        let fence = json!({ "points": [[0, 0, 0], [512, 0, 0]], "mode": "fence", "options": { "merge_model": "on", "spacing": 64 } });
+        let r = ok(&mut s, "create_spline", fence);
+        let anchor = r["anchor"].as_u64().unwrap();
+        let pieces = r["merge"]["pieces"].as_array().unwrap_or_else(|| panic!("{r}"));
+        assert!(pieces.len() >= 2, "{r}");
+        assert!(r["merge"]["model"].as_str().unwrap().starts_with("hammerpro/combined/spline_"));
+        assert!(r["merge"]["next"].as_str().unwrap().contains(&format!("spline={anchor}")));
+        let r = ok(&mut s, "edit_spline", json!({ "id": anchor, "options": { "prop_class": "prop_dynamic" } }));
+        assert!(r["merge"]["error"].as_str().unwrap_or_default().contains("prop_static"), "{r}");
+        let e = err(&mut s, "combine_props", json!({ "spline": anchor, "dry_run": true }));
+        assert!(e.contains("prop_static"), "{e}");
+        let plain = ok(&mut s, "create_spline", json!({ "points": [[0, 0, 0], [512, 0, 0]], "mode": "fence" }));
+        assert!(plain.get("merge").is_none(), "merge_model is off by default");
     }
 
     #[test]

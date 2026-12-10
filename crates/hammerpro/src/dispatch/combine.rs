@@ -44,9 +44,27 @@ pub(crate) fn apply(state: &mut AppState, request: &CombineRequest, prepared: &P
         state.settings_dirty = true;
     }
     state.assets.remount(&state.settings);
+    let owner = request
+        .target
+        .as_ref()
+        .and_then(|t| t.owner)
+        .and_then(|a| hp_tools_create::spline::merge::owner_tag(&state.doc, a));
+    let (editor_keys, group) = owner.unwrap_or_default();
+    let into = hp_editor::prop_export::CombineInto {
+        visgroup: request.target.as_ref().map_or("", |t| t.visgroup.as_str()),
+        editor_keys: &editor_keys,
+        group,
+    };
     state
         .doc
-        .combine_props(&request.props, &prepared.model, prepared.origin, &request.keys, request.keep_originals)
+        .combine_props_into(
+            &request.props,
+            &prepared.model,
+            prepared.origin,
+            &request.keys,
+            request.keep_originals,
+            &into,
+        )
         .map_err(|e| tf!("propper.combine_replace_failed", e.to_string()))
 }
 

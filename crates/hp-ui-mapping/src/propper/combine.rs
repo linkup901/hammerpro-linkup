@@ -210,6 +210,7 @@ pub fn plan(fs: &GameFs, doc: &Document, props: &[Id], settings: &CombineSetting
         keep_originals: settings.keep_originals,
         draw_calls: planned.draw_calls,
         warnings: planned.warnings,
+        target: None,
     })
 }
 
@@ -413,7 +414,12 @@ impl CombineDialog {
     fn refresh(&mut self, state: &AppState) {
         let props = hp_app::actions::selected_static_props(state);
         if self.settings.is_none() || props != self.props {
-            self.settings = Some(CombineSettings::from_state(state, &props));
+            let mut settings = CombineSettings::from_state(state, &props);
+            if let Some(target) = &state.runtime.lab.combine_target {
+                settings.model.clone_from(&target.model);
+                settings.keep_originals = true;
+            }
+            self.settings = Some(settings);
             self.props = props;
         }
         let Some(settings) = self.settings.clone() else { return };
@@ -545,7 +551,8 @@ impl MapDialog for CombineDialog {
                 None => Err(t!("propper.no_content").to_owned()),
             };
             match fresh {
-                Ok(request) => {
+                Ok(mut request) => {
+                    request.target = state.runtime.lab.combine_target.take();
                     remember(&mut state.settings.lab, &settings);
                     state.settings_dirty = true;
                     state.console.info(summary(&request));
@@ -557,6 +564,7 @@ impl MapDialog for CombineDialog {
         }
         if !open || escape {
             state.runtime.lab.combine_open = false;
+            state.runtime.lab.combine_target = None;
         }
     }
 }

@@ -34,6 +34,7 @@ domain! { "props";
             "collision": boolean("Build collision (default lab.combine_collision)."),
             "max_pieces": integer("Most convex collision pieces (default lab.combine_max_pieces).", 1, 128),
             "dry_run": boolean("Only plan, write and change nothing (default false)."),
+            "spline": integer("Anchor id of a spline fence with merge_model on: combine its generated pieces (ids, model and keep_originals then default to the spline's; the originals go to the spline's hidden visgroup and the merged prop becomes an output of the spline, replaced when it is re-applied).", 0, 4_294_967_295),
         }, [];
     set_model_compiler: Editor, "Set the model compiler",
         "Read or change the model compiler used by Propper, combine_props and Compile a QC (Settings > \
@@ -193,8 +194,22 @@ fn plan_json(request: &hp_app::runtime::CombineRequest) -> Value {
 }
 
 fn combine_props(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
-    let props = if a.get("ids").is_some() { a.ids("ids")? } else { hp_app::actions::selected_static_props(state) };
+    let spline = match a.opt_u64("spline", 0, u64::from(u32::MAX))? {
+        Some(anchor) => Some(hp_tools_create::spline::merge::target(&state.doc, anchor as hp_editor::Id)?),
+        None => None,
+    };
+    let props = if a.get("ids").is_some() {
+        a.ids("ids")?
+    } else if let Some((ids, _)) = &spline {
+        ids.clone()
+    } else {
+        hp_app::actions::selected_static_props(state)
+    };
     let mut settings = CombineSettings::from_state(state, &props);
+    if let Some((_, t)) = &spline {
+        settings.model.clone_from(&t.model);
+        settings.keep_originals = true;
+    }
     if let Some(model) = a.opt_str("model", MAX_NAME)? {
         model.clone_into(&mut settings.model);
     }
@@ -221,7 +236,8 @@ fn combine_props(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
     }
     let fs =
         state.assets.fs().cloned().ok_or("the game content is not loaded (set the game folder in Settings > Game)")?;
-    let request = plan(&fs, &state.doc, &props, &settings)?;
+    let mut request = plan(&fs, &state.doc, &props, &settings)?;
+    request.target = spline.map(|(_, t)| t);
     if a.opt_bool("dry_run")?.unwrap_or(false) {
         let mut body = plan_json(&request);
         body["dry_run"] = json!(true);
