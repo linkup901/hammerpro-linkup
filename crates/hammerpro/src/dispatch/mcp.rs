@@ -48,6 +48,9 @@ mod tools_detail;
 mod tools_discord;
 mod tools_layout;
 mod tools_workers;
+mod tools_privacy;
+#[cfg(test)]
+mod mcp_coverage_tests;
 mod tools_disp;
 mod tools_disp_level;
 mod tools_docs;

@@ -208,6 +208,9 @@ pub(super) const TR: TrTable = &[
     ("shell.undo.mcp_fix_overlay_faces", "MCP: fix overlay faces", "MCP : correction des faces d'overlay"),
     ("shell.undo.mcp_set_overlay", "MCP: edit overlay", "MCP : modification d'overlay"),
     ("shell.undo.mcp_create_decal", "MCP: create decal", "MCP : création de décalque"),
+    ("shell.undo.mcp_knife_cut", "MCP: knife", "MCP : couteau"),
+    ("shell.undo.mcp_extend_face_to_plane", "MCP: extend face to plane", "MCP : extension de face jusqu'au plan"),
+    ("shell.undo.mcp_auto_nodraw", "MCP: auto nodraw", "MCP : nodraw automatique"),
 ];
 
 #[cfg(test)]

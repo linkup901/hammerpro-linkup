@@ -169,6 +169,7 @@ pub(crate) const DOMAINS: &[&Domain] = &[
     &super::tools_layout::DOMAIN,
     &super::tools_tour::DOMAIN,
     &super::tools_workers::DOMAIN,
+    &super::tools_privacy::DOMAIN,
     &super::tools_rad::DOMAIN,
     &super::tools_update::DOMAIN,
     &super::tools_team::DOMAIN,
@@ -502,6 +503,23 @@ pub(super) fn edit<T>(
     state.doc.transaction(label, f).map_err(|e| e.to_string())
 }
 
+/// CSEET: dry runs of edits. Runs `f` in a transaction that is always cancelled, so the map, the selection
+/// and the undo history are left as they were, and answers what `f` returned (or its error).
+pub(super) fn trial<T>(state: &mut AppState, f: impl FnOnce(&mut Document) -> hp_editor::EditResult<T>) -> R<T> {
+    if state.doc.in_transaction() {
+        return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
+    }
+    let mut out = None;
+    let rolled: Result<(), hp_editor::EditError> = state.doc.transaction("MCP: dry run", |doc| {
+        out = Some(f(doc)?);
+        Err(hp_editor::EditError::Nothing("dry run"))
+    });
+    match (out, rolled) {
+        (Some(v), _) => Ok(v),
+        (None, Err(e)) => Err(e.to_string()),
+        (None, Ok(())) => Err("dry run gave no answer".to_owned()),
+    }
+}
 pub(super) fn entity_bounds(state: &AppState) -> impl Fn(&hp_vmf::Entity) -> Option<hp_geom::Aabb> + '_ {
     move |e| state.assets.entity_bounds(e)
 }

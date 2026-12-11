@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::semantic::*;
 use hp_mcp::tools::MAX_LIST;
 
-use super::tools::{Args, MAX_NAME, Outcome, R, Worker, bounds_json, edit, obj_json};
+use super::tools::{ApplyFn, Args, MAX_NAME, Outcome, R, Worker, bounds_json, edit, obj_json};
 
 domain! { "map health";
     get_problems: Read, "Problems",
@@ -114,6 +114,31 @@ domain! { "map health";
             "answer": choice("Answer the open suggestion.", &["preview", "apply", "not_now", "never"]),
             "ask_for_this_map": boolean("Ask (true) or never ask (false) for this map."),
             "check_now": boolean("Analyse the map on the next frame."),
+        }, [];
+    auto_nodraw: Edit, "Auto nodraw",
+        "Auto nodraw (Tools > Nodraw hidden faces, its Safe / Smart / Aggressive chooser and its Apply prompt): \
+        safe finds the faces entirely covered by other brushes; smart and aggressive add every world or detail \
+        face no eye can see (eyes on walkable floors and at player starts, ray visibility with a safety margin; \
+        aggressive samples less and trusts the visibility more). Applying gives the faces nodraw and puts their \
+        solids in the visgroup \"Auto nodraw (<mode>)\" in one undo step, so the background check \
+        auto_nodraw_visible can warn when one becomes visible later. mode defaults to the level chosen in \
+        Checks and automation (get_automation, tool auto_nodraw). dry_run (default true) only lists the faces. \
+        Computed on a worker thread; refused when the map changed meanwhile.",
+        {
+            "mode": choice("Search mode (default: the auto_nodraw level of Checks and automation).", &["safe", "smart", "aggressive"]),
+            "dry_run": boolean("Only list the faces (default true); false applies nodraw."),
+            "limit": integer("Most faces listed (default 1000).", 1, 100_000),
+        }, [];
+    budget_popup: Editor, "Budget near-limit popup",
+        "The budget near-limit popup (an edit raised a limit already near its maximum, like displacements or \
+        edicts): whether it is open, each limit it names (used before and after the edit, maximum, share), and \
+        the per-map mute kept in the map's sidecar (never, snoozed until, in Unix seconds). answer closes it like \
+        its buttons: ok (close), snooze (no popup for one hour on this map), never (no popup again for this map). \
+        unmute clears the map's never and snooze. How often it may open is the budget_popup task of Checks and \
+        automation (set_automation).",
+        {
+            "answer": choice("Close the open popup.", &["ok", "snooze", "never"]),
+            "unmute": boolean("Show the popup again for this map (clears never and snooze)."),
         }, [];
     recheck_map: Editor, "Check the map again",
         "Run the background problem and limit checks again now (get_problems shows the result when checking is \
@@ -691,6 +716,99 @@ fn recheck_map(state: &mut AppState, _a: &Args<'_>) -> R<ToolResult> {
     Ok(ToolResult::json(json!({ "requested": true })))
 }
 
+fn auto_nodraw(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
+    use hp_editor::NodrawMode;
+    use std::sync::Arc;
+    let chosen = match a.opt_enum("mode", &["safe", "smart", "aggressive"])? {
+        Some(m) => m,
+        None => hp_app::automation::level(state, "auto_nodraw").to_owned(),
+    };
+    let mode = match chosen.as_str() {
+        "safe" => NodrawMode::Safe,
+        "aggressive" => NodrawMode::Aggressive,
+        _ => NodrawMode::Smart,
+    };
+    let dry_run = a.opt_bool("dry_run")?.unwrap_or(true);
+    let limit = a.opt_u64("limit", 1, 100_000)?.unwrap_or(1000) as usize;
+    let (ids, solids) = state.doc.hidden_face_scan();
+    let job = mode.params().map(|p| (state.doc.auto_nodraw_job(), p));
+    let mut deps: Vec<(u32, Arc<hp_geom::SolidGeom>)> = ids.iter().copied().zip(solids.iter().map(|s| s.geom.clone())).collect();
+    if let Some((j, _)) = &job {
+        deps.extend(j.deps());
+    }
+    Ok(Worker::spawn_then("auto_nodraw", move || {
+        let safe: Vec<FaceRef> = hp_geom::hidden_faces(&solids)
+            .into_iter()
+            .filter_map(|h| {
+                let side = solids.get(h.solid)?.geom.faces.get(h.face)?.side_index;
+                Some(FaceRef { solid: *ids.get(h.solid)?, side })
+            })
+            .collect();
+        let mut faces = match &job {
+            Some((j, p)) => hp_editor::merge_faces(safe, j.run(p).0),
+            None => safe,
+        };
+        faces.sort();
+        faces.dedup();
+        let total = faces.len();
+        let listed: Vec<Value> = faces.iter().take(limit).map(|f| json!({ "solid": f.solid, "side": f.side })).collect();
+        let answer = json!({ "mode": mode.id(), "dry_run": dry_run, "total": total, "faces": listed });
+        if dry_run || faces.is_empty() {
+            return (ToolResult::json(answer), None);
+        }
+        let apply: ApplyFn = Box::new(move |state: &mut AppState| {
+            let unchanged =
+                deps.iter().all(|(id, g)| state.doc.scene().solid(*id).is_some_and(|n| Arc::ptr_eq(&n.geom, g)));
+            if !unchanged {
+                return Some(ToolResult::error("auto_nodraw: the map changed while searching; run it again"));
+            }
+            let r = if mode == NodrawMode::Safe {
+                super::tools::edit(state, "auto_nodraw", |doc| doc.apply_nodraw(&faces))
+            } else {
+                super::tools::edit(state, "auto_nodraw", |doc| doc.apply_auto_nodraw(&faces, mode))
+            };
+            Some(match r {
+                Ok(n) => ToolResult::json(json!({ "mode": mode.id(), "dry_run": false, "total": total, "applied": n })),
+                Err(e) => ToolResult::error(format!("auto_nodraw: {e}")),
+            })
+        });
+        (ToolResult::json(answer), Some(apply))
+    }))
+}
+
+fn budget_popup(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    use hp_app::runtime::HealthRuntime;
+    let answer = a.opt_enum("answer", &["ok", "snooze", "never"])?;
+    let unmute = a.opt_bool("unmute")?.unwrap_or(false);
+    if let Some(ans) = &answer {
+        if state.runtime.health.budget_popup.is_empty() {
+            return Err("the budget popup is not open".to_owned());
+        }
+        HealthRuntime::dismiss_budget(state, ans == "never", ans == "snooze");
+    }
+    if unmute {
+        let mute = hp_app::runtime::BudgetMute::default();
+        state.runtime.health.budget_mute = mute;
+        state.sidecar.set(&mute);
+    }
+    let h = &state.runtime.health;
+    let rises: Vec<Value> = h
+        .budget_popup
+        .iter()
+        .map(|r| {
+            json!({ "limit": r.limit.id(), "before": r.before, "after": r.after, "added": r.delta(), "max": r.max,
+                "share": (r.fraction() * 1000.0).round() / 1000.0 })
+        })
+        .collect();
+    Ok(ToolResult::json(json!({
+        "open": !rises.is_empty(),
+        "limits": rises,
+        "never_for_this_map": h.budget_mute.never,
+        "snoozed_until": h.budget_mute.snooze_until,
+        "near_share": hp_editor::limits::budget::BUDGET_NEAR,
+    })))
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -720,6 +838,43 @@ mod tests {
         assert!(s.runtime.health.recheck);
     }
 
+    #[test]
+    fn auto_nodraw_and_budget_popup() {
+        let mut s = hp_app::testing::test_state();
+        let undo = s.doc.undo_label().map(str::to_owned);
+        for mode in ["safe", "smart", "aggressive"] {
+            let r = ok(&mut s, "auto_nodraw", json!({ "mode": mode }));
+            assert_eq!(r["mode"], mode);
+            assert_eq!(r["dry_run"], true);
+            assert!(r["total"].as_u64().is_some());
+        }
+        assert_eq!(s.doc.undo_label().map(str::to_owned), undo, "dry runs change nothing");
+        let r = ok(&mut s, "auto_nodraw", json!({}));
+        assert_eq!(r["mode"], "smart", "the default is the automation level");
+        err(&mut s, "auto_nodraw", json!({ "mode": "extreme" }));
+
+        let b = ok(&mut s, "budget_popup", json!({}));
+        assert_eq!(b["open"], false);
+        assert_eq!(b["never_for_this_map"], false);
+        err(&mut s, "budget_popup", json!({ "answer": "ok" }));
+        s.runtime.health.budget_popup = vec![hp_editor::limits::budget::BudgetRise {
+            limit: hp_editor::limits::Limit::Edicts, before: 1900, after: 2000, max: 2048,
+        }];
+        let b = ok(&mut s, "budget_popup", json!({}));
+        assert_eq!(b["open"], true);
+        assert_eq!(b["limits"][0]["added"], 100);
+        let b = ok(&mut s, "budget_popup", json!({ "answer": "snooze" }));
+        assert_eq!(b["open"], false);
+        assert!(b["snoozed_until"].as_u64().unwrap() > 0);
+        s.runtime.health.budget_popup = vec![hp_editor::limits::budget::BudgetRise {
+            limit: hp_editor::limits::Limit::Edicts, before: 1900, after: 2000, max: 2048,
+        }];
+        let b = ok(&mut s, "budget_popup", json!({ "answer": "never" }));
+        assert_eq!(b["never_for_this_map"], true);
+        let b = ok(&mut s, "budget_popup", json!({ "unmute": true }));
+        assert_eq!(b["never_for_this_map"], false);
+        assert_eq!(b["snoozed_until"], 0);
+    }
     #[test]
     fn automation_get_and_set() {
         let mut s = hp_app::testing::test_state();

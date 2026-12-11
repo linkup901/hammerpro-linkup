@@ -20,12 +20,18 @@ const COMPILE: &[&str] = &[
     "check_leaks",
     "nav_mesh",
     "set_compile_options",
+    // CSEET: batch compiles on this PC and the LAN workers.
+    "dispatch_batch",
+    "cancel_batch",
 ];
 
 /// Tools that write files other than the open map, or change settings files.
 const WRITE_FILES: &[&str] = &[
     "add_fgd",
+    "add_worker",
     "remove_fgd",
+    "remove_worker",
+    "set_workers",
     "bake_shader_graph",
     "collect_map_assets",
     "color_correction_generate",
@@ -71,6 +77,8 @@ const RUN_PROGRAMS: &[&str] = &[
     "blender_setup",
     "cancel_release",
     "check_for_updates",
+    "discover_workers",
+    "get_worker_status",
     "launch_game",
     "live_link_fire",
     "live_link_push",
@@ -390,6 +398,10 @@ mod tests {
         assert_eq!(level_of("ui_click"), AiLevel::RunPrograms);
         assert_eq!(level_of("team_mapping_host"), AiLevel::RunPrograms);
         assert_eq!(level_of("no_such_tool"), AiLevel::RunPrograms);
+        assert_eq!(level_of("dispatch_batch"), AiLevel::Compile);
+        assert_eq!(level_of("set_workers"), AiLevel::WriteFiles);
+        assert_eq!(level_of("discover_workers"), AiLevel::RunPrograms);
+        assert_eq!(level_of("get_ai_permissions"), AiLevel::ReadOnly);
     }
 
     #[test]

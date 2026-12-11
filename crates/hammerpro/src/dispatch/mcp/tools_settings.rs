@@ -138,6 +138,9 @@ pub(crate) fn read_only(path: &str) -> Option<&'static str> {
     if path == "compile.model_compiler" || path == "compile.model_compiler_args" {
         return Some("set it with set_model_compiler (path, args), which checks the program and needs confirm");
     }
+    if path == "compile.workers" || path.starts_with("compile.workers.") {
+        return Some("change it with set_workers, add_worker and remove_worker (list_workers reads it)");
+    }
     if path == "blender.path" {
         return Some("set it with blender_setup (path), which checks that it is a Blender program");
     }
@@ -147,6 +150,10 @@ pub(crate) fn read_only(path: &str) -> Option<&'static str> {
         } else {
             "MCP cannot change this setting: ask the user to change it in Settings"
         });
+    }
+    // CSEET: overlay switches (overlays.path_lines...) name no file: they stay settable.
+    if path.starts_with("overlays.") {
+        return None;
     }
     let named = path.split('.').any(|seg| seg.split('_').any(|w| READ_ONLY_WORDS.contains(&w)));
     named.then_some("files, folders, programs and command lines are only changed by the user in Settings")
@@ -701,7 +708,7 @@ mod tests {
         }
         let mut all_leaves = Vec::new();
         leaves(&all, "", &mut all_leaves);
-        for p in all_leaves.iter().filter(|p| p.contains("path") || p.contains("_dir") || p.contains("exe")) {
+        for p in all_leaves.iter().filter(|p| !p.starts_with("overlays.") && (p.contains("path") || p.contains("_dir") || p.contains("exe"))) {
             assert!(read_only(p).is_some(), "{p}");
         }
     }
