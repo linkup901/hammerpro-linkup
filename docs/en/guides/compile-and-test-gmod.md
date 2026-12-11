@@ -56,7 +56,7 @@ To start in game where your editor camera is, install the Hammer Pro bridge addo
 
 ## If the map leaks
 
-With **Stop when the map leaks** (the default), the compile stops and reports **The map leaks**. The leak path is loaded at once (**Load the leak path on leak**): a line from an entity to the void through the hole. Follow it in the views, close the hole and compile again. You can also check without compiling with **Map > Check for leaks**. See [Leaks and pointfiles](../features/leaks-pointfiles.md).
+With **Stop when the map leaks** (the default), the compile stops and reports **The map leaks**. The leak path is loaded at once (**Load the leak path on leak**): a line from an entity to the void through the hole. Follow it in the views, close the hole and compile again. You can also check without compiling with **Map > Leaks and visibility > Check for leaks**. See [Leaks and pointfiles](../features/leaks-pointfiles.md).
 
 ## FAQ
 

@@ -26,7 +26,15 @@ pub(crate) fn choice_with(s: &CompileSettings, detected: &[CompilerProfile]) -> 
     let all = compilers::all_compilers(&s.compilers, detected);
     match compilers::find_compiler(&all, id) {
         Some(p) if p.is_builtin() => Choice::Builtin,
-        Some(p) => Choice::External(p.clone()),
+        Some(p) => {
+            let mut p = p.clone();
+            for st in &mut p.steps {
+                if let Some(extra) = super::presets::step_args(s, st.kind) {
+                    st.extra = if st.extra.trim().is_empty() { extra.to_owned() } else { format!("{} {extra}", st.extra) };
+                }
+            }
+            Choice::External(p)
+        }
         None => Choice::Missing(id.to_owned()),
     }
 }

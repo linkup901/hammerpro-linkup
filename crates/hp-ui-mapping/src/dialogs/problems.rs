@@ -463,15 +463,21 @@ impl ProblemsDialog {
 
     /// The visgroup that receives what a fix changed, when that option is on.
     fn fixed_visgroup(state: &AppState) -> Option<&'static str> {
+        Self::fixed_visgroup_of(state)
+    }
+
+    fn fixed_visgroup_of(state: &AppState) -> Option<&'static str> {
         state.settings.health.fixed_visgroup.then_some(hp_editor::review::FIXED_CHECKS_VISGROUP)
     }
 
     pub(crate) fn fix(&mut self, state: &mut AppState, index: usize) {
         let Some(p) = state.runtime.health.problems.get(index).cloned() else { return };
-        let fixed = match Self::fixed_visgroup(state) {
+        let source = problem_source(&p);
+        let title = p.message.chars().take(80).collect::<String>();
+        let (fixed, _) = hp_app::review::run_fix(state, source, "fix_problems", &title, |state| match Self::fixed_visgroup(state) {
             Some(v) => state.doc.fix_problems_into(std::slice::from_ref(&p), Some(v)).map(|n| n > 0),
             None => state.doc.fix_problem(&p),
-        };
+        });
         match fixed {
             Ok(true) => state.notify(Severity::Success, t!("problems.fixed_one")),
             Ok(false) => state.notify(Severity::Info, t!("problems.nothing_fixed")),
@@ -487,7 +493,12 @@ impl ProblemsDialog {
         if fixable.is_empty() {
             return;
         }
-        match state.doc.fix_problems_into(&fixable, Self::fixed_visgroup(state)) {
+        let source = fixable.first().map_or(hp_app::review::Source::ProblemFix, problem_source);
+        let (r, _) = hp_app::review::run_fix(state, source, "fix_problems", "", |state| {
+            let vg = Self::fixed_visgroup(state);
+            state.doc.fix_problems_into(&fixable, vg)
+        });
+        match r {
             Ok(n) => {
                 state.notify(Severity::Success, tf!(plural(n, "problems.fixed_many_one", "problems.fixed_many"), n))
             }
@@ -901,3 +912,17 @@ fn row_ui(
 mod detail;
 #[cfg(test)]
 mod tests;
+
+/// CSEET Review and approvals: what a problem fix is filed under when it is staged for review.
+pub(crate) fn problem_source(p: &Problem) -> hp_app::review::Source {
+    use hp_app::review::Source;
+    match p.code {
+        "duplicate_side_id" | "duplicate_object_id" => Source::RepairIds,
+        "missing_model" | "static_not_staticprop" | "static_physics_model" | "physics_no_collision" => Source::ModelFix,
+        "texture_seam" | "disp_power_seam" | "nodraw_sliver" => Source::SmartSeamless,
+        "floating_object" | "sunk_object" => Source::SmartGround,
+        c if hp_editor::model_fix::EdictConversion::from_code(c).is_some() => Source::EdictOptimizer,
+        c if c.contains("light") => Source::Lighting,
+        _ => Source::ProblemFix,
+    }
+}

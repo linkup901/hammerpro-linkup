@@ -342,6 +342,7 @@ impl CompileDialog {
         let labels = [
             t!("compilers.label"),
             t!("compile.preset"),
+            t!("cpresets.label"),
             t!("compile.steps"),
             t!("compile.cordon"),
             t!("compile.static_props"),
@@ -379,6 +380,9 @@ impl CompileDialog {
             ui.label(RichText::new(tf!("compilers.external_note", name)).color(theme::warning()).small());
         }
         let external = self.external_name.is_some();
+        form.row(ui, t!("cpresets.label"), |ui| {
+            ui.vertical(|ui| super::presets::named_row(ui, state, &detected));
+        });
         let map_path = state.doc.path().map(PathBuf::from);
         let s = &mut state.settings.compile;
         normalize_steps(s);

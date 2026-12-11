@@ -397,7 +397,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 
 <!-- BEGIN TOOL LIST: generated from the registry, see tools_help.rs -->
 
-520 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
+537 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
 
 ### Help
 
@@ -910,6 +910,33 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 | `select_compiler` | Choose the compiler of the current game (or of another game id from list_games): builtin for Hammer Pro's compiler, a detected id or a compiler of the user. Saved in the settings, kept for each game; F9, compile_map and the compile window use it. | `compiler`*: text; `game`: text |
 | `reset_compilers` | Delete every compiler of the user and the changes to the detected ones, and go back to Hammer Pro's compiler for every game. Needs confirm: true (only when the user asked). | `confirm`*: true or false |
 
+### Compile presets
+
+| Tool | What it does | Arguments |
+|---|---|---|
+| `list_compile_presets` | Named compile presets beyond Draft/Normal/Final: the built-in "Stock vbsp/vvis/vrad", "VRAD++" and "Custom profile" and the user's own. Each names a compiler (builtin, stock, vrad++, a compiler profile id or name, or empty for the chosen one), a quality, the steps and their extra flags, HDR/LDR, cubemaps and copy-to-game. Also gives the preset assigned to the open map and the one last used. | none |
+| `get_compile_preset` | One named compile preset, and the compiler it resolves to on this PC. | `name`*: text |
+| `set_compile_preset` | Create a named compile preset, or change one (same name; a built-in one is replaced by yours until delete_compile_preset). Fields left out keep their value (new presets: Normal quality, every step, HDR and LDR, cubemaps auto, copy to the game). from_current: start from the current compile settings. | `bsp_args`: text; `compiler`: text; `copy_to_game`: true or false; `cubemaps`: one of auto, on, off; `description`: text; `from_current`: true or false; `lighting`: one of ldr, hdr, both; `name`*: text; `quality`: one of draft, normal, final; `rad_args`: text; `run_bsp`: true or false; `run_rad`: true or false; `run_vis`: true or false; `vis_args`: text |
+| `delete_compile_preset` | Delete one of your named compile presets (a built-in one you changed comes back as it was). | `name`*: text |
+| `apply_compile_preset` | Set the compile settings from a named compile preset (compiler, quality, steps, flags, HDR/LDR, cubemaps, copy-to-game). The next compile_map uses them. Returns warnings, for example a compiler not found. | `name`*: text |
+| `assign_compile_preset` | Compile a map with a named preset: kept in the map's sidecar; File > Run, compile_map, the batch compile and the compile workers use it. Empty name: no preset. Default map: the open one. | `map`: text; `name`*: text |
+| `export_compile_preset` | Save a named compile preset as a .hpcpreset file to share it. | `name`*: text; `path`*: text |
+| `import_compile_preset` | Add the named compile preset of a .hpcpreset file (a preset with the same name is replaced). | `path`*: text |
+
+### Review and approvals
+
+| Tool | What it does | Arguments |
+|---|---|---|
+| `list_proposals` | The proposals of the open map waiting in the Review panel (Map > Review and approvals): automatic fixes (Smart ground, Smart Seamless, auto nodraw, model fixer, edict optimizer, Repair ids, lighting fixes, problem fixes) staged while "Stage automatic fixes for review" is on, AI map edits staged in the Ask AI permission mode, and calls made with stage_tool_call. Each has an id, its source and tool, a title, counts (added, removed, changed objects), how many changes are ticked, and whether its evidence picture of the 3D view is ready. Also gives whether staging is on. | none |
+| `get_proposal` | One proposal: every change (index, kind solid/entity/group/world, object id, added/removed/changed, label, what changed, ticked), its bounds, and its evidence picture of the 3D view (an image, when ready and evidence is true). | `evidence`: true or false; `id`*: integer 1 to 9223372036854775807; `limit`: integer 1 to 2000 |
+| `preview_proposal` | Select the objects of a proposal that are in the map and draw its ghost in the views (orange: before, green: after its ticked changes). The map is not changed. | `id`*: integer 1 to 9223372036854775807 |
+| `set_proposal_items` | Tick or untick changes of a proposal for a partial approval (approve_proposal without items approves the ticked ones). | `id`*: integer 1 to 9223372036854775807; `items`: list of integer; `ticked`*: true or false |
+| `approve_proposal` | Apply a proposal (all, the ticked changes, or the given items) as one undo step; the changed objects go into the visgroup "Approved: <source>". Changes not approved are rejected. Changes whose object was edited since the proposal are left out and listed, unless force. The decision is logged in the map's sidecar (review_history). | `force`: true or false; `id`*: integer 1 to 9223372036854775807; `items`: list of integer; `note`: text |
+| `reject_proposal` | Drop a proposal: the map is not changed. The decision is logged in the map's sidecar. | `id`*: integer 1 to 9223372036854775807; `note`: text |
+| `review_history` | The decisions taken on the open map's proposals, newest first (kept in its sidecar): when (unix seconds), proposal, source, tool, title, decision (approved, partial, rejected, dropped), changes, applied, conflicts, note. | `limit`: integer 1 to 1000 |
+| `stage_tool_call` | Run any map-editing tool without changing the map: what it would change becomes a proposal of the Review panel (whatever the staging setting). Returns the tool's own result with staged_for_review (proposal id and counts). Tools that run in the background are not staged. | `arguments`: object; `source`: one of smart_ground, smart_seamless, auto_nodraw, model_fix, edict_optimizer, repair_ids, lighting, problem_fix, mcp; `title`: text; `tool`*: text |
+| `set_review_settings` | "Stage automatic fixes for review" (Settings > Checks and automation, off by default), for all maps or this map. On: automatic fixes, and AI map edits in the Ask AI permission mode, become proposals. | `enabled`*: true or false; `scope`: one of global, map |
+
 ### Lighting audit
 
 | Tool | What it does | Arguments |
@@ -1168,7 +1195,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 | `set_workers` | Changes the workers settings: use_this_pc, lan_enabled, password_file. Returns list_workers. | `lan_enabled`: true or false; `password_file`: text; `use_this_pc`: true or false |
 | `discover_workers` | Asks the network for workers (UDP broadcast; workers started with --lan answer) for `seconds` (default 2) and lists them. With add true they are added to the list. | `add`: true or false; `seconds`: number 0.2 to 10.0 |
 | `get_worker_status` | Checks every enabled network worker now (connects, proves the password both ways, asks how busy it is) and returns each one's state, plus the running batch (see get_batch_status). | none |
-| `dispatch_batch` | Starts a batch compile of these maps on this PC and the workers (as File > Run > Batch compile), in the background: biggest maps to the strongest machines, small ones fill the gaps; a worker that drops out has its map compiled here; packing, copies into the game folder and cubemaps stay here. One batch at a time. Poll get_batch_status; cancel_batch stops it. | `bsp_beside_vmf`: true or false; `copy_to_maps`: true or false; `jobs`: integer 0 to 8; `local_only`: true or false; `maps`*: list of text; `preset`: one of draft, normal, final |
+| `dispatch_batch` | Starts a batch compile of these maps on this PC and the workers (as File > Run > Batch compile), in the background: biggest maps to the strongest machines, small ones fill the gaps; a worker that drops out has its map compiled here; packing, copies into the game folder and cubemaps stay here. One batch at a time. Poll get_batch_status; cancel_batch stops it. | `bsp_beside_vmf`: true or false; `copy_to_maps`: true or false; `jobs`: integer 0 to 8; `local_only`: true or false; `maps`*: list of text; `named_preset`: text; `preset`: one of draft, normal, final |
 | `get_batch_status` | The batch of dispatch_batch: each map's state (waiting, the step and fraction, done with its time, failed with the reason, cancelled), what the workers said, and once done the summary (where each map ran). | none |
 | `cancel_batch` | Stops the running batch: maps not started are dropped, running ones stop. | none |
 

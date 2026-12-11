@@ -26,7 +26,7 @@ It turns the selected world brushes into `func_detail` in **one undo step**:
 
 ### Sealing check
 
-A `func_detail` does not seal the map. Before converting, Hammer Pro runs the same leak flood as **Map > Check for leaks** and the optimization advisor: it removes the selected brushes from the hull and checks whether the playable space now reaches the void.
+A `func_detail` does not seal the map. Before converting, Hammer Pro runs the same leak flood as **Map > Leaks and visibility > Check for leaks** and the optimization advisor: it removes the selected brushes from the hull and checks whether the playable space now reaches the void.
 
 - Brushes inside the map (the usual case) are converted at once. When the live leak check already knows the hull, nothing has to be computed at all.
 - When some selected brushes seal the map, a window explains it: **{n} of the {total} selected brushes seal the map**, because they are part of the outer shell. Choose **Convert the other {k}** (the safe choice), **Convert all anyway** (the map will leak until you close the hull another way), **Select the sealing brushes** to look at them, or **Cancel**.

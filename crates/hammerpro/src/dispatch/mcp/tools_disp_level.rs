@@ -153,7 +153,7 @@ fn paint_displacement_slope(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
             return Err(format!("solid {} side {} is not a displacement", f.solid, f.side));
         }
     }
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     let call = SlopeCall { start, end, points, strength, radius, faces };

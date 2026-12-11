@@ -127,4 +127,5 @@ pub struct Runtime {
     pub shader: ShaderRuntime,
     pub vtf: VtfRuntime,
     pub livelink: LiveLinkRuntime,
+    pub review: crate::review::ReviewRuntime,
 }

@@ -94,7 +94,7 @@ fn blend_displacements(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
     let falloff = a.opt_enum("falloff", &FALLOFF_NAMES)?;
     let mode = a.opt_enum("mode", &MODE_NAMES)?;
     let (edges, alpha, powers) = (a.opt_bool("match_edges")?, a.opt_bool("alpha")?, a.opt_bool("match_powers")?);
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     Ok(Outcome::AppFn(AppFn(Box::new(move |app, _ctx| {
@@ -195,7 +195,7 @@ fn control_slope(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
     }
     let path = path_points(a)?;
     let faces = disp_targets(state, a, false)?;
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     Ok(Outcome::AppFn(AppFn(Box::new(move |app, _ctx| {
@@ -245,7 +245,7 @@ fn select_displacements_by_slope(state: &mut AppState, a: &Args<'_>) -> R<Outcom
     let mode = a.opt_enum("mode", &["above", "below"])?;
     let which = a.opt_enum("match", &["any", "all"])?;
     let op = a.opt_enum("op", &["replace", "add", "remove"])?;
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     Ok(Outcome::AppFn(AppFn(Box::new(move |app, _ctx| {

@@ -400,6 +400,15 @@ pub struct WindowPlacement {
 #[serde(default)]
 pub struct CompileSettings {
     pub preset: CompilePresetSetting,
+    /// CSEET: named compile presets (beside the built-in ones of `compile_presets::builtin_presets`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub named_presets: Vec<super::compile_presets::NamedPreset>,
+    /// The named preset last applied (empty: none).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub named_preset: String,
+    /// Extra flags of the named preset for an external compiler's steps ("bsp", "vis", "rad").
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub preset_step_args: BTreeMap<String, String>,
     pub lighting: LightingSetting,
     pub run_bsp: bool,
     pub run_vis: bool,
@@ -479,6 +488,9 @@ impl Default for CompileSettings {
     fn default() -> Self {
         Self {
             preset: CompilePresetSetting::Normal,
+            named_presets: Vec::new(),
+            named_preset: String::new(),
+            preset_step_args: BTreeMap::new(),
             lighting: LightingSetting::Ldr,
             run_bsp: true,
             run_vis: true,

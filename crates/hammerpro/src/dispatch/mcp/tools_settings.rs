@@ -141,6 +141,14 @@ pub(crate) fn read_only(path: &str) -> Option<&'static str> {
     if path == "compile.workers" || path.starts_with("compile.workers.") {
         return Some("change it with set_workers, add_worker and remove_worker (list_workers reads it)");
     }
+    // CSEET named compile presets: checked and saved by their own tools.
+    const PRESET_TOOL: &[&str] = &["compile.named_presets", "compile.named_preset", "compile.preset_step_args"];
+    if PRESET_TOOL.iter().any(|p| path == *p || path.starts_with(&format!("{p}."))) {
+        return Some(
+            "change it with set_compile_preset, delete_compile_preset, apply_compile_preset, assign_compile_preset \
+             and import_compile_preset (list_compile_presets and get_compile_preset read it)",
+        );
+    }
     if path == "blender.path" {
         return Some("set it with blender_setup (path), which checks that it is a Blender program");
     }

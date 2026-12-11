@@ -670,7 +670,7 @@ pub(super) fn rename_edit<T>(
     tool: &str,
     f: impl FnOnce(&mut hp_editor::Document, Option<&hp_fgd::ResolvedFgd>) -> hp_editor::EditResult<T>,
 ) -> R<T> {
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     let label = super::tools::undo_label(tool);

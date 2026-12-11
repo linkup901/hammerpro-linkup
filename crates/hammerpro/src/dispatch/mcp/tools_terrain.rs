@@ -378,7 +378,7 @@ fn import_heightmap(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
             "size": [p.setup.size.x, p.setup.size.y],
         })));
     }
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     let report = import_as(state, &opts, &undo_label("import_heightmap"))?;
@@ -537,7 +537,7 @@ fn mask_options(a: &Args<'_>) -> R<MaskOptions> {
 fn import_blend_masks(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let faces = super::tools_disp::disp_targets(state, a, false)?;
     let opts = mask_options(a)?;
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     let r = import_masks(state, &faces, &opts, &undo_label("import_blend_masks"))?;
@@ -715,7 +715,7 @@ fn generate_terrain(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         }
         _ => {}
     }
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     let label = undo_label("generate_terrain");

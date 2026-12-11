@@ -417,7 +417,7 @@ pub(crate) fn run_stroke(
 
 fn stroke_displacement(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
     let stroke = stroke_of(state, a)?;
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     Ok(Outcome::AppFn(AppFn(Box::new(move |app, _ctx| run_stroke(&mut app.tools, &mut app.state, &stroke)))))
@@ -463,7 +463,7 @@ fn terrain_displacements(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
     }
     let min = a.opt_f64("min", -1024.0, 1024.0)?;
     let max = a.opt_f64("max", -1024.0, 1024.0)?;
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     Ok(Outcome::AppFn(AppFn(Box::new(move |app, _ctx| {
@@ -668,7 +668,7 @@ pub(super) fn with_faces_selected<T>(
     faces: &[FaceRef],
     f: impl FnOnce(&mut AppState) -> T,
 ) -> R<T> {
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit; try again".to_owned());
     }
     let objs = state.doc.selected_objects();

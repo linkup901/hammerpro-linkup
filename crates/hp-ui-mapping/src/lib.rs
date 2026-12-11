@@ -20,6 +20,7 @@ pub mod portals;
 pub mod prefabs;
 pub mod propper;
 pub mod rad_editor;
+pub mod review;
 pub mod release;
 mod scatter;
 
@@ -31,6 +32,8 @@ pub use compile::{
 };
 /// CSEET compile workers (batch compiles on other PCs of the network).
 pub use compile::{workers, workers_ui};
+/// CSEET named compile presets (beyond Draft / Normal / Final).
+pub use compile::presets as compile_presets;
 pub use dialogs::{MapDialogs, go_to_leak_start, problem_viewpoint, view_problem};
 pub use outliner::Outliner;
 pub use tr::TABLES;
@@ -49,6 +52,7 @@ fn package_dialogs() -> Vec<Box<dyn dialogs::MapDialog>> {
     list.extend(areaportals::dialogs());
     list.extend(budget::dialogs());
     list.extend(smart_ground::dialogs());
+    list.extend(review::dialogs());
     list.extend(optimize::dialogs());
     list.extend(cubemaps::dialogs());
     list.extend(release::dialogs());

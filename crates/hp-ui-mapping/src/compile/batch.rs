@@ -44,6 +44,8 @@ pub enum BatchEvent {
 pub struct BatchJob {
     pub vmf: PathBuf,
     pub preset: CompilePresetSetting,
+    /// CSEET: a named compile preset applied over `preset` (see `compile::presets`).
+    pub named: Option<String>,
 }
 
 /// What a whole batch gave.
@@ -304,7 +306,7 @@ impl BatchDialog {
             .iter()
             .enumerate()
             .filter(|(_, r)| r.status == RowStatus::Waiting)
-            .map(|(i, r)| (i, BatchJob { vmf: r.vmf.clone(), preset: r.preset }))
+            .map(|(i, r)| (i, super::presets::batch_job(r.vmf.clone(), r.preset, None)))
             .collect();
         let mut settings = state.settings.compile.clone();
         settings.launch_game = false;
@@ -539,6 +541,12 @@ pub fn run_batch_with(
         }
         let mut s = settings.clone();
         plan::apply_preset(&mut s, job.preset);
+        if let Some(name) = &job.named {
+            match super::presets::apply_by_name(&mut s, name, root.as_deref()) {
+                Ok(warnings) => warnings.iter().for_each(|w| log::warn!("batch: {}: {w}", map_label(&job.vmf))),
+                Err(e) => log::warn!("batch: {}: {e}", map_label(&job.vmf)),
+            }
+        }
         let remote = slot.checked_sub(local_slots).filter(|k| *k < pool.slots.len()).map(|k| (pool, k));
         let ctx = JobCtx { slot, gates: gates.clone(), tx, row: spec.id, repaint, remote, ran_on: Some(&ran_on) };
         let (status, log) = compile_one(&job.vmf, s, root.clone(), fs.clone(), cancel, &ctx);
@@ -942,9 +950,9 @@ mod tests {
             std::fs::create_dir_all(&sub).expect("dir");
             let vmf = sub.join(format!("{name}.vmf"));
             std::fs::write(&vmf, "world { \"id\" \"1\" \"classname\" \"worldspawn\" }").expect("vmf");
-            jobs.push(BatchJob { vmf, preset: CompilePresetSetting::Draft });
+            jobs.push(BatchJob { vmf, preset: CompilePresetSetting::Draft, named: None });
         }
-        jobs.push(BatchJob { vmf: dir.join("missing.vmf"), preset: CompilePresetSetting::Draft });
+        jobs.push(BatchJob { vmf: dir.join("missing.vmf"), preset: CompilePresetSetting::Draft, named: None });
         let s = CompileSettings { parallel_jobs: 2, copy_to_maps: false, history: false, ..CompileSettings::default() };
         let (tx, _rx) = mpsc::channel();
         let cancel = AtomicBool::new(false);
@@ -968,9 +976,10 @@ mod tests {
         }
         let s = CompileSettings { copy_to_maps: false, bsp_beside_vmf: false, ..CompileSettings::default() };
         let specs = job_specs(
-            &[BatchJob { vmf: a, preset: CompilePresetSetting::Draft }, BatchJob {
+            &[BatchJob { vmf: a, preset: CompilePresetSetting::Draft, named: None }, BatchJob {
                 vmf: b,
                 preset: CompilePresetSetting::Draft,
+                named: None,
             }],
             &s,
         );

@@ -105,7 +105,13 @@ impl AudioTab {
     pub(crate) fn add_ambient(&mut self, state: &mut AppState) -> usize {
         let Some(s) = &self.summary else { return 0 };
         let st = state.doc.audio_audit_settings();
-        match state.doc.add_ambient_sounds(&s.ambient, &s.quiet, &st.quiet_soundscape, &st.ambient_tag, &st.ambient_visgroup) {
+        let staged = hp_app::review::staging_on(state)
+            && hp_app::review::begin(state, hp_app::review::Source::Audio, "ambient_suggest");
+        let r = state.doc.add_ambient_sounds(&s.ambient, &s.quiet, &st.quiet_soundscape, &st.ambient_tag, &st.ambient_visgroup);
+        if staged {
+            hp_app::review::finish(state, "Add ambient sounds");
+        }
+        match r {
             Ok(ids) => {
                 self.status = Some(tf!("audio.added", ids.len()));
                 ids.len()
@@ -119,7 +125,13 @@ impl AudioTab {
 
     pub(crate) fn strip_ambient(&mut self, state: &mut AppState) -> usize {
         let tag = state.doc.audio_audit_settings().ambient_tag;
-        match state.doc.strip_ambient_sounds(&tag) {
+        let staged = hp_app::review::staging_on(state)
+            && hp_app::review::begin(state, hp_app::review::Source::Audio, "ambient_suggest");
+        let r = state.doc.strip_ambient_sounds(&tag);
+        if staged {
+            hp_app::review::finish(state, "Remove ambient sounds");
+        }
+        match r {
             Ok(n) => {
                 self.status = Some(tf!("audio.removed", n));
                 n
@@ -138,7 +150,13 @@ impl AudioTab {
             .iter()
             .filter_map(|l| if let OcclusionFix::LowerRadius(r) = l.fix { Some((l.source, r)) } else { None })
             .collect();
-        match state.doc.set_ambient_radii(&list) {
+        let staged = hp_app::review::staging_on(state)
+            && hp_app::review::begin(state, hp_app::review::Source::Audio, "sound_occlusion");
+        let r = state.doc.set_ambient_radii(&list);
+        if staged {
+            hp_app::review::finish(state, "Lower sound radii");
+        }
+        match r {
             Ok(n) => {
                 self.status = Some(tf!("audio.lowered", n));
                 n

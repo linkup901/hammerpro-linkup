@@ -8,6 +8,7 @@ pub mod budget;
 pub mod compile;
 pub mod compile_stats;
 pub mod compilers;
+pub mod cpresets;
 pub mod cordons;
 pub mod cubemaps;
 pub mod goto;
@@ -26,6 +27,7 @@ pub mod prefabs;
 pub mod problems;
 pub mod propper;
 pub mod raytrace;
+pub mod review;
 pub mod release;
 pub mod scatter;
 pub mod smart_ground;
@@ -72,4 +74,6 @@ pub const TABLES: &[(&str, TrTable)] = &[
     ("transitions", transitions::TR),
     ("seamless", seamless::TR),
     ("audio", audio::TR),
+    ("review", review::TR),
+    ("cpresets", cpresets::TR),
 ];

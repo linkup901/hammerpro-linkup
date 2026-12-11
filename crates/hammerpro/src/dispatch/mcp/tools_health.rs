@@ -374,7 +374,7 @@ fn review_visgroup(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
 fn drop_to_ground(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let objs = targets(state, a)?;
     let tol = a.opt_f64("tolerance", 0.0, 64.0)?.unwrap_or_else(|| state.settings.placement.ground_tolerance());
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     let label = super::tools::undo_label("drop_to_ground");
@@ -438,7 +438,7 @@ fn smart_ground(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let vg = a.opt_bool("visgroup")?.unwrap_or(state.settings.placement.smart_ground_visgroup);
     let tol = a.opt_f64("tolerance", 0.0, 64.0)?.unwrap_or_else(|| state.settings.placement.ground_tolerance());
     let limit = a.opt_u64("limit", 1, MAX_LIST)?.unwrap_or(1000) as usize;
-    if !dry_run && state.doc.in_transaction() {
+    if !dry_run && super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     let label = super::tools::undo_label("smart_ground");
@@ -672,6 +672,19 @@ fn get_automation(state: &mut AppState, _a: &Args<'_>) -> R<ToolResult> {
             })
         })
         .collect();
+    let toggles: Vec<Value> = auto::TOGGLES
+        .iter()
+        .map(|t| {
+            json!({
+                "id": t.id,
+                "label": hp_app::i18n::tr(&t.label_key()),
+                "enabled": l.toggle(t.id),
+                "recommended": t.recommended,
+                "map": map.toggles.get(t.id),
+                "global": global.toggles.get(t.id),
+            })
+        })
+        .collect();
     Ok(ToolResult::json(json!({
         "quiet": l.quiet(),
         "quiet_global": global.quiet,
@@ -679,6 +692,7 @@ fn get_automation(state: &mut AppState, _a: &Args<'_>) -> R<ToolResult> {
         "checks": checks,
         "tasks": tasks,
         "levels": levels,
+        "toggles": toggles,
     })))
 }
 

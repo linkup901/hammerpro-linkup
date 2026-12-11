@@ -39,6 +39,7 @@ mod tools_blender;
 mod tools_combine;
 mod tools_compile;
 mod tools_compile_rt;
+mod tools_cpresets;
 mod tools_compilers;
 mod tools_content;
 mod tools_crash;
@@ -102,6 +103,7 @@ pub(crate) use tools_place::mesh_drop;
 mod tools_road;
 mod tools_spline;
 pub(crate) use tools_spline::install as install_spline_finisher;
+mod tools_review;
 mod tools_roadside;
 mod tools_settings;
 mod tools_shader;
@@ -212,6 +214,10 @@ impl Package for Mcp {
     }
 
     fn tick(&self, app: &mut HammerProApp, ctx: &egui::Context) {
+        tools_review::capture_evidence(&mut app.state);
+        if !app.state.runtime.review.evidence_wanted.is_empty() {
+            ctx.request_repaint();
+        }
         app.mcp_tick(ctx);
     }
 
@@ -355,6 +361,11 @@ impl HammerProApp {
                 });
                 self.pkg.mcp.waiting.push((id, level, request));
                 ctx.request_repaint();
+            }
+            netsec::Gate::Stage => {
+                self.state.runtime.review.stage_next = Some(hp_app::review::Source::Mcp);
+                self.run_gated(ctx, request, level, "staged for review");
+                self.state.runtime.review.stage_next = None;
             }
             netsec::Gate::Run => self.run_gated(ctx, request, level, "allowed"),
         }

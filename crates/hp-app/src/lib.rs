@@ -23,6 +23,7 @@ pub mod native_window;
 pub mod os;
 pub mod pick;
 pub mod raytracing_ui;
+pub mod review;
 pub mod runtime;
 pub mod scatter;
 pub mod settings;

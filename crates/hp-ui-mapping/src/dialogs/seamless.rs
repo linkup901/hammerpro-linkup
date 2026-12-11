@@ -65,6 +65,7 @@ pub(crate) fn run_tiling(state: &mut AppState, fix: TilingFix, faces: Option<Vec
             return;
         }
     };
+    let staged = hp_app::review::staging_on(state) && hp_app::review::begin(state, hp_app::review::Source::SmartSeamless, "seamless_tiling");
     let r = match (problem, fix) {
         (Some(p), _) => state.doc.fix_terrain_tiling(p, fix, &cfg),
         (None, TilingFix::Variants) => state.doc.apply_variant_tiling(&cfg, faces.as_deref()),
@@ -78,6 +79,9 @@ pub(crate) fn run_tiling(state: &mut AppState, fix: TilingFix, faces: Option<Vec
             })
         }
     };
+    if staged {
+        hp_app::review::finish(state, fix_name(fix));
+    }
     match r {
         Ok(rep) => {
             let n = rep.changed_faces + rep.overlays.as_ref().map_or(0, |o| o.placed);
@@ -141,7 +145,10 @@ impl SeamlessDialog {
                 return;
             }
         }
-        match state.doc.smart_sew(&cfg) {
+        let (sewn, _) = hp_app::review::run_fix(state, hp_app::review::Source::SmartSeamless, "smart_sew", "Smart Seamless", |s| {
+            s.doc.smart_sew(&cfg)
+        });
+        match sewn {
             Ok(rep) => {
                 if rep.applied {
                     state.notify(
@@ -212,7 +219,14 @@ impl SeamlessDialog {
                 self.confirm = None;
                 // Sew without the large base moves (they stay flagged).
                 let cfg = self.config(state, false);
-                match state.doc.smart_sew(&cfg) {
+                let (sewn, _) = hp_app::review::run_fix(
+                    state,
+                    hp_app::review::Source::SmartSeamless,
+                    "smart_sew",
+                    "Smart Seamless",
+                    |s| s.doc.smart_sew(&cfg),
+                );
+                match sewn {
                     Ok(rep) => {
                         self.survey = Some(rep.after.clone());
                         self.report = Some(rep);

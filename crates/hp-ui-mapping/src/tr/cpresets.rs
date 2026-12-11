@@ -1,0 +1,50 @@
+use hp_app::i18n::TrTable;
+
+pub const TR: TrTable = &[
+    ("cpresets.label", "Named preset", "Préréglage nommé"),
+    ("cpresets.apply", "Use", "Utiliser"),
+    (
+        "cpresets.apply_tip",
+        "Set the compiler, steps, flags, HDR/LDR, cubemaps and copy-to-game of this preset",
+        "Régler le compilateur, les étapes, les options, HDR/LDR, les cubemaps et la copie vers le jeu de ce préréglage",
+    ),
+    ("cpresets.assign", "For this map", "Pour cette map"),
+    (
+        "cpresets.assign_tip",
+        "Compile this map with this preset (kept beside the map; batch compiles and compile workers use it too). Click again to remove.",
+        "Compiler cette map avec ce préréglage (gardé à côté de la map ; les compilations par lot et les machines de compilation l'utilisent aussi). Cliquer à nouveau pour retirer.",
+    ),
+    ("cpresets.save_as", "Save current as preset", "Enregistrer comme préréglage"),
+    ("cpresets.save_as_tip", "Make a named preset of the current compile settings", "Créer un préréglage nommé avec les réglages de compilation actuels"),
+    ("cpresets.new_name", "My preset {0}", "Mon préréglage {0}"),
+    ("cpresets.import", "Import...", "Importer..."),
+    ("cpresets.import_tip", "Add a shared .hpcpreset file", "Ajouter un fichier .hpcpreset partagé"),
+    ("cpresets.export", "Export...", "Exporter..."),
+    ("cpresets.export_tip", "Save this preset as a .hpcpreset file to share it", "Enregistrer ce préréglage dans un fichier .hpcpreset pour le partager"),
+    ("cpresets.delete", "Delete", "Supprimer"),
+    ("cpresets.file_kind", "Compile preset", "Préréglage de compilation"),
+    ("cpresets.assigned_note", "This map compiles with: {0}", "Cette map se compile avec : {0}"),
+    ("cpresets.applied_map", "Compile preset of this map: {0}", "Préréglage de compilation de cette map : {0}"),
+    ("cpresets.compiler_chosen", "chosen compiler", "compilateur choisi"),
+    ("cpresets.cubemaps_auto", "cubemaps auto", "cubemaps auto"),
+    ("cpresets.cubemaps_on", "cubemaps", "cubemaps"),
+    ("cpresets.cubemaps_off", "no cubemaps", "sans cubemaps"),
+    ("cpresets.copy", "copy to game", "copie vers le jeu"),
+    ("cpresets.err_unknown", "No compile preset called {0}", "Aucun préréglage de compilation nommé {0}"),
+    (
+        "cpresets.err_no_stock",
+        "The stock Valve compilers (vbsp, vvis, vrad) were not found next to the game: the chosen compiler is kept",
+        "Les compilateurs Valve d'origine (vbsp, vvis, vrad) sont introuvables à côté du jeu : le compilateur choisi est gardé",
+    ),
+    (
+        "cpresets.err_no_vradpp",
+        "No compiler profile is VRAD++ (add one in Compilers): the chosen compiler is kept",
+        "Aucun profil de compilateur n'est VRAD++ (en ajouter un dans Compilateurs) : le compilateur choisi est gardé",
+    ),
+    ("cpresets.err_no_compiler", "No compiler called {0}: the chosen compiler is kept", "Aucun compilateur nommé {0} : le compilateur choisi est gardé"),
+    (
+        "cpresets.warn_vis_builtin",
+        "VIS flags of the preset are not used by the built-in compiler (it runs visibility inside its BSP step)",
+        "Les options VIS du préréglage ne sont pas utilisées par le compilateur intégré (il calcule la visibilité dans son étape BSP)",
+    ),
+];

@@ -12,6 +12,7 @@ mod mcp_view;
 mod notices;
 mod options_ui;
 mod plan;
+pub mod presets;
 mod progressive;
 mod raytrace_ui;
 mod run;
@@ -707,6 +708,7 @@ impl CompileDialog {
         let mut run = RunState::preparing(&state.map_title());
         run.doc_serial = Some(state.sidecar.serial());
         self.run = Some(run);
+        presets::apply_assigned(state);
         let s = &state.settings.compile;
         if s.save_before_compile {
             if state.doc.path().is_none() {

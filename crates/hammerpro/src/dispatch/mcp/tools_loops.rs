@@ -328,7 +328,7 @@ fn move_edge_loop(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         _ => LoopSpec::Slide(a.opt_f64("amount", -1.0, 1.0)?.ok_or("slide needs amount")?),
     };
     let opts = VertexEditOptions { uv_lock: a.opt_bool("uv_lock")?.unwrap_or(true) };
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     let report = transform_loop(&mut state.doc, &ids, &seeds, expand, toward, &spec, opts)?;
@@ -384,7 +384,7 @@ fn select_displacement_loop(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
 
 fn edit_displacement_loop(state: &mut AppState, a: &Args<'_>, edit: LoopEdit) -> R<ToolResult> {
     let (_, sel) = disp_seed(state, a)?;
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     let changed = disp_loops::edit_loop(&mut state.doc, &sel, edit)?;

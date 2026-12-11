@@ -20,6 +20,8 @@ const ACTION_TOOLS: &[(&str, &[&str])] = &[
     ("smart_seamless", &["seamless_survey", "smart_sew", "seamless_tiling", "seamless_settings"]),
     ("audio_audit", &["audio_report", "audio_qa", "footstep_check", "acoustic_probes", "sound_occlusion", "sound_zoning",
         "ambient_suggest", "loudness_report", "audio_audit_settings"]),
+    ("show_review", &["list_proposals", "get_proposal", "preview_proposal", "set_proposal_items", "approve_proposal",
+        "reject_proposal", "review_history", "stage_tool_call", "set_review_settings"]),
 ];
 
 /// The CSEET features and the MCP tools that cover them (read, change, act, answer prompts, results).
@@ -47,6 +49,10 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
     ("parallel batch compile", &["set_compile_options", "dispatch_batch", "get_batch_status", "cancel_batch"]),
     ("audio audit", &["audio_report", "audio_qa", "footstep_check", "acoustic_probes", "sound_occlusion", "sound_zoning",
         "ambient_suggest", "loudness_report", "audio_audit_settings", "get_automation", "set_automation"]),
+    ("review and approvals", &["list_proposals", "get_proposal", "preview_proposal", "set_proposal_items",
+        "approve_proposal", "reject_proposal", "review_history", "stage_tool_call", "set_review_settings"]),
+    ("named compile presets", &["list_compile_presets", "get_compile_preset", "set_compile_preset", "delete_compile_preset",
+        "apply_compile_preset", "assign_compile_preset", "export_compile_preset", "import_compile_preset"]),
     ("LAN workers", &["list_workers", "add_worker", "remove_worker", "set_workers", "discover_workers", "get_worker_status"]),
 ];
 
@@ -56,7 +62,8 @@ const USER_ONLY: &[&str] = &["privacy", "mcp", "game", "recent_files", "language
 
 /// Tables added by CSEET: their keys must be settable through set_setting or name the MCP tool that sets them.
 const CSEET_TABLES: &[&str] = &["automation", "transitions", "layout", "overlays", "tour", "seamless", "compile.workers",
-    "compile.parallel_jobs", "compile.parallel_ram_cap_mb", "placement.smart_ground_interval", "placement.drop_mode",
+    "compile.parallel_jobs", "compile.parallel_ram_cap_mb", "compile.named_presets", "compile.named_preset",
+    "compile.preset_step_args", "placement.smart_ground_interval", "placement.drop_mode",
     "placement.smart_ground_visgroup", "placement.smart_tall_ratio", "placement.ground_tolerance", "health.fixed_visgroup"];
 
 fn under(path: &str, prefix: &str) -> bool {
@@ -117,6 +124,9 @@ fn cseet_settings_without_files_are_settable() {
     }
     assert!(super::tools_settings::read_only("compile.workers.password_file").unwrap().contains("set_workers"));
     assert!(super::tools_settings::read_only("privacy.ai_mode").is_some());
+    for p in ["compile.named_presets", "compile.named_preset", "compile.preset_step_args.bsp"] {
+        assert!(super::tools_settings::read_only(p).unwrap().contains("set_compile_preset"), "{p}");
+    }
 }
 
 #[test]

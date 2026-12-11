@@ -112,7 +112,7 @@ fn steps(state: &mut AppState, a: &Args<'_>, undo: bool) -> R<Outcome> {
     if team_history(state) {
         return Ok(team_step(undo, count));
     }
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit; try again".to_owned());
     }
     let mut labels = Vec::new();
