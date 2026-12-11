@@ -54,6 +54,7 @@ domain! { "compile workers";
         {
             "maps": strings("The .vmf files (absolute paths).", 64),
             "preset": choice("Preset of every map (default: the compile window's).", &["draft", "normal", "final"]),
+            "named_preset": string("A named compile preset for every map (list_compile_presets). Default: each map's assigned preset, if any."),
             "copy_to_maps": boolean("Copy each BSP into the game's maps folder (default: the setting)."),
             "bsp_beside_vmf": boolean("Save each BSP beside its VMF (default: the setting)."),
             "jobs": integer("Maps at once on this PC (0: auto; default: the setting).", 0, 8),
@@ -255,7 +256,18 @@ fn dispatch_batch(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         s.workers.lan_enabled = false;
         s.workers.use_this_pc = true;
     }
-    let jobs: Vec<BatchJob> = maps.iter().map(|vmf| BatchJob { vmf: vmf.clone(), preset }).collect();
+    let named = a.opt_str("named_preset", super::tools::MAX_NAME)?.map(str::trim).filter(|n| !n.is_empty()).map(str::to_owned);
+    if let Some(n) = &named
+        && hp_app::settings::compile_presets::find_preset(
+            &hp_app::settings::compile_presets::all_presets(&s.named_presets),
+            n,
+        )
+        .is_none()
+    {
+        return Err(format!("no compile preset called {n} (list_compile_presets)"));
+    }
+    let jobs: Vec<BatchJob> =
+        maps.iter().map(|vmf| hp_ui_mapping::compile_presets::batch_job(vmf.clone(), preset, named.as_deref())).collect();
     let names: Vec<String> = maps.iter().map(|m| m.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())).collect();
     let (root, fs) = workers::batch_game(state);
     let cancel = Arc::new(AtomicBool::new(false));

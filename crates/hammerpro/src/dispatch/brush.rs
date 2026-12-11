@@ -637,11 +637,19 @@ impl HammerProApp {
         if apply {
             let Some(prompt) = self.pkg.brush.nodraw_prompt.take() else { return };
             if geometry_unchanged(&self.state.doc, &prompt.deps) {
-                let result = if prompt.mode == NodrawMode::Safe {
-                    self.state.doc.apply_nodraw(&prompt.faces)
-                } else {
-                    self.state.doc.apply_auto_nodraw(&prompt.faces, prompt.mode)
-                };
+                let (result, _) = hp_app::review::run_fix(
+                    &mut self.state,
+                    hp_app::review::Source::AutoNodraw,
+                    "auto_nodraw",
+                    "Auto nodraw",
+                    |s| {
+                        if prompt.mode == NodrawMode::Safe {
+                            s.doc.apply_nodraw(&prompt.faces)
+                        } else {
+                            s.doc.apply_auto_nodraw(&prompt.faces, prompt.mode)
+                        }
+                    },
+                );
                 if let Some(n) = self.report(Action::NodrawHiddenFaces, result) {
                     self.state.log(Severity::Info, tf!("brush.nodraw_done", n));
                 }

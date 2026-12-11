@@ -183,7 +183,7 @@ fn model_fix_apply(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     if fixable.is_empty() {
         return Ok(ToolResult::json(json!({ "fixed": 0, "note": "nothing fixable among these problems" })));
     }
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit; try again".to_owned());
     }
     let preview = state.doc.preview_fixes(&fixable).map_err(|e| e.to_string())?;
@@ -217,7 +217,7 @@ fn run_uv(
     f: impl FnOnce(&mut hp_editor::Document) -> hp_editor::EditResult<usize>,
 ) -> R<ToolResult> {
     if dry {
-        if state.doc.in_transaction() {
+        if super::tools::busy(state) {
             return Err("Hammer Pro is in the middle of another edit; try again".to_owned());
         }
         let mut shown: Vec<Value> = Vec::new();

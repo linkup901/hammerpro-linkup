@@ -145,6 +145,8 @@ pub(crate) const DOMAINS: &[&Domain] = &[
     &super::tools_assets::DOMAIN,
     &super::tools_compile::DOMAIN,
     &super::tools_compilers::DOMAIN,
+    &super::tools_cpresets::DOMAIN,
+    &super::tools_review::DOMAIN,
     &super::tools_health::DOMAIN,
     &super::tools_lightaudit::DOMAIN,
     &super::tools_modelfix::DOMAIN,
@@ -212,7 +214,85 @@ pub(crate) fn undo_label(tool: &str) -> String {
     format!("MCP: {tool}")
 }
 
+/// Another edit is open (a staging step for review is not one: edits nest into it).
+pub(crate) fn busy(state: &AppState) -> bool {
+    state.doc.in_transaction() && !hp_app::review::is_staging(state)
+}
+
+/// CSEET Review and approvals: the source a call is staged under, if it is (an automatic fix while "Stage
+/// automatic fixes for review" is on, or any call the AI gate asked to stage).
+fn staged_source(state: &mut AppState, name: &str) -> Option<hp_app::review::Source> {
+    if let Some(s) = state.runtime.review.stage_next.take() {
+        return Some(s);
+    }
+    if hp_app::review::staging_on(state) { hp_app::review::Source::of_tool(name) } else { None }
+}
+
+/// Runs a tool staged: the map is not changed, what the tool would change becomes a proposal of the Review
+/// panel, and the result says which (`staged_for_review`).
+pub(crate) fn run_staged(
+    state: &mut AppState,
+    name: &str,
+    args: &Value,
+    source: hp_app::review::Source,
+    title: Option<&str>,
+) -> Outcome {
+    if hp_app::review::is_staging(state) || !hp_app::review::begin(state, source, name) {
+        return run_plain(state, name, args);
+    }
+    let outcome = run_plain(state, name, args);
+    let title = title.map_or_else(|| format!("{} ({name})", source.name()), str::to_owned);
+    if let Outcome::Done(r) = &outcome
+        && r.is_error
+    {
+        state.runtime.review.staging = None;
+        let _ = state.doc.finish_stage();
+        return outcome;
+    }
+    let id = hp_app::review::finish(state, &title);
+    match outcome {
+        Outcome::Done(mut r) => {
+            let note = match id.and_then(|id| hp_app::review::get(state, id)) {
+                Some(p) => {
+                    let c = p.staged.counts();
+                    json!({
+                        "proposal": p.id,
+                        "title": p.title,
+                        "changes": p.staged.items.len(),
+                        "added": c.added, "removed": c.removed, "changed": c.changed,
+                        "note": "the map was not changed: approve or reject the proposal in the Review panel or with approve_proposal / reject_proposal",
+                    })
+                }
+                None => json!({ "proposal": null, "note": "the call changed nothing" }),
+            };
+            annotate(&mut r, "staged_for_review", note);
+            Outcome::Done(r)
+        }
+        other => other,
+    }
+}
+
+/// Adds `key` to a JSON result (or a line to a text result).
+pub(crate) fn annotate(r: &mut ToolResult, key: &str, value: Value) {
+    use hp_mcp::protocol::Content;
+    let parsed = r.structured.clone().or_else(|| serde_json::from_str::<Value>(r.first_text()).ok()).filter(Value::is_object);
+    match parsed {
+        Some(mut obj) => {
+            obj[key] = value;
+            *r = ToolResult::json(obj);
+        }
+        None => r.content.push(Content::Text(format!("{key}: {value}"))),
+    }
+}
+
 pub(crate) fn run(state: &mut AppState, name: &str, args: &Value) -> Outcome {
+    if let Some(source) = staged_source(state, name) {
+        return run_staged(state, name, args, source, None);
+    }
+    run_plain(state, name, args)
+}
+
+fn run_plain(state: &mut AppState, name: &str, args: &Value) -> Outcome {
     state.doc.end_selection_burst();
     let watch = super::place_feedback::begin(state, name);
     let outcome = run_tool(state, name, args);
@@ -495,7 +575,7 @@ pub(super) fn edit<T>(
     tool: &str,
     f: impl FnOnce(&mut Document) -> hp_editor::EditResult<T>,
 ) -> R<T> {
-    if state.doc.in_transaction() {
+    if busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     let label = undo_label(tool);

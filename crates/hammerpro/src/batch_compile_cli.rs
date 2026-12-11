@@ -13,7 +13,8 @@ pub const ARG: &str = "--batch-compile";
 const USAGE: &str = "usage: hammerpro --batch-compile [--jobs N|auto] [--preset draft|normal|final] [--copy|--no-copy] \
 [--beside|--no-beside] [--ram-cap MB] [--summary FILE] [--settings FILE] [workers] map.vmf...\n\
   --jobs      maps compiled at the same time on this PC (default: the Parallel jobs setting; auto picks from cores and memory)\n\
-  --preset    preset of every map (default: the compile window's preset)\n\
+  --preset    preset of every map: draft, normal, final or a named compile preset (default: the compile window's)\n\
+  --named     named compile preset of every map (default: each map's assigned preset, if any)\n\
   --copy      copy each BSP into the game's maps folder (default: the setting)\n\
   --beside    save each BSP beside its VMF (default: the setting)\n\
   --ram-cap   start no more maps while their estimated memory would pass this (MB, 0: none)\n\
@@ -31,6 +32,7 @@ struct Options {
     maps: Vec<PathBuf>,
     jobs: Option<u32>,
     preset: Option<CompilePresetSetting>,
+    named: Option<String>,
     copy: Option<bool>,
     beside: Option<bool>,
     ram_cap: Option<u32>,
@@ -57,13 +59,16 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 });
             }
             "--preset" => {
-                o.preset = Some(match value("--preset")?.to_ascii_lowercase().as_str() {
-                    "draft" | "quick" | "fast" => CompilePresetSetting::Draft,
-                    "normal" => CompilePresetSetting::Normal,
-                    "final" => CompilePresetSetting::Final,
-                    other => return Err(format!("unknown preset {other}")),
-                });
+                let v = value("--preset")?;
+                match v.to_ascii_lowercase().as_str() {
+                    "draft" | "quick" | "fast" => o.preset = Some(CompilePresetSetting::Draft),
+                    "normal" => o.preset = Some(CompilePresetSetting::Normal),
+                    "final" => o.preset = Some(CompilePresetSetting::Final),
+                    _ if v.trim().is_empty() => return Err("--preset needs a name".to_owned()),
+                    _ => o.named = Some(v.trim().to_owned()),
+                }
             }
+            "--named" => o.named = Some(value("--named")?.trim().to_owned()).filter(|n| !n.is_empty()),
             "--copy" => o.copy = Some(true),
             "--no-copy" => o.copy = Some(false),
             "--beside" => o.beside = Some(true),
@@ -157,11 +162,21 @@ pub fn run(args: &[String]) -> i32 {
         s.parallel_ram_cap_mb = r;
     }
     apply_worker_options(&o, &mut s.workers);
+    if let Some(n) = &o.named
+        && hp_app::settings::compile_presets::find_preset(&hp_app::settings::compile_presets::all_presets(&s.named_presets), n)
+            .is_none()
+    {
+        eprintln!("batch: no compile preset called {n}");
+        return 2;
+    }
     let preset = o.preset.unwrap_or(s.preset);
     let jobs: Vec<BatchJob> = o
         .maps
         .iter()
-        .map(|m| BatchJob { vmf: std::path::absolute(m).unwrap_or_else(|_| m.clone()), preset })
+        .map(|m| {
+            let vmf = std::path::absolute(m).unwrap_or_else(|_| m.clone());
+            hp_ui_mapping::compile_presets::batch_job(vmf, preset, o.named.as_deref())
+        })
         .collect();
     let (root, fs) = mount(&settings);
     let names: Vec<String> =
@@ -225,6 +240,10 @@ mod tests {
         assert!(parse(&args(&["--jobs", "0", "x.vmf"])).is_err());
         assert!(parse(&args(&["--jobs", "2"])).is_err(), "no map");
         assert!(parse(&args(&["--bogus", "x.vmf"])).is_err());
+        let o = parse(&args(&["--preset", "VRAD++", "x.vmf"])).expect("named");
+        assert_eq!((o.preset, o.named.as_deref()), (None, Some("VRAD++")));
+        let o = parse(&args(&["--named", "Stock vbsp/vvis/vrad", "--preset", "final", "x.vmf"])).expect("both");
+        assert_eq!((o.preset, o.named.as_deref()), (Some(CompilePresetSetting::Final), Some("Stock vbsp/vvis/vrad")));
     }
 
     #[test]

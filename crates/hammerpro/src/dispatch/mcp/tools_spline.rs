@@ -385,7 +385,7 @@ fn plan_for(state: &mut AppState, anchor: Option<Id>, m: &SplineMeta) -> R<Plan>
 }
 
 fn run_generate(state: &mut AppState, tool: &str, anchor: Option<Id>, m: &SplineMeta) -> R<ToolResult> {
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     install();
@@ -516,7 +516,7 @@ fn edit_spline(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     if a.opt_bool("regenerate")?.unwrap_or(true) {
         return run_generate(state, "edit_spline", Some(anchor), &m);
     }
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     state.doc.begin(undo_label("edit_spline"));
@@ -548,7 +548,7 @@ fn generate_along_spline(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
 
 fn bake_spline(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let anchor = find_anchor(state, a)?;
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     let keep = a.opt_bool("keep_group")?.unwrap_or(true);

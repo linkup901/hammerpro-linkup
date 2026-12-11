@@ -12,6 +12,7 @@ action_list! { health_actions {
     BuildPortals => "build_portals", Map, MapPortals, sc(CTRL_SHIFT, Key::P), Ready;
     ShowDetailSuggestions => "show_detail_suggestions", Map, MapOptimize, None, Ready;
     ShowOptimize => "show_optimize", Map, MapInfo, None, Ready;
+    ShowReview => "show_review", Map, MapInfo, None, Ready;
     AnalyzeOptimization => "analyze_optimization", Map, MapOptimize, None, Ready;
     ToggleVisleaves => "toggle_visleaves", Map, MapOptimize, None, Ready;
     ShowCubemaps => "show_cubemaps", Tools, ToolsPlacement, None, Ready;
@@ -48,6 +49,7 @@ fn selected_overlays(state: &AppState) -> impl Iterator<Item = hp_editor::Id> + 
 pub(super) fn check(state: &AppState, action: Action) -> Option<Check> {
     match action {
         Action::TogglePvs => Some(Check::Toggle(state.runtime.health.pvs)),
+        Action::ShowReview => Some(Check::Toggle(state.runtime.review.show_panel)),
         Action::ToggleVisleaves => Some(Check::Toggle(state.runtime.optimize.view)),
         Action::ToggleCubemapAssignment => Some(Check::Toggle(state.runtime.cubemaps.view)),
         Action::ToggleCompiledTriangles => Some(Check::Toggle(state.settings.render.compiled_triangles)),
@@ -67,6 +69,7 @@ pub(super) fn icon(action: Action) -> Option<&'static str> {
 
 pub(super) const TR: TrTable = &[
     ("action.check_leaks", "Check for leaks", "Vérifier les fuites"),
+    ("action.show_review", "Review and approvals", "Revue et approbations"),
     ("action.toggle_compiled_triangles", "Compiled triangles", "Triangles compilés"),
     (
         "app.health.compiled_triangles_need",

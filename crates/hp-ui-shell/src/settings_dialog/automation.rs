@@ -176,6 +176,24 @@ impl AutomationPage {
         });
     }
 
+    fn toggles_ui(&self, ui: &mut egui::Ui, l: Layers<'_>, needle: &str, edits: &mut Vec<Edit>) {
+        let list: Vec<_> = auto::TOGGLES.iter().filter(|t| matches(needle, t.id, tr(&t.label_key()))).collect();
+        if list.is_empty() {
+            return;
+        }
+        heading(ui, t!("shell.automation.toggles"));
+        for toggle in list {
+            let mut on = l.toggle(toggle.id);
+            let mut text = tr(&toggle.label_key()).to_owned();
+            if on == toggle.recommended {
+                text = format!("{text} {}", t!("shell.automation.recommended"));
+            }
+            if ui.checkbox(&mut on, text).on_hover_text(tr(&toggle.tip_key())).changed() {
+                edits.push((toggle.id.to_owned(), "enabled", if on { "on" } else { "off" }.to_owned()));
+            }
+        }
+    }
+
     fn levels_ui(&self, ui: &mut egui::Ui, l: Layers<'_>, needle: &str, edits: &mut Vec<Edit>) {
         let list: Vec<_> = auto::LEVEL_TOOLS.iter().filter(|t| matches(needle, t.id, tr(&t.label_key()))).collect();
         if list.is_empty() {
@@ -260,6 +278,7 @@ impl SettingsPage for AutomationPage {
             let layer = self.layer(state);
             self.checks_ui(ui, l, layer, &needle, &mut edits);
             self.tasks_ui(ui, l, layer, &needle, &mut edits);
+            self.toggles_ui(ui, l, &needle, &mut edits);
             self.levels_ui(ui, l, &needle, &mut edits);
         }
         let scope = self.scope();
@@ -327,6 +346,13 @@ pub(crate) const TR: TrTable = &[
     ),
     ("shell.automation.changed_here", "(changed here)", "(modifié ici)"),
     ("shell.automation.levels", "Default levels of tools", "Niveaux par défaut des outils"),
+    ("shell.automation.toggles", "Review", "Revue"),
+    ("shell.automation.toggle.stage_for_review", "Stage automatic fixes for review", "Mettre les corrections automatiques en revue"),
+    (
+        "shell.automation.toggle.stage_for_review_tip",
+        "Smart ground, Smart Seamless, auto nodraw, the model fixer and edict optimizer, Repair ids, lighting fixes and (in the Ask AI permission mode) AI map edits become proposals in Map > Review and approvals instead of changing the map at once",
+        "Pose intelligente, Smart Seamless, nodraw automatique, le correcteur de modèles et l'optimiseur d'edicts, Réparer les ids, les corrections d'éclairage et (en mode d'autorisation IA Demander) les modifications de l'IA deviennent des propositions dans Map > Revue et approbations au lieu de modifier la map tout de suite",
+    ),
     ("shell.automation.col_tool", "Tool", "Outil"),
     ("shell.automation.col_level", "Level", "Niveau"),
     ("shell.automation.recommended", "(recommended)", "(recommandé)"),

@@ -221,7 +221,7 @@ fn mesh_to_displacement(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
     let opts = mesh_options(a, is_file)?;
     mesh_disp::check_options(&opts).map_err(|e| e.to_string())?;
     let dry_run = a.opt_bool("dry_run")?.unwrap_or(false);
-    if !dry_run && state.doc.in_transaction() {
+    if !dry_run && super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     Ok(Worker::spawn_then("mesh_to_displacement", move || {
@@ -281,7 +281,7 @@ fn conform_displacements_to_mesh(state: &mut AppState, a: &Args<'_>) -> R<Outcom
         strength: a.opt_f64("strength", 0.0, 1.0)?.unwrap_or(1.0),
         offset: a.opt_f64("offset", -16384.0, 16384.0)?.unwrap_or(0.0),
     };
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     Ok(Worker::spawn_then("conform_displacements_to_mesh", move || {
@@ -326,7 +326,7 @@ fn tile_displacements_from_selection(state: &mut AppState, a: &Args<'_>) -> R<To
         delete_source: a.opt_bool("delete_source")?.unwrap_or(true),
         group: a.opt_bool("group")?.unwrap_or(true),
     };
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     if a.get("ids").is_some() || a.get("solid_ids").is_some() {

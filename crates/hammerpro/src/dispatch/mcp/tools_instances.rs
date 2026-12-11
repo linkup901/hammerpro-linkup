@@ -300,7 +300,7 @@ fn collapse_instances(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     if ids.is_empty() {
         return Err("no func_instance to collapse (give ids, select instances or all: true)".to_owned());
     }
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit; try again".to_owned());
     }
     let cache = InstanceCache::shared();

@@ -245,7 +245,7 @@ fn paint_foliage(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let from_above = a.opt_bool("from_above")?.unwrap_or(true);
     let preview = a.opt_bool("preview")?.unwrap_or(false);
     let seed = a.opt_u64("seed", 0, u64::from(u32::MAX))?.unwrap_or_else(|| state.doc.revision() ^ 0x0F01_1A6E);
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     state.doc.begin(undo_label("paint_foliage"));
@@ -324,7 +324,7 @@ fn erase_foliage(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         });
     }
     let from_above = a.opt_bool("from_above")?.unwrap_or(true);
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
     }
     let palette_name = name.clone().unwrap_or_default();

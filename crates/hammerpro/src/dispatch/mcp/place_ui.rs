@@ -84,7 +84,7 @@ pub(super) fn apply(
     label: &str,
     f: impl FnOnce(&mut hp_editor::Document) -> hp_editor::EditResult<()>,
 ) -> Result<(), String> {
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return f(&mut state.doc).map_err(|e| e.to_string());
     }
     state.doc.transaction(label.to_owned(), f).map_err(|e| e.to_string())

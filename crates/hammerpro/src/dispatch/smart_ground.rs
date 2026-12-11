@@ -199,7 +199,11 @@ pub(crate) fn run_on(state: &mut AppState, objs: &[ObjRef], label: &str) -> Resu
     let m = mode(state);
     let tol = state.settings.placement.ground_tolerance();
     let vg = visgroup(state);
-    mcp::smart_ground(state, objs, m, tol, false, vg, label)
+    // CSEET Review and approvals: staged when "Stage automatic fixes for review" is on.
+    hp_app::review::run_fix(state, hp_app::review::Source::SmartGround, "smart_ground", label, |s| {
+        mcp::smart_ground(s, objs, m, tol, false, vg, label)
+    })
+    .0
 }
 
 pub(crate) fn report_text(r: &mcp::SmartReport) -> String {

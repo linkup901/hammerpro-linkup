@@ -1644,7 +1644,7 @@ pub(crate) fn mesh_drop(
         return Ok(0);
     }
     let n = moves.len();
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         apply_moves(&mut state.doc, &moves)?;
     } else {
         state.doc.transaction(label.to_owned(), |doc| apply_moves(doc, &moves))?;

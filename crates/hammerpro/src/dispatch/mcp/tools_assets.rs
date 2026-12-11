@@ -216,7 +216,7 @@ fn uv_pick(state: &mut AppState, a: &Args<'_>, tool: &str, pick: hp_ui_textures:
     let label = super::tools::undo_label(tool);
     if layer != Layer::Base {
         let (material, edit) = hp_ui_textures::uv_ops::layer_pick(state, first, layer, &pick)?;
-        if state.doc.in_transaction() {
+        if super::tools::busy(state) {
             return Err("Hammer Pro is in the middle of another edit; try again".to_owned());
         }
         let done = hp_ui_textures::uv_layers::mcp_apply_layer(
@@ -237,7 +237,7 @@ fn uv_pick(state: &mut AppState, a: &Args<'_>, tool: &str, pick: hp_ui_textures:
             "transform": { "center": edit.center, "scale": edit.scale, "rotate": edit.rotate, "translate": edit.translate },
         })));
     }
-    if state.doc.in_transaction() {
+    if super::tools::busy(state) {
         return Err("Hammer Pro is in the middle of another edit; try again".to_owned());
     }
     let tag = format!("mcp_uv_pick:{}", label);

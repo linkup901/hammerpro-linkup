@@ -44,6 +44,7 @@ const HANDLED: &[Action] = &[
     Action::SealAreaportal,
     Action::ShowDetailSuggestions,
     Action::ShowOptimize,
+    Action::ShowReview,
     Action::AnalyzeOptimization,
     Action::ToggleVisleaves,
     Action::ShowCubemaps,
@@ -96,6 +97,12 @@ impl Package for Health {
             }
             Action::SealAreaportal => seal_opening(app),
             Action::TrimOverlayFaces => trim_overlay_faces(&mut app.state),
+            Action::ShowReview => {
+                let rt = &mut app.state.runtime.review;
+                rt.show_panel = !rt.show_panel;
+                rt.serial += 1;
+                ctx.request_repaint();
+            }
             Action::ShowOptimize => {
                 let rt = &mut app.state.runtime.optimize;
                 rt.show = true;

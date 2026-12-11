@@ -279,8 +279,25 @@ pub(crate) fn check_paths(roots: &[PathBuf], level: AiLevel, args: &Value) -> Re
 pub(crate) enum Gate {
     Run,
     Ask,
+    /// CSEET Review and approvals: Ask mode with "Stage automatic fixes for review" on: a map edit runs
+    /// staged and waits in the Review panel instead of asking before it runs.
+    Stage,
     Refuse(String),
 }
+
+/// Map-edit tools that are never staged (they save, open, undo or decide on proposals).
+pub(crate) const NEVER_STAGED: &[&str] = &[
+    "save_map",
+    "open_map",
+    "undo",
+    "redo",
+    "approve_proposal",
+    "reject_proposal",
+    "set_proposal_items",
+    "preview_proposal",
+    "stage_tool_call",
+    "set_review_settings",
+];
 
 /// Decides what happens with a tool call. Offline only overrides everything;
 /// path confinement applies in every mode, Auto included.
@@ -298,6 +315,13 @@ pub(crate) fn gate(state: &AppState, tool: &str, args: &Value) -> (AiLevel, Gate
     let gate = match privacy.decide(rt.mode(privacy), level) {
         AiChoice::Allow => Gate::Run,
         AiChoice::Ask if rt.session_allowed.contains(&level) => Gate::Run,
+        AiChoice::Ask
+            if level == AiLevel::EditMap
+                && !NEVER_STAGED.contains(&tool)
+                && hp_app::review::staging_on(state) =>
+        {
+            Gate::Stage
+        }
         AiChoice::Ask => Gate::Ask,
         AiChoice::Deny => Gate::Refuse(format!(
             "the {} permission level is set to Deny in Settings > Privacy and network",
@@ -446,6 +470,11 @@ mod tests {
         state.runtime.mcp.session_mode = Some(hp_app::settings::AiMode::Ask);
         assert_eq!(run(&state, "create_brush"), Gate::Ask);
         assert_eq!(run(&state, "get_map_info"), Gate::Run);
+        state.settings.automation.toggles.insert(hp_app::automation::STAGE_FOR_REVIEW.to_owned(), true);
+        assert_eq!(run(&state, "create_brush"), Gate::Stage, "Ask mode stages map edits for review");
+        assert_eq!(run(&state, "save_map"), Gate::Ask);
+        assert_eq!(run(&state, "export_obj"), Gate::Ask);
+        state.settings.automation.toggles.clear();
         state.runtime.mcp.session_mode = Some(hp_app::settings::AiMode::Auto);
         assert_eq!(run(&state, "launch_game"), Gate::Run);
         let outside = if cfg!(windows) { r"C:\Windows\evil.vmf" } else { "/etc/evil.vmf" };

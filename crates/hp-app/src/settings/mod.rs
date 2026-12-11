@@ -10,6 +10,7 @@ mod brush;
 mod compile;
 mod workers;
 pub mod compilers;
+pub mod compile_presets;
 mod content;
 mod discord;
 mod entities;
@@ -53,6 +54,7 @@ pub use compile::{
     WindowPlacement, background_precompile_default, background_precompile_supported, resolve_rad_path,
 };
 pub use compilers::{CompilerProfile, CompilerStep, CompilerStepKind};
+pub use compile_presets::{MapCompilePreset, NamedPreset};
 pub use content::{ContentSettings, ReleaseMode};
 pub use discord::DiscordSettings;
 pub use workers::{LanWorker, WorkerSettings};

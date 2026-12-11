@@ -11,6 +11,7 @@ pub mod labels;
 pub mod mesh_disp;
 pub mod optimize;
 pub mod paste_preview;
+pub mod review;
 pub mod pointfile;
 pub mod portals;
 pub mod problem_faces;
@@ -58,6 +59,7 @@ pub fn default_layers() -> Vec<Box<dyn OverlayLayer>> {
     list.extend(helpers::layers());
     list.extend(selection::layers());
     list.extend(paste_preview::layers());
+    list.extend(review::layers());
     list.extend(box_preview::layers());
     list.extend(labels::layers());
     list.extend(fog::layers());

@@ -247,6 +247,33 @@ pub const LEVEL_TOOLS: &[LevelTool] = &[
     LevelTool { id: "smart_ground", levels: &["flat", "upright", "lean"], recommended: "lean" },
 ];
 
+/// An on/off choice of the registry (global, or per map), like "Stage automatic fixes for review".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Toggle {
+    pub id: &'static str,
+    pub recommended: bool,
+}
+
+impl Toggle {
+    pub fn label_key(&self) -> String {
+        format!("shell.automation.toggle.{}", self.id)
+    }
+
+    pub fn tip_key(&self) -> String {
+        format!("shell.automation.toggle.{}_tip", self.id)
+    }
+}
+
+/// CSEET Review and approvals: automatic fixes and AI edits become proposals in the Review panel instead of
+/// changing the map at once.
+pub const STAGE_FOR_REVIEW: &str = "stage_for_review";
+
+pub const TOGGLES: &[Toggle] = &[Toggle { id: STAGE_FOR_REVIEW, recommended: false }];
+
+pub fn toggle_entry(id: &str) -> Option<&'static Toggle> {
+    TOGGLES.iter().find(|t| t.id == id)
+}
+
 pub const SAFETY_IDS: &str = "shell.automation.safety.ids";
 pub const SAFETY_SOLIDS: &str = "shell.automation.safety.solids";
 pub const SAFETY_LIMITS: &str = "shell.automation.safety.limits";
@@ -341,6 +368,8 @@ pub struct AutomationSettings {
     pub tasks: BTreeMap<String, Interval>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub levels: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub toggles: BTreeMap<String, bool>,
 }
 
 impl SidecarSection for AutomationSettings {
@@ -415,6 +444,12 @@ impl Layers<'_> {
             .unwrap_or(tool.recommended)
     }
 
+    /// An on/off choice of [`TOGGLES`] (the map wins over global, global over the recommended value).
+    pub fn toggle(&self, id: &str) -> bool {
+        let rec = toggle_entry(id).is_some_and(|t| t.recommended);
+        self.map.toggles.get(id).or_else(|| self.global.toggles.get(id)).copied().unwrap_or(rec)
+    }
+
     /// Whether a check runs in a pass; `due` says whether a timer check's interval has passed.
     pub fn runs(&self, id: &str, trigger: Trigger, due: &dyn Fn(&str, Interval) -> bool) -> bool {
         let e = self.check(id);
@@ -469,6 +504,17 @@ fn is_inherit(v: &str) -> bool {
 pub fn set(layer: &mut AutomationSettings, id: &str, key: &str, value: &str) -> Result<(), String> {
     let key = key.trim().to_ascii_lowercase();
     let clear = is_inherit(value);
+    if toggle_entry(id).is_some() {
+        if key != "enabled" {
+            return Err(format!("{id} is an on/off setting: its setting is enabled"));
+        }
+        if clear {
+            layer.toggles.remove(id);
+        } else {
+            layer.toggles.insert(id.to_owned(), parse_bool(value).ok_or("enabled is on or off")?);
+        }
+        return Ok(());
+    }
     if key == "level" {
         let tool = level_tool(id).ok_or_else(|| format!("{id} has no levels"))?;
         if clear {
@@ -620,6 +666,11 @@ pub fn task_ran(state: &mut AppState, id: &str) {
     state.runtime.health.automation.task_ran_at(id, Instant::now());
 }
 
+/// An on/off choice of the registry for the open map ([`TOGGLES`]).
+pub fn toggle(state: &AppState, id: &str) -> bool {
+    layers(state).toggle(id)
+}
+
 /// The user's default level of a tool with levels (the recommended one unless changed).
 pub fn level(state: &AppState, id: &str) -> &'static str {
     layers(state).level(id)
@@ -696,6 +747,10 @@ pub fn text_keys() -> Vec<String> {
     keys.extend([SAFETY_IDS, SAFETY_SOLIDS, SAFETY_LIMITS].map(str::to_owned));
     keys.extend(Timing::ALL.map(|t| t.label_key().to_owned()));
     keys.extend(SeverityChoice::ALL.map(|t| t.label_key().to_owned()));
+    for t in TOGGLES {
+        keys.push(t.label_key());
+        keys.push(t.tip_key());
+    }
     for t in LEVEL_TOOLS {
         keys.push(t.label_key());
         keys.extend(t.levels.iter().map(|l| t.level_key(l)));
@@ -759,6 +814,24 @@ mod tests {
         let manual = l.plan(Trigger::Manual, &none);
         assert!(manual.runs("check_lightmap_scales") && manual.runs("check_redundant"));
         assert!(!manual.runs("check_assets"), "a disabled check is skipped even by hand");
+    }
+
+    #[test]
+    fn stage_for_review_is_off_by_default_and_the_map_wins() {
+        let mut g = AutomationSettings::default();
+        let mut m = AutomationSettings::default();
+        assert!(!Layers { global: &g, map: &m }.toggle(STAGE_FOR_REVIEW));
+        set(&mut g, STAGE_FOR_REVIEW, "enabled", "on").unwrap();
+        assert!(Layers { global: &g, map: &m }.toggle(STAGE_FOR_REVIEW));
+        set(&mut m, STAGE_FOR_REVIEW, "enabled", "off").unwrap();
+        assert!(!Layers { global: &g, map: &m }.toggle(STAGE_FOR_REVIEW));
+        set(&mut m, STAGE_FOR_REVIEW, "enabled", "inherit").unwrap();
+        assert!(Layers { global: &g, map: &m }.toggle(STAGE_FOR_REVIEW));
+        assert!(set(&mut g, STAGE_FOR_REVIEW, "interval", "5").is_err());
+        assert!(set(&mut g, STAGE_FOR_REVIEW, "enabled", "maybe").is_err());
+        let text = toml::to_string(&g).unwrap();
+        assert!(text.contains("stage_for_review = true"), "{text}");
+        assert!(text_keys().contains(&"shell.automation.toggle.stage_for_review".to_owned()));
     }
 
     #[test]
