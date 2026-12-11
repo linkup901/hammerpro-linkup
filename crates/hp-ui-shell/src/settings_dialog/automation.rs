@@ -378,6 +378,8 @@ pub(crate) const TR: TrTable = &[
     ("shell.automation.item.check_auto_nodraw", "Faces that could be nodraw", "Faces qui pourraient être en nodraw"),
     ("shell.automation.item.check_integrity", "Map integrity", "Intégrité de la map"),
     ("shell.automation.item.check_lights", "Light consistency", "Cohérence des lumières"),
+    ("shell.automation.item.check_audio", "Sounds and soundscapes", "Sons et soundscapes"),
+    ("shell.automation.item.check_footsteps", "Footstep surfaceprops", "Surfaceprops des bruits de pas"),
     ("shell.automation.item.check_models", "Model fixer", "Correcteur de modèles"),
     ("shell.automation.item.check_edict_savings", "Edict optimizer", "Optimiseur d'edicts"),
     ("shell.automation.item.engine_limits", "Engine limits exceeded at compile", "Limites du moteur dépassées à la compilation"),

@@ -642,6 +642,8 @@ pub struct UiState {
     pub show_map_properties: bool,
     pub show_entity_report: bool,
     pub show_map_info: bool,
+    /// CSEET: open Map information on its Audio tab.
+    pub map_info_audio: bool,
     pub show_transform: bool,
     pub transform_random: bool,
     pub show_paste_special: bool,

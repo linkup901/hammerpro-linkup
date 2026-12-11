@@ -122,6 +122,8 @@ pub(crate) struct Knowledge {
     pub instance_names: Arc<Vec<String>>,
     /// CSEET: the confirmed neighbour maps of the open map (transition sync).
     pub transitions: Option<Arc<crate::transition_sync::TransitionKnowledge>>,
+    /// CSEET audio audit: sounds, soundscapes and surfaceprops of the mounted content.
+    pub audio: Option<Arc<crate::audio_content::AudioIndex>>,
 }
 
 fn normalize(name: &str) -> String {
@@ -254,6 +256,10 @@ impl CheckKnowledge for Knowledge {
         &self.instance_names
     }
 
+    fn audio(&self) -> Option<&dyn hp_editor::audio_audit::AudioContent> {
+        self.audio.as_deref().map(|a| a as &dyn hp_editor::audio_audit::AudioContent)
+    }
+
     fn transition_map(&self) -> Option<&str> {
         self.transitions.as_ref().map(|t| t.this_map.as_str())
     }
@@ -340,6 +346,7 @@ mod tests {
                 deps_cache: Arc::new(DepsCache::new()),
                 instance_names: Arc::new(Vec::new()),
                 transitions: None,
+                audio: None,
             };
             let snap = MapSnapshot::capture(&doc);
             let before = estimate_edicts(&snap).used;
@@ -445,6 +452,7 @@ mod tests {
             deps_cache: Arc::new(DepsCache::new()),
             instance_names: Arc::new(vec!["a-door".to_owned()]),
             transitions: None,
+            audio: None,
         };
         assert_eq!(k.extra_target_names(), ["a-door".to_owned()]);
         assert_eq!(k.class_exists("Func_Door"), Some(true));

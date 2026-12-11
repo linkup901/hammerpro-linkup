@@ -92,6 +92,8 @@ pub(crate) struct Engine {
     plan: Arc<CheckPlan>,
     plan_key: u64,
     transitions: Option<Arc<crate::transition_sync::TransitionKnowledge>>,
+    /// CSEET audio audit: the audio facts of the mounted content for the open map (generation, map).
+    audio: Option<(u64, Option<String>, Arc<crate::audio_content::AudioIndex>)>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -127,6 +129,7 @@ impl Default for Engine {
             plan: Arc::default(),
             plan_key: 0,
             transitions: None,
+            audio: None,
         }
     }
 }
@@ -247,6 +250,17 @@ impl Engine {
             }
         }
         let fs = if status == AssetStatus::Ready { assets.fs().cloned() } else { None };
+        let map = doc.path().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_ascii_lowercase());
+        let audio = fs.as_ref().map(|fs| {
+            match &self.audio {
+                Some((g, m, a)) if *g == generation && *m == map => Arc::clone(a),
+                _ => {
+                    let a = Arc::new(crate::audio_content::AudioIndex::new(Some(fs.clone()), map.clone()));
+                    self.audio = Some((generation, map.clone(), Arc::clone(&a)));
+                    a
+                }
+            }
+        });
         Knowledge {
             classes,
             materials: Arc::clone(&self.materials),
@@ -255,6 +269,7 @@ impl Engine {
             deps_cache: Arc::clone(&self.deps_cache),
             instance_names,
             transitions: self.transitions.clone(),
+            audio,
         }
     }
 

@@ -44,6 +44,7 @@ pub mod fingerprint;
 pub mod gallery;
 pub mod instances;
 pub mod light_audit;
+pub mod audio_audit;
 pub mod compile_log;
 pub mod limits;
 pub mod luxels;

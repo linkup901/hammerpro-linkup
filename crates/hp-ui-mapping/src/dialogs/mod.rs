@@ -1,4 +1,5 @@
 mod array;
+mod audio_tab;
 mod goto;
 pub(crate) mod instance;
 mod mapinfo;

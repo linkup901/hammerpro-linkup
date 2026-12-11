@@ -145,6 +145,10 @@ pub trait CheckKnowledge {
     fn particle_exists(&self, _name: &str) -> Option<bool> {
         None
     }
+    /// CSEET audio audit: what the mounted content says about sounds, soundscapes and surfaceprops.
+    fn audio(&self) -> Option<&dyn crate::audio_audit::AudioContent> {
+        None
+    }
     /// CSEET: the name of the open map, when the paired-map transition checks may run.
     fn transition_map(&self) -> Option<&str> {
         None
@@ -442,6 +446,8 @@ pub const CHECK_GROUPS: &[&str] = &[
     "check_auto_nodraw",
     "check_integrity",
     "check_lights",
+    "check_audio",
+    "check_footsteps",
     "check_models",
     "check_edict_savings",
 ];
@@ -560,6 +566,8 @@ pub fn check_groups(
     timed!("check_auto_nodraw", super::auto_nodraw::check_auto_nodraw(snap, &mut out));
     timed!("check_integrity", super::integrity::check_integrity(snap, &mut mats, &mut out));
     timed!("check_lights", super::light_checks::check_lights(snap, &mut out));
+    timed!("check_audio", crate::audio_audit::check_audio(snap, k, &mut out));
+    timed!("check_footsteps", crate::audio_audit::check_footsteps(snap, k, &mut out));
     timed!("check_models", crate::model_fix::check_models(snap, k, &mut out));
     timed!("check_edict_savings", crate::model_fix::check_edicts(snap, k, &mut out));
     runs

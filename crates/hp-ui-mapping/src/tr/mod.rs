@@ -2,6 +2,7 @@ use hp_app::i18n::TrTable;
 
 pub mod areaportals;
 pub mod array;
+pub mod audio;
 pub mod autovis;
 pub mod budget;
 pub mod compile;
@@ -70,4 +71,5 @@ pub const TABLES: &[(&str, TrTable)] = &[
     ("raytrace", raytrace::TR),
     ("transitions", transitions::TR),
     ("seamless", seamless::TR),
+    ("audio", audio::TR),
 ];

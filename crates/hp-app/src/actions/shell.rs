@@ -110,6 +110,7 @@ action_list! { shell_actions {
     FaceSelectionForward => "face_selection_forward", Edit, EditFaceHistory, sc(ALT, Key::Y), Ready;
     OpenLastMap => "open_last_map", File, Hidden, None, Ready;
     SmartSeamless => "smart_seamless", Map, MapInfo, None, Ready;
+    AudioAudit => "audio_audit", Map, MapInfo, None, Ready;
 }}
 
 pub(super) const REPEATS: &[Action] = &[Action::Undo, Action::Redo, Action::GridSmaller, Action::GridLarger];

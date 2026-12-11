@@ -18,6 +18,8 @@ const ACTION_TOOLS: &[(&str, &[&str])] = &[
     ("extend_face_to_plane", &["extend_face_to_plane"]),
     ("drop_to_ground", &["drop_to_ground", "smart_ground"]),
     ("smart_seamless", &["seamless_survey", "smart_sew", "seamless_tiling", "seamless_settings"]),
+    ("audio_audit", &["audio_report", "audio_qa", "footstep_check", "acoustic_probes", "sound_occlusion", "sound_zoning",
+        "ambient_suggest", "loudness_report", "audio_audit_settings"]),
 ];
 
 /// The CSEET features and the MCP tools that cover them (read, change, act, answer prompts, results).
@@ -43,6 +45,8 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
     ("layouts", &["get_layout", "set_layout", "list_layout_groups", "set_layout_group", "set_hammerpp_only"]),
     ("privacy / offline / AI permissions (read only)", &["get_ai_permissions"]),
     ("parallel batch compile", &["set_compile_options", "dispatch_batch", "get_batch_status", "cancel_batch"]),
+    ("audio audit", &["audio_report", "audio_qa", "footstep_check", "acoustic_probes", "sound_occlusion", "sound_zoning",
+        "ambient_suggest", "loudness_report", "audio_audit_settings", "get_automation", "set_automation"]),
     ("LAN workers", &["list_workers", "add_worker", "remove_worker", "set_workers", "discover_workers", "get_worker_status"]),
 ];
 
