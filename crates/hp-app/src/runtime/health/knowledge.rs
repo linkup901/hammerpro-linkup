@@ -300,7 +300,9 @@ mod tests {
     fn modelfix_trial() {
         use std::fmt::Write as _;
 
-        use hp_editor::edicts::estimate_edicts;
+        use hp_editor::edicts::estimate_edicts_for;
+        // MAX_EDICTS of the SDK 2013 engines (BS2 runs on them), not Garry's Mod's 8192.
+        const LIMIT: usize = 2048;
         use hp_editor::limits::checks::{CheckOptions, check_snapshot};
         use hp_editor::{Document, Problem};
         let (Ok(game), Ok(vmfs), Ok(out)) = (
@@ -349,9 +351,9 @@ mod tests {
                 audio: None,
             };
             let snap = MapSnapshot::capture(&doc);
-            let before = estimate_edicts(&snap).used;
+            let before = estimate_edicts_for(&snap, LIMIT).used;
             let problems = check_snapshot(&snap, &k, &CheckOptions::default());
-            let _ = writeln!(report, "== {vmf}\nedicts before: {before} (checked in {:.1} s)", t.elapsed().as_secs_f64());
+            let _ = writeln!(report, "== {vmf}\nedicts before: {before} / {LIMIT} ({} free) (checked in {:.1} s)", LIMIT as i64 - before as i64, t.elapsed().as_secs_f64());
             for code in codes {
                 let list: Vec<&Problem> = problems.iter().filter(|p| p.code == code).collect();
                 if list.is_empty() {
@@ -376,9 +378,9 @@ mod tests {
                 let _ = writeln!(report, "    fixed {fixed}");
             }
             let snap = MapSnapshot::capture(&doc);
-            let after = estimate_edicts(&snap).used;
+            let after = estimate_edicts_for(&snap, LIMIT).used;
             let left = check_snapshot(&snap, &k, &CheckOptions::default());
-            let _ = writeln!(report, "edicts after: {after} (saved {})", before.saturating_sub(after));
+            let _ = writeln!(report, "edicts after: {after} / {LIMIT} ({} free, saved {})", LIMIT as i64 - after as i64, before.saturating_sub(after));
             for code in codes {
                 let n = left.iter().filter(|p| p.code == code).map(|p| p.objects.len()).sum::<usize>();
                 let _ = writeln!(report, "  left {code}: {n} objects");
