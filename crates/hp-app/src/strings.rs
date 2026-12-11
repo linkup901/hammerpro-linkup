@@ -82,6 +82,7 @@ pub const TR: TrTable = &[
     ("action.align_bottom", "Align bottom", "Aligner en bas"),
     ("action.check_problems", "Check for problems", "Vérifier les problèmes"),
     ("action.smart_seamless", "Smart Seamless...", "Smart Seamless..."),
+    ("action.audio_audit", "Audio audit...", "Audit audio..."),
     ("action.map_properties", "Map properties...", "Propriétés de la map..."),
     ("action.entity_report", "Entity report", "Rapport des entités"),
     ("action.map_info", "Map information", "Informations sur la map"),

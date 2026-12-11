@@ -23,6 +23,8 @@ hp-colorgrade = { path = "../hp-colorgrade" }
 hp-livelink = { path = "../hp-livelink" }
 hp-shape = { path = "../hp-shape" }
 hp-mdl.workspace = true
+hp-audio = { path = "../hp-audio" }
+hp-soundscape = { path = "../hp-soundscape" }
 egui.workspace = true
 egui-wgpu.workspace = true
 wgpu.workspace = true

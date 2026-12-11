@@ -26,6 +26,7 @@ pub(crate) enum InfoTab {
     Limits,
     Models,
     Transitions,
+    Audio,
 }
 
 #[derive(Default)]
@@ -42,6 +43,7 @@ pub(crate) struct MapInfoDialog {
     pub(crate) textures: Option<TextureMemory>,
     pub(crate) models: super::model_inventory::ModelsTab,
     pub(crate) transitions: super::transitions::TransitionsTab,
+    pub(crate) audio: super::audio_tab::AudioTab,
 }
 
 const LIGHTMAP_TOP: usize = 8;
@@ -144,6 +146,9 @@ impl MapInfoDialog {
     pub(crate) fn show(&mut self, ctx: &egui::Context, state: &mut AppState) {
         if !state.ui.show_map_info {
             return;
+        }
+        if std::mem::take(&mut state.ui.map_info_audio) {
+            self.tab = InfoTab::Audio;
         }
         self.refresh(state);
         self.poll_textures();
@@ -476,8 +481,13 @@ impl MapInfoDialog {
                 .on_hover_text(t!("mapinfo.tab_models_tip"));
             ui.selectable_value(&mut self.tab, InfoTab::Transitions, t!("transitions.tab"))
                 .on_hover_text(t!("transitions.tab_tip"));
+            ui.selectable_value(&mut self.tab, InfoTab::Audio, t!("audio.tab")).on_hover_text(t!("audio.tab_tip"));
         });
         ui.separator();
+        if self.tab == InfoTab::Audio {
+            self.audio.ui(ui, state);
+            return;
+        }
         if self.tab == InfoTab::Transitions {
             self.transitions.ui(ui, state);
             return;
@@ -634,6 +644,10 @@ mod tests {
         hp_app::testing::run_ctx(&mut state, |ctx, state| d.show(ctx, state));
         d.tab = InfoTab::Transitions;
         hp_app::testing::run_ctx(&mut state, |ctx, state| d.show(ctx, state));
+        state.ui.map_info_audio = true;
+        hp_app::testing::run_ctx(&mut state, |ctx, state| d.show(ctx, state));
+        assert_eq!(d.tab, InfoTab::Audio);
+        assert!(!state.ui.map_info_audio);
         d.tab = InfoTab::Limits;
         hp_app::i18n::set_lang(hp_app::i18n::Lang::Fr);
         hp_app::testing::run_ctx(&mut state, |ctx, state| d.show(ctx, state));

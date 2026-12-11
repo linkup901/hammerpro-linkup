@@ -221,6 +221,8 @@ pub(crate) fn describe(p: &Problem, doc: &Document) -> String {
         "disp_unlinked_join" => tf!("problems.disp_unlinked_join", a(0), a(1), a(2)),
         "light_group_mismatch" => tf!("problems.light_group_mismatch", a(0), a(1)),
         "light_no_falloff" => tf!("problems.light_no_falloff", a(0)),
+        "footstep_no_surfaceprop" => tf!("problems.footstep_no_surfaceprop", a(0), a(3)),
+        "footstep_wrong_surfaceprop" => tf!("problems.footstep_wrong_surfaceprop", a(0), a(2), a(1), a(3)),
         "tonemap_settings" => {
             let key = format!("problems.tonemap.{}", a(0));
             let text = t!(&key);

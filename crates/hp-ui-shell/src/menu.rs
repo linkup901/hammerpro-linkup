@@ -169,6 +169,7 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
         MenuGroup::MapInfo => &[
             A::CheckProblems,
             A::SmartSeamless,
+            A::AudioAudit,
             A::ShowOptimize,
             A::CheckLeaks,
             A::GoToBrush,
@@ -1196,6 +1197,7 @@ mod tests {
                 "|",
                 A::CheckProblems.id(),
                 A::SmartSeamless.id(),
+                A::AudioAudit.id(),
                 A::ShowOptimize.id(),
                 A::CheckLeaks.id(),
                 A::GoToBrush.id(),

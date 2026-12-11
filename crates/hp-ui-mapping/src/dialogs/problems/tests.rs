@@ -144,6 +144,8 @@ fn descriptions_for_every_code() {
         "edict_light_name",
         "edict_merge_logic_auto",
         "texture_seam",
+        "footstep_no_surfaceprop",
+        "footstep_wrong_surfaceprop",
         "something_new",
     ];
     for lang in [hp_app::i18n::Lang::En, hp_app::i18n::Lang::Fr] {
