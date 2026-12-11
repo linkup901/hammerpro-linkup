@@ -544,9 +544,12 @@ fn run_with(
         log(&ao::summary(occlusion, ms(t)));
         stage(report, "ambient occlusion", t);
     }
+    progress::checkpoint("filling dark luxels");
     runner.par(|| bake::fill_dark(&faces, &mut light));
+    progress::checkpoint("stitching seams");
     runner.par(|| bake::stitch(&faces, &mut light));
     phases.mark("seams");
+    progress::checkpoint("leaf ambient");
 
     if !faces.is_empty() {
         for (pass, &hdr) in passes.iter().enumerate() {

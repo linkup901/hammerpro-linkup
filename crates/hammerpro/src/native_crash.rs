@@ -712,6 +712,17 @@ fn write_minidump(_dir: &Path, _target: DumpTarget) -> Result<PathBuf, String> {
     Err("not supported on this system".to_owned())
 }
 
+/// Write a minidump of the whole process (every thread's stack) for a hang, without an exception.
+#[cfg(windows)]
+pub fn write_hang_dump(path: &Path) -> Result<PathBuf, String> {
+    windows::write_hang_dump(path)
+}
+
+#[cfg(not(windows))]
+pub fn write_hang_dump(_path: &Path) -> Result<PathBuf, String> {
+    Err("not supported on this system".to_owned())
+}
+
 #[cfg(windows)]
 mod windows {
     use std::path::{Path, PathBuf};
@@ -1038,6 +1049,29 @@ mod windows {
         let mut result = 0usize;
         let ok = unsafe { SendMessageTimeoutW(found.0, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 1000, &mut result) };
         Some(ok != 0)
+    }
+
+    pub(super) fn write_hang_dump(path: &Path) -> Result<PathBuf, String> {
+        use std::os::windows::io::AsRawHandle;
+        let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let ok = unsafe {
+            MiniDumpWriteDump(
+                GetCurrentProcess(),
+                GetCurrentProcessId(),
+                file.as_raw_handle() as HANDLE,
+                MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules,
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+            )
+        };
+        let error = std::io::Error::last_os_error();
+        drop(file);
+        if ok == 0 {
+            let _ = std::fs::remove_file(path);
+            return Err(error.to_string());
+        }
+        Ok(path.to_path_buf())
     }
 
     pub(super) fn write_minidump(dir: &Path, target: super::DumpTarget) -> Result<PathBuf, String> {
