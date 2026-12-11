@@ -7,7 +7,7 @@ use hp_mcp::protocol::ToolResult;
 use serde_json::{Value, json};
 
 use super::semantic::*;
-use super::tools::{Args, MAX_NAME, R, bounds_json, check_class, edit, material_name, obj_json, v3};
+use super::tools::{Args, MAX_NAME, R, bounds_json, check_class, edit, material_name, obj_json, trial, v3};
 use super::tools_curve::{create_curve_brushes, edit_curve_brushes, get_curve_brushes};
 
 domain! { "editing";
@@ -186,6 +186,7 @@ domain! { "editing";
         {
             "faces": faces("Two faces [{solid, side}] (default: the two selected faces)."),
             "material": string("Material of the new brush (default: the first face's)."),
+            "dry_run": boolean("Only answer what the bridge would make, or why it fails (default false)."),
         }, [];
     insert_edge_loop: Destructive, "Insert edge loop",
         "Insert edge loops across the edge ring of an edge (Tools > Brush operations > Insert edge loop, the loop \
@@ -198,7 +199,29 @@ domain! { "editing";
             "edge": { "description": "An index from get_brush_edges or [[x, y, z], [x, y, z]]." },
             "cuts": integer("Number of loops, evenly spaced (default 1).", 1, 32),
             "position": number("Where the loops are centred along the edge, 0 at its first point to 1 at its second (default 0.5: evenly spaced, like the edge loop tool).", 0.0, 1.0),
+            "dry_run": boolean("Only answer how many pieces the loops would make, or why it fails (default false)."),
         }, ["solid", "edge"];
+    knife_cut: Destructive, "Knife",
+        "Knife (Tools > Vertices and edges > Knife tool, Alt+Shift+K): cuts the brush of one face (and every \
+        selected brush when all_selected) along a polyline drawn on that face. Each segment cuts with a plane \
+        through it, perpendicular to the face, only the pieces it passes over, so a bent line gives several convex \
+        pieces. points are world positions on (or near) the face plane. faces defaults to the selected face. One \
+        undo step, the pieces are selected; answers their ids. dry_run answers the pieces without changing the map.",
+        {
+            "faces": faces("The one face the line is drawn on [{solid, side}] (default: the selected face)."),
+            "points": json!({ "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }, "minItems": 2, "maxItems": 64, "description": "Polyline points [[x, y, z], ...] on the face (at least two)." }),
+            "all_selected": boolean("Also cut every selected brush the line passes over (default false)."),
+            "dry_run": boolean("Only answer what the cut would make, or why it fails (default false)."),
+        }, ["points"];
+    extend_face_to_plane: Destructive, "Extend face to plane",
+        "Extend face to plane (Tools > Brush operations > Extend face to plane): the first face is moved onto the \
+        plane of the second face (of any brush); its brush is extended or trimmed and stays convex, sides left \
+        without a face are removed. faces defaults to the two selected faces, in selection order. One undo step. \
+        dry_run answers the new bounds without changing the map.",
+        {
+            "faces": faces("Two faces [{solid, side}]: the face to move, then the face whose plane it goes onto (default: the two selected faces)."),
+            "dry_run": boolean("Only answer the result, or why it fails (default false)."),
+        }, [];
     hollow: Destructive, "Make hollow",
         "Turn solids into rooms with walls of a thickness (negative: walls outside). The walls of each solid are \
         grouped and selected.",
@@ -1091,6 +1114,13 @@ fn bridge_faces(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         return Err(format!("give exactly two faces ({} given or selected)", faces.len()));
     };
     let material = a.opt_str("material", MAX_NAME)?.map(material_name).transpose()?;
+    if a.opt_bool("dry_run")?.unwrap_or(false) {
+        let bounds = trial(state, |doc| {
+            let id = doc.bridge_faces(f1, f2, material.as_deref())?;
+            Ok(doc.scene().objects_bounds(&[ObjRef::Solid(id)], &|_| None))
+        })?;
+        return Ok(ToolResult::json(json!({ "dry_run": true, "brushes": 1, "bounds": bounds_json(bounds) })));
+    }
     let id = edit(state, "bridge_faces", |doc| doc.bridge_faces(f1, f2, material.as_deref()))?;
     let bounds = state.doc.scene().objects_bounds(&[ObjRef::Solid(id)], &|_| None);
     Ok(ToolResult::json(json!({ "solid_ids": [id], "bounds": bounds_json(bounds) })))
@@ -1101,8 +1131,59 @@ fn insert_edge_loop(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let e = bevel_edge_item(state, Some(solid), a.get("edge").ok_or("give edge")?)?;
     let cuts = a.opt_u64("cuts", 1, u64::from(hp_editor::MAX_EDGE_LOOP_CUTS))?.unwrap_or(1) as u32;
     let position = a.opt_f64("position", 0.0, 1.0)?.unwrap_or(0.5);
+    if a.opt_bool("dry_run")?.unwrap_or(false) {
+        let ids = trial(state, |doc| doc.insert_edge_loops_at(&[e], cuts, position))?;
+        return Ok(ToolResult::json(json!({ "dry_run": true, "brushes": ids.len(), "cuts": cuts, "position": position })));
+    }
     let ids = edit(state, "insert_edge_loop", |doc| doc.insert_edge_loops_at(&[e], cuts, position))?;
     Ok(ToolResult::json(json!({ "solid_ids": ids, "brushes": ids.len(), "cuts": cuts, "position": position })))
+}
+
+fn knife_point(v: &Value) -> R<DVec3> {
+    let p = v.as_array().filter(|p| p.len() == 3).ok_or("every point is [x, y, z]")?;
+    let mut out = [0.0; 3];
+    for (o, c) in out.iter_mut().zip(p) {
+        let c = c.as_f64().filter(|c| c.is_finite() && c.abs() <= super::tools::MAX_COORD).ok_or("point coordinates are numbers inside the map")?;
+        *o = c;
+    }
+    Ok(DVec3::from_array(out))
+}
+
+fn knife_cut(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    let faces = target_faces(state, a, "faces")?;
+    let [face] = faces.as_slice() else {
+        return Err(format!("give exactly one face ({} given or selected)", faces.len()));
+    };
+    let list = a.get("points").and_then(Value::as_array).ok_or("points is required")?;
+    if list.len() < 2 || list.len() > hp_editor::MAX_KNIFE_POINTS {
+        return Err(format!("give 2 to {} points", hp_editor::MAX_KNIFE_POINTS));
+    }
+    let points = list.iter().map(knife_point).collect::<R<Vec<_>>>()?;
+    let all_selected = a.opt_bool("all_selected")?.unwrap_or(false);
+    if a.opt_bool("dry_run")?.unwrap_or(false) {
+        let ids = trial(state, |doc| doc.knife_cut(face, &points, all_selected))?;
+        return Ok(ToolResult::json(json!({ "dry_run": true, "brushes": ids.len() })));
+    }
+    let ids = edit(state, "knife_cut", |doc| doc.knife_cut(face, &points, all_selected))?;
+    Ok(ToolResult::json(json!({ "solid_ids": ids, "brushes": ids.len() })))
+}
+
+fn extend_face_to_plane(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    let faces = target_faces(state, a, "faces")?;
+    let [face, onto] = faces.as_slice() else {
+        return Err(format!("give exactly two faces ({} given or selected)", faces.len()));
+    };
+    let solid = face.solid;
+    let run = |doc: &mut hp_editor::Document| -> hp_editor::EditResult<Option<hp_geom::Aabb>> {
+        doc.extend_face_to_face(face, onto)?;
+        Ok(doc.scene().objects_bounds(&[ObjRef::Solid(solid)], &|_| None))
+    };
+    if a.opt_bool("dry_run")?.unwrap_or(false) {
+        let bounds = trial(state, run)?;
+        return Ok(ToolResult::json(json!({ "dry_run": true, "solid_id": solid, "bounds": bounds_json(bounds) })));
+    }
+    let bounds = edit(state, "extend_face_to_plane", run)?;
+    Ok(ToolResult::json(json!({ "solid_id": solid, "bounds": bounds_json(bounds) })))
 }
 
 fn bevel_edges(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
@@ -2209,6 +2290,51 @@ mod tests {
         err(&mut s, "bridge_faces", json!({ "faces": [{ "solid": 3, "side": 0 }] }));
     }
 
+    #[test]
+    fn knife_and_extend_face_with_dry_runs() {
+        let mut s = hp_app::testing::test_state();
+        let before = s.doc.scene().solid(3).unwrap().geom.volume();
+        let top = s.doc.scene().solid(3).unwrap().geom.face_for_side(5).unwrap().center();
+        let pts = json!([[top.x - 4096.0, top.y, top.z], [top.x + 4096.0, top.y, top.z]]);
+        let undo = s.doc.undo_label().map(str::to_owned);
+        let dry = ok(&mut s, "knife_cut", json!({ "faces": [{ "solid": 3, "side": 5 }], "points": pts, "dry_run": true }));
+        assert_eq!(dry["dry_run"], true);
+        assert_eq!(dry["brushes"], 2);
+        assert_eq!(s.doc.undo_label().map(str::to_owned), undo, "a dry run leaves no undo step");
+        assert!((s.doc.scene().solid(3).unwrap().geom.volume() - before).abs() < 1e-6);
+        let r = ok(&mut s, "knife_cut", json!({ "faces": [{ "solid": 3, "side": 5 }], "points": pts }));
+        assert_eq!(r["brushes"], 2);
+        assert_eq!(s.doc.undo_label(), Some("MCP: knife_cut"));
+        err(&mut s, "knife_cut", json!({ "faces": [{ "solid": 3, "side": 5 }], "points": [[0, 0, 0]] }));
+        assert!(s.doc.undo());
+
+        let r = ok(&mut s, "duplicate_objects", json!({ "solid_ids": [3], "offset": [0, 0, 256] }));
+        assert_eq!(r["copies"].as_array().unwrap().len(), 1);
+        let copy = (1..100_000u32).rev().find(|i| *i != 3 && s.doc.scene().solid(*i).is_some_and(|n| {
+            (n.geom.volume() - before).abs() < 1e-6 && n.geom.face_for_side(5).is_some_and(|f| f.center().z > top.z + 128.0)
+        })).expect("the copy");
+        let faces = json!([{ "solid": 3, "side": 5 }, { "solid": copy, "side": 5 }]);
+        let dry = ok(&mut s, "extend_face_to_plane", json!({ "faces": faces, "dry_run": true }));
+        assert_eq!(dry["dry_run"], true);
+        assert!((s.doc.scene().solid(3).unwrap().geom.volume() - before).abs() < 1e-6);
+        let done = ok(&mut s, "extend_face_to_plane", json!({ "faces": faces }));
+        assert_eq!(done["bounds"], dry["bounds"], "the dry run answers the real result");
+        assert_eq!(s.doc.undo_label(), Some("MCP: extend_face_to_plane"));
+        err(&mut s, "extend_face_to_plane", json!({ "faces": [{ "solid": 3, "side": 5 }] }));
+    }
+
+    #[test]
+    fn bridge_and_edge_loop_dry_runs_change_nothing() {
+        let mut s = hp_app::testing::test_state();
+        let edges = ok(&mut s, "get_brush_edges", json!({ "solid": 3 }));
+        let list = edges["edges"].as_array().unwrap();
+        let vertical = list.iter().position(|e| e["a"][0] == e["b"][0] && e["a"][1] == e["b"][1]).unwrap();
+        let undo = s.doc.undo_label().map(str::to_owned);
+        let r = ok(&mut s, "insert_edge_loop", json!({ "solid": 3, "edge": vertical, "cuts": 3, "dry_run": true }));
+        assert_eq!(r["brushes"], 4);
+        assert_eq!(s.doc.undo_label().map(str::to_owned), undo);
+        assert!(s.doc.scene().solid(3).is_some());
+    }
     #[test]
     fn inset_a_face_keeps_the_volume() {
         let mut s = hp_app::testing::test_state();

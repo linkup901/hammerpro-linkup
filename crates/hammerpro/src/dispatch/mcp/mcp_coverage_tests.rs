@@ -1,0 +1,140 @@
+//! CSEET: every user-facing action and setting must have an MCP path, so an AI can drive all of CSEET.
+//! These tests fail when a new action or setting key is added without one.
+
+use hp_app::Action;
+use hp_app::settings::Settings;
+use serde_json::Value;
+
+use super::tools::all_specs;
+
+/// Actions that open an interactive tool or a dialog: run_action alone cannot finish them, so each has
+/// tools that do the whole job.
+const ACTION_TOOLS: &[(&str, &[&str])] = &[
+    ("nodraw_hidden_faces", &["auto_nodraw", "find_hidden_faces", "apply_nodraw"]),
+    ("tool_knife", &["knife_cut"]),
+    ("tool_loop_cut", &["insert_edge_loop", "select_edge_loop"]),
+    ("bridge_faces", &["bridge_faces"]),
+    ("insert_edge_loop", &["insert_edge_loop"]),
+    ("extend_face_to_plane", &["extend_face_to_plane"]),
+    ("drop_to_ground", &["drop_to_ground", "smart_ground"]),
+    ("smart_seamless", &["seamless_survey", "smart_sew", "seamless_tiling", "seamless_settings"]),
+];
+
+/// The CSEET features and the MCP tools that cover them (read, change, act, answer prompts, results).
+pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
+    ("engine hunk / edicts / limits", &["get_map_limits", "get_problems", "recheck_map"]),
+    ("budget near-limit popup", &["budget_popup", "get_automation", "set_automation"]),
+    ("auto-nodraw modes", &["auto_nodraw", "get_automation", "set_automation", "get_problems"]),
+    ("nodraw sliver / player view", &["get_problems", "review_visgroup", "player_view", "fix_problems"]),
+    ("spline fence merge / corners", &["generate_along_spline", "combine_props"]),
+    ("mesh tools", &["bridge_faces", "insert_edge_loop", "knife_cut", "extend_face_to_plane", "get_tool_options", "set_tool_options"]),
+    ("grounding / smart ground", &["drop_to_ground", "smart_ground", "smart_ground_prompt"]),
+    ("model inventory / review visgroups", &["model_inventory", "review_visgroup"]),
+    ("integrity / repair ids / terrain tiling", &["get_problems", "fix_problems", "fix_terrain_tiling"]),
+    ("transitions / map order", &["transition_pairs", "transition_compare", "transition_copy_from_other", "map_order"]),
+    ("fog", &["get_problems"]),
+    ("Smart Seamless", &["seamless_survey", "smart_sew", "seamless_tiling", "fix_terrain_tiling", "seamless_settings"]),
+    ("lighting audit", &["lightmap_cost", "suggest_lightmap_scales", "light_consistency", "light_usage", "compile_log_report",
+        "tonemap_report", "glow_sprites", "lightmap_topdown", "lighting_audit_settings", "visgroup_check"]),
+    ("model fixer / UV / edict optimizer", &["model_fix_problems", "model_fix_apply", "fit_face_texture", "continue_texture"]),
+    ("checks and automation", &["get_automation", "set_automation"]),
+    ("view overlays / tours / hints", &["list_view_overlays", "set_view_overlay", "apply_hammerpp_overlay_defaults",
+        "show_overlays_panel", "list_tutorials", "start_tutorial", "step_tutorial", "stop_tutorial", "set_tutorial_options"]),
+    ("layouts", &["get_layout", "set_layout", "list_layout_groups", "set_layout_group", "set_hammerpp_only"]),
+    ("privacy / offline / AI permissions (read only)", &["get_ai_permissions"]),
+    ("parallel batch compile", &["set_compile_options", "dispatch_batch", "get_batch_status", "cancel_batch"]),
+    ("LAN workers", &["list_workers", "add_worker", "remove_worker", "set_workers", "discover_workers", "get_worker_status"]),
+];
+
+/// Setting tables only the user may change (AI permissions, the MCP server, game paths...).
+const USER_ONLY: &[&str] = &["privacy", "mcp", "game", "recent_files", "language_chosen", "revision", "content.game_session",
+    "content.open_folder", "compile.profiles", "keybindings"];
+
+/// Tables added by CSEET: their keys must be settable through set_setting or name the MCP tool that sets them.
+const CSEET_TABLES: &[&str] = &["automation", "transitions", "layout", "overlays", "tour", "seamless", "compile.workers",
+    "compile.parallel_jobs", "compile.parallel_ram_cap_mb", "placement.smart_ground_interval", "placement.drop_mode",
+    "placement.smart_ground_visgroup", "placement.smart_tall_ratio", "placement.ground_tolerance", "health.fixed_visgroup"];
+
+fn under(path: &str, prefix: &str) -> bool {
+    path == prefix || path.starts_with(&format!("{prefix}."))
+}
+
+fn tool_names() -> Vec<&'static str> {
+    all_specs().map(|s| s.name).collect()
+}
+
+#[test]
+fn cseet_features_have_their_tools() {
+    let names = tool_names();
+    for (feature, tools) in CSEET_COVERAGE.iter().chain(ACTION_TOOLS) {
+        for t in *tools {
+            assert!(names.contains(t), "{feature}: MCP tool {t} is missing");
+        }
+    }
+}
+
+#[test]
+fn every_action_has_an_mcp_path() {
+    let reviewed: Vec<&str> = include_str!("mcp_reviewed_actions.txt")
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+    let mut missing = Vec::new();
+    for a in Action::ALL.iter().filter(|a| a.is_ready()) {
+        let id = a.id();
+        if !reviewed.contains(&id) && !ACTION_TOOLS.iter().any(|(x, _)| *x == id) {
+            missing.push(id);
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "actions with no reviewed MCP path: {missing:?}. Give each an MCP tool (ACTION_TOOLS in \
+         mcp_coverage_tests.rs) or check run_action drives it fully and add it to mcp_reviewed_actions.txt"
+    );
+    for id in &reviewed {
+        assert!(Action::from_id(id).is_some(), "mcp_reviewed_actions.txt names an unknown action {id}");
+    }
+}
+
+fn leaves(v: &Value, path: &str, out: &mut Vec<String>) {
+    match v {
+        Value::Object(m) if !m.is_empty() => m.iter().for_each(|(k, c)| {
+            leaves(c, &if path.is_empty() { k.clone() } else { format!("{path}.{k}") }, out)
+        }),
+        _ => out.push(path.to_owned()),
+    }
+}
+
+#[test]
+fn cseet_settings_without_files_are_settable() {
+    for p in ["overlays.path_lines", "compile.parallel_jobs", "placement.drop_mode", "health.fixed_visgroup"] {
+        assert!(super::tools_settings::read_only(p).is_none(), "{p}");
+    }
+    assert!(super::tools_settings::read_only("compile.workers.password_file").unwrap().contains("set_workers"));
+    assert!(super::tools_settings::read_only("privacy.ai_mode").is_some());
+}
+
+#[test]
+fn every_setting_key_has_an_mcp_path() {
+    let names = tool_names();
+    let mut all = Vec::new();
+    leaves(&super::tools_settings::settings_json(&Settings::default()), "", &mut all);
+    assert!(all.len() > 200, "{}", all.len());
+    let mut missing = Vec::new();
+    for p in &all {
+        let Some(why) = super::tools_settings::read_only(p) else { continue };
+        if USER_ONLY.iter().any(|u| under(p, u)) {
+            continue;
+        }
+        let names_a_tool = why
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .any(|w| w.contains('_') && names.contains(&w));
+        let cseet = CSEET_TABLES.iter().any(|t| under(p, t));
+        // Outside CSEET's tables, files, folders and programs stay with the user (upstream rule).
+        if !names_a_tool && cseet {
+            missing.push(format!("{p} ({why})"));
+        }
+    }
+    assert!(missing.is_empty(), "CSEET settings MCP cannot change: {missing:#?}");
+}

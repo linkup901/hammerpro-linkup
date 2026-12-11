@@ -204,6 +204,31 @@ New to Hammer Pro? Read [Installation](getting-started/installation.md), [Game s
 | [Port a map to another game](guides/port-to-another-game.md) | Change the target game and fix what differs. |
 | [Use Hammer Pro with an AI assistant](guides/mcp-with-ai-assistant.md) | Set up MCP and work with an assistant. |
 
+## AI control
+
+Every CSEET feature can be driven by an AI app through MCP ([setup](guides/mcp-with-ai-assistant.md), full tool list in [MCP.md](../MCP.md)). An AI can read and change these features, run their actions (most edits have `dry_run`), answer their prompts and read their results. It can read its own permissions but never change them: Offline only, the AI permission mode, the levels and the allowed folders are changed by you, in Settings > Privacy and network.
+
+| Feature | MCP tools |
+| --- | --- |
+| Engine hunk, edicts, limits | `get_map_limits`, `get_problems`, `recheck_map` |
+| Budget near-limit popup | `budget_popup` (state, ok / snooze / never, unmute), `set_automation` |
+| Auto nodraw (Safe / Smart / Aggressive) | `auto_nodraw` (dry run, apply), `get_automation` / `set_automation` (default level) |
+| Nodraw slivers, View as player | `get_problems`, `review_visgroup`, `player_view`, `fix_problems` |
+| Spline fence merge and corners | `generate_along_spline`, `combine_props` |
+| Mesh tools | `bridge_faces`, `insert_edge_loop`, `knife_cut`, `extend_face_to_plane` (all with `dry_run`), `get_tool_options`, `set_tool_options` |
+| Grounding and Smart ground | `drop_to_ground`, `smart_ground`, `smart_ground_prompt` |
+| Model inventory, review visgroups | `model_inventory`, `review_visgroup` |
+| Integrity checks, Repair ids, terrain tiling | `get_problems`, `fix_problems`, `fix_terrain_tiling` |
+| Transitions and map order | `transition_pairs`, `transition_compare`, `transition_copy_from_other`, `map_order` |
+| Smart Seamless | `seamless_survey`, `smart_sew`, `seamless_tiling`, `fix_terrain_tiling`, `seamless_settings` |
+| Lighting audit | `lightmap_cost`, `suggest_lightmap_scales`, `light_consistency`, `light_usage`, `compile_log_report`, `tonemap_report`, `glow_sprites`, `lightmap_topdown`, `lighting_audit_settings`, `visgroup_check` |
+| Model fixer, Hammer UV, edict optimizer | `model_fix_problems`, `model_fix_apply`, `fit_face_texture`, `continue_texture` |
+| Checks and automation | `get_automation`, `set_automation` |
+| View overlays, tours, hints | `list_view_overlays`, `set_view_overlay`, `apply_hammerpp_overlay_defaults`, `show_overlays_panel`, `list_tutorials`, `start_tutorial`, `step_tutorial`, `stop_tutorial`, `set_tutorial_options` |
+| Layouts | `get_layout`, `set_layout`, `list_layout_groups`, `set_layout_group`, `set_hammerpp_only` |
+| Parallel batch compile, LAN workers | `set_compile_options`, `dispatch_batch`, `get_batch_status`, `cancel_batch`, `list_workers`, `add_worker`, `remove_worker`, `set_workers`, `discover_workers`, `get_worker_status` |
+| Privacy, Offline only, AI permissions | `get_ai_permissions` (read only) |
+| Any other setting or menu action | `get_settings` / `set_setting`, `list_actions` / `run_action` |
 ## Troubleshooting
 
 | Page | What you will find |
