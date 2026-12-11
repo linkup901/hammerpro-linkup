@@ -1644,6 +1644,9 @@ pub fn run_rad(args: &[String]) -> i32 {
     opts.texlights.files =
         light_files(game.as_deref(), root.as_deref(), designer.as_deref(), world_rad.as_deref(), Some(&map), &mut log);
     opts.texlights.map_name = map.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    hp_bspc::rad::progress::set_stall_limit(rad_stall_limit());
+    let _ = HANG_DUMP.set(map.with_extension("hang.dmp"));
+    hp_bspc::rad::progress::set_stall_hook(on_rad_stall);
     let lit = match hp_bspc::rad::light_bsp_report(&data, &opts, &models, &mut log) {
         Ok((d, report)) => {
             if let Ok(file) = hp_bsp::Bsp::from_vec(d.clone()) {
@@ -1677,6 +1680,10 @@ pub fn run_rad(args: &[String]) -> i32 {
         return 1;
     }
     say(&format!("Wrote {}", bsp.display()));
+    if hp_bspc::rad::progress::gpu_release_pending() {
+        say_now("The graphics driver still holds the ray tracing device: leaving without waiting for it.");
+        leave_now(0);
+    }
     0
 }
 
@@ -2398,4 +2405,41 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// Seconds without any lighting progress before `--rad` stops with an error instead of hanging
+/// (`HAMMERPRO_RAD_STALL_LIMIT`, 0 turns the watchdog off).
+fn rad_stall_limit() -> u64 {
+    std::env::var("HAMMERPRO_RAD_STALL_LIMIT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(900)
+}
+
+static HANG_DUMP: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Writes a dump of every thread (set by `main`: the hammerpro binary has the crash reporter).
+pub(crate) static HANG_DUMPER: std::sync::OnceLock<fn(&Path) -> Result<PathBuf, String>> = std::sync::OnceLock::new();
+
+/// The lighting stopped advancing past the stall limit: dump every thread next to the map and leave at once,
+/// without the exit code of the graphics driver (which may be what is stuck).
+fn on_rad_stall(_error: &str) {
+    if let (Some(path), Some(dump)) = (HANG_DUMP.get(), HANG_DUMPER.get()) {
+        match dump(path) {
+            Ok(p) => say_now(&format!("Thread dump of the stuck lighting: {}", p.display())),
+            Err(e) => say_now(&format!("No thread dump of the stuck lighting: {e}")),
+        }
+    }
+    leave_now(hp_bspc::rad::progress::STALL_EXIT_CODE);
+}
+
+fn leave_now(code: i32) -> ! {
+    use std::io::Write as _;
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    #[cfg(windows)]
+    unsafe {
+        windows_sys::Win32::System::Threading::TerminateProcess(
+            windows_sys::Win32::System::Threading::GetCurrentProcess(),
+            code as u32,
+        );
+    }
+    std::process::exit(code)
 }

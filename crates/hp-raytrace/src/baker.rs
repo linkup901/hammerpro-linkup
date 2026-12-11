@@ -185,6 +185,17 @@ impl Baker {
         crate::kernel::Ctx { scene: &self.scene, packed: &self.state.packed, tuning: crate::cpu::tuning(self) }
     }
 
+    /// Free the graphics device, naming each teardown step through `step` (see [`crate::gpu::Gpu::release`]).
+    pub fn release(self, step: &mut dyn FnMut(&'static str, Option<f64>)) {
+        if let Backend::Gpu(g) = self.backend {
+            if let Some(secs) = std::env::var("HAMMERPRO_RT_TEST_RELEASE_DELAY").ok().and_then(|v| v.parse::<u64>().ok()) {
+                step("test delay before the release", None);
+                std::thread::sleep(std::time::Duration::from_secs(secs));
+            }
+            g.release(step);
+        }
+    }
+
     pub fn finished(&self) -> bool {
         self.state.finished
     }

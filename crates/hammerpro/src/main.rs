@@ -463,6 +463,7 @@ fn main() -> eframe::Result<()> {
     }
     if std::env::args().nth(1).as_deref() == Some(bspc_cli::RAD_ARG) {
         let args: Vec<String> = std::env::args().skip(2).collect();
+        let _ = bspc_cli::HANG_DUMPER.set(native_crash::write_hang_dump);
         std::process::exit(bspc_cli::run_rad(&args));
     }
     if std::env::args().nth(1).as_deref() == Some(bspc_cli::CUBEMAPS_ARG) {

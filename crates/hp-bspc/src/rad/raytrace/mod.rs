@@ -377,6 +377,7 @@ pub(crate) fn bake_lightmaps(
     };
     let ctl = hp_raytrace::Control { cancelled: &|| false, progress: &progress };
     let out = baker.bake(&ctl, log).map_err(|e| e.to_string())?;
+    super::progress::checkpoint("ray tracing finished, building the effects");
     log(&format!(
         "ray tracing done in {:.1} s ({} direct samples, {} paths)",
         out.seconds, out.direct_samples, out.indirect_samples
@@ -387,10 +388,12 @@ pub(crate) fn bake_lightmaps(
     for l in &fx.lines {
         log(l);
     }
+    super::progress::checkpoint("contact shadow exposure");
     let lift = bake::contact_exposure(&out, &built, strength.0);
     if lift > 1.001 {
         log(&format!("ray tracing: contact shadows, typical luxel kept at its exposure (direct light x{lift:.3})"));
     }
+    super::progress::checkpoint("converting the ray traced luxels to lightmaps");
     let mut lights = bake::to_face_lights(&out, &built, ctx.passes, strength);
     if lift > 1.001 {
         for l in &mut lights {
@@ -399,6 +402,9 @@ pub(crate) fn bake_lightmaps(
             }
         }
     }
+    super::progress::checkpoint("releasing the graphics device");
+    release_gpu(baker, release_limit(), log);
+    super::progress::checkpoint("graphics device released");
     Ok((lights, fx))
 }
 
@@ -599,4 +605,58 @@ fn style_factor(src: &hp_bsp::Bsp) -> f64 {
             .any(|e| e.classname().starts_with("light") && e.get("targetname").is_some_and(|n| !n.trim().is_empty()))
     });
     if named { 1.75 } else { 1.15 }
+}
+
+/// Seconds the lighting waits for the graphics driver to give the ray tracing device back
+/// (`HAMMERPRO_RT_RELEASE_LIMIT`, default 60).
+fn release_limit() -> std::time::Duration {
+    let secs = std::env::var("HAMMERPRO_RT_RELEASE_LIMIT").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(60);
+    std::time::Duration::from_secs(secs.max(1))
+}
+
+/// Give the ray tracing device back on a thread of its own and wait for it at most `limit`.
+///
+/// Dropping the wgpu device ends in `vkQueueWaitIdle` and `vkDestroyDevice`, which have no timeout: the
+/// lightmaps were already read back, yet the compile sat at "bounced light 100%" with the processor and the
+/// card idle until the driver answered (minutes, or never). Past the limit the lighting goes on without the
+/// device, logs a warning and marks the release pending so the command line leaves without the driver's exit.
+pub(crate) fn release_gpu(baker: hp_raytrace::Baker, limit: std::time::Duration, log: &mut dyn FnMut(&str)) {
+    if !baker.on_gpu() {
+        return;
+    }
+    let (tx, rx) = std::sync::mpsc::channel::<(&'static str, Option<f64>)>();
+    let spawned = std::thread::Builder::new().name("hp-rt-release".to_owned()).spawn(move || {
+        baker.release(&mut |name, secs| {
+            let _ = tx.send((name, secs));
+        });
+    });
+    if let Err(e) = spawned {
+        log(&format!("Warning: ray tracing: cannot start the thread that releases the graphics device: {e}"));
+        return;
+    }
+    let deadline = std::time::Instant::now() + limit;
+    let mut step = "releasing the graphics device";
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match rx.recv_timeout(left) {
+            Ok((name, None)) => {
+                step = name;
+                super::progress::checkpoint(name);
+            }
+            Ok((name, Some(s))) => {
+                if s >= 1.0 {
+                    log(&format!("ray tracing: {name} took {s:.1} s"));
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                log(&format!(
+                    "Warning: ray tracing: the graphics driver did not finish {step} within {} s; the lightmaps are already read back, so the lighting goes on without waiting for it",
+                    limit.as_secs()
+                ));
+                super::progress::set_gpu_release_pending();
+                return;
+            }
+        }
+    }
 }

@@ -975,6 +975,28 @@ impl Gpu {
         out
     }
 
+    /// Tear the device down step by step, naming each step through `step` before it runs and reporting its
+    /// seconds after: first wait (bounded) for the queue to be idle, then free the resources, the queue and
+    /// the device.
+    pub fn release(self, step: &mut dyn FnMut(&'static str, Option<f64>)) {
+        let Gpu { device, queue, direct, indirect, layout, rq, timestamps, rq_pipes, nodes, tris, attrs, table, words, cache, batch, slots, .. } = self;
+        let mut timed = |name: &'static str, f: &mut dyn FnMut()| {
+            step(name, None);
+            let t = Instant::now();
+            f();
+            step(name, Some(t.elapsed().as_secs_f64()));
+        };
+        timed("waiting for the graphics queue", &mut || {
+            let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::from_secs(30)) });
+        });
+        let mut res = Some((direct, indirect, layout, rq, timestamps, rq_pipes, nodes, tris, attrs, table, words, cache, batch, slots));
+        timed("freeing the graphics buffers", &mut || drop(res.take()));
+        let mut q = Some(queue);
+        timed("closing the graphics queue", &mut || drop(q.take()));
+        let mut d = Some(device);
+        timed("closing the graphics device", &mut || drop(d.take()));
+    }
+
     pub fn read_back(&mut self, state: &mut State, _kind: Kind) -> Result<(), String> {
         let n = self.slots.len();
         for k in 0..n {

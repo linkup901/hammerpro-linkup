@@ -1,6 +1,58 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+static CHECKPOINT: std::sync::Mutex<&'static str> = std::sync::Mutex::new("start");
+static CHECKPOINT_SEQ: AtomicU64 = AtomicU64::new(0);
+static STALL_LIMIT_SECS: AtomicU64 = AtomicU64::new(0);
+
+/// Record the step the lighting is in: the watchdog names it when the lighting stops advancing, and a
+/// new step counts as progress.
+pub fn checkpoint(step: &'static str) {
+    if let Ok(mut c) = CHECKPOINT.lock() {
+        *c = step;
+    }
+    CHECKPOINT_SEQ.fetch_add(1, Ordering::Release);
+}
+
+pub fn last_checkpoint() -> &'static str {
+    CHECKPOINT.lock().map(|c| *c).unwrap_or("unknown")
+}
+
+/// After this many seconds without progress and without a new checkpoint the lighting is declared stuck:
+/// an error naming the stage and the last step is logged and the process exits with [`STALL_EXIT_CODE`]
+/// instead of hanging silently. 0 (the default, for in-process callers and tests) turns it off.
+pub fn set_stall_limit(secs: u64) {
+    STALL_LIMIT_SECS.store(secs, Ordering::Release);
+}
+
+pub const STALL_EXIT_CODE: i32 = 3;
+
+static STALL_HOOK: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+static GPU_RELEASE_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// Called with the error when the stall limit stops the lighting, before the process exits: the command line
+/// writes a dump of every thread and leaves without running the exit code of the graphics driver.
+pub fn set_stall_hook(hook: fn(&str)) {
+    let _ = STALL_HOOK.set(hook);
+}
+
+/// The graphics driver did not give the ray tracing device back in time: the lighting went on without it
+/// (see `raytrace::release_gpu`), and the process should leave without waiting on the driver again.
+pub fn gpu_release_pending() -> bool {
+    GPU_RELEASE_PENDING.load(Ordering::Acquire)
+}
+
+pub(crate) fn set_gpu_release_pending() {
+    GPU_RELEASE_PENDING.store(true, Ordering::Release);
+}
+
+pub fn stall_error(stage: &str, stalled: Duration, step: &str) -> String {
+    format!(
+        "Error: the lighting is stuck: stage \"{stage}\" has not advanced for {} (last step: {step}); the compile is stopped instead of hanging (HAMMERPRO_RAD_STALL_LIMIT sets the limit in seconds, 0 turns it off)",
+        duration_text(stalled)
+    )
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     Scene,
@@ -186,6 +238,8 @@ pub struct Reporter {
     last_change: Instant,
     stall_warned: Option<Instant>,
     long_warned: bool,
+    seq: u64,
+    stuck: Option<String>,
 }
 
 impl Default for Reporter {
@@ -207,6 +261,8 @@ impl Reporter {
             last_change: now,
             stall_warned: None,
             long_warned: false,
+            seq: CHECKPOINT_SEQ.load(Ordering::Acquire),
+            stuck: None,
         }
     }
 
@@ -227,8 +283,10 @@ impl Reporter {
             self.stall_warned = None;
             self.long_warned = false;
         }
-        if done != self.last_done {
+        let seq = CHECKPOINT_SEQ.load(Ordering::Acquire);
+        if done != self.last_done || seq != self.seq {
             self.last_done = done;
+            self.seq = seq;
             self.last_change = now;
         }
         let elapsed = now.saturating_duration_since(self.stage_start);
@@ -254,13 +312,18 @@ impl Reporter {
         let stalled = now.saturating_duration_since(self.last_change);
         if stalled >= STALL && self.stall_warned.is_none_or(|t| now.saturating_duration_since(t) >= STALL_REPEAT) {
             log(&format!(
-                "Warning: the lighting stage \"{}\" has not advanced for {} ({:.0}% done): it is still working; {}",
+                "Warning: the lighting stage \"{}\" has not advanced for {} ({:.0}% done, last step: {}): it is still working; {}",
                 stage.name(),
                 duration_text(stalled),
                 fraction * 100.0,
+                last_checkpoint(),
                 stage.hint()
             ));
             self.stall_warned = Some(now);
+        }
+        let limit = STALL_LIMIT_SECS.load(Ordering::Acquire);
+        if limit > 0 && stalled >= Duration::from_secs(limit) && self.stuck.is_none() {
+            self.stuck = Some(stall_error(stage.name(), stalled, last_checkpoint()));
         }
         if elapsed >= LONG_STAGE && !self.long_warned {
             log(&format!(
@@ -327,6 +390,16 @@ pub fn watch<R: Send>(work: &Work, log: &mut dyn FnMut(&str), job: impl FnOnce(&
             if polled.elapsed() >= Duration::from_millis(200) {
                 reporter.poll(work, log);
                 polled = Instant::now();
+                if let Some(e) = reporter.stuck.take() {
+                    // The stuck thread cannot be cancelled and the scope cannot be left without it: stop the
+                    // process with a clear error (only the command line turns the limit on).
+                    log(&e);
+                    eprintln!("{e}");
+                    if let Some(hook) = STALL_HOOK.get() {
+                        hook(&e);
+                    }
+                    std::process::exit(STALL_EXIT_CODE);
+                }
             }
         }
         match worker.join() {
@@ -431,6 +504,26 @@ mod tests {
         at(&mut r, 702, &mut lines);
         at(&mut r, 704, &mut lines);
         assert!(lines.last().is_some_and(|l| l.starts_with("Lighting 100%: writing 100% (stage 2 of 2)")), "{lines:?}");
+    }
+
+    #[test]
+    fn checkpoints_count_as_progress_and_name_the_stuck_step() {
+        let work = Work::new();
+        work.begin(Stage::Bounces, 10);
+        work.add(10);
+        let mut r = Reporter::new();
+        let t0 = Instant::now();
+        let mut lines = Vec::new();
+        r.poll_at(&work, t0, &mut |l| lines.push(l.to_owned()));
+        checkpoint("test step a");
+        r.poll_at(&work, t0 + Duration::from_secs(50), &mut |l| lines.push(l.to_owned()));
+        r.poll_at(&work, t0 + Duration::from_secs(100), &mut |l| lines.push(l.to_owned()));
+        assert!(!lines.iter().any(|l| l.starts_with("Warning")), "a new checkpoint is progress: {lines:?}");
+        r.poll_at(&work, t0 + Duration::from_secs(115), &mut |l| lines.push(l.to_owned()));
+        assert!(lines.iter().any(|l| l.contains("last step: ")), "{lines:?}");
+        assert!(r.stuck.is_none(), "the hard limit is off by default");
+        let e = stall_error("bounced light", Duration::from_secs(600), "releasing the graphics device");
+        assert!(e.starts_with("Error: the lighting is stuck") && e.contains("releasing the graphics device"), "{e}");
     }
 
     #[test]
