@@ -40,6 +40,9 @@ pub fn resolve_compiler(
     if key.eq_ignore_ascii_case(COMPILER_BUILTIN) {
         return Ok(Some(compilers::BUILTIN_COMPILER.to_owned()));
     }
+    if hp_app::settings::lighting_auto::is_auto_id(key) {
+        return Ok(Some(hp_app::settings::lighting_auto::AUTO_COMPILER.to_owned()));
+    }
     let all = compilers::all_compilers(&s.compilers, detected);
     if key.eq_ignore_ascii_case(COMPILER_STOCK) {
         let stock = all.iter().find(|c| {

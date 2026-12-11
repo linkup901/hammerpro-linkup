@@ -28,6 +28,8 @@ pub struct ServerConfig {
     pub discoverable: bool,
     /// The compiler: normally the running executable.
     pub exe: PathBuf,
+    /// CSEET: this worker's GPU usable by wgpu (its name), for jobs whose lighting compiler is Auto.
+    pub gpu: Option<String>,
 }
 
 impl ServerConfig {
@@ -215,7 +217,8 @@ fn run_job(tx: &mut Sender, mut rx: Receiver, job: &RemoteJob, cfg: &ServerConfi
     }
     let workdir = dir.join("work");
     std::fs::create_dir_all(&workdir).map_err(io)?;
-    let plan = job.plan_for(&dir, &cfg.exe);
+    let mut plan = job.plan_for(&dir, &cfg.exe);
+    let auto_line = job.auto_lighting.then(|| job::auto_lighting_for_worker(&mut plan, cfg.gpu.as_deref()));
     log::info!("worker: job {} ({}) starts, {} file(s)", job.id, job.name, job.files.len());
     tx.send(&Msg::Started).map_err(io)?;
     // 3. Cancel watcher: a Cancel frame or a closed connection stops the job.
@@ -238,6 +241,11 @@ fn run_job(tx: &mut Sender, mut rx: Receiver, job: &RemoteJob, cfg: &ServerConfi
     let handle = hp_compile::start(plan, &workdir);
     let mut last_beat = Instant::now();
     let mut log_lines = Vec::new();
+    if let Some(line) = auto_line {
+        log::info!("worker: {line}");
+        log_lines.push(line.clone());
+        tx.send(&Msg::Log { line }).map_err(io)?;
+    }
     let (success, cancelled, leaked) = loop {
         if cancel.load(Ordering::Relaxed) {
             handle.cancel();

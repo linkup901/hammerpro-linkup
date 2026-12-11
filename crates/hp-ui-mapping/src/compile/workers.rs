@@ -271,6 +271,7 @@ pub fn build_job(
         plan: remote_plan,
         files: job_files,
         outputs: ["bsp", "lin", "prt", "log"].iter().map(|e| format!("work/{name}.{e}")).collect(),
+        auto_lighting: plan.auto_lighting,
     };
     job.validate()?;
     Ok(Built { job, payloads, remote_steps, local_cubemaps, bytes })

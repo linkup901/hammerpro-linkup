@@ -63,28 +63,75 @@ pub(crate) fn active_of(state: &AppState, detected: &[CompilerProfile]) -> Compi
 
 pub(crate) fn picker(ui: &mut Ui, state: &mut AppState, detected: &[CompilerProfile], salt: &str) -> bool {
     let all = all_of(state, detected);
+    let auto = state.settings.compile.uses_auto_compiler();
     let active = active_of(state, detected);
+    let active_id = if auto { hp_app::settings::lighting_auto::AUTO_COMPILER.to_owned() } else { active.id.clone() };
     let mut picked: Option<String> = None;
     egui::ComboBox::from_id_salt(("hp_compiler_pick", salt))
-        .selected_text(display_name(&active))
+        .selected_text(if auto { t!("compilers.auto").to_owned() } else { display_name(&active) })
         .width(260.0)
         .show_ui(ui, |ui| {
+            if ui.selectable_label(auto, t!("compilers.auto")).on_hover_text(t!("compilers.auto_tip")).clicked() {
+                picked = Some(hp_app::settings::lighting_auto::AUTO_COMPILER.to_owned());
+            }
             for p in &all {
-                if ui.selectable_label(p.id.eq_ignore_ascii_case(&active.id), display_name(p)).clicked() {
+                if ui.selectable_label(!auto && p.id.eq_ignore_ascii_case(&active.id), display_name(p)).clicked() {
                     picked = Some(p.id.clone());
                 }
             }
         })
         .response
         .on_hover_text(t!("compilers.label_tip"));
+    if auto {
+        auto_ranking_ui(ui, state, salt);
+    }
     match picked {
-        Some(id) if !id.eq_ignore_ascii_case(&active.id) => {
+        Some(id) if !id.eq_ignore_ascii_case(&active_id) => {
             state.settings.compile.set_active_compiler(&id);
             state.settings_dirty = true;
             set_selected(ui.ctx(), &id);
             true
         }
         _ => false,
+    }
+}
+
+fn auto_option_label(o: hp_app::settings::lighting_auto::AutoOption) -> &'static str {
+    use hp_app::settings::lighting_auto::AutoOption;
+    match o {
+        AutoOption::Profile => t!("compilers.auto_opt_profile"),
+        AutoOption::RayTraced => t!("compilers.auto_opt_ray_traced"),
+        AutoOption::Classic => t!("compilers.auto_opt_classic"),
+    }
+}
+
+/// CSEET: the ranking of "Auto (best for this PC)" and what it picks on this PC.
+pub(crate) fn auto_ranking_ui(ui: &mut Ui, state: &mut AppState, salt: &str) {
+    use hp_app::settings::lighting_auto as la;
+    let mut order = la::normalized_order(&state.settings.compile.lighting_auto_order);
+    let mut moved = None;
+    ui.label(t!("compilers.auto_order")).on_hover_text(t!("compilers.auto_order_tip"));
+    for (i, o) in order.iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.label(format!("{}. {}", i + 1, auto_option_label(*o)));
+            if i > 0 && ui.small_button("⬆").on_hover_text(t!("compilers.auto_up")).clicked() {
+                moved = Some(i);
+            }
+        });
+    }
+    if let Some(i) = moved {
+        order.swap(i - 1, i);
+        state.settings.compile.lighting_auto_order = order;
+        state.settings_dirty = true;
+    }
+    let key = egui::Id::unique(("hp_lighting_auto_check", salt));
+    if ui.button(t!("compilers.auto_check")).on_hover_text(t!("compilers.auto_check_tip")).clicked() {
+        let root = super::game_root(state);
+        let line = super::auto_light::decide(&state.settings.compile, root.as_deref()).log_line();
+        ui.ctx().data_mut(|d| d.insert_temp(key, line));
+    }
+    if let Some(line) = ui.ctx().data(|d| d.get_temp::<String>(key)) {
+        ui.label(egui::RichText::new(line).small());
     }
 }
 

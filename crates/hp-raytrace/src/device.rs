@@ -75,6 +75,29 @@ impl DeviceInfo {
     }
 }
 
+/// CSEET: the graphics card the ray tracer would trace on (the high performance wgpu adapter, software adapters
+/// excluded): its PCI vendor id and name, or `None` when there is no usable GPU. Detected once per process.
+pub fn detect_adapter() -> Option<(u32, String)> {
+    static FOUND: std::sync::OnceLock<Option<(u32, String)>> = std::sync::OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            if std::env::var_os("HAMMERPRO_RT_NO_GPU").is_some() {
+                return None;
+            }
+            let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+            let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                force_fallback_adapter: false,
+                compatible_surface: None,
+                ..Default::default()
+            }))
+            .ok()?;
+            let info = adapter.get_info();
+            (info.device_type != wgpu::DeviceType::Cpu).then(|| (info.vendor, info.name.clone()))
+        })
+        .clone()
+}
+
 pub fn env_budget() -> Option<u64> {
     let mb: u64 = std::env::var("HAMMERPRO_VRAM_BUDGET_MB").ok()?.trim().parse().ok()?;
     (mb > 0).then(|| mb.clamp(64, 1 << 20) << 20)

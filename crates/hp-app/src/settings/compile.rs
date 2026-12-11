@@ -470,6 +470,9 @@ pub struct CompileSettings {
     pub parallel_ram_cap_mb: u32,
     /// CSEET: where a batch compiles: this PC and other PCs of the network.
     pub workers: super::WorkerSettings,
+    /// CSEET: the ranking of the lighting compiler "Auto (best for this PC)": the first possible choice is used
+    /// (profile: a compiler profile marked requires_gpu_vendor for this PC's GPU; ray_traced; classic).
+    pub lighting_auto_order: Vec<super::lighting_auto::AutoOption>,
     #[serde(skip)]
     pub target: Option<String>,
     #[serde(skip)]
@@ -551,6 +554,7 @@ impl Default for CompileSettings {
             parallel_jobs: 1,
             parallel_ram_cap_mb: 0,
             workers: super::WorkerSettings::default(),
+            lighting_auto_order: super::lighting_auto::default_order(),
         }
     }
 }
@@ -573,6 +577,11 @@ impl CompileSettings {
             .map(String::as_str)
             .filter(|id| !super::compilers::is_builtin_id(id))
             .unwrap_or(super::compilers::BUILTIN_COMPILER)
+    }
+
+    /// CSEET: whether the lighting compiler is "Auto (best for this PC)", resolved when a compile starts.
+    pub fn uses_auto_compiler(&self) -> bool {
+        super::lighting_auto::is_auto_id(self.active_compiler_id())
     }
 
     pub fn uses_builtin_compiler(&self) -> bool {

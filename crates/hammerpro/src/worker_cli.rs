@@ -134,6 +134,7 @@ pub fn run(args: &[String]) -> i32 {
                 return 1;
             }
         },
+        gpu: hp_ui_mapping::compile_auto_light::detect_gpu().vendor.map(|_| hp_ui_mapping::compile_auto_light::detect_gpu().describe()),
     };
     eprintln!("worker: password file {}", pw_file.display());
     let stop = Arc::new(AtomicBool::new(false));

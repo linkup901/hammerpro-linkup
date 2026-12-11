@@ -32,6 +32,10 @@ pub struct RemoteJob {
     pub files: Vec<JobFile>,
     /// Files to send back when they exist (relative to the job folder).
     pub outputs: Vec<String>,
+    /// CSEET: the lighting compiler is "Auto (best for this PC)": the host sends the ray traced lighting step and
+    /// each worker decides with its own GPU (no usable GPU: the classic radiosity, see [`auto_lighting_for_worker`]).
+    #[serde(default)]
+    pub auto_lighting: bool,
 }
 
 /// A safe relative path: forward slashes, no root, drive, `..`, empty or odd parts.
@@ -112,6 +116,46 @@ impl RemoteJob {
     }
 }
 
+/// CSEET: the lighting choice of an Auto job on this worker. `gpu`: the worker's GPU usable by wgpu, if any. With
+/// one the job's ray traced lighting runs as sent; without, the Ray Tracing flags are taken off the lighting step
+/// (classic radiosity, final quality). Returns the line for the job log.
+pub fn auto_lighting_for_worker(plan: &mut CompilePlan, gpu: Option<&str>) -> String {
+    if let Some(name) = gpu {
+        return format!("Lighting Auto on this worker: GPU found: {name}. Choice: Hammer Pro ray traced, final quality. Reason: a GPU usable by wgpu traces the lighting.");
+    }
+    for s in plan.steps.iter_mut().filter(|s| s.args.first().is_some_and(|a| a == "--rad")) {
+        s.args = strip_ray_tracing(&s.args);
+    }
+    "Lighting Auto on this worker: GPU found: no GPU usable by wgpu. Choice: Hammer Pro classic, final quality. Reason: classic radiosity runs on the processor.".to_owned()
+}
+
+/// The lighting arguments without the Ray Tracing flags (`-raytracing [quality]` and the `-rt...` flags with
+/// their values).
+pub fn strip_ray_tracing(args: &[String]) -> Vec<String> {
+    const QUALITIES: [&str; 4] = ["draft", "normal", "final", "optimal"];
+    let mut out = Vec::with_capacity(args.len());
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        let low = a.to_ascii_lowercase();
+        if low == "-raytracing" {
+            i += 1;
+            if args.get(i).is_some_and(|v| QUALITIES.contains(&v.to_ascii_lowercase().as_str())) {
+                i += 1;
+            }
+            continue;
+        }
+        if low.starts_with("-rt") {
+            let n = hp_compile::flags::flag_info(hp_compile::StepKind::Rad, a).map_or(0, |f| f.value_count());
+            i += 1 + n;
+            continue;
+        }
+        out.push(a.clone());
+        i += 1;
+    }
+    out
+}
+
 /// The path of a job file on disk (`rel` uses forward slashes).
 pub fn local_path(root: &Path, rel: &str) -> PathBuf {
     rel.split('/').fold(root.to_path_buf(), |p, part| p.join(part))
@@ -135,7 +179,23 @@ mod tests {
             plan,
             files: vec![JobFile { path: "work/m.vmf".into(), size: 1, sha256: "a".repeat(64) }],
             outputs: vec!["work/m.bsp".into()],
+            auto_lighting: false,
         }
+    }
+
+    #[test]
+    fn auto_jobs_drop_ray_tracing_on_a_worker_without_gpu() {
+        let w = |s: &str| s.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+        assert_eq!(
+            strip_ray_tracing(&w("--rad -final -raytracing final -rtquality final -rtbounces 4 -rtnoshafts -both m")),
+            w("--rad -final -both m")
+        );
+        let mut plan = CompilePlan::new("m.vmf");
+        plan.steps.push(Step::new(StepKind::Rad, SELF_EXE, w("--rad -raytracing -rtdevice auto m")));
+        assert!(auto_lighting_for_worker(&mut plan, Some("GPU")).contains("ray traced"));
+        assert_eq!(plan.steps[0].args, w("--rad -raytracing -rtdevice auto m"));
+        assert!(auto_lighting_for_worker(&mut plan, None).contains("classic"));
+        assert_eq!(plan.steps[0].args, w("--rad m"));
     }
 
     #[test]

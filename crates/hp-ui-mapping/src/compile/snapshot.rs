@@ -326,6 +326,11 @@ pub(crate) fn prepare_snapshot(mut input: SnapshotInput) -> SnapshotOutput {
         }
     }
 
+    let auto_root = input.gmod_root.clone();
+    if let Some((d, warnings)) = super::auto_light::resolve(&mut input.settings, auto_root.as_deref()) {
+        messages.push((LogSeverity::Info, d.log_line()));
+        messages.extend(warnings.into_iter().map(|w| (LogSeverity::Warning, w)));
+    }
     let s = &input.settings;
     let Some(root) = input.gmod_root.clone().or_else(hp_fs::detect_gmod_root) else {
         return fail(messages, t!("compile.err_no_game").to_owned());

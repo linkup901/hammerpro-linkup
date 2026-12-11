@@ -11,10 +11,14 @@ use hp_ui_mapping::{BatchEvent, BatchJob, BatchStatus};
 pub const ARG: &str = "--batch-compile";
 
 const USAGE: &str = "usage: hammerpro --batch-compile [--jobs N|auto] [--preset draft|normal|final] [--copy|--no-copy] \
-[--beside|--no-beside] [--ram-cap MB] [--summary FILE] [--settings FILE] [workers] map.vmf...\n\
+[--beside|--no-beside] [--ram-cap MB] [--summary FILE] [--settings FILE] [--compiler auto|builtin|ID] \
+[--auto-order LIST] [workers] map.vmf...\n\
   --jobs      maps compiled at the same time on this PC (default: the Parallel jobs setting; auto picks from cores and memory)\n\
   --preset    preset of every map: draft, normal, final or a named compile preset (default: the compile window's)\n\
   --named     named compile preset of every map (default: each map's assigned preset, if any)\n\
+  --compiler  compiler of every map: auto (best for this PC, picked from each PC's GPU; the log says why),\n\
+              builtin, or a compiler profile id or name (default: the compile window's)\n\
+  --auto-order ranking of Auto, e.g. profile,ray_traced,classic (default: the setting)\n\
   --copy      copy each BSP into the game's maps folder (default: the setting)\n\
   --beside    save each BSP beside its VMF (default: the setting)\n\
   --ram-cap   start no more maps while their estimated memory would pass this (MB, 0: none)\n\
@@ -38,6 +42,8 @@ struct Options {
     ram_cap: Option<u32>,
     summary: Option<PathBuf>,
     settings: Option<PathBuf>,
+    compiler: Option<String>,
+    auto_order: Option<Vec<hp_app::settings::lighting_auto::AutoOption>>,
     local: bool,
     workers: Vec<String>,
     password_file: Option<PathBuf>,
@@ -76,6 +82,8 @@ fn parse(args: &[String]) -> Result<Options, String> {
             "--ram-cap" => o.ram_cap = Some(value("--ram-cap")?.parse().map_err(|_| "--ram-cap takes megabytes")?),
             "--summary" => o.summary = Some(PathBuf::from(value("--summary")?)),
             "--settings" => o.settings = Some(PathBuf::from(value("--settings")?)),
+            "--compiler" => o.compiler = Some(value("--compiler")?.trim().to_owned()).filter(|c| !c.is_empty()),
+            "--auto-order" => o.auto_order = Some(hp_app::settings::lighting_auto::parse_order(&value("--auto-order")?)?),
             "--local" => o.local = true,
             "--worker" => o.workers.push(value("--worker")?),
             "--password-file" => o.password_file = Some(PathBuf::from(value("--password-file")?)),
@@ -162,6 +170,27 @@ pub fn run(args: &[String]) -> i32 {
         s.parallel_ram_cap_mb = r;
     }
     apply_worker_options(&o, &mut s.workers);
+    if let Some(order) = &o.auto_order {
+        s.lighting_auto_order.clone_from(order);
+    }
+    if let Some(c) = &o.compiler {
+        if hp_app::settings::lighting_auto::is_auto_id(c) || hp_app::settings::compilers::is_builtin_id(c) {
+            s.set_active_compiler(if hp_app::settings::compilers::is_builtin_id(c) { "builtin" } else { "auto" });
+        } else {
+            let all = hp_app::settings::compilers::all_compilers(&s.compilers, &[]);
+            match hp_app::settings::compilers::find_compiler(&all, c) {
+                Some(p) => s.set_active_compiler(&p.id.clone()),
+                None => {
+                    eprintln!("batch: no compiler called {c}");
+                    return 2;
+                }
+            }
+        }
+    }
+    if s.uses_auto_compiler() {
+        let gpu = hp_ui_mapping::compile_auto_light::detect_gpu();
+        eprintln!("batch: lighting compiler Auto (best for this PC), GPU found: {}", gpu.describe());
+    }
     if let Some(n) = &o.named
         && hp_app::settings::compile_presets::find_preset(&hp_app::settings::compile_presets::all_presets(&s.named_presets), n)
             .is_none()
@@ -240,6 +269,10 @@ mod tests {
         assert!(parse(&args(&["--jobs", "0", "x.vmf"])).is_err());
         assert!(parse(&args(&["--jobs", "2"])).is_err(), "no map");
         assert!(parse(&args(&["--bogus", "x.vmf"])).is_err());
+        let a = parse(&args(&["--compiler", "auto", "--auto-order", "ray_traced", "x.vmf"])).expect("auto");
+        assert_eq!(a.compiler.as_deref(), Some("auto"));
+        assert_eq!(a.auto_order.as_ref().map(|o| o[0]), Some(hp_app::settings::lighting_auto::AutoOption::RayTraced));
+        assert!(parse(&args(&["--auto-order", "vrad", "x.vmf"])).is_err());
         let o = parse(&args(&["--preset", "VRAD++", "x.vmf"])).expect("named");
         assert_eq!((o.preset, o.named.as_deref()), (None, Some("VRAD++")));
         let o = parse(&args(&["--named", "Stock vbsp/vvis/vrad", "--preset", "final", "x.vmf"])).expect("both");

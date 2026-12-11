@@ -166,6 +166,7 @@ New to Hammer Pro? Read [Installation](getting-started/installation.md), [Game s
 | [The built in compiler](compiler/overview.md) | Geometry, visibility and lighting, and how they differ from VBSP, VVIS and VRAD. |
 | [Compile and run window](compiler/compile-window.md) | Presets, steps, options, expert mode, batch compile, history and statistics. |
 | [Compile workers](compiler/compile-workers.md) | Batch compiles on other PCs of the network. |
+| [Auto (best for this PC)](compiler/lighting-auto.md) | The lighting compiler picked from the GPU of the PC that compiles. |
 | [Compile options](compiler/compile-options.md) | Every compile flag with its effect and default. |
 | [Choosing a compiler](compiler/compilers.md) | Valve's vbsp, vvis and vrad or your own programs instead of the built in compiler, with every option. |
 | [Compiler command line](compiler/command-line.md) | `hammerpro --bspc` and `hammerpro --rad`, every argument. |

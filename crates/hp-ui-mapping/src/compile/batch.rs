@@ -684,6 +684,23 @@ fn compile_one(
         }
     };
     write_log(&format!("map: {}", vmf.display()));
+    // CSEET: Auto lighting is decided here, on the PC that prepares the map (a worker decides again for itself).
+    let mut settings = settings;
+    let mut auto_rt = false;
+    if settings.uses_auto_compiler() {
+        let mut d = super::auto_light::decide(&settings, root.as_deref());
+        if cx.remote.is_some() && d.pick == hp_app::settings::lighting_auto::AutoPick::Classic && d.gpu.vendor.is_none() {
+            // This PC has no GPU but the map may run on a worker that has one: send the ray traced lighting and let
+            // the worker fall back to classic when it has no GPU either.
+            d.pick = hp_app::settings::lighting_auto::AutoPick::RayTraced;
+            d.reasons.push("sent ray traced to a compile worker, which decides with its own GPU".to_owned());
+        }
+        for w in super::auto_light::apply(&mut settings, &d, root.as_deref()) {
+            write_log(&format!("warning: {w}"));
+        }
+        write_log(&d.log_line());
+        auto_rt = d.pick == hp_app::settings::lighting_auto::AutoPick::RayTraced;
+    }
     let copy = target.vmf();
     let staged = if settings.bsp_beside_vmf {
         if let Some(parent) = target.source.as_deref().and_then(Path::parent) {
@@ -725,6 +742,7 @@ fn compile_one(
         }
     };
     snapshot::publish_bsp_step(&mut plan, &target, &output_settings);
+    plan.auto_lighting = auto_rt;
     if let (Some((pool, k)), Some((materials, models))) = (cx.remote, &for_worker) {
         match remote_half(&mut plan, &map, fs_for_worker.as_ref(), target.source.as_deref(), (materials, models), pool, k, cancel, cx, &mut write_log) {
             RemoteResult::Done => {
