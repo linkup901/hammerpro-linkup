@@ -397,7 +397,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 
 <!-- BEGIN TOOL LIST: generated from the registry, see tools_help.rs -->
 
-537 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
+539 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
 
 ### Help
 
@@ -909,6 +909,8 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 | `delete_compiler` | Delete a compiler of the user. The games that used it go back to Hammer Pro's compiler. Detected compilers cannot be deleted (set_compiler restore forgets their changes). | `compiler`*: text |
 | `select_compiler` | Choose the compiler of the current game (or of another game id from list_games): builtin for Hammer Pro's compiler, a detected id or a compiler of the user. Saved in the settings, kept for each game; F9, compile_map and the compile window use it. | `compiler`*: text; `game`: text |
 | `reset_compilers` | Delete every compiler of the user and the changes to the detected ones, and go back to Hammer Pro's compiler for every game. Needs confirm: true (only when the user asked). | `confirm`*: true or false |
+| `get_lighting_auto` | The lighting compiler Auto (best for this PC) would pick on this PC now, and why, without compiling: the GPU found (the graphics card the ray tracer uses, vendor nvidia, amd, intel or a hex id; the HAMMERPRO_FAKE_GPU_VENDOR test override amd, intel, nvidia or none is shown as faked), the choice (profile: a compiler profile whose requires_gpu_vendor names this GPU's vendor and whose programs are found, with the named compile preset that names it, applied as is; ray_traced: Hammer Pro ray traced, final quality, when a GPU is usable; classic: Hammer Pro classic, final quality), the reason, the log line a compile writes, the ranking, the profiles marked with requires_gpu_vendor and whether Auto is the compiler of the current game. Compile workers decide again with their own GPU. | none |
+| `set_lighting_auto` | Change Auto (best for this PC): order ranks its choices (profile, ray_traced, classic; the first possible wins, missing ones follow in the default order), select: true makes Auto the compiler of the current game (select_compiler with another compiler leaves it), and profile + requires_gpu_vendor marks a compiler profile for a GPU vendor (nvidia, amd, intel, a hex vendor id such as 0x10de, or empty to clear; only when the user asked: confirm: true). Answers like get_lighting_auto. | `confirm`: true or false; `order`: text; `profile`: text; `requires_gpu_vendor`: text; `select`: true or false |
 
 ### Compile presets
 

@@ -85,6 +85,29 @@ domain! { "compile and play";
         "Delete every compiler of the user and the changes to the detected ones, and go back to Hammer Pro's \
         compiler for every game. Needs confirm: true (only when the user asked).",
         { "confirm": boolean("The user asked for this.") }, ["confirm"];
+    get_lighting_auto: Read, "What Auto lighting picks here",
+        "The lighting compiler Auto (best for this PC) would pick on this PC now, and why, without compiling: the \
+        GPU found (the graphics card the ray tracer uses, vendor nvidia, amd, intel or a hex id; the \
+        HAMMERPRO_FAKE_GPU_VENDOR test override amd, intel, nvidia or none is shown as faked), the choice \
+        (profile: a compiler profile whose requires_gpu_vendor names this GPU's vendor and whose programs are \
+        found, with the named compile preset that names it, applied as is; ray_traced: Hammer Pro ray traced, \
+        final quality, when a GPU is usable; classic: Hammer Pro classic, final quality), the reason, the log line \
+        a compile writes, the ranking, the profiles marked with requires_gpu_vendor and whether Auto is the \
+        compiler of the current game. Compile workers decide again with their own GPU.",
+        {}, [];
+    set_lighting_auto: Editor, "Auto lighting settings",
+        "Change Auto (best for this PC): order ranks its choices (profile, ray_traced, classic; the first \
+        possible wins, missing ones follow in the default order), select: true makes Auto the compiler of the \
+        current game (select_compiler with another compiler leaves it), and profile + requires_gpu_vendor marks a \
+        compiler profile for a GPU vendor (nvidia, amd, intel, a hex vendor id such as 0x10de, or empty to clear; \
+        only when the user asked: confirm: true). Answers like get_lighting_auto.",
+        {
+            "order": string("The ranking, for example \"profile, ray_traced, classic\"."),
+            "select": boolean("Make Auto the compiler of the current game."),
+            "profile": string("Id or name of a compiler profile to mark (with requires_gpu_vendor)."),
+            "requires_gpu_vendor": string("The GPU vendor the profile needs: nvidia, amd, intel, a hex vendor id, or empty to clear."),
+            "confirm": boolean("The user asked for this (needed with profile)."),
+        }, [];
 }
 
 fn compiler_steps() -> Value {
@@ -515,6 +538,22 @@ fn select_compiler(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let game = a.opt_str("game", MAX_KEY)?.map(|g| g.trim().to_owned()).filter(|g| !g.is_empty());
     let tools = hp_ui_mapping::compiler_tools(state);
     let tools = tools.as_ref();
+    if hp_app::settings::lighting_auto::is_auto_id(&key) {
+        let s = &mut state.settings.compile;
+        let saved = s.target.clone();
+        if let Some(g) = &game {
+            s.target = Some(g.clone());
+        }
+        s.set_active_compiler(hp_app::settings::lighting_auto::AUTO_COMPILER);
+        s.target = saved;
+        state.settings_dirty = true;
+        return Ok(ToolResult::json(json!({
+            "game": game.map_or_else(|| state.settings.compile.game_key(), |g| g.to_ascii_lowercase()),
+            "compiler": hp_app::settings::lighting_auto::AUTO_COMPILER,
+            "name": "Auto (best for this PC)",
+            "problems": [],
+        })));
+    }
     let p = if compilers::is_builtin_id(&key) { CompilerProfile::builtin() } else { find(state, &key, tools)? };
     let s = &mut state.settings.compile;
     match &game {
@@ -546,7 +585,56 @@ fn reset_compilers(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     Ok(ToolResult::json(json!({ "removed": removed, "active": compilers::BUILTIN_COMPILER })))
 }
 
+fn get_lighting_auto(state: &mut AppState, _a: &Args<'_>) -> R<ToolResult> {
+    let root = hp_ui_mapping::compiler_tools(state).map(|t| t.game_dir);
+    Ok(ToolResult::json(hp_ui_mapping::compile_auto_light::report_json(&state.settings.compile, root.as_deref())))
+}
+
+fn set_lighting_auto(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    use hp_app::settings::lighting_auto as la;
+    // Every argument is checked before anything changes.
+    let confirm = a.opt_bool("confirm")?;
+    let select = a.opt_bool("select")?;
+    let wanted_vendor = a.opt_str("requires_gpu_vendor", 32)?.map(|v| v.trim().to_ascii_lowercase());
+    if let Some(order) = a.opt_str("order", MAX_KEY)? {
+        state.settings.compile.lighting_auto_order = la::parse_order(order)?;
+        state.settings_dirty = true;
+    }
+    if let Some(key) = a.opt_str("profile", MAX_KEY)? {
+        if confirm != Some(true) {
+            return Err("marking a compiler profile changes which programs Auto runs: only when the user asked (confirm: true)".to_owned());
+        }
+        let vendor = wanted_vendor.ok_or("requires_gpu_vendor is needed with profile")?;
+        if !vendor.is_empty()
+            && !["nvidia", "amd", "intel"].contains(&vendor.as_str())
+            && !vendor.strip_prefix("0x").is_some_and(|h| !h.is_empty() && u32::from_str_radix(h, 16).is_ok())
+        {
+            return Err(format!("unknown GPU vendor {vendor}: nvidia, amd, intel or a hex vendor id"));
+        }
+        let tools = hp_ui_mapping::compiler_tools(state);
+        let mut p = find(state, key, tools.as_ref())?;
+        if p.is_builtin() {
+            return Err("Hammer Pro's own compiler cannot be marked".to_owned());
+        }
+        p.requires_gpu_vendor = vendor;
+        let s = &mut state.settings.compile;
+        match s.compilers.iter_mut().find(|c| c.id.eq_ignore_ascii_case(&p.id)) {
+            Some(c) => c.requires_gpu_vendor = p.requires_gpu_vendor.clone(),
+            None => s.compilers.push(p),
+        }
+        state.settings_dirty = true;
+    }
+    if select == Some(true) {
+        state.settings.compile.set_active_compiler(la::AUTO_COMPILER);
+        state.settings_dirty = true;
+    }
+    get_lighting_auto(state, a)
+}
+
 pub(super) fn compiler_arg(state: &AppState, key: &str) -> R<String> {
+    if hp_app::settings::lighting_auto::is_auto_id(key) {
+        return Ok(hp_app::settings::lighting_auto::AUTO_COMPILER.to_owned());
+    }
     if compilers::is_builtin_id(key) {
         return Ok(compilers::BUILTIN_COMPILER.to_owned());
     }

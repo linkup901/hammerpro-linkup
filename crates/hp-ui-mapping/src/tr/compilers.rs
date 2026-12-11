@@ -1,6 +1,28 @@
 use hp_app::i18n::TrTable;
 
 pub const TR: TrTable = &[
+    ("compilers.auto", "Auto (best for this PC)", "Auto (le meilleur pour ce PC)"),
+    (
+        "compilers.auto_tip",
+        "Picks the lighting compiler when the compile starts, from the graphics card of the PC that compiles: a compiler profile marked for this GPU's vendor (for example an external GPU lighting profile that requires an NVIDIA GPU) when its programs are found, with its named preset; else Hammer Pro ray traced when a GPU is usable; else Hammer Pro classic. Both Hammer Pro choices compile at final quality. The compile log says the GPU found, the choice and why. Compile workers decide with their own GPU.",
+        "Choisit le compilateur d'éclairage au début de la compilation, d'après la carte graphique du PC qui compile : un profil de compilateur marqué pour le fabricant de ce GPU (par exemple un profil d'éclairage GPU externe qui demande un GPU NVIDIA) quand ses programmes sont trouvés, avec son préréglage nommé ; sinon Hammer Pro en ray tracing quand un GPU est utilisable ; sinon Hammer Pro classique. Les deux choix Hammer Pro compilent en qualité finale. Le journal de compilation indique le GPU trouvé, le choix et pourquoi. Les PC de compilation décident avec leur propre GPU.",
+    ),
+    ("compilers.auto_order", "Auto ranking (first possible wins)", "Ordre d'Auto (le premier possible gagne)"),
+    (
+        "compilers.auto_order_tip",
+        "The order Auto tries its choices in. Classic is always possible, so choices ranked after it are never used.",
+        "L'ordre dans lequel Auto essaie ses choix. Le classique est toujours possible : les choix placés après lui ne servent jamais.",
+    ),
+    ("compilers.auto_opt_profile", "GPU vendor profile (requires_gpu_vendor)", "Profil pour le fabricant du GPU (requires_gpu_vendor)"),
+    ("compilers.auto_opt_ray_traced", "Hammer Pro ray traced, final", "Hammer Pro en ray tracing, final"),
+    ("compilers.auto_opt_classic", "Hammer Pro classic, final", "Hammer Pro classique, final"),
+    ("compilers.auto_up", "Rank higher", "Monter"),
+    ("compilers.auto_check", "What would Auto pick here?", "Que choisirait Auto ici ?"),
+    (
+        "compilers.auto_check_tip",
+        "Detects this PC's GPU and shows the choice and the reason, without compiling.",
+        "Détecte le GPU de ce PC et montre le choix et la raison, sans compiler.",
+    ),
     ("compilers.builtin", "Hammer Pro (built-in)", "Hammer Pro (intégré)"),
     ("compilers.detected_name", "{0}, detected", "{0}, détecté"),
     ("compilers.label", "Compiler", "Compilateur"),

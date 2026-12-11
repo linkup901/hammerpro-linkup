@@ -385,8 +385,13 @@ pub(crate) fn stage_for_compilers(
     (compile_game_dir, staged_files)
 }
 
-pub(crate) fn prepare(input: PrepInput) -> PrepOutput {
+pub(crate) fn prepare(mut input: PrepInput) -> PrepOutput {
     let mut messages: Vec<(LogSeverity, String)> = Vec::new();
+    let auto_root = input.gmod_root.clone();
+    if let Some((d, warnings)) = super::auto_light::resolve(&mut input.settings, auto_root.as_deref()) {
+        messages.push((LogSeverity::Info, d.log_line()));
+        messages.extend(warnings.into_iter().map(|w| (LogSeverity::Warning, w)));
+    }
     let fail = |messages: Vec<(LogSeverity, String)>, e: String| PrepOutput { result: Err(e), messages };
 
     let Some(root) = input.gmod_root.clone().or_else(hp_fs::detect_gmod_root) else {

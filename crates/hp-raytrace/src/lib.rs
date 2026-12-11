@@ -9,7 +9,7 @@ pub mod sampling;
 pub mod scene;
 
 pub use baker::{Baker, Control, Output, Phase, Progress, Refinement, Stop, SurfaceOut};
-pub use device::{DeviceInfo, DevicePreference, GpuInfo, NO_GPU_MESSAGE, no_gpu_message};
+pub use device::{detect_adapter, DeviceInfo, DevicePreference, GpuInfo, NO_GPU_MESSAGE, no_gpu_message};
 pub use scene::{
     AlphaTexture, Light, LightKind, Luxel, Material, MaterialKind, Point, Scene, SkyCamera, Surface, Triangle,
 };

@@ -20,6 +20,8 @@ pub const MAX_PRESET_ARGS: usize = 2048;
 pub const COMPILER_BUILTIN: &str = "builtin";
 pub const COMPILER_STOCK: &str = "stock";
 pub const COMPILER_VRADPP: &str = "vrad++";
+/// CSEET: "Auto (best for this PC)": the lighting compiler is picked from the GPU of the PC that compiles.
+pub const COMPILER_AUTO: &str = super::lighting_auto::AUTO_COMPILER;
 const FILE_FORMAT: i64 = 1;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -27,7 +29,8 @@ const FILE_FORMAT: i64 = 1;
 pub struct NamedPreset {
     pub name: String,
     pub description: String,
-    /// "builtin", "stock" (Valve vbsp/vvis/vrad found next to the game), "vrad++", a compiler profile id or
+    /// "builtin", "stock" (Valve vbsp/vvis/vrad found next to the game), "vrad++", "auto" (best for this PC),
+    /// a compiler profile id or
     /// name, or empty to keep the compiler chosen in the compile window.
     pub compiler: String,
     pub quality: CompilePresetSetting,
@@ -77,6 +80,13 @@ pub fn builtin_presets() -> Vec<NamedPreset> {
             compiler: COMPILER_VRADPP.into(),
             quality: CompilePresetSetting::Final,
             cubemaps: CubemapBuildSetting::On,
+            ..NamedPreset::default()
+        },
+        NamedPreset {
+            name: "Auto (best for this PC)".into(),
+            description: "The lighting compiler picked from the GPU of the PC that compiles: a compiler profile marked for this GPU's vendor (with its own preset), else Hammer Pro ray traced, else Hammer Pro classic; final quality".into(),
+            compiler: COMPILER_AUTO.into(),
+            quality: CompilePresetSetting::Final,
             ..NamedPreset::default()
         },
         NamedPreset {
@@ -250,13 +260,13 @@ mod tests {
     fn builtins_can_be_replaced_and_come_back() {
         let mut stored = Vec::new();
         let all = all_presets(&stored);
-        assert_eq!(all.len(), 3);
+        assert_eq!(all.len(), 4);
         assert!(find_preset(&all, "vrad++").is_some_and(|p| p.compiler == COMPILER_VRADPP));
         let mine = NamedPreset { name: "VRAD++".into(), rad_args: "-final".into(), ..NamedPreset::default() };
         upsert(&mut stored, mine).unwrap();
         upsert(&mut stored, NamedPreset { name: "Mine".into(), ..NamedPreset::default() }).unwrap();
         let all = all_presets(&stored);
-        assert_eq!(all.len(), 4);
+        assert_eq!(all.len(), 5);
         assert_eq!(find_preset(&all, "vrad++").unwrap().rad_args, "-final");
         assert!(remove(&mut stored, "vrad++"));
         assert_eq!(find_preset(&all_presets(&stored), "VRAD++").unwrap().rad_args, "");

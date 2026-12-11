@@ -59,6 +59,7 @@ const WRITE_FILES: &[&str] = &[
     "set_compiler",
     "set_game",
     "set_keybinding",
+    "set_lighting_auto",
     "set_lighting_options",
     "set_model_compiler",
     "set_protect_options",

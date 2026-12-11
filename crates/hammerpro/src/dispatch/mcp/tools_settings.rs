@@ -138,6 +138,9 @@ pub(crate) fn read_only(path: &str) -> Option<&'static str> {
     if path == "compile.model_compiler" || path == "compile.model_compiler_args" {
         return Some("set it with set_model_compiler (path, args), which checks the program and needs confirm");
     }
+    if path == "compile.lighting_auto_order" || path.starts_with("compile.lighting_auto_order.") {
+        return Some("change it with set_lighting_auto order (get_lighting_auto reads it)");
+    }
     if path == "compile.workers" || path.starts_with("compile.workers.") {
         return Some("change it with set_workers, add_worker and remove_worker (list_workers reads it)");
     }

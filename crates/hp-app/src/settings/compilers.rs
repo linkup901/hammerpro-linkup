@@ -121,11 +121,16 @@ pub struct CompilerProfile {
     pub name: String,
     pub steps: Vec<CompilerStep>,
     pub mode_flags: bool,
+    /// CSEET: the GPU vendor this profile needs ("nvidia", "amd", "intel" or a hex vendor id such as "0x10de"),
+    /// empty for none. Only the lighting compiler "Auto (best for this PC)" reads it: a marked profile is picked
+    /// when the PC that compiles has that vendor's GPU and the profile's programs are found.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub requires_gpu_vendor: String,
 }
 
 impl Default for CompilerProfile {
     fn default() -> Self {
-        CompilerProfile { id: String::new(), name: String::new(), steps: Vec::new(), mode_flags: true }
+        CompilerProfile { id: String::new(), name: String::new(), steps: Vec::new(), mode_flags: true, requires_gpu_vendor: String::new() }
     }
 }
 
@@ -136,6 +141,7 @@ impl CompilerProfile {
             name: BUILTIN_COMPILER_NAME.to_owned(),
             steps: Vec::new(),
             mode_flags: true,
+            requires_gpu_vendor: String::new(),
         }
     }
 
@@ -148,6 +154,7 @@ impl CompilerProfile {
                 .map(CompilerStep::of_kind)
                 .collect(),
             mode_flags: true,
+            requires_gpu_vendor: String::new(),
         }
     }
 
@@ -240,7 +247,7 @@ fn valve_profile(
     if let Some(r) = rad {
         steps.push(CompilerStep::new(CompilerStepKind::Rad, r.to_string_lossy(), COMPILE_ARGS));
     }
-    CompilerProfile { id, name, steps, mode_flags: true }
+    CompilerProfile { id, name, steps, mode_flags: true, requires_gpu_vendor: String::new() }
 }
 
 fn same_dir(a: &Path, b: &Path) -> bool {

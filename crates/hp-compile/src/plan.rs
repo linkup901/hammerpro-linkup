@@ -423,6 +423,10 @@ pub struct CompilePlan {
     /// CSEET: tokens shared with the other jobs of a parallel batch (none: a lone compile).
     #[serde(skip)]
     pub gates: crate::parallel::SharedGates,
+    /// CSEET: the lighting compiler of this plan was "Auto (best for this PC)" and resolved to Hammer Pro's ray
+    /// traced lighting: a compile worker that runs the lighting decides again with its own GPU.
+    #[serde(skip)]
+    pub auto_lighting: bool,
 }
 
 impl CompilePlan {
@@ -436,6 +440,7 @@ impl CompilePlan {
             cache: None,
             cubemap_args: None,
             gates: Default::default(),
+            auto_lighting: false,
         }
     }
 
@@ -592,6 +597,7 @@ impl CompilePlan {
             cache: None,
             cubemap_args,
             gates: Default::default(),
+            auto_lighting: false,
         })
     }
 

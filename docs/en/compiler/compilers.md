@@ -6,6 +6,8 @@ When an external profile such as Hammer++ is selected, the compile window expose
 
 Hammer Pro compiles maps with its own compiler by default (see [The built in compiler](overview.md)). You can also compile with Valve's tools (vbsp, vvis, vrad) found next to the game, or with a compiler of your own: any programs, with your own arguments. The choice is kept for each game.
 
+**Auto (best for this PC)** picks the lighting compiler from the graphics card when the compile starts: see [Auto lighting](lighting-auto.md).
+
 ## Where to choose
 
 - The **Compiler** row at the top of the settings of the [Compile and run window](compile-window.md) (Ctrl+F9). **Edit compilers...** opens the **Compilers** tab.

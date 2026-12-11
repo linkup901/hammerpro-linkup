@@ -53,6 +53,8 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
         "approve_proposal", "reject_proposal", "review_history", "stage_tool_call", "set_review_settings"]),
     ("named compile presets", &["list_compile_presets", "get_compile_preset", "set_compile_preset", "delete_compile_preset",
         "apply_compile_preset", "assign_compile_preset", "export_compile_preset", "import_compile_preset"]),
+    ("lighting compiler Auto (best for this PC)", &["get_lighting_auto", "set_lighting_auto", "select_compiler",
+        "set_compile_preset", "dispatch_batch"]),
     ("LAN workers", &["list_workers", "add_worker", "remove_worker", "set_workers", "discover_workers", "get_worker_status"]),
 ];
 
@@ -63,7 +65,7 @@ const USER_ONLY: &[&str] = &["privacy", "mcp", "game", "recent_files", "language
 /// Tables added by CSEET: their keys must be settable through set_setting or name the MCP tool that sets them.
 const CSEET_TABLES: &[&str] = &["automation", "transitions", "layout", "overlays", "tour", "seamless", "compile.workers",
     "compile.parallel_jobs", "compile.parallel_ram_cap_mb", "compile.named_presets", "compile.named_preset",
-    "compile.preset_step_args", "placement.smart_ground_interval", "placement.drop_mode",
+    "compile.preset_step_args", "compile.lighting_auto_order", "placement.smart_ground_interval", "placement.drop_mode",
     "placement.smart_ground_visgroup", "placement.smart_tall_ratio", "placement.ground_tolerance", "health.fixed_visgroup"];
 
 fn under(path: &str, prefix: &str) -> bool {

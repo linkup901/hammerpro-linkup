@@ -43,6 +43,17 @@ pub(crate) fn choice(s: &CompileSettings, tools: &ToolPaths) -> Choice {
     if s.uses_builtin_compiler() {
         return Choice::Builtin;
     }
+    if s.uses_auto_compiler() {
+        // CSEET: what Auto picks on this PC (a compile resolves it again when it starts).
+        let mut c = s.clone();
+        let root = tools.game_dir.parent().map(std::path::Path::to_path_buf);
+        let d = super::auto_light::decide(&c, None);
+        super::auto_light::apply(&mut c, &d, root.as_deref());
+        if c.uses_auto_compiler() {
+            return Choice::Builtin;
+        }
+        return choice(&c, tools);
+    }
     choice_with(s, &detected(tools))
 }
 
@@ -634,6 +645,7 @@ mod tests {
             id: "user:2".into(),
             name: "Extras".into(),
             mode_flags: true,
+            requires_gpu_vendor: String::new(),
             steps: vec![
                 CompilerStep::new(CompilerStepKind::Custom, sh.clone(), "/C echo $file"),
                 CompilerStep::of_kind(CompilerStepKind::Copy),
@@ -802,6 +814,7 @@ mod tests {
             id: "user:9".into(),
             name: "Fake".into(),
             mode_flags: false,
+            requires_gpu_vendor: String::new(),
             steps: vec![
                 CompilerStep::new(CompilerStepKind::Bsp, bsp_exe.display().to_string(), map_arg),
                 CompilerStep::new(CompilerStepKind::Rad, rad_exe.display().to_string(), map_arg),

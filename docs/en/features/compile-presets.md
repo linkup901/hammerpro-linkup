@@ -4,14 +4,15 @@ Besides Draft / Normal / Final, Hammer Pro keeps **named compile presets** that 
 A preset holds:
 
 - the compiler: `builtin`, `stock` (the game's own Valve vbsp/vvis/vrad, found next to the game), `vrad++`
-  (a compiler profile whose name or RAD program is VRAD++), any compiler profile by id or name, or empty to keep
+  (a compiler profile whose name or RAD program is VRAD++), `auto` ([best for this PC](../compiler/lighting-auto.md)),
+  any compiler profile by id or name, or empty to keep
   the one chosen in the compile window;
 - the quality (Draft, Normal, Final) and which steps run (BSP, VIS, RAD);
 - extra flags per step (VIS flags are used by external compilers; the built-in compiler runs visibility inside its
   BSP step);
 - LDR, HDR or both; cubemaps (auto, on, off); copy the BSP to the game.
 
-Built in: **Stock vbsp/vvis/vrad**, **VRAD++** and **Custom profile** (your chosen compiler profile). Your own presets
+Built in: **Stock vbsp/vvis/vrad**, **VRAD++**, **Auto (best for this PC)** and **Custom profile** (your chosen compiler profile). Your own presets
 are kept in settings.toml; changing a built-in one keeps your version until you delete it.
 
 ## In the compile window

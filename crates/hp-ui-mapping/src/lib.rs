@@ -34,6 +34,8 @@ pub use compile::{
 pub use compile::{workers, workers_ui};
 /// CSEET named compile presets (beyond Draft / Normal / Final).
 pub use compile::presets as compile_presets;
+/// CSEET lighting compiler "Auto (best for this PC)".
+pub use compile::auto_light as compile_auto_light;
 pub use dialogs::{MapDialogs, go_to_leak_start, problem_viewpoint, view_problem};
 pub use outliner::Outliner;
 pub use tr::TABLES;

@@ -31,6 +31,7 @@ fn start_worker(name: &str) -> (SocketAddr, Arc<AtomicBool>, PathBuf) {
         cache_dir: dir.join("cache"),
         discoverable: false,
         exe: dir.join("no-such-compiler.exe"),
+        gpu: None,
     };
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::channel();
@@ -52,6 +53,7 @@ fn job(id: &str, vmf: &[u8]) -> RemoteJob {
         plan,
         files: vec![JobFile { path: "work/m.vmf".into(), size: vmf.len() as u64, sha256: auth::hex(&auth::sha256(vmf)) }],
         outputs: vec!["work/m.bsp".into()],
+        auto_lighting: false,
     }
 }
 
@@ -135,6 +137,7 @@ fn offline_only_stops_workers_and_clients() {
         cache_dir: scratch("off"),
         discoverable: false,
         exe: PathBuf::from("x"),
+        gpu: None,
     };
     assert!(server::serve(cfg, Arc::new(AtomicBool::new(true)), |_| {}).is_err());
     assert!(matches!(client::probe("127.0.0.1:9", PW), Err(RemoteError::Refused(_))));

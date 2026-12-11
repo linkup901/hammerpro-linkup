@@ -1,3 +1,4 @@
+pub mod auto_light;
 mod background;
 mod batch;
 pub mod workers;

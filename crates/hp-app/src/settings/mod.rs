@@ -11,6 +11,7 @@ mod compile;
 mod workers;
 pub mod compilers;
 pub mod compile_presets;
+pub mod lighting_auto;
 mod content;
 mod discord;
 mod entities;
