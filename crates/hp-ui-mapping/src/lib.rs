@@ -23,6 +23,7 @@ pub mod prefabs;
 pub mod propper;
 pub mod rad_editor;
 pub mod review;
+pub mod workshop;
 pub mod release;
 mod scatter;
 
@@ -59,6 +60,7 @@ fn package_dialogs() -> Vec<Box<dyn dialogs::MapDialog>> {
     list.extend(mod_profiles::dialogs());
     list.extend(fgd_scan::dialogs());
     list.extend(review::dialogs());
+    list.extend(workshop::dialogs());
     list.extend(optimize::dialogs());
     list.extend(cubemaps::dialogs());
     list.extend(release::dialogs());

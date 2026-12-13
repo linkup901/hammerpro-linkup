@@ -46,6 +46,7 @@ const HANDLED: &[Action] = &[
     Action::ShowDetailSuggestions,
     Action::ShowOptimize,
     Action::ShowReview,
+    Action::ShowWorkshop,
     Action::AnalyzeOptimization,
     Action::ToggleVisleaves,
     Action::ShowCubemaps,
@@ -106,6 +107,11 @@ impl Package for Health {
                 let rt = &mut app.state.runtime.review;
                 rt.show_panel = !rt.show_panel;
                 rt.serial += 1;
+                ctx.request_repaint();
+            }
+            Action::ShowWorkshop => {
+                let mut s = hp_workshop::session();
+                s.show_window = !s.show_window;
                 ctx.request_repaint();
             }
             Action::ShowOptimize => {

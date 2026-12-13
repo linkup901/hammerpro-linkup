@@ -1,0 +1,191 @@
+use std::path::PathBuf;
+
+use super::*;
+
+fn scratch(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("hp_workshop_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// A tiny VBSP v20 with an entity lump, one material and an sprp v6 lump with one model.
+fn tiny_bsp(entities: &str, material: &str, model: &str) -> Vec<u8> {
+    let lumps: Vec<(usize, Vec<u8>)> = vec![(0, format!("{entities}\0").into_bytes()), (43, format!("{material}\0").into_bytes())];
+    let mut out = vec![0u8; 8 + 64 * 16 + 4];
+    out[0..4].copy_from_slice(b"VBSP");
+    out[4..8].copy_from_slice(&20i32.to_le_bytes());
+    for (i, data) in lumps {
+        let ofs = out.len() as u32;
+        out.extend_from_slice(&data);
+        let h = 8 + i * 16;
+        out[h..h + 4].copy_from_slice(&ofs.to_le_bytes());
+        out[h + 4..h + 8].copy_from_slice(&(data.len() as u32).to_le_bytes());
+    }
+    let gofs = out.len();
+    let sprp_ofs = gofs + 4 + 16;
+    let mut sprp = Vec::new();
+    sprp.extend_from_slice(&1i32.to_le_bytes());
+    let mut name = [0u8; 128];
+    name[..model.len()].copy_from_slice(model.as_bytes());
+    sprp.extend_from_slice(&name);
+    let mut gl = Vec::new();
+    gl.extend_from_slice(&1i32.to_le_bytes());
+    gl.extend_from_slice(&u32::from_be_bytes(*b"sprp").to_le_bytes());
+    gl.extend_from_slice(&0u16.to_le_bytes());
+    gl.extend_from_slice(&6u16.to_le_bytes());
+    gl.extend_from_slice(&(sprp_ofs as u32).to_le_bytes());
+    gl.extend_from_slice(&(sprp.len() as u32).to_le_bytes());
+    let glen = (gl.len() + sprp.len()) as u32;
+    out.extend_from_slice(&gl);
+    out.extend_from_slice(&sprp);
+    let h = 8 + 35 * 16;
+    out[h..h + 4].copy_from_slice(&(gofs as u32).to_le_bytes());
+    out[h + 4..h + 8].copy_from_slice(&glen.to_le_bytes());
+    out
+}
+
+fn write(root: &std::path::Path, rel: &str, data: &[u8]) {
+    let p = root.join(rel);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, data).unwrap();
+}
+
+fn fixture(tag: &str) -> (PathBuf, PathBuf) {
+    let root = scratch(&format!("mod_{tag}"));
+    let ents = r#"{ "classname" "worldspawn" } { "classname" "my_custom_ent" "targetname" "x" } { "classname" "trigger_changelevel" "map" "mymod_c" "landmark" "lm" } { "classname" "ambient_generic" "message" "mymod/wind.wav" }"#;
+    write(&root, "maps/mymod_a.bsp", &tiny_bsp(ents, "rock/rock01", "models/props/crate.mdl"));
+    write(&root, "maps/mymod_b.bsp", &tiny_bsp(r#"{ "classname" "worldspawn" }"#, "mymod/wall", "models/mymod/barrel.mdl"));
+    write(&root, "materials/rock/rock01.vmt", b"\"LightmappedGeneric\"\n{\n\t\"$basetexture\" \"rock/rock01\"\n\t\"$detail\" \"detail/noise\"\n}\n");
+    write(&root, "materials/rock/rock01.vtf", b"VTF0");
+    write(&root, "materials/detail/noise.vtf", b"VTF0");
+    write(&root, "materials/mymod/wall.vmt", b"\"MyFancyShader\" { \"$basetexture\" \"mymod/wall\" }");
+    write(&root, "materials/mymod/wall.vtf", b"VTF0");
+    write(&root, "materials/unused/thing.vtf", b"VTF0VTF0");
+    write(&root, "sound/mymod/wind.wav", b"RIFF");
+    write(&root, "scripts/weapon_pistol.txt", b"WeaponData { }");
+    write(&root, "cfg/chapter1.cfg", b"map mymod_a");
+    write(&root, "bin/server.dll", b"MZ");
+    write(&root, "mymod.fgd", b"@PointClass = my_custom_ent : \"custom\" []\n");
+    let game = scratch(&format!("game_{tag}"));
+    write(&game, "bin/halflife2.fgd", b"@PointClass = trigger_changelevel : \"x\" []\n@PointClass = ambient_generic : \"x\" []\n");
+    (root, game)
+}
+
+fn walk(p: &std::path::Path) -> Vec<(String, u64)> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+        let path = e.path();
+        if path.is_dir() {
+            out.extend(walk(&path));
+        } else {
+            out.push((path.display().to_string(), e.metadata().map(|m| m.len()).unwrap_or(0)));
+        }
+    }
+    out.sort();
+    out
+}
+
+#[test]
+fn rules_table_parses_and_has_sources() {
+    assert!(rules().len() >= 6);
+    for t in rules() {
+        assert!(!t.sources.is_empty(), "{} has no sources", t.id);
+        assert!(t.sources.iter().all(|s| s.url.starts_with("http") || s.url.starts_with("local:")));
+    }
+    let hl2 = target("hl2").unwrap();
+    assert!(hl2.allows("maps/x.bsp") && !hl2.allows("bin/client.dll"));
+    let gmod = target("gmod").unwrap();
+    assert!(gmod.allows("materials/a.vmt") && !gmod.allows("bin/a.dll"));
+}
+#[test]
+fn audit_finds_code_shaders_overrides_and_chain() {
+    let (root, game) = fixture("audit");
+    let opts = AuditOptions {
+        target: "hl2".into(),
+        mod_dir: root.clone(),
+        maps: vec!["mymod_a".into()],
+        game_install: Some(game.clone()),
+        prefix: Some("mymod".into()),
+        ..Default::default()
+    };
+    let r = run_audit(&opts).unwrap();
+    let ids: Vec<&str> = r.items.iter().map(|i| i.id.as_str()).collect();
+    for want in ["custom_entities", "chain_outside", "custom_code", "chapters_menu", "unprefixed", "unused_assets", "release_shape"] {
+        assert!(ids.contains(&want), "{want} missing from {ids:?}");
+    }
+    let m = &r.maps[0];
+    assert_eq!(m.bsp_version, Some(20));
+    assert_eq!(m.sprp_version, Some(6));
+    assert_eq!(m.custom_entities, vec!["my_custom_ent".to_owned()]);
+    assert!(r.shipped.contains(&"materials/detail/noise.vtf".to_owned()), "{:?}", r.shipped);
+    assert!(r.shipped.contains(&"sound/mymod/wind.wav".to_owned()));
+    assert_eq!(r.shape, Shape::FullModOnly);
+    let r2 = run_audit(&AuditOptions { maps: vec!["mymod_b".into()], ..opts.clone() }).unwrap();
+    assert!(r2.items.iter().any(|i| i.id == "custom_shaders"));
+    let both = run_audit(&AuditOptions { maps: Vec::new(), ..opts }).unwrap();
+    assert_eq!(both.scope, "campaign");
+    assert_eq!(both.maps.len(), 2);
+    assert!(r.to_markdown(&|_, _| false).contains("Recommended release shape"));
+}
+
+#[test]
+fn fixes_touch_only_staging_and_rename_textures() {
+    let (root, game) = fixture("fix");
+    let opts = AuditOptions {
+        target: "hl2".into(),
+        mod_dir: root.clone(),
+        maps: vec!["mymod_a".into()],
+        game_install: Some(game),
+        prefix: Some("mymod".into()),
+        ..Default::default()
+    };
+    let r = run_audit(&opts).unwrap();
+    let before = walk(&root);
+    assert!(apply_fixes(&r, &FixOptions { staging: root.join("staging"), ..Default::default() }).is_err(), "staging inside the mod is refused");
+    let staging = scratch("staging");
+    let dry = apply_fixes(&r, &FixOptions { staging: staging.clone(), dry_run: true, ..Default::default() }).unwrap();
+    assert!(dry.copied_files > 0);
+    assert!(!staging.join("mymod").exists(), "dry run writes nothing");
+    let mut decisions = std::collections::BTreeMap::new();
+    decisions.insert("pack_format".to_owned(), "both".to_owned());
+    let res = apply_fixes(&r, &FixOptions { staging: staging.clone(), decisions, ..Default::default() }).unwrap();
+    assert!(res.renamed.iter().any(|(a, b)| a == "materials/detail/noise.vtf" && b == "materials/mymod/detail/noise.vtf"), "{:?}", res.renamed);
+    let vmt = std::fs::read_to_string(staging.join("mymod/materials/rock/rock01.vmt")).unwrap();
+    assert!(vmt.contains("mymod/detail/noise"), "{vmt}");
+    assert!(!staging.join("mymod/cfg/chapter1.cfg").exists());
+    assert!(staging.join("mymod.vpk").is_file());
+    assert!(std::path::Path::new(&res.thumbnails[0]).is_file());
+    assert_eq!(before, walk(&root), "the mod folder is unchanged");
+    let mut cl = Checklist::default();
+    cl.sync(&r);
+    cl.set("store_page", true).unwrap();
+    cl.decide("release_shape", "full_mod_only");
+    cl.sync(&r);
+    assert!(cl.is_done("store_page", None) && cl.is_done("release_shape", None));
+    assert!(cl.to_markdown(&r).contains("Checklist by map"));
+}
+
+#[test]
+fn vmt_parsing_and_rewrite() {
+    let v = scan::parse_vmt("\"VertexLitGeneric\" { \"$basetexture\" \"a/b\" \"$bumpmap\" \"a/b_n\" \"$envmap\" \"env_cubemap\" \"$envmaptint\" \"[1 1 1]\" \"$phongexponent\" \"20\" }");
+    assert_eq!(v.shader, "vertexlitgeneric");
+    assert_eq!(v.textures, vec!["materials/a/b.vtf".to_owned(), "materials/a/b_n.vtf".to_owned()]);
+    let out = fix::rewrite_vmt("\"x\"\n{\n\t\"$basetexture\" \"A/B\"\n}\n", &[("a/b".into(), "p/a/b".into())]).unwrap();
+    assert!(out.contains("\"p/a/b\""));
+    assert!(audit::has_prefix("materials/bs2_rocks/a.vtf", "bs2"));
+    assert!(!audit::has_prefix("materials/rocks/a.vtf", "bs2"));
+    assert_eq!(audit::suggest_prefix(&["bs2_a".into(), "bs2_b".into(), "sst_c".into()]), "bs2");
+}
+
+/// Black Stasis 2 against stock HL2 when both are on this PC (read only).
+#[test]
+#[ignore = "needs the BS2 mod folder and HL2 installed"]
+fn real_bs2_audit() {
+    let m = PathBuf::from(r"C:\Users\linkup\Desktop\MountainPassMap\bs2maps\BS2 clips\BS2-TiltShift-Preview");
+    if !m.is_dir() {
+        return;
+    }
+    let r = run_audit(&AuditOptions { target: "hl2".into(), mod_dir: m, maps: vec!["bs2_mansion_hall".into()], ..Default::default() }).unwrap();
+    eprintln!("{}", r.to_markdown(&|_, _| false));
+}

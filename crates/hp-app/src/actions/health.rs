@@ -13,6 +13,7 @@ action_list! { health_actions {
     ShowDetailSuggestions => "show_detail_suggestions", Map, MapOptimize, None, Ready;
     ShowOptimize => "show_optimize", Map, MapInfo, None, Ready;
     ShowReview => "show_review", Map, MapInfo, None, Ready;
+    ShowWorkshop => "show_workshop", Map, MapInfo, None, Ready;
     AnalyzeOptimization => "analyze_optimization", Map, MapOptimize, None, Ready;
     ToggleVisleaves => "toggle_visleaves", Map, MapOptimize, None, Ready;
     ShowCubemaps => "show_cubemaps", Tools, ToolsPlacement, None, Ready;
@@ -70,6 +71,7 @@ pub(super) fn icon(action: Action) -> Option<&'static str> {
 pub(super) const TR: TrTable = &[
     ("action.check_leaks", "Check for leaks", "Vérifier les fuites"),
     ("action.show_review", "Review and approvals", "Revue et approbations"),
+    ("action.show_workshop", "Prep for Workshop...", "Pr\u{e9}parer pour le Workshop..."),
     ("action.toggle_compiled_triangles", "Compiled triangles", "Triangles compilés"),
     (
         "app.health.compiled_triangles_need",

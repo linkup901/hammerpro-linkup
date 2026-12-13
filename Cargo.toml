@@ -33,6 +33,7 @@ hp-meshio = { path = "crates/hp-meshio" }
 hp-bspc = { path = "crates/hp-bspc" }
 hp-raytrace = { path = "crates/hp-raytrace" }
 hp-sched = { path = "crates/hp-sched" }
+hp-workshop = { path = "crates/hp-workshop" }
 
 glam = { version = "0.34", features = ["bytemuck"] }
 rayon = "1.12"

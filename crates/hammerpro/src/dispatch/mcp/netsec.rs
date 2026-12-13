@@ -68,6 +68,9 @@ const WRITE_FILES: &[&str] = &[
     "sound_edit",
     "team_mapping_save_recovery",
     "transition_copy_from_other",
+    // CSEET Prep for Workshop: writes the staging copy and the checklist (never the mod folder, never uploads).
+    "workshop_apply_fixes",
+    "workshop_checklist",
 ];
 
 /// Tools that start programs, drive the editor UI (which can reach any

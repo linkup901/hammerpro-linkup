@@ -1,0 +1,16 @@
+[package]
+name = "hp-workshop"
+description = "CSEET Prep for Workshop: offline Workshop rule tables, mod audit, staging fixes and the release checklist."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = "1"
+hp-vpk.workspace = true
+hp-gma.workspace = true
+hp-fgd.workspace = true
+hp-mdl.workspace = true
+image.workspace = true
