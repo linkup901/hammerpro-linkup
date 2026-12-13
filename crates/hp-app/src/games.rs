@@ -10,6 +10,8 @@ fn remount(state: &mut AppState) {
 }
 
 pub fn apply_map_game(state: &mut AppState) -> bool {
+    // CSEET: pick the mod profile of the map first (its folder or the id kept with the map).
+    crate::mod_profiles::on_map_opened(state);
     let memory: MapGame = state.sidecar.get();
     let id = memory.id.trim().to_owned();
     let changed = state.settings.set_map_game((!id.is_empty()).then_some(id.as_str()));

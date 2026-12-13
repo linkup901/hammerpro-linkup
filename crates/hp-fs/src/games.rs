@@ -638,8 +638,12 @@ impl GameProfile {
             }
         }
         let base = known_game_of_app(gameinfo.app_id);
-        let base_root = if in_sourcemods {
-            base.and_then(|b| find_install(b, libraries)).unwrap_or_default()
+        // CSEET: a mod outside steamapps\sourcemods (e.g. a folder on the desktop) runs on the engine of its
+        // SteamAppId, found through the Steam install; its parent folder is only the engine when it has a bin
+        // folder (a stock game layout). Taking the parent lost the game FGD, the exe and the bin tools.
+        let base_root = if in_sourcemods || !parent.join("bin").is_dir() {
+            base.and_then(|b| find_install(b, libraries))
+                .unwrap_or_else(|| if in_sourcemods { PathBuf::new() } else { parent.clone() })
         } else {
             parent.clone()
         };
@@ -1080,6 +1084,29 @@ mod tests {
     use super::*;
     use crate::test_util::TempDir;
 
+    #[test]
+    fn a_mod_outside_sourcemods_runs_on_the_engine_of_its_steam_app_id() {
+        let t = TempDir::new("mod-outside-sourcemods");
+        let sdk = "lib/steamapps/common/Source SDK Base 2013 Singleplayer";
+        t.write(&format!("{sdk}/hl2/gameinfo.txt"), gameinfo("Half-Life 2", SDK2013_SP_APP_ID, "").as_bytes());
+        t.write(&format!("{sdk}/bin/halflife2.fgd"), b"@PointClass = info_target : \"T\" []\n");
+        t.write(&format!("{sdk}/hl2.exe"), b"");
+        // A mod on the desktop: its parent folder has no bin folder.
+        t.write("Desktop/BS2 clips/MyMod/gameinfo.txt", gameinfo("My Mod", SDK2013_SP_APP_ID, "").as_bytes());
+        let libs = vec![t.path().join("lib")];
+        let p = GameProfile::from_game_dir(&t.path().join("Desktop/BS2 clips/MyMod"), &libs).unwrap();
+        let root = t.path().join(sdk);
+        assert_eq!(p.root, root, "the engine of SteamAppId 243730, not the mod's parent folder");
+        assert_eq!(p.exe.as_deref(), Some(root.join("hl2.exe").as_path()));
+        assert_eq!(p.fgds, vec![root.join("bin").join("halflife2.fgd")], "the game FGD loads");
+        assert!(p.fgd_dirs.contains(&root.join("bin")));
+        assert_eq!(p.format().static_props.version(), 6);
+        // A stock layout (the parent has bin) keeps its own folder.
+        t.write("Other/Engine/bin/x.txt", b"");
+        t.write("Other/Engine/mymod/gameinfo.txt", gameinfo("Mod 2", SDK2013_SP_APP_ID, "").as_bytes());
+        let q = GameProfile::from_game_dir(&t.path().join("Other/Engine/mymod"), &libs).unwrap();
+        assert_eq!(q.root, t.path().join("Other/Engine"));
+    }
     fn gameinfo(title: &str, app: u32, extra: &str) -> String {
         format!(
             "\"GameInfo\"\n{{\n\tgame \"{title}\"\n\t{extra}\n\tFileSystem\n\t{{\n\t\tSteamAppId {app}\n\t\tSearchPaths\n\t\t{{\n\t\t\tgame+mod |gameinfo_path|.\n\t\t}}\n\t}}\n}}\n"

@@ -42,6 +42,40 @@ domain! { "entity definitions";
             "path": string("Absolute path of the .fgd file."),
             "notes": integer("Most problem notes returned (default 100).", 0, MAX_NOTES as i64),
         }, ["path"];
+    list_detected_fgds: Read, "New FGDs found",
+        "The result of the new FGD detection (it runs in the background at start-up when the Checks and \
+        automation task fgd_scan is on, or after rescan_fgds): whether a scan is running, the FGDs offered (new: \
+        never seen or changed since seen; updated: in use and changed), each with its path, where it was found \
+        (mod, search_path, game_bin, hammerplusplus, hammer_config, hammerplusplus_config, extra_game_dir, \
+        steam_app, in_use), the entity classes it adds and overrides, its @include files, the includes and base \
+        classes it misses and the include files Use adds first; whether the prompt is shown, how many FGDs and \
+        folders were scanned, the ignored files found again and the record of FGDs seen for this game.",
+        { "all_found": boolean("Also list every FGD found with its sources (default false).") }, [];
+    use_detected_fgds: Editor, "Use detected FGDs",
+        "Use detected FGDs (list_detected_fgds): add them to the game's FGD list, includes found elsewhere and \
+        files defining their base classes first, record them as seen and reload the entity definitions live. \
+        Updated FGDs already in use are only reloaded. Changes the settings: confirm: true when the user asked.",
+        {
+            "paths": strings("Paths of detected FGDs, as list_detected_fgds lists them.", MAX_EXTRA),
+            "all": boolean("Use every FGD offered."),
+            "confirm": boolean("The user asked for this change of the settings."),
+        }, ["confirm"];
+    ignore_detected_fgds: Editor, "Ignore detected FGDs",
+        "Ignore this file: the detected FGDs are recorded as ignored and never offered again, even when they \
+        change (rescan_fgds forget_ignored: true forgets them). Without paths, not_now: true closes the prompt \
+        instead (the files are offered again at the next start). confirm: true when the user asked.",
+        {
+            "paths": strings("Paths of detected FGDs, as list_detected_fgds lists them.", MAX_EXTRA),
+            "not_now": boolean("Not now: close the prompt (or take these paths out of it) without recording anything."),
+            "confirm": boolean("The user asked for this."),
+        }, ["confirm"];
+    rescan_fgds: Editor, "Look for new FGDs",
+        "Look for new or changed FGD files again in the background (the game's bin folders with \
+        bin/hammerplusplus, the mod and its gameinfo.txt search paths, the extra game folders, the Steam AppID \
+        mounts and the folders of the FGDs in Hammer's and Hammer++'s game configurations, which are only read). \
+        Never blocks: list_detected_fgds shows the result when scanning is false; the prompt opens when \
+        something is found. forget_ignored: true first forgets the ignored files of this game.",
+        { "forget_ignored": boolean("Forget the ignored files of this game first.") }, [];
 }
 
 fn fgd_path(a: &Args<'_>, key: &str) -> R<PathBuf> {
@@ -169,6 +203,109 @@ fn validate_fgd(_state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
     }))
 }
 
+fn detected_paths(a: &Args<'_>) -> R<Vec<PathBuf>> {
+    let Some(v) = a.get("paths") else { return Ok(Vec::new()) };
+    let list = v.as_array().ok_or("paths must be a list of paths")?;
+    if list.len() > MAX_EXTRA {
+        return Err(format!("at most {MAX_EXTRA} paths"));
+    }
+    list.iter()
+        .map(|p| {
+            let s = p.as_str().ok_or("paths must be strings")?.trim();
+            if s.is_empty() || s.len() > MAX_PATH || s.chars().any(char::is_control) {
+                return Err("bad path in paths".to_owned());
+            }
+            Ok(PathBuf::from(s))
+        })
+        .collect()
+}
+
+fn list_detected_fgds(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    use hp_app::fgd_scan;
+    let all_found = a.opt_bool("all_found")?.unwrap_or(false);
+    fgd_scan::tick(state);
+    let rt = &state.runtime.fgd_scan;
+    let last = rt.last.as_ref();
+    let game = last.map_or_else(|| state.settings.game.active_game().to_owned(), |l| l.game.clone());
+    let record: Vec<_> = state
+        .settings
+        .game
+        .fgd_scan
+        .known
+        .iter()
+        .filter(|k| k.game.eq_ignore_ascii_case(&game))
+        .map(|k| json!({ "path": k.path.display().to_string(), "ignored": k.ignored, "size": k.size, "hash": k.hash }))
+        .collect();
+    Ok(ToolResult::json(json!({
+        "enabled": fgd_scan::enabled(state),
+        "scanning": rt.scanning(),
+        "scanned": last.is_some(),
+        "game": game,
+        "prompt_open": rt.prompt_open,
+        "offered": last.map(|l| l.offered.clone()).unwrap_or_default(),
+        "in_prompt": rt.offer.iter().map(|d| d.path.display().to_string()).collect::<Vec<_>>(),
+        "ignored_found": last.map(|l| paths_json(&l.ignored)).unwrap_or_default(),
+        "fgds_found": last.map_or(0, |l| l.found.len()),
+        "folders": last.map_or(0, |l| l.folders),
+        "millis": last.map_or(0, |l| l.millis),
+        "found": if all_found {
+            last.map(|l| l.found.iter().map(|(p, s)| json!({ "path": p.display().to_string(), "sources": s })).collect::<Vec<_>>())
+        } else {
+            None
+        },
+        "record": record,
+    })))
+}
+
+fn use_detected_fgds(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    if a.opt_bool("confirm")? != Some(true) {
+        return Err("using an FGD changes the settings: set confirm to true when the user asked for it".to_owned());
+    }
+    let mut paths = detected_paths(a)?;
+    if a.opt_bool("all")? == Some(true) {
+        let rt = &state.runtime.fgd_scan;
+        let pool = if rt.offer.is_empty() { rt.last.as_ref().map(|l| l.offered.clone()).unwrap_or_default() } else { rt.offer.clone() };
+        paths.extend(pool.into_iter().map(|d| d.path));
+    }
+    if paths.is_empty() {
+        return Err("give paths (list_detected_fgds) or all: true".to_owned());
+    }
+    let report = hp_app::fgd_scan::use_fgds(state, &paths)?;
+    Ok(ToolResult::json(json!({
+        "added": paths_json(&report.added),
+        "reloaded": paths_json(&report.reloaded),
+        "extra_files": paths_json(&state.settings.game.extra_fgds),
+        "note": "Loading: get_fgd_info shows the result when loading is false.",
+    })))
+}
+
+fn ignore_detected_fgds(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    if a.opt_bool("confirm")? != Some(true) {
+        return Err("set confirm to true when the user asked for it".to_owned());
+    }
+    let paths = detected_paths(a)?;
+    if a.opt_bool("not_now")? == Some(true) {
+        let n = hp_app::fgd_scan::not_now(state, &paths)?;
+        return Ok(ToolResult::json(json!({ "not_now": n, "prompt_open": state.runtime.fgd_scan.prompt_open })));
+    }
+    if paths.is_empty() {
+        return Err("give paths (list_detected_fgds), or not_now: true to close the prompt".to_owned());
+    }
+    let n = hp_app::fgd_scan::ignore_fgds(state, &paths)?;
+    Ok(ToolResult::json(json!({ "ignored": n, "prompt_open": state.runtime.fgd_scan.prompt_open })))
+}
+
+fn rescan_fgds(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    let forgot = if a.opt_bool("forget_ignored")? == Some(true) { hp_app::fgd_scan::unignore(state) } else { 0 };
+    state.runtime.fgd_scan.rescan = true;
+    hp_app::fgd_scan::tick(state);
+    Ok(ToolResult::json(json!({
+        "scanning": state.runtime.fgd_scan.scanning(),
+        "forgot_ignored": forgot,
+        "note": "Runs in the background: list_detected_fgds shows the result when scanning is false.",
+    })))
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -200,6 +337,42 @@ mod tests {
         err(&mut s, "remove_fgd", json!({ "path": "C:/nothing.fgd", "confirm": true }));
         ok(&mut s, "remove_fgd", json!({ "path": path, "confirm": true }));
         assert!(s.settings.game.extra_fgds.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn detected_fgds() {
+        use hp_app::fgd_scan;
+        let mut s = hp_app::testing::test_state();
+        let dir = std::env::temp_dir().join(format!("hp_mcp_fgdscan_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(dir.join("gameinfo.txt"), "GameInfo { game \"T\" }").unwrap();
+        std::fs::write(dir.join("a.fgd"), "@PointClass = a_ent : \"A\" []\n").unwrap();
+        std::fs::write(dir.join("bin").join("b.fgd"), "@include \"gone.fgd\"\n@PointClass = b_ent : \"B\" []\n").unwrap();
+        let input = fgd_scan::ScanInput { game: "mod:t".into(), game_dir: Some(dir.clone()), ..Default::default() };
+        fgd_scan::start_with(&mut s, move || fgd_scan::scan(&input));
+        assert!(fgd_scan::wait(&mut s, std::time::Duration::from_secs(20)));
+        let v = ok(&mut s, "list_detected_fgds", json!({ "all_found": true }));
+        assert_eq!(v["offered"].as_array().unwrap().len(), 2, "{v}");
+        assert_eq!(v["prompt_open"], true);
+        assert_eq!(v["offered"][1]["missing_includes"][0], "gone.fgd");
+        assert_eq!(v["offered"][0]["sources"][0], "mod");
+        let a = dir.join("a.fgd").display().to_string();
+        let b = dir.join("bin").join("b.fgd").display().to_string();
+        err(&mut s, "use_detected_fgds", json!({ "paths": [a], "confirm": false }));
+        err(&mut s, "use_detected_fgds", json!({ "paths": ["C:/none.fgd"], "confirm": true }));
+        let u = ok(&mut s, "use_detected_fgds", json!({ "paths": [a], "confirm": true }));
+        assert_eq!(u["added"][0], a);
+        assert_eq!(s.settings.game.extra_fgds.len(), 1);
+        ok(&mut s, "ignore_detected_fgds", json!({ "paths": [b], "confirm": true }));
+        let v = ok(&mut s, "list_detected_fgds", json!({}));
+        assert_eq!(v["prompt_open"], false);
+        assert_eq!(v["record"].as_array().unwrap().len(), 2);
+        ok(&mut s, "ignore_detected_fgds", json!({ "not_now": true, "confirm": true }));
+        err(&mut s, "ignore_detected_fgds", json!({ "confirm": true }));
+        ok(&mut s, "rescan_fgds", json!({ "forget_ignored": true }));
+        assert!(fgd_scan::wait(&mut s, std::time::Duration::from_secs(60)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

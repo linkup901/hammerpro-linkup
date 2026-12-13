@@ -30,6 +30,8 @@ const HANDLED: &[Action] = &[
     Action::ExportAgain,
     Action::ExportObj,
     Action::DispToMesh,
+    Action::AddMod,
+    Action::ModHealth,
 ];
 
 impl Package for Startup {
@@ -49,6 +51,19 @@ impl Package for Startup {
                 hp_fs::clear_index();
                 state.assets.remount(&state.settings);
                 state.notify(Severity::Info, t!("startup.rebuilding_index"));
+            }
+            Action::AddMod => {
+                // CSEET mod profiles: a folder (or its gameinfo.txt) builds a profile shown on a confirmation.
+                if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                    let source = hp_app::mod_profiles::ProfileSource::Added;
+                    if let Err(e) = hp_app::mod_profiles::discover::request_add(&mut app.state, &dir, source) {
+                        app.state.notify(Severity::Warning, e);
+                    }
+                }
+            }
+            Action::ModHealth => {
+                let id = app.state.settings.mod_profiles.active.clone();
+                app.state.runtime.mod_profiles.health_open = Some(id);
             }
             Action::ExportCopy => app.export_with_dialog(ExportKind::Vmf),
             Action::ExportObj => app.export_with_dialog(ExportKind::Obj),

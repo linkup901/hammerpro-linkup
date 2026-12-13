@@ -10,6 +10,8 @@ mod visgroups;
 pub mod areaportals;
 pub mod budget;
 pub mod smart_ground;
+pub mod mod_profiles;
+pub mod fgd_scan;
 pub mod cordons;
 pub mod cubemaps;
 pub mod inspector;
@@ -54,6 +56,8 @@ fn package_dialogs() -> Vec<Box<dyn dialogs::MapDialog>> {
     list.extend(areaportals::dialogs());
     list.extend(budget::dialogs());
     list.extend(smart_ground::dialogs());
+    list.extend(mod_profiles::dialogs());
+    list.extend(fgd_scan::dialogs());
     list.extend(review::dialogs());
     list.extend(optimize::dialogs());
     list.extend(cubemaps::dialogs());

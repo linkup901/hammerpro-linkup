@@ -288,6 +288,10 @@ const BUILTIN: &[Entry] = &[
     Entry::task("smart_ground", Interval::Min15),
     // Hooks for features built on other branches: they call task_due/task_ran with these ids.
     Entry::task("transition_sync", Interval::Min5),
+    // Mod profiles: look for new mods at start-up (crate::mod_profiles::discover), on unless its interval is off.
+    Entry::task(crate::mod_profiles::TASK_ID, Interval::Min60),
+    // New FGD detection: a start-up task (crate::fgd_scan), on unless its interval is off.
+    Entry::task(crate::fgd_scan::TASK_ID, Interval::Min60),
 ];
 
 fn group_entry(id: &'static str) -> Entry {

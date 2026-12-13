@@ -152,6 +152,12 @@ pub(crate) fn read_only(path: &str) -> Option<&'static str> {
              and import_compile_preset (list_compile_presets and get_compile_preset read it)",
         );
     }
+    if path == "mod_profiles" || path.starts_with("mod_profiles.") {
+        return Some(
+            "change it with switch_mod_profile, add_mod_profile, update_mod_profile, remove_mod_profile, \
+             import_hammer_configs, import_mod_profile, answer_mod_prompt and choose_mod_for_map (list_mod_profiles reads it)",
+        );
+    }
     if path == "blender.path" {
         return Some("set it with blender_setup (path), which checks that it is a Blender program");
     }
@@ -257,7 +263,7 @@ pub(crate) fn settings_json(s: &Settings) -> Value {
         tables!(
             selection, brush, workflow, instances, visibility, helpers, mesh, entities, render, lighting, placement,
             physics, startup, launch, content, health, lab, mcp, grid, discord, scan, update, sniffer, blender, vtf,
-            input, livelink, vertex, transitions, overlays, tour, privacy, seamless, automation, layout,
+            input, livelink, vertex, transitions, overlays, tour, privacy, seamless, automation, layout, mod_profiles,
         );
     }
     v
