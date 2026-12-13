@@ -44,6 +44,46 @@ impl SelectElement {
     }
 }
 
+/// CSEET: what dragging a 2D scale handle does to a selected prop.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScaleRepeat {
+    /// Repeat when the game's FGD gives the prop class no modelscale (it cannot be stretched), else scale
+    /// like Source 2 Hammer.
+    #[default]
+    Auto,
+    /// Always repeat the model along the dragged axes.
+    Repeat,
+    /// Always scale (move or stretch) like before.
+    Scale,
+}
+
+impl ScaleRepeat {
+    pub const ALL: [ScaleRepeat; 3] = [ScaleRepeat::Auto, ScaleRepeat::Repeat, ScaleRepeat::Scale];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            ScaleRepeat::Auto => "auto",
+            ScaleRepeat::Repeat => "repeat",
+            ScaleRepeat::Scale => "scale",
+        }
+    }
+
+    pub fn from_id(s: &str) -> Option<Self> {
+        let s = s.trim().to_ascii_lowercase();
+        Self::ALL.into_iter().find(|m| m.id() == s)
+    }
+
+    /// Whether a drag repeats, given whether the prop class can be stretched with modelscale.
+    pub fn repeats(self, can_stretch: bool) -> bool {
+        match self {
+            ScaleRepeat::Auto => !can_stretch,
+            ScaleRepeat::Repeat => true,
+            ScaleRepeat::Scale => false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SelectionSettings {
@@ -66,6 +106,20 @@ pub struct SelectionSettings {
     pub live_transform_limit: u32,
     pub click_cycles_gizmo: bool,
     pub middle_click_selects: bool,
+    /// CSEET: scale handles on a prop repeat it instead of stretching it (hold A to swap during a drag).
+    pub scale_repeat: ScaleRepeat,
+    /// CSEET: added to the repeat step (negative overlaps).
+    pub repeat_gap: f64,
+    /// CSEET: skins of the repeated copies: same, cycle or random.
+    pub repeat_skins: String,
+    /// CSEET: turn about half of the copies by 180 degrees.
+    pub repeat_flip: bool,
+    /// CSEET: largest random yaw change of the copies in degrees (0: off).
+    pub repeat_jitter_deg: f64,
+    /// CSEET: copies keep every keyvalue of the source.
+    pub repeat_keep_keyvalues: bool,
+    /// CSEET: after a repeat of prop_static, open Combine props on the pieces to merge them into one model.
+    pub repeat_merge: bool,
 }
 
 impl Default for SelectionSettings {
@@ -90,6 +144,13 @@ impl Default for SelectionSettings {
             live_transform_limit: DEFAULT_LIVE_LIMIT,
             click_cycles_gizmo: true,
             middle_click_selects: true,
+            scale_repeat: ScaleRepeat::Auto,
+            repeat_gap: 0.0,
+            repeat_skins: "same".to_owned(),
+            repeat_flip: false,
+            repeat_jitter_deg: 0.0,
+            repeat_keep_keyvalues: true,
+            repeat_merge: false,
         }
     }
 }

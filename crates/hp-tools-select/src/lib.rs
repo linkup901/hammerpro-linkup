@@ -5,6 +5,7 @@ pub mod input;
 pub mod math;
 pub mod modal;
 pub mod preview;
+pub mod repeat;
 pub mod screen;
 pub mod select;
 pub mod stretch;
@@ -35,6 +36,61 @@ pub const TR: hp_app::i18n::TrTable = &[
         "What the handles of the selection box do in 2D views. Clicking the selection switches mode.",
         "Rôle des poignées du cadre de sélection dans les vues 2D. Cliquer sur la sélection change de mode.",
     ),
+    ("seltool.repeat", "Repeat instead of scale", "Répéter au lieu d'étirer"),
+    (
+        "seltool.repeat_tip",
+        "With one prop (or a repeat group) selected, dragging a scale handle in a 2D view repeats the model along that axis instead of stretching it: copies are added or removed as you drag, one model length apart. A corner fills a grid, dragging past the start goes the other way. Auto repeats when the game cannot stretch the prop (no modelscale in its FGD), like Source 2 Hammer otherwise. Hold {0} while dragging for the other behaviour.",
+        "Avec un prop (ou un groupe répété) sélectionné, glisser une poignée d'échelle dans une vue 2D répète le modèle sur cet axe au lieu de l'étirer : des copies s'ajoutent ou s'enlèvent pendant le glisser, à une longueur de modèle d'écart. Un coin remplit une grille, dépasser le départ va dans l'autre sens. Auto répète quand le jeu ne peut pas étirer le prop (pas de modelscale dans son FGD), sinon comme Source 2 Hammer. Maintenez {0} pendant le glisser pour l'autre comportement.",
+    ),
+    ("seltool.repeat.auto", "Auto", "Auto"),
+    ("seltool.repeat.on", "Repeat", "Répéter"),
+    ("seltool.repeat.off", "Scale", "Échelle"),
+    ("seltool.repeat.gap", "Gap", "Écart"),
+    (
+        "seltool.repeat.gap_tip",
+        "Units added between two copies; negative values overlap them.",
+        "Unités ajoutées entre deux copies ; une valeur négative les fait se chevaucher.",
+    ),
+    ("seltool.repeat.skins", "Skins", "Skins"),
+    (
+        "seltool.repeat.skins_tip",
+        "Skin of the copies: the same as the source, the next skin for each copy, or a random skin.",
+        "Skin des copies : la même que la source, la suivante pour chaque copie, ou une skin au hasard.",
+    ),
+    ("seltool.repeat.skins.same", "Same", "Identique"),
+    ("seltool.repeat.skins.cycle", "Cycle", "Cycle"),
+    ("seltool.repeat.skins.random", "Random", "Au hasard"),
+    ("seltool.repeat.flip", "Random 180° flip", "Retournement de 180° au hasard"),
+    (
+        "seltool.repeat.flip_tip",
+        "Turn about half of the copies by 180 degrees around their center, for variety.",
+        "Tourner environ la moitié des copies de 180 degrés autour de leur centre, pour varier.",
+    ),
+    ("seltool.repeat.jitter", "Yaw jitter", "Variation de lacet"),
+    (
+        "seltool.repeat.jitter_tip",
+        "Largest random yaw change of each copy in degrees (0: off).",
+        "Plus grand changement de lacet au hasard de chaque copie en degrés (0 : désactivé).",
+    ),
+    ("seltool.repeat.keep", "Keep keyvalues", "Garder les keyvalues"),
+    (
+        "seltool.repeat.keep_tip",
+        "Copies get every keyvalue of the source (name, colour, flags...). Off: only the model, scale, skin and solid.",
+        "Les copies prennent toutes les keyvalues de la source (nom, couleur, flags...). Désactivé : seulement le modèle, l'échelle, la skin et solid.",
+    ),
+    ("seltool.repeat.merge", "Merge into one model", "Fusionner en un seul modèle"),
+    (
+        "seltool.repeat.merge_tip",
+        "After the drag, open Combine props on the pieces (prop_static only) to compile them into one model.",
+        "Après le glisser, ouvrir Combiner des props sur les pièces (prop_static seulement) pour les compiler en un seul modèle.",
+    ),
+    ("seltool.repeat.done", "Repeated: {0}", "Répété : {0}"),
+    (
+        "seltool.repeat.over_limit",
+        "Repeated past the engine limit: {0}",
+        "Répété au-delà de la limite du moteur : {0}",
+    ),
+    ("seltool.repeat.merge_failed", "Not merged: {0}", "Non fusionné : {0}"),
     ("seltool.stretch", "3D stretch", "Étirement 3D"),
     ("seltool.rotation_snap", "Rotation snap", "Pas de rotation"),
     ("seltool.transform", "Transform", "Transformation"),

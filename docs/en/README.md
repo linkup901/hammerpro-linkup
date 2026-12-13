@@ -24,7 +24,7 @@ New to Hammer Pro? Read [Installation](getting-started/installation.md), [Game s
 
 | Page | What you will find |
 | --- | --- |
-| [Selection tool](features/selection-tool.md) | Click and box selection, selection modes, 2D handles, 3D stretch handles, gizmo, modal transforms, nudging. |
+| [Selection tool](features/selection-tool.md) | Click and box selection, selection modes, 2D handles, repeat any model instead of scaling it, 3D stretch handles, gizmo, modal transforms, nudging. |
 | [Camera and navigation](features/camera-navigation.md) | Flying the 3D camera, keyboard layouts, mouselook, camera tool, 2D pan and zoom, control schemes. |
 | [Trackpad](features/trackpad.md) | Trackpad mode, two finger scroll and pinch gestures, Space + drag instead of the middle button. |
 | [Block tool](features/block-tool.md) | Brushes and every primitive with its options. |
@@ -217,6 +217,7 @@ Every CSEET feature can be driven by an AI app through MCP ([setup](guides/mcp-w
 | Auto nodraw (Safe / Smart / Aggressive) | `auto_nodraw` (dry run, apply), `get_automation` / `set_automation` (default level) |
 | Nodraw slivers, View as player | `get_problems`, `review_visgroup`, `player_view`, `fix_problems` |
 | Spline fence merge and corners | `generate_along_spline`, `combine_props` |
+| Repeat any model (scale handles, Repeat instead of scale) | `repeat_model`, `reflow_repeat` (both with `dry_run`), `set_tool_options` (`scale_repeat`), `set_setting` (`selection.repeat_*`) |
 | Mesh tools | `bridge_faces`, `insert_edge_loop`, `knife_cut`, `extend_face_to_plane` (all with `dry_run`), `get_tool_options`, `set_tool_options` |
 | Grounding and Smart ground | `drop_to_ground`, `smart_ground`, `smart_ground_prompt` |
 | Model inventory, review visgroups | `model_inventory`, `review_visgroup` |

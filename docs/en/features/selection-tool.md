@@ -140,6 +140,28 @@ Modifiers during any drag:
 
 When moving, the point that lands on the grid is the bounds minimum of the brushes (an off-grid prop selected with them does not pull them off the grid), or the origin of a single point entity.
 
+### Repeat instead of scale (any model)
+
+With **one prop selected** (prop_static, prop_dynamic, prop_physics or any point entity with a `.mdl` model), or one repeat group, dragging a **scale handle in a 2D view** can repeat the model along that axis instead of stretching it, like the model extend of Source 2 Hammer:
+
+- Copies are added or removed live as you drag, one model length apart. The step is the model's own length along the local axis that matches the dragged world axis (its yaw, pitch, roll and `modelscale` are followed): the mesh tiling length when the two end faces of the mesh match (or an inner face matches an end face, for sockets), else the render bounds. A rotated prop is repeated along its own axis, so a fence at 30 degrees stays a straight line.
+- A label next to the pointer shows the count and length per axis (`X: 4 × 64 = 256`), with a warning mark when the copies pass the engine limit (static props for prop_static, edicts for the others; the limit profile of Checks and automation).
+- A **corner handle** fills a 2D grid. Dragging past the start goes the other way.
+- The release writes everything as **one undo step**. The copies are real entities, grouped with the source and put in the visgroup `Repeated: <model>`; the link is kept in editor keys (`hammerpro_repeat` on the source, `hammerpro_repeat_of` on the copies). Select any piece (or the group) and drag again to **re-flow**: the copies are rebuilt from the source with the new count, so move or edit the source first if needed.
+
+**Transform > Repeat instead of scale** (the Transform menu of the options bar, next to the Scale / Rotate / Skew handle modes, where a Hammer++ user picks the handle mode):
+
+| Option | What it does |
+|---|---|
+| Auto / Repeat / Scale | Auto (default) repeats when the game's FGD gives the prop class no `modelscale` key (the engine cannot stretch it, as in Source SDK 2013), else it scales like Source 2 Hammer, which stretches models by default. Repeat and Scale force one behaviour. **Hold A** during a drag for the other one. |
+| Gap | Units added between copies; negative values overlap. |
+| Skins | Same, Cycle (next skin per copy) or Random. |
+| Random 180° flip | Turns about half of the copies by 180 degrees around their center. |
+| Yaw jitter | Largest random yaw change in degrees (0, the default, is off). |
+| Keep keyvalues | Copies get every keyvalue of the source (default); off keeps only model, modelscale, skin and solid. |
+| Merge into one model | After the drag, the pieces are selected and Combine props opens on them (prop_static only), the same path as Tools > Props > Combine props. |
+
+The random variations depend on a seed stored with the group, so a re-flow keeps them. Shift (clone) and the 3D stretch arrows keep their usual behaviour. Settings: `selection.scale_repeat`, `selection.repeat_gap`, `selection.repeat_skins`, `selection.repeat_flip`, `selection.repeat_jitter_deg`, `selection.repeat_keep_keyvalues`, `selection.repeat_merge`; tool option `scale_repeat`. MCP: `repeat_model` (ids, axis with count or length, or counts [x, y, z], the options, `dry_run` returning every position) and `reflow_repeat`.
 ## Transforming in the 3D view
 
 ### Transform gizmo

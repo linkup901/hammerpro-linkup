@@ -27,6 +27,13 @@ impl SelectTool {
             self.paint_centers(state, view, painter);
         }
         if let Some(d) = &self.drag
+            && d.view == view.index
+            && let Some((text, over)) = self.repeat_text()
+        {
+            let shown = if over { format!("(!) {text}") } else { text };
+            label(painter, d.last_pos + egui::vec2(14.0, 14.0), Align2::LEFT_TOP, &shown);
+        }
+        if let Some(d) = &self.drag
             && let DragOp::Band { start, current } = d.op
             && d.view == view.index
             && let Some(a) = view.world_to_screen(view.kind.from_2d(start, 0.0))
@@ -532,6 +539,7 @@ impl SelectTool {
                     state.settings_dirty = true;
                     self.hover.stretch = None;
                 }
+                self.repeat_options_ui(ui, state);
                 ui.separator();
                 hp_app::widgets::menu_heading(ui, t!("seltool.rotation_snap"));
                 let mut step = state.settings.selection.rotation_step();

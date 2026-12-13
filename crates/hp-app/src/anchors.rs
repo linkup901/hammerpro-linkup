@@ -28,6 +28,9 @@ pub const LAYOUT_PALETTE_EXTRAS: &str = "layout.palette_extras";
 pub const LAYOUT_MENU_EXTRAS: &str = "layout.menu_extras";
 /// cseet-layout: each extras group checkbox records under its group id (hp_app::layout::collapsible_groups()).
 
+/// CSEET: the "Repeat instead of scale" choice in the selection tool's Transform menu.
+pub const SELTOOL_REPEAT: &str = "seltool.repeat";
+
 #[derive(Clone, Copy, Debug)]
 struct Mark {
     rect: Rect,

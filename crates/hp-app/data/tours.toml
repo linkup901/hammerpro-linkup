@@ -142,6 +142,12 @@ target = "menu.tools"
 title = { en = "Spline", fr = "Spline", ru = "Сплайн" }
 body = { en = "Tools > Curves and roads > Spline tool lays pipes, fences and roads along a curve, then bakes them to brushes or props.", fr = "Outils > Courbes et routes > Outil spline pose tuyaux, clôtures et routes sur une courbe, puis les convertit en brushes ou props.", ru = "«Инструменты > Кривые и дороги > Сплайн» прокладывает трубы, заборы и дороги по кривой и запекает их в браши или пропы." }
 
+[[track.step]]
+id = "repeat_models"
+target = "tool_palette"
+title = { en = "New: repeat any model", fr = "Nouveau : répéter n'importe quel modèle", ru = "Новое: повтор любой модели" }
+body = { en = "Select one prop and drag a 2D scale handle: the model is repeated along that axis instead of stretched (a corner fills a grid). Transform > Repeat instead of scale holds the mode and options; hold A to swap during a drag.", fr = "Sélectionnez un prop et glissez une poignée d'échelle 2D : le modèle est répété sur cet axe au lieu d'être étiré. Options dans Transformation ; A pendant le glisser inverse.", ru = "Выберите проп и потяните ручку масштаба в 2D: модель повторяется вдоль оси. Параметры в меню «Трансформация»; A меняет режим." }
+
 [[track]]
 id = "turn_off"
 title = { en = "Turning things off", fr = "Tout désactiver", ru = "Как всё отключить" }
