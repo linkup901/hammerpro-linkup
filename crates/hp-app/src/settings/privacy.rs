@@ -95,7 +95,10 @@ impl AiLevels {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// CSEET: seconds an AI call waits for the user's answer before it gives up.
+pub const DEFAULT_PROMPT_TIMEOUT_SECS: u32 = 50;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PrivacySettings {
     /// Turns off every network feature: MCP, Team Mapping, update checks,
@@ -109,9 +112,37 @@ pub struct PrivacySettings {
     /// Extra folders AI tools may write to, besides the map folder, the game
     /// folders and the Hammer Pro data folders.
     pub ai_extra_roots: Vec<PathBuf>,
+    /// CSEET: in Auto mode, tools that only read a file (open_map) may open
+    /// files outside the allowed folders without the folder prompt. Off by
+    /// default; writes always prompt.
+    pub ai_auto_read_outside: bool,
+    /// CSEET: network (UNC) paths are prompted instead of refused.
+    pub ai_allow_unc: bool,
+    /// CSEET: how long an AI call waits for the approval dialog (10 to 600 s).
+    pub ai_prompt_timeout_secs: u32,
+}
+
+impl Default for PrivacySettings {
+    fn default() -> Self {
+        Self {
+            offline_only: false,
+            allow_lan_collab: false,
+            ai_mode: AiMode::default(),
+            ai_levels: AiLevels::default(),
+            ai_extra_roots: Vec::new(),
+            ai_auto_read_outside: false,
+            ai_allow_unc: false,
+            ai_prompt_timeout_secs: DEFAULT_PROMPT_TIMEOUT_SECS,
+        }
+    }
 }
 
 impl PrivacySettings {
+    /// The approval timeout, clamped to 10..=600 seconds.
+    pub fn prompt_timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(u64::from(self.ai_prompt_timeout_secs.clamp(10, 600)))
+    }
+
     /// What a call at `level` needs under `mode`.
     pub fn decide(&self, mode: AiMode, level: AiLevel) -> AiChoice {
         match mode {
@@ -134,6 +165,8 @@ mod tests {
     fn defaults_allow_editing_and_compiling_and_ask_for_the_rest() {
         let s = PrivacySettings::default();
         assert!(!s.offline_only && !s.allow_lan_collab);
+        assert!(!s.ai_auto_read_outside && !s.ai_allow_unc, "folder widening is opt-in");
+        assert_eq!(s.prompt_timeout().as_secs(), 50);
         assert_eq!(s.ai_mode, AiMode::Levels);
         let m = AiMode::Levels;
         assert_eq!(s.decide(m, AiLevel::ReadOnly), AiChoice::Allow);

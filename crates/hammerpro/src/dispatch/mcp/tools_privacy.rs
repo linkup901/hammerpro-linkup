@@ -15,7 +15,9 @@ domain! { "privacy";
         (ask, levels, auto, and the mode of this session when the user changed it for the session), the choice of \
         each level (read_only, edit_map, compile, write_files, run_programs: allow, ask or deny), the extra folders \
         AI tools may write into, the level each given tool needs, and the newest AI actions (the AI actions log, \
-        also written to ai-actions.log). Only the user changes these, in Settings: no MCP tool can.",
+        also written to ai-actions.log), the approval timeout and how paths outside the allowed folders are \
+        handled (the user is asked; nothing to do on your side but wait for the answer). Only the user changes \
+        these, in Settings: no MCP tool can.",
         {
             "tools": strings("Tool names whose permission level to answer.", 64),
             "recent": integer("Newest AI actions listed (default 20).", 0, 500),
@@ -51,6 +53,10 @@ fn get_ai_permissions(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         "effective_mode": serde_json::to_value(rt.mode(p)).unwrap_or(Value::Null),
         "levels": serde_json::to_value(&p.ai_levels).unwrap_or(Value::Null),
         "extra_write_folders": p.ai_extra_roots.iter().map(|r| r.display().to_string()).collect::<Vec<_>>(),
+        "auto_may_open_outside_read_only": p.ai_auto_read_outside,
+        "network_paths_prompt": p.ai_allow_unc,
+        "approval_timeout_seconds": p.prompt_timeout().as_secs(),
+        "outside_folders": "A path outside these folders is not refused: Hammer Pro asks the user (Allow once / Always allow this folder / Deny) and the call waits up to approval_timeout_seconds. Never refused hard: none of these. Always refused: \"..\", device paths, drive-relative paths, network paths unless network_paths_prompt, Windows and Program Files (writes), credential, browser profile and AI app configuration folders, Hammer Pro's settings file and the AI actions log, and everything while offline_only.",
         "tools": tools,
         "recent_actions": actions,
         "actions_log": rt.actions_log.as_ref().map(|p| p.display().to_string()),

@@ -46,12 +46,31 @@ pub struct PendingAiCall {
     pub tool: String,
     pub level: crate::settings::AiLevel,
     pub arguments: String,
+    /// CSEET: the AI app as it names itself (clientInfo), e.g. "Codex".
+    pub client: String,
+    /// CSEET: set when the call waits only because a path is outside the
+    /// allowed folders: the dialog then asks about the folder.
+    pub folder: Option<FolderAsk>,
+}
+
+/// CSEET: a path outside the allowed folders that the user is asked about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderAsk {
+    /// read, open, write or create
+    pub verb: String,
+    /// The full paths from the call.
+    pub paths: Vec<std::path::PathBuf>,
+    /// The folders "Always allow this folder" adds (a file's parent).
+    pub folders: Vec<std::path::PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AiAnswer {
     Allow,
     AllowLevelForSession,
+    /// CSEET: adds the folders of a [`FolderAsk`] to Settings > Privacy and
+    /// network > extra folders, then runs the call.
+    AllowFolderAlways,
     Deny,
 }
 

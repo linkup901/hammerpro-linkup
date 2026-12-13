@@ -176,6 +176,22 @@ pub(crate) fn allowed_roots(state: &AppState) -> Vec<PathBuf> {
     roots
 }
 
+/// The map and game folders (not the user's extra folders): writes there
+/// stay allowed even under Program Files (Steam libraries).
+fn game_roots(state: &AppState) -> Vec<PathBuf> {
+    let s = &state.settings;
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = state.doc.path().and_then(Path::parent) {
+        roots.push(dir.to_path_buf());
+    }
+    roots.extend(s.game.game_dirs.values().cloned());
+    roots.extend(s.game.gmod_root.iter().cloned());
+    roots.extend(s.game.extra_game_dirs.iter().cloned());
+    roots.extend(s.game.map_dir.iter().cloned());
+    roots.retain(|r| r.is_absolute());
+    roots
+}
+
 /// Removes `.` and resolves `..` without touching the disk. None when `..`
 /// would climb above the start of the path.
 pub(crate) fn normalize(path: &Path) -> Option<PathBuf> {
@@ -253,14 +269,143 @@ fn collect_paths<'a>(v: &'a Value, key: Option<&str>, out: &mut Vec<&'a str>) {
     }
 }
 
-/// Refuses path arguments of a non-read tool that climb with `..`, are
-/// network paths or point outside the allowed folders.
-pub(crate) fn check_paths(roots: &[PathBuf], level: AiLevel, args: &Value) -> Result<(), String> {
-    if level == AiLevel::ReadOnly {
-        return Ok(());
+/// Tools whose path arguments are only read (opened), never written.
+pub(crate) const READ_PATH_TOOLS: &[&str] = &["open_map"];
+
+/// What a tool does with a path, for the folder prompt.
+pub(crate) fn verb_for(tool: &str, path: &Path) -> &'static str {
+    if tool == "open_map" {
+        "open"
+    } else if READ_PATH_TOOLS.contains(&tool) {
+        "read"
+    } else if path.exists() {
+        "write"
+    } else {
+        "create"
     }
+}
+
+fn env_dir(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
+/// CSEET: system and credential places an AI tool may never touch, inside
+/// the allowed folders or not, prompted or not. `(place, reason, writes only)`.
+pub(crate) fn protected_places() -> Vec<(PathBuf, &'static str, bool)> {
+    const SYSTEM: &str = "a Windows system folder";
+    const PROGRAMS: &str = "the installed programs folder";
+    const CREDENTIALS: &str = "a credentials folder";
+    const BROWSER: &str = "a web browser profile";
+    const AI_CONFIG: &str = "the configuration of an AI app";
+    const HP: &str = "Hammer Pro's own settings (privacy settings are changed only in Settings)";
+    let mut out: Vec<(PathBuf, &'static str, bool)> = Vec::new();
+    for v in ["SystemRoot", "windir"] {
+        if let Some(d) = env_dir(v) {
+            out.push((d, SYSTEM, false));
+        }
+    }
+    for v in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData"] {
+        if let Some(d) = env_dir(v) {
+            out.push((d, PROGRAMS, true));
+        }
+    }
+    if let Some(home) = env_dir("USERPROFILE").or_else(|| env_dir("HOME")) {
+        for (sub, why) in [
+            (".ssh", CREDENTIALS),
+            (".gnupg", CREDENTIALS),
+            (".aws", CREDENTIALS),
+            (".azure", CREDENTIALS),
+            (".kube", CREDENTIALS),
+            (".docker", CREDENTIALS),
+            (".git-credentials", CREDENTIALS),
+            (".netrc", CREDENTIALS),
+            (".config/gh", CREDENTIALS),
+            (".claude", AI_CONFIG),
+            (".claude.json", AI_CONFIG),
+            (".codex", AI_CONFIG),
+            (".cursor", AI_CONFIG),
+            (".gemini", AI_CONFIG),
+            (".continue", AI_CONFIG),
+            (".mozilla", BROWSER),
+        ] {
+            out.push((home.join(sub), why, false));
+        }
+    }
+    if let Some(roaming) = env_dir("APPDATA") {
+        for (sub, why) in [
+            ("Claude", AI_CONFIG),
+            ("Code/User", AI_CONFIG),
+            ("Cursor/User", AI_CONFIG),
+            ("Mozilla/Firefox", BROWSER),
+            ("Opera Software", BROWSER),
+            ("Microsoft/Credentials", CREDENTIALS),
+            ("Microsoft/Protect", CREDENTIALS),
+        ] {
+            out.push((roaming.join(sub), why, false));
+        }
+    }
+    if let Some(local) = env_dir("LOCALAPPDATA") {
+        for (sub, why) in [
+            ("Google/Chrome/User Data", BROWSER),
+            ("Microsoft/Edge/User Data", BROWSER),
+            ("BraveSoftware", BROWSER),
+            ("Vivaldi/User Data", BROWSER),
+            ("Chromium/User Data", BROWSER),
+            ("AnthropicClaude", AI_CONFIG),
+            ("Microsoft/Credentials", CREDENTIALS),
+        ] {
+            out.push((local.join(sub), why, false));
+        }
+    }
+    out.push((Settings::default_path(), HP, false));
+    out.push((Settings::config_dir().join("logs"), "the AI actions log", false));
+    out.push((hp_mcp::registry::instances_dir(), HP, false));
+    out
+}
+
+/// Why `path` is a protected place, if it is one. `write` is false for tools
+/// that only read the path.
+/// Game folders in `exempt` lift the "writes only" places (a Steam library in
+/// Program Files).
+pub(crate) fn protected(path: &Path, write: bool, exempt: &[PathBuf]) -> Option<&'static str> {
+    if let (Some(dir), Some(name)) = (path.parent(), path.file_name())
+        && inside(dir, &[Settings::config_dir()])
+        && key_text(dir) == key_text(&Settings::config_dir())
+    {
+        let n = name.to_string_lossy().to_lowercase();
+        if n.starts_with("settings") && n.contains(".toml") {
+            return Some("Hammer Pro's own settings (privacy settings are changed only in Settings)");
+        }
+    }
+    protected_places()
+        .into_iter()
+        .find(|(place, _, writes_only)| {
+            (write || !writes_only)
+                && inside(path, std::slice::from_ref(place))
+                && !(*writes_only && inside(path, exempt))
+        })
+        .map(|(_, why, _)| why)
+}
+
+/// Checks the path arguments of a non-read tool. Hard refusals (`Err`):
+/// `..`, network paths (unless the user allows them), drive-relative paths
+/// and protected places. Paths that are only outside the allowed folders
+/// come back in `Ok` so the user can be asked.
+pub(crate) fn check_paths_for(
+    roots: &[PathBuf],
+    level: AiLevel,
+    args: &Value,
+    tool: &str,
+    allow_unc: bool,
+    exempt: &[PathBuf],
+) -> Result<Vec<PathBuf>, String> {
+    if level == AiLevel::ReadOnly {
+        return Ok(Vec::new());
+    }
+    let write = !READ_PATH_TOOLS.contains(&tool);
     let mut paths = Vec::new();
     collect_paths(args, None, &mut paths);
+    let mut outside = Vec::new();
     for raw in paths {
         let text = raw.trim();
         if text.is_empty() {
@@ -269,19 +414,53 @@ pub(crate) fn check_paths(roots: &[PathBuf], level: AiLevel, args: &Value) -> Re
         let p = Path::new(text);
         if p.components().any(|c| c == Component::ParentDir) {
             return Err(format!(
-                "the path \"{text}\" uses \"..\"; give a path inside the map, game or Hammer Pro folders"
+                "the path \"{text}\" uses \"..\"; give the full path instead (Hammer Pro asks the user about folders outside the allowed ones)"
             ));
         }
-        if text.replace('\\', "/").starts_with("//") {
-            return Err(format!("the path \"{text}\" is a network path; AI tools may only write on this computer"));
+        let slashed = text.replace('\\', "/");
+        if slashed.starts_with("//?/") || slashed.starts_with("//./") {
+            return Err(format!("the path \"{text}\" is a device path; AI tools may not use these"));
         }
-        if (p.is_absolute() || p.has_root()) && !inside(p, roots) {
+        if slashed.starts_with("//") && !allow_unc {
             return Err(format!(
-                "the path \"{text}\" is outside the folders AI tools may write to (map folder, game folders, Hammer Pro data, extra folders in Settings > Privacy and network)"
+                "the path \"{text}\" is a network path; AI tools may only use this computer's drives (the user can allow network paths in Settings > Privacy and network)"
             ));
+        }
+        if matches!(p.components().next(), Some(Component::Prefix(_))) && !p.has_root() {
+            return Err(format!("the path \"{text}\" is relative to a drive's current folder; give the full path"));
+        }
+        if (p.is_absolute() || p.has_root() || slashed.starts_with("//"))
+            && let Some(why) = protected(p, write, exempt)
+        {
+            return Err(format!("the path \"{text}\" is in {why}; AI tools may never use it"));
+        }
+        if (p.is_absolute() || p.has_root() || slashed.starts_with("//")) && !inside(p, roots) {
+            outside.push(p.to_path_buf());
         }
     }
-    Ok(())
+    Ok(outside)
+}
+
+/// The older all-or-nothing check (tests): a path outside the roots is an error.
+#[cfg(test)]
+pub(crate) fn check_paths(roots: &[PathBuf], level: AiLevel, args: &Value) -> Result<(), String> {
+    match check_paths_for(roots, level, args, "", false, roots)? {
+        v if v.is_empty() => Ok(()),
+        v => Err(format!("the path \"{}\" is outside the folders AI tools may write to", v[0].display())),
+    }
+}
+
+/// The folder prompt for paths outside the allowed folders.
+pub(crate) fn folder_ask(tool: &str, outside: &[PathBuf]) -> hp_app::runtime::FolderAsk {
+    let verb = outside.first().map_or("write", |p| verb_for(tool, p)).to_owned();
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for p in outside {
+        let dir = if p.is_dir() { p.clone() } else { p.parent().map_or_else(|| p.clone(), Path::to_path_buf) };
+        if !folders.iter().any(|f| key_text(f) == key_text(&dir)) {
+            folders.push(dir);
+        }
+    }
+    hp_app::runtime::FolderAsk { verb, paths: outside.to_vec(), folders }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -291,6 +470,9 @@ pub(crate) enum Gate {
     /// CSEET Review and approvals: Ask mode with "Stage automatic fixes for review" on: a map edit runs
     /// staged and waits in the Review panel instead of asking before it runs.
     Stage,
+    /// CSEET: the call waits only because a path is outside the allowed
+    /// folders: the user is asked (Allow once / Always allow this folder / Deny).
+    AskFolder(hp_app::runtime::FolderAsk),
     Refuse(String),
 }
 
@@ -310,18 +492,52 @@ pub(crate) const NEVER_STAGED: &[&str] = &[
 
 /// Decides what happens with a tool call. Offline only overrides everything;
 /// path confinement applies in every mode, Auto included.
+#[cfg(test)]
 pub(crate) fn gate(state: &AppState, tool: &str, args: &Value) -> (AiLevel, Gate) {
+    gate_with(state, tool, args, &[])
+}
+
+/// The gate, with folders the user allowed once for this call (`granted`).
+/// Only the dialog's answer fills `granted`, never the AI.
+pub(crate) fn gate_with(state: &AppState, tool: &str, args: &Value, granted: &[PathBuf]) -> (AiLevel, Gate) {
     let level = level_of(tool);
     if hp_net::is_offline() {
         let what = if NETWORK_TOOLS.contains(&tool) { "this tool uses the network and " } else { "AI tools are off: " };
-        return (level, Gate::Refuse(format!("{what}Offline only mode is on (Settings > Privacy and network)")));
-    }
-    if let Err(e) = check_paths(&allowed_roots(state), level, args) {
-        return (level, Gate::Refuse(e));
+        return (
+            level,
+            Gate::Refuse(format!(
+                "{what}Offline only mode is on (only the user can turn it off, in Settings > Privacy and network)"
+            )),
+        );
     }
     let rt = &state.runtime.mcp;
     let privacy = &state.settings.privacy;
-    let gate = match privacy.decide(rt.mode(privacy), level) {
+    let mut roots = allowed_roots(state);
+    roots.extend(granted.iter().cloned());
+    let outside = match check_paths_for(&roots, level, args, tool, privacy.ai_allow_unc, &game_roots(state)) {
+        Ok(v) => v,
+        Err(e) => return (level, Gate::Refuse(e)),
+    };
+    let mode = rt.mode(privacy);
+    let choice = privacy.decide(mode, level);
+    if choice == AiChoice::Deny {
+        return (
+            level,
+            Gate::Refuse(format!(
+                "the {} permission level is set to Deny in Settings > Privacy and network (the user can set it to Ask there)",
+                level_name(level)
+            )),
+        );
+    }
+    if !outside.is_empty() {
+        let auto_read = mode == hp_app::settings::AiMode::Auto
+            && privacy.ai_auto_read_outside
+            && READ_PATH_TOOLS.contains(&tool);
+        if !auto_read {
+            return (level, Gate::AskFolder(folder_ask(tool, &outside)));
+        }
+    }
+    let gate = match choice {
         AiChoice::Allow => Gate::Run,
         AiChoice::Ask if rt.session_allowed.contains(&level) => Gate::Run,
         AiChoice::Ask
@@ -332,12 +548,31 @@ pub(crate) fn gate(state: &AppState, tool: &str, args: &Value) -> (AiLevel, Gate
             Gate::Stage
         }
         AiChoice::Ask => Gate::Ask,
-        AiChoice::Deny => Gate::Refuse(format!(
-            "the {} permission level is set to Deny in Settings > Privacy and network",
-            level_name(level)
-        )),
+        AiChoice::Deny => unreachable!("handled above"),
     };
     (level, gate)
+}
+
+/// CSEET: a friendly name for the AI app from its clientInfo name.
+pub(crate) fn client_label(raw: Option<&str>) -> String {
+    let Some(raw) = raw else { return "An AI app".to_owned() };
+    let l = raw.to_ascii_lowercase();
+    let known = if l.contains("codex") {
+        Some("Codex")
+    } else if l.contains("claude-code") || l.contains("claude code") {
+        Some("Claude Code")
+    } else if l.contains("claude") {
+        Some("Claude")
+    } else if l.contains("cursor") {
+        Some("Cursor")
+    } else if l.contains("gemini") {
+        Some("Gemini")
+    } else if l == "hammer-pro-bridge" {
+        None
+    } else {
+        return raw.to_owned();
+    };
+    known.map_or_else(|| "An AI app".to_owned(), str::to_owned)
 }
 pub(crate) fn actions_log_path() -> PathBuf {
     Settings::config_dir().join("logs").join("ai-actions.log")

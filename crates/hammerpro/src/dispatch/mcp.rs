@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 use super::Package;
 use crate::app::HammerProApp;
 
+mod approvals;
+mod approvals_tests;
 pub(crate) mod automation;
 mod describe;
 pub(crate) mod netsec;
@@ -177,8 +179,7 @@ pub(crate) struct State {
     ui: automation::UiAutomation,
     workers: Vec<(tools::Worker, ToolRequest)>,
     /// CSEET: calls waiting for the user to allow or deny them.
-    waiting: Vec<(u64, hp_app::settings::AiLevel, ToolRequest)>,
-    next_ask: u64,
+    approvals: approvals::Approvals,
 }
 
 const HANDLED: &[Action] = &[Action::ToggleMcpServer, Action::McpInstall, Action::McpPanel];
@@ -274,12 +275,7 @@ impl HammerProApp {
     pub(crate) fn stop_mcp(&mut self) {
         let Some(mut server) = self.pkg.mcp.server.take() else { return };
         server.stop();
-        for (_, level, request) in std::mem::take(&mut self.pkg.mcp.waiting) {
-            netsec::record(&mut self.state, &request.name, level, "dropped", "the MCP server stopped");
-            let text = format!("{}: the MCP server stopped", request.name);
-            request.respond(ToolResult::error(text));
-        }
-        self.state.runtime.mcp.pending.clear();
+        self.pkg.mcp.approvals.drop_all(&mut self.state, "the MCP server stopped");
         let rt = &mut self.state.runtime.mcp;
         rt.running = false;
         rt.port = None;
@@ -342,34 +338,23 @@ impl HammerProApp {
 
     /// CSEET: every AI tool call passes here: Offline only, allowed folders,
     /// permission mode and level, then the AI actions log.
+    /// A path only outside the allowed folders asks the user (folder prompt).
     fn gate_mcp_request(&mut self, ctx: &egui::Context, request: ToolRequest) {
-        let name = request.name.clone();
-        let (level, gate) = netsec::gate(&self.state, &name, &request.arguments);
-        match gate {
-            netsec::Gate::Refuse(why) => {
-                netsec::record(&mut self.state, &name, level, "refused", &why);
-                request.respond(ToolResult::error(format!("{name}: {why}")));
-            }
-            netsec::Gate::Ask => {
-                self.pkg.mcp.next_ask += 1;
-                let id = self.pkg.mcp.next_ask;
-                let arguments = netsec::args_text(&request.arguments);
-                netsec::record(&mut self.state, &name, level, "asked", &arguments);
-                self.state.runtime.mcp.pending.push(hp_app::runtime::PendingAiCall {
-                    id,
-                    tool: name,
-                    level,
-                    arguments,
-                });
-                self.pkg.mcp.waiting.push((id, level, request));
-                ctx.request_repaint();
-            }
-            netsec::Gate::Stage => {
+        let admitted = self.pkg.mcp.approvals.admit(&mut self.state, request);
+        match admitted {
+            Some(call) => self.run_admitted(ctx, call),
+            None => ctx.request_repaint(),
+        }
+    }
+
+    fn run_admitted(&mut self, ctx: &egui::Context, (request, level, go): approvals::Admitted) {
+        match go {
+            approvals::Go::Stage => {
                 self.state.runtime.review.stage_next = Some(hp_app::review::Source::Mcp);
                 self.run_gated(ctx, request, level, "staged for review");
                 self.state.runtime.review.stage_next = None;
             }
-            netsec::Gate::Run => self.run_gated(ctx, request, level, "allowed"),
+            approvals::Go::Run(how) => self.run_gated(ctx, request, level, how),
         }
     }
 
@@ -400,25 +385,12 @@ impl HammerProApp {
     }
 
     fn answer_pending_ai(&mut self, ctx: &egui::Context) {
-        let answers = std::mem::take(&mut self.state.runtime.mcp.answers);
-        for (id, answer) in answers {
-            let Some(pos) = self.pkg.mcp.waiting.iter().position(|w| w.0 == id) else { continue };
-            let (_, level, request) = self.pkg.mcp.waiting.remove(pos);
-            self.state.runtime.mcp.pending.retain(|p| p.id != id);
-            match answer {
-                hp_app::runtime::AiAnswer::Deny => {
-                    netsec::record(&mut self.state, &request.name, level, "denied by user", "");
-                    let text = format!("{}: the user denied this call", request.name);
-                    request.respond(ToolResult::error(text));
-                }
-                hp_app::runtime::AiAnswer::AllowLevelForSession => {
-                    if !self.state.runtime.mcp.session_allowed.contains(&level) {
-                        self.state.runtime.mcp.session_allowed.push(level);
-                    }
-                    self.run_gated(ctx, request, level, "allowed by user");
-                }
-                hp_app::runtime::AiAnswer::Allow => self.run_gated(ctx, request, level, "allowed by user"),
-            }
+        for call in self.pkg.mcp.approvals.answers(&mut self.state) {
+            self.run_admitted(ctx, call);
+        }
+        self.pkg.mcp.approvals.expire(&mut self.state, Instant::now());
+        if let Some(due) = self.pkg.mcp.approvals.next_deadline(&self.state) {
+            ctx.request_repaint_after(due.saturating_duration_since(Instant::now()));
         }
     }
 
