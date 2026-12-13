@@ -234,7 +234,8 @@ const SERVER_ONLY: &[&str] = &[
 /// CSEET: entities that take an edict at spawn, in the SP engine's 2048 (Map Audit Tool estimate:
 /// every entity in the entity lump except the verified server-only classes and the compile-only
 /// ones; unknown classes count, so the estimate errs high).
-fn edict_estimate<'a>(classes: impl Iterator<Item = &'a str>) -> u64 {
+/// CSEET: edicts a map uses (worldspawn plus the networked entities), as the limits estimate counts them.
+pub fn edict_estimate<'a>(classes: impl Iterator<Item = &'a str>) -> u64 {
     1 + classes.filter(|c| !class_in(c, NOT_IN_ENTITY_LUMP) && !class_in(c, SERVER_ONLY)).count() as u64
 }
 

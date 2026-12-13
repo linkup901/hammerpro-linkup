@@ -13,6 +13,7 @@ thread_local! {
     static SETTINGS_SNAPSHOT: Cell<(bool, bool, SelectElement, bool, bool)> =
         const { Cell::new((true, false, SelectElement::Object, false, true)) };
     static FILTER_SNAPSHOT: RefCell<(String, String)> = const { RefCell::new((String::new(), String::new())) };
+    static REPEAT_SNAPSHOT: Cell<hp_app::settings::ScaleRepeat> = const { Cell::new(hp_app::settings::ScaleRepeat::Auto) };
 }
 
 fn kinds_text(f: &hp_editor::SelectFilter) -> String {
@@ -40,6 +41,7 @@ pub(crate) fn parse_kinds(v: &str) -> Option<Vec<hp_editor::FilterKind>> {
 pub fn sync_options(state: &AppState) {
     let s = &state.settings.selection;
     SETTINGS_SNAPSHOT.with(|c| c.set((s.stretch_handles, s.gizmo_local, s.element, s.box_confirm, s.click_cycles_gizmo)));
+    REPEAT_SNAPSHOT.with(|c| c.set(s.scale_repeat));
     let f = &state.runtime.selection.filter;
     FILTER_SNAPSHOT.with(|c| {
         let mut c = c.borrow_mut();
@@ -151,6 +153,11 @@ impl SelectTool {
                 }
                 state.settings_dirty = true;
             }
+            "scale_repeat" => {
+                let Some(m) = hp_app::settings::ScaleRepeat::from_id(&v) else { return false };
+                state.settings.selection.scale_repeat = m;
+                state.settings_dirty = true;
+            }
             "pending_box" => match v.as_str() {
                 "confirm" | "add" => {
                     if !self.confirm_pending_box(state, v == "add") {
@@ -206,6 +213,16 @@ impl SelectTool {
                 "handles",
                 handle_mode_name(self.handle_mode),
                 "scale, rotate or skew: what the handles of the selection box do in the 2D views.",
+            ),
+            ToolOption::new(
+                "scale_repeat",
+                REPEAT_SNAPSHOT.with(Cell::get).id(),
+                "auto, repeat or scale (Transform > Repeat instead of scale): what dragging a 2D scale handle does \
+                 with one prop or one repeat group selected. repeat copies the model along the dragged axes, one \
+                 model length apart (a corner fills a grid); auto repeats when the game's FGD gives the class no \
+                 modelscale. Holding A during a drag swaps it. The options are the settings selection.repeat_* \
+                 (gap, skins, flip, jitter_deg, keep_keyvalues, merge); the MCP tools repeat_model and \
+                 reflow_repeat do the same without a drag (saved with the settings).",
             ),
             ToolOption::new(
                 "box",

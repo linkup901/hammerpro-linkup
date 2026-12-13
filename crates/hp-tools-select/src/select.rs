@@ -4,6 +4,7 @@ mod extra;
 mod keys;
 mod live;
 mod options;
+mod repeat_drag;
 #[cfg(test)]
 pub(crate) use draw::center_marks;
 pub(crate) use draw::paint_filter_badge;
@@ -32,6 +33,7 @@ use crate::stretch::{FaceHandle, face_center};
 
 pub use keys::{NudgeKey, NudgeMod, NudgeView, nudge_delta, take_nudge_keys};
 pub use options::sync_options;
+use repeat_drag::repeat_drag;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EditMode {
@@ -127,6 +129,15 @@ struct Drag {
     typed: String,
     live_off: bool,
     live_slow: u8,
+    /// CSEET: a scale drag on one prop (or one repeat group) that can repeat it instead of scaling.
+    repeat: Option<RepeatDrag>,
+}
+
+#[derive(Clone, Debug)]
+struct RepeatDrag {
+    source: crate::repeat::apply::Source,
+    can_stretch: bool,
+    seed: u64,
 }
 
 impl Drag {
@@ -345,6 +356,11 @@ pub struct SelectTool {
     gizmo_before_click: Option<GizmoMode>,
     mode_note: Option<f64>,
     handles_hidden: bool,
+    /// CSEET: the repeat hold key (A) is down: swaps "Repeat instead of scale" during a drag.
+    pub(crate) repeat_hold: bool,
+    /// CSEET: label of the last repeat (count and length), and whether it passes an engine limit.
+    repeat_label: RefCell<Option<(String, bool)>>,
+    repeat_ids: RefCell<Vec<hp_editor::Id>>,
 }
 
 type CenterKey = ((usize, u64, [u64; 4]), Vec<DVec3>);
@@ -384,6 +400,9 @@ impl SelectTool {
             gizmo_before_click: None,
             mode_note: None,
             handles_hidden: false,
+            repeat_hold: false,
+            repeat_label: RefCell::new(None),
+            repeat_ids: RefCell::new(Vec::new()),
         }
     }
 
@@ -953,6 +972,8 @@ impl SelectTool {
         let snap_ref = snap_reference(state, &objs, &bounds);
         let pivot = self.pivot_for(state, &objs, &bounds);
         let axes = self.gizmo_axes(state);
+        let repeat = if matches!(op, DragOp::Scale { .. }) && !elements { repeat_drag(state, &objs) } else { None };
+        *self.repeat_label.borrow_mut() = None;
         let mut extent = DVec3::ZERO;
         for (k, e) in extent.as_mut().iter_mut().enumerate() {
             let (lo, hi) = bounds
@@ -983,6 +1004,7 @@ impl SelectTool {
             typed: String::new(),
             live_off,
             live_slow: 0,
+            repeat,
         });
     }
 
@@ -1008,6 +1030,7 @@ impl SelectTool {
             typed: String::new(),
             live_off: true,
             live_slow: 0,
+            repeat: None,
         });
     }
 
@@ -1513,7 +1536,10 @@ impl SelectTool {
         self.sync_live(state);
         let applied = self.is_live();
         state.runtime.selection.typing_angle = self.drag.as_ref().is_some_and(|d| d.rotates() && !d.elements);
-        let live = self.drag.as_ref().filter(|d| d.transforms() && !d.elements && !d.is_clone());
+        let live = self
+            .drag
+            .as_ref()
+            .filter(|d| d.transforms() && !d.elements && !d.is_clone() && !self.repeats(state, d));
         let Some(d) = live else {
             state.runtime.selection.drag = None;
             return;
@@ -1594,9 +1620,16 @@ impl SelectTool {
         }
         let m = d.matrix();
         let pivot = self.active_pivot(state);
+        let repeating = matches!(d.op, DragOp::Scale { .. }) && self.repeats(state, &d);
         let r = self.apply_drag(state, &d, m);
         let ok = r.is_ok();
         Self::report(state, r);
+        if repeating {
+            if ok {
+                self.finish_repeat(state);
+            }
+            return;
+        }
         if ok && let Some(p) = pivot {
             let moved = m.transform_point3(p);
             state.pivot = moved.is_finite().then_some(moved);
@@ -1617,6 +1650,7 @@ impl SelectTool {
                 }
                 DragOp::Move { delta, .. } | DragOp::GizmoMove { delta, .. } => state.doc.translate(&d.objs, *delta),
                 DragOp::Modal(md) if md.kind == ModalKind::Move => state.doc.translate(&d.objs, md.delta),
+                DragOp::Scale { new_bounds, .. } if self.repeats(state, d) => self.apply_repeat(state, d, new_bounds),
                 DragOp::Scale { new_bounds, .. } => state.doc.scale_bounds(&d.objs, &d.bounds, new_bounds),
                 DragOp::FaceStretch { new_bounds, .. } => {
                     state.doc.transaction(STRETCH_LABEL, |doc| doc.scale_bounds(&d.objs, &d.bounds, new_bounds))

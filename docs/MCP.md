@@ -397,7 +397,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 
 <!-- BEGIN TOOL LIST: generated from the registry, see tools_help.rs -->
 
-573 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
+575 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
 
 ### Help
 
@@ -703,6 +703,13 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 | `edit_cable` | Change a Combine cable (found from its spline anchor, its prop or any object of the spline; default the selection) and rebuild its model in one undo step: new points and any create_cable option. dry_run returns the new path and triangle count and changes nothing. | `compile`: true or false; `dry_run`: true or false; `floor_auto`: true or false; `floor_wave`: number 0.0 to 64.0; `floor_z`: number -65536.0 to 65536.0; `id`: integer 1 to 4294967295; `lift_crossings`: true or false; `material`: text; `model`: text; `points`: list of any value; `radius`: number 0.5 to 2048.0; `sag`: number 0.0 to 512.0; `segments`: integer 3 to 32; `surface`: one of floor, air |
 | `rebuild_cable` | Re-route and recompile Combine cables: one (id) or every cable of the map (all: true, in creation order, so lifts over earlier floor cables follow their latest shape). One undo step for the props; the models are compiled one after the other. dry_run lists paths and triangle counts only. | `all`: true or false; `compile`: true or false; `dry_run`: true or false; `id`: integer 1 to 4294967295 |
 | `import_cables` | Read a cable routes file (a JSON list of {name, surface floor or other, guides [[x,y,z],...], radius, floor_z, floor_wave, sag}) into editable Combine cable splines, one per route, in order (floor cables are lifted over the earlier ones). Models are named <folder>/<route name>. One undo step. dry_run returns the routes with their triangle counts and changes nothing. | `compile`: true or false; `dry_run`: true or false; `folder`: text; `path`: text; `routes`: list of values |
+
+### Repeat
+
+| Tool | What it does | Arguments |
+|---|---|---|
+| `repeat_model` | Repeat a prop (prop_static, prop_dynamic, prop_physics or any point entity with a .mdl model; ids default to the selection, one prop or one repeat group) along world axes instead of stretching it, like dragging a 2D scale handle with Transform > Repeat instead of scale. The step is the model's own length along the local axis that best matches each world axis (render bounds times modelscale, or the mesh tiling length when its end faces match), plus gap. Give axis with count (pieces including the original, negative toward negative coordinates) or length (units), or counts [x, y, z] for a grid. The copies are separate entities grouped with the source in the visgroup "Repeated: <model>" and linked to it, so reflow_repeat or a new drag re-flows them. One undo step. The answer has the steps (length, step, bounds or mesh), the ranges, the copy ids, the engine budget (static props or edicts, with exceeded) and with merge true the ids to pass to combine_props (prop_static only). dry_run returns every position and changes nothing. | `axis`: one of x, y, z; `count`: integer -1024 to 1024; `counts`: 3 x integer -1024 to 1024; `dry_run`: true or false; `flip`: true or false; `gap`: number -4096.0 to 4096.0; `ids`: list of integer; `jitter`: number 0.0 to 45.0; `keep_keyvalues`: true or false; `length`: number -131072.0 to 131072.0; `merge`: true or false; `seed`: integer 0 to 4294967295; `skins`: one of same, cycle, random |
+| `reflow_repeat` | Rebuild the copies of a repeat group (id: the source or any copy, default the selection) from the source as it is now: after moving, turning or editing the source, or with new counts [x, y, z] or options (gap, skins, flip, jitter, keep_keyvalues, merge, seed). Unchanged values keep the group's stored ones. One undo step. dry_run returns the positions and changes nothing. | `counts`: 3 x integer -1024 to 1024; `dry_run`: true or false; `flip`: true or false; `gap`: number -4096.0 to 4096.0; `id`: integer 1 to 4294967295; `jitter`: number 0.0 to 45.0; `keep_keyvalues`: true or false; `merge`: true or false; `seed`: integer 0 to 4294967295; `skins`: one of same, cycle, random |
 
 ### Slicing
 

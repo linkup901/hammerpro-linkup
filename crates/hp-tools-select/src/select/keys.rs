@@ -120,6 +120,13 @@ impl SelectTool {
             handled = true;
         }
         handled |= self.refresh_mods(state, ctx);
+        let hold = self.drag.as_ref().is_some_and(|d| d.repeat.is_some())
+            && ctx.input(|i| i.key_down(Key::A) && !i.modifiers.command && !i.modifiers.alt);
+        if hold != self.repeat_hold {
+            self.repeat_hold = hold;
+            self.end_live(state);
+            handled = true;
+        }
         if self.drag.as_ref().is_some_and(|d| d.rotates() && !d.elements) {
             handled |= self.typed_keys(state, ctx);
         }
