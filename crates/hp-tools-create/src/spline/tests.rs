@@ -29,7 +29,7 @@ fn env_with(models: &[&str]) -> GenEnv<'static> {
     for m in models {
         bounds.insert((*m).to_owned(), (DVec3::new(-32.0, -2.0, 0.0), DVec3::new(32.0, 2.0, 48.0)));
     }
-    GenEnv { ground: None, bounds }
+    GenEnv { ground: None, bounds, cables: Vec::new() }
 }
 
 #[test]
@@ -292,7 +292,7 @@ fn prop_lines_are_seeded_spaced_and_avoid_each_other() {
     assert_eq!(plan(&m, &env).unwrap().skipped, 0);
     m.drop = true;
     let ground = |_: DVec2, _: f64| Some(-40.0);
-    let dropped = plan(&m, &GenEnv { ground: Some(&ground), bounds: env.bounds.clone() }).unwrap();
+    let dropped = plan(&m, &GenEnv { ground: Some(&ground), bounds: env.bounds.clone(), cables: Vec::new() }).unwrap();
     assert!(dropped.entities.iter().all(|e| e.origin.z == -40.0));
 }
 

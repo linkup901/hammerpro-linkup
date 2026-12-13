@@ -5,7 +5,8 @@ use glam::DVec2;
 use hp_app::state::{AppState, ModelState};
 use hp_editor::{Document, Id, ObjRef, SelectOp};
 
-use super::build::{Bounds, GenEnv, GenError, Plan, model_names, plan};
+use super::build::{Bounds, EarlierCable, GenEnv, GenError, Plan, combine_cable_plan, model_names, plan};
+use super::model::{CableStyle, CableSurface};
 use super::model::{Mode, SplineMeta};
 use super::store::{self, Applied, StoreError, UNDO_CREATE, UNDO_EDIT, WriteSpec};
 
@@ -41,6 +42,8 @@ pub struct Generated {
     pub dropped: usize,
     pub removed: usize,
     pub pending_models: Vec<String>,
+    /// A Combine cable whose model must be compiled.
+    pub cable: Option<super::cable_compile::CableBuild>,
 }
 
 #[derive(Debug)]
@@ -122,8 +125,63 @@ pub fn plan_in(
     bounds: HashMap<String, Bounds>,
     exclude: &HashSet<Id>,
 ) -> Result<Plan, GenError> {
+    plan_for_anchor(doc, None, meta, bounds, exclude)
+}
+
+fn is_combine(meta: &SplineMeta) -> bool {
+    meta.mode == Mode::Cable && meta.cable == CableStyle::Combine
+}
+
+fn uid_number(uid: &str) -> u64 {
+    uid.parse::<u64>().unwrap_or(u64::MAX)
+}
+
+/// The floor Combine cables made before the spline at `anchor` (all of them for a new spline), routed in
+/// creation order so that each one is lifted over its own predecessors, as later cables will be.
+pub fn earlier_cables(doc: &Document, anchor: Option<Id>) -> Vec<EarlierCable> {
+    let mine = match anchor.and_then(|a| store::anchor_uid(doc, a)) {
+        Some(u) => uid_number(&u),
+        None => u64::MAX,
+    };
+    let mut entries: Vec<store::SplineEntry> = store::list(doc)
+        .into_iter()
+        .filter(|e| Some(e.anchor) != anchor && is_combine(&e.meta) && e.meta.cable_surface == CableSurface::Floor)
+        .filter(|e| uid_number(&e.uid) < mine)
+        .collect();
+    entries.sort_by_key(|e| (uid_number(&e.uid), e.anchor));
+    let none = HashSet::new();
+    let ground = |p: DVec2, z: f64| ground_below(doc, &none, p, z);
+    let mut out: Vec<EarlierCable> = Vec::new();
+    for e in entries {
+        let env = GenEnv { ground: Some(&ground), bounds: HashMap::new(), cables: out.clone() };
+        let mut p = Plan::default();
+        if combine_cable_plan(&e.meta.clone().clamped(), &env, &mut p).is_err() {
+            continue;
+        }
+        if let Some(c) = p.cable
+            && let (Some(fz), Some(rel)) = (c.floor_z, c.floor_relative)
+        {
+            out.push(EarlierCable { floor_z: fz, path: rel, radius: c.radius });
+        }
+    }
+    out
+}
+
+/// Plans the spline at `anchor` (None: a new spline) in the document.
+pub fn plan_for_anchor(
+    doc: &Document,
+    anchor: Option<Id>,
+    meta: &SplineMeta,
+    bounds: HashMap<String, Bounds>,
+    exclude: &HashSet<Id>,
+) -> Result<Plan, GenError> {
     let ground = |p: DVec2, z: f64| ground_below(doc, exclude, p, z);
-    let env = GenEnv { ground: Some(&ground), bounds };
+    let cables = if is_combine(meta) && meta.cable_surface == CableSurface::Floor && meta.lift_crossings {
+        earlier_cables(doc, anchor)
+    } else {
+        Vec::new()
+    };
+    let env = GenEnv { ground: Some(&ground), bounds, cables };
     plan(meta, &env)
 }
 
@@ -151,7 +209,7 @@ pub fn generate_with(
         bounds.entry(k).or_insert(v);
     }
     let exclude = excluded_solids(&state.doc, anchor);
-    let plan = plan_in(&state.doc, &meta, bounds, &exclude)?;
+    let plan = plan_for_anchor(&state.doc, anchor, &meta, bounds, &exclude)?;
     let label = if anchor.is_some() { UNDO_EDIT } else { UNDO_CREATE };
     state.doc.begin(label);
     let spec = WriteSpec { anchor, meta: &meta, plan: &plan, lightmap: lightmap(state) };
@@ -163,6 +221,15 @@ pub fn generate_with(
         }
     };
     let mut out = Generated { pending_models: pending, ..Generated::default() };
+    if let Some(cable) = &plan.cable {
+        match super::cable_compile::place(state, &applied, &meta, cable) {
+            Ok(build) => out.cable = Some(build),
+            Err(e) => {
+                state.doc.cancel();
+                return Err(SplineError::Store(e));
+            }
+        }
+    }
     let finish = PropFinish { drop: meta.drop, avoid: meta.avoid_overlap };
     if meta.mode == Mode::Props
         && (finish.drop || finish.avoid)

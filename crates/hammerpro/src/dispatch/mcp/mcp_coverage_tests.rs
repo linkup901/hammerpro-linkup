@@ -31,6 +31,8 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
     ("auto-nodraw modes", &["auto_nodraw", "get_automation", "set_automation", "get_problems"]),
     ("nodraw sliver / player view", &["get_problems", "review_visgroup", "player_view", "fix_problems"]),
     ("spline fence merge / corners", &["generate_along_spline", "combine_props"]),
+    ("Combine cables (spline cable style combine)", &["create_cable", "edit_cable", "rebuild_cable", "import_cables",
+        "get_spline"]),
     ("mesh tools", &["bridge_faces", "insert_edge_loop", "knife_cut", "extend_face_to_plane", "get_tool_options", "set_tool_options"]),
     ("grounding / smart ground", &["drop_to_ground", "smart_ground", "smart_ground_prompt"]),
     ("model inventory / review visgroups", &["model_inventory", "review_visgroup"]),

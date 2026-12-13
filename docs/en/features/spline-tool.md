@@ -45,10 +45,37 @@ The preview shows the curve and what will be generated (wire brushes, boxes of t
 **Cable**
 - *Rope entities*: a move_rope at the first point and keyframe_rope entities after it, linked by name, with **Slack**, width, material and subdivision. A closed loop links the last rope back to the first. **Point every** places a rope point every N units instead of at the spline points.
 - *Brush cable*: a round brush tube hanging between the points with the same sag as the slack.
+- *Combine cable*: a thick tube compiled into one prop_static model per cable (see [Combine cable](#combine-cable)).
 
 **Pipe, curb, trim**: brushes swept along the path from a 2D profile: *Round pipe* (sides, radius), *Curb* (width, height, bevelled top), *Trim* (an L molding), *Rail tube* (a round tube raised to Height, for handrails) or *Custom* (a convex profile typed as `x:y` pairs, scaled by Width / 16). **Segment** is the length of one brush along the path. The texture runs on along the whole length with no seam between brushes. The brushes go in one func_detail by default.
 
 **Prop line**: models placed every **Spacing** units (0: from the model size), on the path, on one side or both sides (with the offset as the distance), with a **random offset**, a **random rotation**, a random **scale** between two values (written to modelscale) and a **seed** so the same settings give the same line. **Turn with the path** orients them along it. **Drop onto surfaces** puts each prop on the surface under it with its real mesh, and **Avoid overlaps** skips the props that would cross another prop or object, measured on their real shapes (the console says how many were skipped).
+
+## Combine cable
+
+Cable mode, style *Combine cable*, turns the spline into one thick cable model, like the power cables of Combine machinery. The spline points are the guides of the cable (the interpolation setting is not used) and the result is a tube compiled into a static model, placed as a prop_static at the mean of the points in the visgroup **Combine cables**. Editing the spline (moving a point, changing an option) re-routes the cable, replaces the prop in the same undo step and compiles the model again.
+
+| Option | What it does |
+|---|---|
+| **Radius** | Radius of the tube (4 suits a floor power cable). |
+| **Segments** | Sides around the tube (8 by default). |
+| **Floor** / **Air** | Where the cable runs (see below). |
+| **Floor height from the surface** | The floor height is taken from the surface under the floor points. Untick it to type a height. |
+| **Floor wave** | Sideways wave of the floor run, in units. When the wave would put the cable under the floor it is lowered to 7, then 0 (the preview says so). |
+| **Lift over crossings** | A floor cable is lifted over the floor cables of the same floor height made before it, with small eased humps. Rebuild later cables when you change an earlier one (MCP rebuild_cable with all). |
+| **Sag** | How far level runs of an air cable hang down in the middle. |
+| **Cable material** | Default: a generated dark rubber (VertexLitGeneric with phong), written and packed with each model, so the cable needs nothing from any mod. Any other material is looked up in the mounted content and packed the same way. |
+| **Model name** | Path under models/. Empty: hammerpro/cables/&lt;map&gt;_cable_&lt;id&gt;. |
+
+**Floor cables** take at least six points: the socket, a short exit from the socket, two or more points on the floor (at the cable radius above it), the exit and the socket at the other end. Each end drops from the socket along a smooth curve that meets the floor flat; the floor run is smoothed and given the floor wave.
+
+**Air cables** run straight between the points; each corner is rounded (by up to 32 units or a quarter of the shorter run) and every level run sags by the sag value.
+
+The preview draws the tube as a wireframe in every view while you drag points. The model is compiled with the model compiler of Settings > Compile (the game's studiomdl by default) through the same path as Combine props, and exported to the Combine props export folder if you chose one, else to the game folder. Compiles run one at a time in the background; the console reports each model.
+
+**Import.** A JSON list of routes (`name`, `surface` floor or another word for air, `guides` [[x, y, z], ...], `radius`, `floor_z`, `floor_wave`, `sag`) becomes one editable cable spline per route, in file order (MCP import_cables). Model names are &lt;folder&gt;/&lt;route name&gt;.
+
+MCP tools: create_cable, edit_cable, rebuild_cable (one cable or all), import_cables; each takes dry_run, which returns the routed path and the triangle count without changing the map.
 
 ## How the spline is stored
 
@@ -65,7 +92,7 @@ Editing replaces the generated objects. **Bake** removes the anchor and the tags
 - `get_spline` lists the splines, or describes one with `id`.
 - `set_tool_options` with tool `spline` sets the tool options: every option of `options` above, `auto_regenerate`, `keep_active`, `selected_point` (from 1), `point_x`, `point_y`, `point_z`, `point_roll`, `point_width` and `point_auto_handles`. The actions `tool_spline`, `spline_edit` and `spline_bake` work through `run_action`.
 
-The option names are: mode, interp, closed, follow_terrain, terrain_offset, material, tex_scale, detail, seed, align_slope, offset_x, offset_z, profile, sides, radius, width, height, segment, custom, fence, model, spacing, fit_spacing, model_axis, post_model, posts_at_points, post_every_segment, start_cap, end_cap, corner_model, corner_angle, merge_model, merge_name, prop_class, rail_count, post_height, post_size, rail_size, post_spacing, cable, slack, rope_width, rope_material, subdiv, rope_every, models, side, jitter, yaw_jitter, face_path, scale_min, scale_max, drop, avoid_overlap. See the [MCP tool reference](../../MCP.md).
+The option names are: mode, interp, closed, follow_terrain, terrain_offset, material, tex_scale, detail, seed, align_slope, offset_x, offset_z, profile, sides, radius, width, height, segment, custom, fence, model, spacing, fit_spacing, model_axis, post_model, posts_at_points, post_every_segment, start_cap, end_cap, corner_model, corner_angle, merge_model, merge_name, prop_class, rail_count, post_height, post_size, rail_size, post_spacing, cable, slack, rope_width, rope_material, subdiv, rope_every, cable_surface, floor_z, floor_wave, sag, lift_crossings, cable_material, cable_model, models, side, jitter, yaw_jitter, face_path, scale_min, scale_max, drop, avoid_overlap. See the [MCP tool reference](../../MCP.md).
 
 ## Tips
 

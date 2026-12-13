@@ -53,7 +53,8 @@ macro_rules! named_enum {
 named_enum!(Interp { CatmullRom => "catmull_rom", Bezier => "bezier" });
 named_enum!(Mode { Path => "path", Fence => "fence", Cable => "cable", Sweep => "sweep", Props => "props" });
 named_enum!(FenceStyle { Model => "model", Rails => "rails" });
-named_enum!(CableStyle { Rope => "rope", Brush => "brush" });
+named_enum!(CableStyle { Rope => "rope", Brush => "brush", Combine => "combine" });
+named_enum!(CableSurface { Floor => "floor", Air => "air" });
 named_enum!(Profile { Pipe => "pipe", Curb => "curb", Trim => "trim", RailTube => "rail_tube", Custom => "custom" });
 named_enum!(ModelAxis { Auto => "auto", X => "x", Y => "y" });
 named_enum!(Sides { Center => "center", Left => "left", Right => "right", Both => "both" });
@@ -130,6 +131,14 @@ pub struct SplineMeta {
     pub rope_material: String,
     pub subdiv: u32,
     pub rope_every: f64,
+    pub cable_surface: CableSurface,
+    /// Floor height of a floor Combine cable; None: picked from the surface under the floor points.
+    pub floor_z: Option<f64>,
+    pub floor_wave: f64,
+    pub sag: f64,
+    pub lift_crossings: bool,
+    pub cable_material: String,
+    pub cable_model: String,
     pub models: Vec<String>,
     pub sides_mode: Sides,
     pub jitter: f64,
@@ -190,6 +199,13 @@ impl Default for SplineMeta {
             rope_material: DEFAULT_ROPE_MATERIAL.to_owned(),
             subdiv: 2,
             rope_every: 0.0,
+            cable_surface: CableSurface::Floor,
+            floor_z: None,
+            floor_wave: 14.0,
+            sag: 10.0,
+            lift_crossings: true,
+            cable_material: super::combine_cable::DEFAULT_MATERIAL.to_owned(),
+            cable_model: String::new(),
             models: vec![DEFAULT_PROP_MODEL.to_owned()],
             sides_mode: Sides::Center,
             jitter: 0.0,
@@ -210,6 +226,17 @@ fn clean_name(s: &str) -> String {
         .collect::<String>()
         .trim()
         .replace('\\', "/")
+}
+
+/// A model path under models/ without the prefix and extension: letters, digits, _ - / only.
+pub fn clean_model(s: &str) -> String {
+    let t = s.trim().replace('\\', "/").to_ascii_lowercase();
+    let t = t.trim_start_matches('/').trim_start_matches("models/").trim_end_matches(".mdl").trim_matches('/');
+    let ok = !t.is_empty()
+        && t.len() <= MAX_NAME
+        && !t.split('/').any(|p| p.is_empty() || p == "." || p == "..")
+        && t.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '/'));
+    if ok { t.to_owned() } else { String::new() }
 }
 
 fn fin(v: f64, lo: f64, hi: f64, default: f64) -> f64 {
@@ -314,12 +341,22 @@ pub const OPTIONS: &[OptionInfo] = &[
     OptionInfo { key: "post_size", takes: "thickness of the posts of a brush fence" },
     OptionInfo { key: "rail_size", takes: "thickness of the rails of a brush fence" },
     OptionInfo { key: "post_spacing", takes: "distance between the posts of a brush fence" },
-    OptionInfo { key: "cable", takes: "cable style: rope (move_rope and keyframe_rope) or brush" },
+    OptionInfo {
+        key: "cable",
+        takes: "cable style: rope (move_rope and keyframe_rope), brush, or combine (one compiled tube model per cable)",
+    },
     OptionInfo { key: "slack", takes: "extra rope length between two points (sag)" },
     OptionInfo { key: "rope_width", takes: "width of the rope" },
     OptionInfo { key: "rope_material", takes: "material of the rope" },
     OptionInfo { key: "subdiv", takes: "rope subdivision (0 to 8)" },
     OptionInfo { key: "rope_every", takes: "a rope point every N units along the spline (0: at the points)" },
+    OptionInfo { key: "cable_surface", takes: "combine cable: floor (socket drops and a floor wave) or air (filleted corners and sag)" },
+    OptionInfo { key: "floor_z", takes: "combine cable on the floor: floor height, or auto (the surface under the floor points)" },
+    OptionInfo { key: "floor_wave", takes: "combine cable on the floor: sideways wave of the floor run in units (0 to 64)" },
+    OptionInfo { key: "sag", takes: "combine cable in the air: sag of level runs in units (0 to 512)" },
+    OptionInfo { key: "lift_crossings", takes: "combine cable on the floor: on: lifted over earlier cables of the same floor" },
+    OptionInfo { key: "cable_material", takes: "combine cable material (default: a generated dark rubber packed with the model)" },
+    OptionInfo { key: "cable_model", takes: "combine cable model name under models/ (empty: hammerpro/cables/<map>_cable_<id>)" },
     OptionInfo { key: "models", takes: "models of the props mode, separated by commas" },
     OptionInfo { key: "side", takes: "where props go: center, left, right or both" },
     OptionInfo { key: "jitter", takes: "random offset of each prop in units" },
@@ -391,6 +428,14 @@ impl SplineMeta {
         } else {
             0.0
         };
+        self.floor_z = self.floor_z.filter(|z| z.is_finite()).map(|z| z.clamp(-MAX_COORD, MAX_COORD));
+        self.floor_wave = fin(self.floor_wave, 0.0, 64.0, 14.0);
+        self.sag = fin(self.sag, 0.0, 512.0, 10.0);
+        self.cable_material = clean_name(&self.cable_material);
+        if self.cable_material.is_empty() {
+            self.cable_material = super::combine_cable::DEFAULT_MATERIAL.to_owned();
+        }
+        self.cable_model = clean_model(&self.cable_model);
         self.models = self.models.iter().map(|m| clean_name(m)).filter(|m| !m.is_empty()).take(MAX_MODELS).collect();
         self.jitter = fin(self.jitter, 0.0, MAX_OFFSET, 0.0);
         self.yaw_jitter = fin(self.yaw_jitter, 0.0, 180.0, 0.0);
@@ -450,6 +495,13 @@ impl SplineMeta {
             "rope_material" => self.rope_material.clone(),
             "subdiv" => self.subdiv.to_string(),
             "rope_every" => fmt(self.rope_every),
+            "cable_surface" => self.cable_surface.name().to_owned(),
+            "floor_z" => self.floor_z.map_or_else(|| "auto".to_owned(), fmt),
+            "floor_wave" => fmt(self.floor_wave),
+            "sag" => fmt(self.sag),
+            "lift_crossings" => on_off(self.lift_crossings),
+            "cable_material" => self.cable_material.clone(),
+            "cable_model" => self.cable_model.clone(),
             "models" => self.models.join(","),
             "side" => self.sides_mode.name().to_owned(),
             "jitter" => fmt(self.jitter),
@@ -548,6 +600,31 @@ impl SplineMeta {
                 let x = num(0.0, MAX_SPACING)?;
                 self.rope_every = if x > 0.0 { x.max(MIN_SPACING) } else { 0.0 };
             }
+            "cable_surface" => self.cable_surface = CableSurface::parse(v).ok_or_else(bad)?,
+            "floor_z" => {
+                self.floor_z = if v.eq_ignore_ascii_case("auto") || v.is_empty() {
+                    None
+                } else {
+                    Some(num(-MAX_COORD, MAX_COORD)?)
+                };
+            }
+            "floor_wave" => self.floor_wave = num(0.0, 64.0)?,
+            "sag" => self.sag = num(0.0, 512.0)?,
+            "lift_crossings" => self.lift_crossings = fl()?,
+            "cable_material" => {
+                let n = name()?;
+                if n.is_empty() {
+                    return Err(bad());
+                }
+                self.cable_material = n;
+            }
+            "cable_model" => {
+                let n = clean_model(&name()?);
+                if !v.trim().is_empty() && n.is_empty() {
+                    return Err(bad());
+                }
+                self.cable_model = n;
+            }
             "models" => {
                 let list = parse_list(v);
                 if list.is_empty() {
@@ -580,7 +657,8 @@ impl SplineMeta {
             if let Some(v) = self.get_option(info.key) {
                 let v = match info.key {
                     "closed" | "follow_terrain" | "detail" | "align_slope" | "fit_spacing" | "posts_at_points"
-                    | "post_every_segment" | "face_path" | "drop" | "avoid_overlap" | "merge_model" => {
+                    | "post_every_segment" | "face_path" | "drop" | "avoid_overlap" | "merge_model"
+                    | "lift_crossings" => {
                         flag(v == "on").to_owned()
                     }
                     _ => v,

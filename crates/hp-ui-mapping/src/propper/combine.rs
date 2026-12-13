@@ -305,6 +305,7 @@ pub fn plan_entities(
         surface_prop: surface,
         reuse_materials: true,
         lod: settings.lod,
+        generated: Vec::new(),
     };
     Ok(PlannedCombine { creation, keys, draw_calls: (before, materials.len()), warnings })
 }

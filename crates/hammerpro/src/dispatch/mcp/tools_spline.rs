@@ -381,7 +381,7 @@ fn plan_for(state: &mut AppState, anchor: Option<Id>, m: &SplineMeta) -> R<Plan>
         }
     }
     let exclude = sapply::excluded_solids(&state.doc, anchor);
-    sapply::plan_in(&state.doc, m, bounds, &exclude).map_err(|e| e.to_string())
+    sapply::plan_for_anchor(&state.doc, anchor, m, bounds, &exclude).map_err(|e| e.to_string())
 }
 
 fn run_generate(state: &mut AppState, tool: &str, anchor: Option<Id>, m: &SplineMeta) -> R<ToolResult> {
