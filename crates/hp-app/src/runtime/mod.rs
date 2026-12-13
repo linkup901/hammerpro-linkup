@@ -128,4 +128,6 @@ pub struct Runtime {
     pub vtf: VtfRuntime,
     pub livelink: LiveLinkRuntime,
     pub review: crate::review::ReviewRuntime,
+    /// CSEET: new FGD detection (start-up scan, prompt).
+    pub fgd_scan: crate::fgd_scan::FgdScanRuntime,
 }

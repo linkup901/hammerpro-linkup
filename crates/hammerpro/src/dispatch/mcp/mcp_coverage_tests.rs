@@ -55,6 +55,8 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
         "apply_compile_preset", "assign_compile_preset", "export_compile_preset", "import_compile_preset"]),
     ("lighting compiler Auto (best for this PC)", &["get_lighting_auto", "set_lighting_auto", "select_compiler",
         "set_compile_preset", "dispatch_batch"]),
+    ("new FGD detection", &["list_detected_fgds", "use_detected_fgds", "ignore_detected_fgds", "rescan_fgds",
+        "get_automation", "set_automation", "add_fgd", "remove_fgd"]),
     ("LAN workers", &["list_workers", "add_worker", "remove_worker", "set_workers", "discover_workers", "get_worker_status"]),
 ];
 

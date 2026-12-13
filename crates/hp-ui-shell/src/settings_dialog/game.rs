@@ -77,6 +77,7 @@ pub(super) fn page(ui: &mut Ui, state: &mut AppState, jobs: &mut GameJobs) {
     if add {
         jobs.pick(&ctx, request(PickTarget::ExtraFgds, None));
     }
+    fgd_scan_row(ui, state);
 
     heading(ui, t!("shell.game.maps"));
     let (out, _) = path_row(
@@ -98,6 +99,37 @@ pub(super) fn page(ui: &mut Ui, state: &mut AppState, jobs: &mut GameJobs) {
         heading(ui, t!("shell.game.testing"));
         bridge_section(ui, state);
     }
+}
+
+/// CSEET: new FGD detection: look again now (in the background), show the prompt, forget ignored files.
+fn fgd_scan_row(ui: &mut Ui, state: &mut AppState) {
+    let rt = &state.runtime.fgd_scan;
+    let scanning = rt.scanning() || rt.rescan;
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .add_enabled(!scanning, egui::Button::new(hp_app::i18n::tr("fgdscan.rescan")))
+            .on_hover_text(hp_app::i18n::tr("fgdscan.rescan_tip"))
+            .clicked()
+        {
+            state.runtime.fgd_scan.rescan = true;
+        }
+        let rt = &state.runtime.fgd_scan;
+        if scanning {
+            ui.spinner();
+            ui.label(RichText::new(hp_app::i18n::tr("fgdscan.scanning")).weak());
+        } else if let Some(last) = &rt.last {
+            ui.label(RichText::new(hp_app::i18n::tf("fgdscan.result", &[&last.found.len(), &last.offered.len(), &last.ignored.len()])).weak());
+        }
+        if !rt.offer.is_empty() && !rt.prompt_open && ui.button(hp_app::i18n::tr("fgdscan.show")).clicked() {
+            state.runtime.fgd_scan.prompt_open = true;
+        }
+        let game = state.settings.game.active_game().to_owned();
+        if state.settings.game.fgd_scan.known.iter().any(|k| k.ignored && k.game.eq_ignore_ascii_case(&game))
+            && ui.button(hp_app::i18n::tr("fgdscan.unignore")).clicked()
+        {
+            hp_app::fgd_scan::unignore(state);
+        }
+    });
 }
 
 fn bridge_section(ui: &mut Ui, state: &mut AppState) {

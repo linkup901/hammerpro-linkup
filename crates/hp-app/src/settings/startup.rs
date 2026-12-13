@@ -36,6 +36,9 @@ pub struct GameSettings {
     pub extra_fgds: Vec<PathBuf>,
     pub fgd_override: Option<PathBuf>,
     pub map_dir: Option<PathBuf>,
+    /// CSEET: the FGDs seen by the start-up scan (new FGD detection).
+    #[serde(skip_serializing_if = "crate::fgd_scan::FgdScanRecord::is_empty")]
+    pub fgd_scan: crate::fgd_scan::FgdScanRecord,
 }
 
 impl Default for GameSettings {
@@ -55,6 +58,7 @@ impl Default for GameSettings {
             extra_fgds: Vec::new(),
             fgd_override: None,
             map_dir: None,
+            fgd_scan: crate::fgd_scan::FgdScanRecord::default(),
         }
     }
 }

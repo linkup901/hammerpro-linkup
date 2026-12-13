@@ -189,6 +189,10 @@ impl Package for Health {
         let span = hp_app::runtime::Span::new("placement_checks");
         let placing = app.pkg.health.placement.tick(&mut app.state);
         drop(span);
+        hp_app::fgd_scan::tick(&mut app.state);
+        if app.state.runtime.fgd_scan.scanning() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
         let span = hp_app::runtime::Span::new("smart_ground_suggestion");
         let smart = app.pkg.health.smart.tick(&mut app.state);
         let smart_worker = smart && app.pkg.health.smart.on_worker();
