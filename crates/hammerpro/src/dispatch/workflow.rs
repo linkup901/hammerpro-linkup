@@ -341,6 +341,14 @@ fn route_dropped_files(app: &mut HammerProApp, ctx: &egui::Context) {
     let mut models = Vec::new();
     for path in dropped {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        // CSEET mod profiles: a mod folder or its gameinfo.txt opens the Add mod confirmation.
+        if hp_app::mod_profiles::gameinfo::game_dir_of(&path).is_some() {
+            let source = hp_app::mod_profiles::ProfileSource::Added;
+            if let Err(e) = hp_app::mod_profiles::discover::request_add(&mut app.state, &path, source) {
+                app.state.notify(Severity::Warning, e);
+            }
+            continue;
+        }
         match drop_kind(&path) {
             DropKind::Map => {}
             DropKind::Pointfile => start_pointfile_read(app, ctx, path),

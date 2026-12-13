@@ -113,7 +113,7 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
             A::ImportHeightmap,
             A::ImportBlendMasks,
         ],
-        MenuGroup::FileImportOpen => &[A::OpenArchive, A::OpenBsp, A::OpenBspSniffer],
+        MenuGroup::FileImportOpen => &[A::OpenArchive, A::OpenBsp, A::OpenBspSniffer, A::AddMod],
         MenuGroup::FileExport => {
             &[A::ExportSelection, A::ExportCopy, A::ExportAgain, A::ExportObj, A::ExportHeightmap, A::ExportBlendMasks]
         }
@@ -561,6 +561,7 @@ fn menus(ui: &mut Ui, state: &mut AppState, extensions: &mut [MenuExtension]) ->
         });
         hp_app::anchors::record(ui.ctx(), cat.label_key(), r.response.rect);
     }
+    mod_switcher(ui, state);
     if state.settings.privacy.offline_only {
         // CSEET: Offline only hides Team Mapping and the AI (MCP) menu.
         return ui.cursor().left();
@@ -1073,7 +1074,7 @@ mod tests {
                             A::ImportBlendMasks
                         ]),
                         vec![S],
-                        acts(&[A::OpenArchive, A::OpenBsp, A::OpenBspSniffer]),
+                        acts(&[A::OpenArchive, A::OpenBsp, A::OpenBspSniffer, A::AddMod]),
                     ]
                     .concat()
                 ),
@@ -1568,5 +1569,65 @@ mod tests {
         let cols = menu_columns(items.clone(), 10.0, 5.0, 95.0);
         assert_eq!(cols.len(), 2);
         assert_eq!(cols[1], sections[2]);
+    }
+}
+
+/// CSEET: the mod profile dropdown of the title bar. Switching reloads the content, FGDs and compile settings
+/// live (hp_app::mod_profiles::switch).
+fn mod_switcher(ui: &mut Ui, state: &mut AppState) {
+    let ps = &state.settings.mod_profiles;
+    let current = ps.active().map_or_else(|| hp_app::i18n::tr("modprof.none").to_owned(), |p| p.name.clone());
+    let mut picked = None;
+    let mut health = false;
+    let mut add = false;
+    let mut import = false;
+    let r = ui.menu_button(format!("\u{25c6} {current}"), |ui| {
+        ui.set_min_width(MENU_MIN_WIDTH);
+        for p in &state.settings.mod_profiles.profiles {
+            let on = p.id == state.settings.mod_profiles.active;
+            if ui.add(egui::Button::selectable(on, p.name.as_str())).on_hover_text(p.game_dir.display().to_string()).clicked() && !on {
+                picked = Some(p.id.clone());
+                ui.close();
+            }
+        }
+        ui.separator();
+        if ui.button(hp_app::i18n::tr("modprof.add")).clicked() {
+            add = true;
+            ui.close();
+        }
+        if ui.button(hp_app::i18n::tr("modprof.import_hammer")).clicked() {
+            import = true;
+            ui.close();
+        }
+        if ui.button(hp_app::i18n::tr("modprof.health")).clicked() {
+            health = true;
+            ui.close();
+        }
+    });
+    r.response.on_hover_text(hp_app::i18n::tr("modprof.switcher_tip"));
+    if let Some(id) = picked
+        && let Err(e) = hp_app::mod_profiles::switch(state, &id)
+    {
+        state.notify(hp_app::Severity::Warning, e);
+    }
+    if add {
+        state.request(hp_app::Action::AddMod);
+    }
+    if health {
+        state.request(hp_app::Action::ModHealth);
+    }
+    if import {
+        let libraries = hp_fs::detect_steam_libraries();
+        let configs = hp_app::mod_profiles::hammer::read_all(&hp_app::mod_profiles::hammer::engine_roots(&libraries));
+        let mut n = 0;
+        for c in &configs {
+            if state.settings.mod_profiles.by_game_dir(&c.game_dir).is_none()
+                && state.settings.mod_profiles.add(hp_app::mod_profiles::hammer::profile_of(c)).is_ok()
+            {
+                n += 1;
+            }
+        }
+        state.settings_dirty |= n > 0;
+        state.notify(hp_app::Severity::Info, hp_app::i18n::tf("modprof.imported", &[&n]));
     }
 }

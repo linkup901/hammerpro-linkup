@@ -18,6 +18,7 @@ pub mod hover;
 pub mod i18n;
 pub mod layout;
 pub mod model_compiler;
+pub mod mod_profiles;
 pub mod model_inventory;
 pub mod native_window;
 pub mod os;

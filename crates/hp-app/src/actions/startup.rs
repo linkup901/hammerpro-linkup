@@ -7,6 +7,8 @@ action_list! { startup_actions {
     ExportAgain => "export_again", File, FileExport, sc(ALT, Key::B), Ready;
     ExportObj => "export_obj", File, FileExport, None, Ready;
     ReloadContent => "reload_content", Tools, ToolsContentIndex, None, Ready;
+    AddMod => "add_mod", File, FileImportOpen, None, Ready;
+    ModHealth => "mod_health", Tools, ToolsContentIndex, None, Ready;
     RebuildContentIndex => "rebuild_content_index", Tools, ToolsContentIndex, None, Ready;
     CheckForUpdates => "check_for_updates", Help, HelpSupport, None, Ready;
     InstallUpdate => "install_update", Help, Hidden, None, Ready;
@@ -39,6 +41,8 @@ pub(super) const TR: TrTable = &[
     ("action.export_copy", "Export a copy...", "Exporter une copie..."),
     ("action.export_again", "Export again", "Exporter à nouveau"),
     ("action.export_obj", "Export OBJ...", "Exporter en OBJ..."),
+    ("action.add_mod", "Add mod...", "Ajouter un mod..."),
+    ("action.mod_health", "Mod health...", "Sant\u{e9} du mod..."),
     ("action.reload_content", "Reload content from disk", "Recharger le contenu depuis le disque"),
     ("action.check_for_updates", "Check for updates...", "Rechercher des mises à jour..."),
     ("action.install_update", "Install the available update", "Installer la mise à jour disponible"),

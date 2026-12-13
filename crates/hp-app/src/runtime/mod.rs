@@ -128,4 +128,6 @@ pub struct Runtime {
     pub vtf: VtfRuntime,
     pub livelink: LiveLinkRuntime,
     pub review: crate::review::ReviewRuntime,
+    /// CSEET: mod profiles (start-up mod scan, prompts, confirmation, health page).
+    pub mod_profiles: crate::mod_profiles::discover::ModRuntime,
 }

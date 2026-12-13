@@ -17,6 +17,8 @@ const ACTION_TOOLS: &[(&str, &[&str])] = &[
     ("insert_edge_loop", &["insert_edge_loop"]),
     ("extend_face_to_plane", &["extend_face_to_plane"]),
     ("drop_to_ground", &["drop_to_ground", "smart_ground"]),
+    ("add_mod", &["add_mod_profile", "confirm_add_mod", "analyse_mod"]),
+    ("mod_health", &["mod_health", "fix_mod_problem"]),
     ("smart_seamless", &["seamless_survey", "smart_sew", "seamless_tiling", "seamless_settings"]),
     ("audio_audit", &["audio_report", "audio_qa", "footstep_check", "acoustic_probes", "sound_occlusion", "sound_zoning",
         "ambient_suggest", "loudness_report", "audio_audit_settings"]),
@@ -57,6 +59,10 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
         "apply_compile_preset", "assign_compile_preset", "export_compile_preset", "import_compile_preset"]),
     ("lighting compiler Auto (best for this PC)", &["get_lighting_auto", "set_lighting_auto", "select_compiler",
         "set_compile_preset", "dispatch_batch"]),
+    ("mod profiles", &["list_mod_profiles", "get_mod_profile", "switch_mod_profile", "read_gameinfo", "analyse_mod",
+        "add_mod_profile", "confirm_add_mod", "update_mod_profile", "remove_mod_profile", "import_hammer_configs", "build_mod_fgds",
+        "mod_health", "fix_mod_problem", "find_mods", "answer_mod_prompt", "pick_mod_for_map", "choose_mod_for_map",
+        "export_mod_profile", "import_mod_profile", "get_automation", "set_automation"]),
     ("LAN workers", &["list_workers", "add_worker", "remove_worker", "set_workers", "discover_workers", "get_worker_status"]),
 ];
 
@@ -68,7 +74,8 @@ const USER_ONLY: &[&str] = &["privacy", "mcp", "game", "recent_files", "language
 const CSEET_TABLES: &[&str] = &["automation", "transitions", "layout", "overlays", "tour", "seamless", "compile.workers",
     "compile.parallel_jobs", "compile.parallel_ram_cap_mb", "compile.named_presets", "compile.named_preset",
     "compile.preset_step_args", "compile.lighting_auto_order", "placement.smart_ground_interval", "placement.drop_mode",
-    "placement.smart_ground_visgroup", "placement.smart_tall_ratio", "placement.ground_tolerance", "health.fixed_visgroup"];
+    "placement.smart_ground_visgroup", "placement.smart_tall_ratio", "placement.ground_tolerance", "health.fixed_visgroup",
+    "mod_profiles"];
 
 fn under(path: &str, prefix: &str) -> bool {
     path == prefix || path.starts_with(&format!("{prefix}."))

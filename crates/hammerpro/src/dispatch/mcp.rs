@@ -85,6 +85,7 @@ mod tools_pipe;
 mod tools_place;
 mod tools_rad;
 mod tools_transitions;
+mod tools_modprofiles;
 pub(crate) use place_scan::{
     MapScanBuilder, MemoryKey, ScanMemory, content_generation, remember_scan, remembered_scan, run_map_scan_since,
 };

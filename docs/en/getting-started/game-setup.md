@@ -18,6 +18,10 @@ The **Hammer Pro setup** assistant opens on the first start (when no settings fi
 
 The language can be changed later in **View > Language** or in **Settings > General**. The shortcut preset is in **Settings > Keyboard** and the camera controls in **Settings > Viewports** (see [Keyboard shortcuts](../features/keyboard-shortcuts.md) and [Camera and navigation](../features/camera-navigation.md)).
 
+## Mod profiles (CSEET)
+
+The **Game** page edits the active **mod profile**. Each mod gets its own profile (game folder, FGDs, content, compilers, presets, checks, folders, exe); switch with the mod dropdown of the title bar, add mods from Hammer++ / Hammer, by drag and drop or with **File > Add mod...**, and check them on **Mod health...**. See [Mod profiles](mod-profiles.md).
+
 ## The Game settings page
 
 Open **Tools > Options...** (`Ctrl+,`), page **Game**. Every change is saved at once; content changes take effect when you click **Apply and reload content** at the bottom of the window, or when you close it.

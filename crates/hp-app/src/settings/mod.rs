@@ -219,6 +219,9 @@ pub struct Settings {
     /// CSEET: Smart Seamless (displacement sewing and smart tiling).
     #[serde(skip_serializing_if = "is_default")]
     pub seamless: SeamlessSettings,
+    /// CSEET: mod profiles (one per mod; the live game / compile / automation settings are the active one).
+    #[serde(skip_serializing_if = "is_default")]
+    pub mod_profiles: crate::mod_profiles::ModProfilesSettings,
 }
 
 impl Default for Settings {
@@ -270,6 +273,7 @@ impl Default for Settings {
             tour: TourSettings::default(),
             privacy: PrivacySettings::default(),
             seamless: SeamlessSettings::default(),
+            mod_profiles: crate::mod_profiles::ModProfilesSettings::default(),
         }
     }
 }
@@ -292,6 +296,7 @@ impl Settings {
             self.render.dx12_compiler = render::Dx12Compiler::Dxc;
         }
         self.compile.merge_legacy_reflections();
+        crate::mod_profiles::migrate(self);
         self.revision = self.revision.max(SETTINGS_REVISION);
     }
 
@@ -330,6 +335,9 @@ impl Settings {
             },
             Err(_) => Settings::default(),
         };
+        if crate::mod_profiles::needs_migration(&s) && let Some(b) = crate::mod_profiles::backup_before_migration(path) {
+            log::info!("settings backed up before the mod profiles conversion: {}", b.display());
+        }
         s.migrate();
         s.render.migrate();
         if !s.language_chosen {
