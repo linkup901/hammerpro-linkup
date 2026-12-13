@@ -596,6 +596,13 @@ mod tests {
     }
 
     #[test]
+    fn parses_layout_presets() {
+        let cmds = parse("layout hammerpp\nlayout hammerppdark\n").unwrap();
+        assert_eq!(cmds[0], Command::Layout(hp_app::layout::LayoutPreset::HammerPlusPlus));
+        assert_eq!(cmds[1], Command::Layout(hp_app::layout::LayoutPreset::HammerPlusPlusDark));
+        assert!(parse("layout nope\n").is_err());
+    }
+    #[test]
     fn parses_smart_ground() {
         let cmds = parse("smart_ground\nsmart_ground upright dry_run\nsmart_ground lean\n").unwrap();
         assert!(matches!(&cmds[0], Command::SmartGround { mode: None, dry_run: false }));

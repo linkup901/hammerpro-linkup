@@ -19,17 +19,28 @@ pub enum LayoutPreset {
     HammerPro,
     ClassicHammer,
     HammerPlusPlus,
+    /// Hammer++ with Hammer Pro's dark theme (no grey look).
+    HammerPlusPlusDark,
     /// A preset changed by hand; `LayoutSettings::base` remembers which one.
     Custom,
 }
 
 impl LayoutPreset {
     /// The presets that can be applied.
-    pub const ALL: [LayoutPreset; 3] =
-        [LayoutPreset::HammerPro, LayoutPreset::ClassicHammer, LayoutPreset::HammerPlusPlus];
+    pub const ALL: [LayoutPreset; 4] = [
+        LayoutPreset::HammerPro,
+        LayoutPreset::ClassicHammer,
+        LayoutPreset::HammerPlusPlus,
+        LayoutPreset::HammerPlusPlusDark,
+    ];
     /// The choices of Settings > Interface (the presets, then Custom).
-    pub const CHOICES: [LayoutPreset; 4] =
-        [LayoutPreset::HammerPro, LayoutPreset::ClassicHammer, LayoutPreset::HammerPlusPlus, LayoutPreset::Custom];
+    pub const CHOICES: [LayoutPreset; 5] = [
+        LayoutPreset::HammerPro,
+        LayoutPreset::ClassicHammer,
+        LayoutPreset::HammerPlusPlus,
+        LayoutPreset::HammerPlusPlusDark,
+        LayoutPreset::Custom,
+    ];
 
     /// Stable id (settings, MCP, tutorial).
     pub fn id(self) -> &'static str {
@@ -37,6 +48,7 @@ impl LayoutPreset {
             LayoutPreset::HammerPro => "hammerpro",
             LayoutPreset::ClassicHammer => "hammer",
             LayoutPreset::HammerPlusPlus => "hammerpp",
+            LayoutPreset::HammerPlusPlusDark => "hammerppdark",
             LayoutPreset::Custom => "custom",
         }
     }
@@ -50,6 +62,7 @@ impl LayoutPreset {
             LayoutPreset::HammerPro => "shell.layout.preset_hammerpro",
             LayoutPreset::ClassicHammer => "shell.layout.preset_hammer",
             LayoutPreset::HammerPlusPlus => "shell.layout.preset_hammerpp",
+            LayoutPreset::HammerPlusPlusDark => "shell.layout.preset_hammerppdark",
             LayoutPreset::Custom => "shell.layout.preset_custom",
         }
     }
@@ -58,7 +71,7 @@ impl LayoutPreset {
         match self {
             LayoutPreset::HammerPro | LayoutPreset::Custom => KeymapPreset::HammerPro,
             LayoutPreset::ClassicHammer => KeymapPreset::Hammer,
-            LayoutPreset::HammerPlusPlus => KeymapPreset::HammerPlusPlus,
+            LayoutPreset::HammerPlusPlus | LayoutPreset::HammerPlusPlusDark => KeymapPreset::HammerPlusPlus,
         }
     }
 
@@ -66,7 +79,7 @@ impl LayoutPreset {
         match self {
             LayoutPreset::HammerPro | LayoutPreset::Custom => NavScheme::HammerPro,
             LayoutPreset::ClassicHammer => NavScheme::Hammer,
-            LayoutPreset::HammerPlusPlus => NavScheme::HammerPlusPlus,
+            LayoutPreset::HammerPlusPlus | LayoutPreset::HammerPlusPlusDark => NavScheme::HammerPlusPlus,
         }
     }
 
@@ -329,10 +342,15 @@ pub fn apply_preset(s: &mut Settings, preset: LayoutPreset) {
             s.view.background_3d = view.background_3d;
             s.view.selection_color = view.selection_color;
         }
-        LayoutPreset::ClassicHammer | LayoutPreset::HammerPlusPlus | LayoutPreset::Custom => {
+        LayoutPreset::ClassicHammer
+        | LayoutPreset::HammerPlusPlus
+        | LayoutPreset::HammerPlusPlusDark
+        | LayoutPreset::Custom => {
             s.layout.hammerpp_only = true;
-            s.layout.hammer_grey = true;
-            s.ui.theme = ThemeChoice::Light;
+            // Hammer++ (dark) keeps Hammer Pro's dark theme.
+            let dark = preset == LayoutPreset::HammerPlusPlusDark;
+            s.layout.hammer_grey = !dark;
+            s.ui.theme = if dark { ThemeChoice::Dark } else { ThemeChoice::Light };
             // Hammer's object bar is narrow.
             s.ui.dock_width = 260.0;
             s.ui.show_outliner = false;
@@ -369,7 +387,9 @@ mod tests {
         assert_eq!(group("extras.menus").unwrap().widget_id(), "hp_extras/extras.menus");
         for p in LayoutPreset::ALL {
             assert_eq!(LayoutPreset::from_id(p.id()), Some(p));
-            assert_eq!(LayoutPreset::from_keymap(p.keymap()), p);
+            if p != LayoutPreset::HammerPlusPlusDark {
+                assert_eq!(LayoutPreset::from_keymap(p.keymap()), p);
+            }
         }
     }
 
@@ -439,5 +459,47 @@ mod tests {
         assert!(!s.layout.hammerpp_only && !s.layout.hammer_grey);
         assert_eq!(s.ui.theme, ThemeChoice::Dark);
         assert_eq!(s.view.background_2d, crate::settings::ViewSettings::default().background_2d);
+    }
+
+    #[test]
+    fn hammerpp_dark_keeps_the_dark_theme_and_resets_dark() {
+        let mut s = Settings::default();
+        apply_preset(&mut s, LayoutPreset::HammerPlusPlusDark);
+        assert_eq!(s.layout.preset, LayoutPreset::HammerPlusPlusDark);
+        assert_eq!(LayoutPreset::from_id("hammerppdark"), Some(LayoutPreset::HammerPlusPlusDark));
+        assert!(s.layout.hammerpp_only && !s.layout.hammer_grey);
+        assert_eq!(s.ui.theme, ThemeChoice::Dark);
+        assert_eq!(s.ui.quadrants, [0, 1, 2, 3]);
+        assert_eq!(s.ui.dock_width, 260.0);
+        assert_eq!(s.workflow.keymap_preset, KeymapPreset::HammerPlusPlus);
+        assert_eq!(s.workflow.nav_scheme, NavScheme::HammerPlusPlus);
+        let mut pp = Settings::default();
+        apply_preset(&mut pp, LayoutPreset::HammerPlusPlus);
+        assert_eq!(s.workflow.toolbar_order, pp.workflow.toolbar_order);
+        assert_eq!(s.view.background_3d, pp.view.background_3d);
+        s.layout.set_group_shown("extras.menus", true);
+        s.layout.mark_custom();
+        assert_eq!(s.layout.reset_target(), LayoutPreset::HammerPlusPlusDark);
+        let target = s.layout.reset_target();
+        apply_preset(&mut s, target);
+        assert_eq!(s.layout.preset, LayoutPreset::HammerPlusPlusDark);
+        assert!(!s.layout.hammer_grey && s.layout.expanded.is_empty());
+        assert_eq!(s.ui.theme, ThemeChoice::Dark, "reset keeps it dark");
+    }
+
+    #[test]
+    fn old_settings_still_load() {
+        let l: LayoutSettings = serde_json::from_str(
+            r#"{"preset":"HammerPlusPlus","hammerpp_only":true,"hammer_grey":true,"base":"HammerPlusPlus"}"#,
+        )
+        .unwrap();
+        assert_eq!(l.preset, LayoutPreset::HammerPlusPlus);
+        let dark = LayoutSettings {
+            preset: LayoutPreset::HammerPlusPlusDark,
+            base: LayoutPreset::HammerPlusPlusDark,
+            ..Default::default()
+        };
+        let back: LayoutSettings = serde_json::from_str(&serde_json::to_string(&dark).unwrap()).unwrap();
+        assert_eq!(back, dark);
     }
 }

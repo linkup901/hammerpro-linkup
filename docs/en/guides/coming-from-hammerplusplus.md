@@ -4,8 +4,9 @@ CSEET can arrange the whole editor like the editor you already know, so you can 
 
 ## Pick a layout
 
-- **First-run setup**: on the first page, answer *Coming from Hammer or Hammer++?*. The choice sets the shortcuts, the camera controls **and** the whole GUI layout.
-- **Later**: **Settings > Interface**. Pick **Hammer Pro**, **Classic Hammer**, **Hammer++** or **Custom**. The switch applies live (no restart).
+- **First-run setup**: on the first page, answer *Coming from Hammer or Hammer++?*. The choice sets the shortcuts, the camera controls **and** the whole GUI layout. Under **Hammer++**, tick **Dark theme** to get the **Hammer++ (dark)** layout.
+- **Later**: **Settings > Interface**. Pick **Hammer Pro**, **Classic Hammer**, **Hammer++**, **Hammer++ (dark)** or **Custom**. The switch applies live (no restart).
+- **Hammer++ (dark)** is Hammer++ in every way (menus, toolbars, 2x2 views, narrow dock, shortcuts, camera controls, folded extras, black 2D/3D backgrounds, red selection) but keeps Hammer Pro's dark theme instead of the Windows grey look. Reset keeps it dark. Script: `layout hammerppdark`; MCP: `set_layout` with `preset: "hammerppdark"`.
 - **Reset layout to preset** applies the preset again and folds the extras groups. When you change the layout by hand (open a group, turn the grey look off...), the choice becomes **Custom**; reset goes back to the preset you started from.
 
 | | Hammer Pro | Classic Hammer | Hammer++ |
