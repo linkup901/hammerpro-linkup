@@ -20,6 +20,8 @@ const ACTION_TOOLS: &[(&str, &[&str])] = &[
     ("smart_seamless", &["seamless_survey", "smart_sew", "seamless_tiling", "seamless_settings"]),
     ("audio_audit", &["audio_report", "audio_qa", "footstep_check", "acoustic_probes", "sound_occlusion", "sound_zoning",
         "ambient_suggest", "loudness_report", "audio_audit_settings"]),
+    ("show_workshop", &["show_workshop", "workshop_targets", "workshop_audit", "workshop_report", "workshop_decide",
+        "workshop_apply_fixes", "workshop_checklist"]),
     ("show_review", &["list_proposals", "get_proposal", "preview_proposal", "set_proposal_items", "approve_proposal",
         "reject_proposal", "review_history", "stage_tool_call", "set_review_settings"]),
 ];
@@ -57,6 +59,8 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
         "apply_compile_preset", "assign_compile_preset", "export_compile_preset", "import_compile_preset"]),
     ("lighting compiler Auto (best for this PC)", &["get_lighting_auto", "set_lighting_auto", "select_compiler",
         "set_compile_preset", "dispatch_batch"]),
+    ("Prep for Workshop", &["workshop_targets", "workshop_audit", "workshop_report", "workshop_decide",
+        "workshop_apply_fixes", "workshop_checklist", "show_workshop"]),
     ("LAN workers", &["list_workers", "add_worker", "remove_worker", "set_workers", "discover_workers", "get_worker_status"]),
 ];
 

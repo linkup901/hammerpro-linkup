@@ -37,9 +37,11 @@ pub mod transitions;
 pub mod seamless;
 pub mod valve_flags;
 pub mod visgroups;
+pub mod workshop;
 
 pub const TABLES: &[(&str, TrTable)] = &[
     ("visgroups", visgroups::TR),
+    ("workshop", workshop::TR),
     ("array", array::TR),
     ("autovis", autovis::TR),
     ("outliner", outliner::TR),

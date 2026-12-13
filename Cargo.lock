@@ -2214,6 +2214,7 @@ dependencies = [
  "hp-vmt",
  "hp-vtf",
  "hp-workers",
+ "hp-workshop",
  "image",
  "log",
  "pollster 1.0.1",
@@ -2948,6 +2949,7 @@ dependencies = [
  "hp-vpk",
  "hp-vtf",
  "hp-workers",
+ "hp-workshop",
  "image",
  "log",
  "rayon",
@@ -3089,6 +3091,19 @@ dependencies = [
  "serde_json",
  "sha2",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "hp-workshop"
+version = "2.5.0"
+dependencies = [
+ "hp-fgd",
+ "hp-gma",
+ "hp-mdl",
+ "hp-vpk",
+ "image",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -397,7 +397,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 
 <!-- BEGIN TOOL LIST: generated from the registry, see tools_help.rs -->
 
-543 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
+550 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
 
 ### Help
 
@@ -1112,6 +1112,18 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 | `transition_compare` | Compares the area around an info_landmark in the open map and in the map a trigger_changelevel names (read from the same folder, never written): brushes, displacements, props and lights within radius, in landmark-relative coordinates. Lists the differences (only_here, only_other, changed) with the object ids of both maps, and offset_hint when the same content sits shifted (the landmark is off). Unconfirmed pairs need force. | `force`: true or false; `landmark`: text; `limit`: integer 1 to 1000; `map`: text; `offset`: integer 0 to 4294967295; `radius`: number 16.0 to 32768.0 |
 | `transition_copy_from_other` | Makes chosen differences of transition_compare match the other map, in the open map only and in one undo step: objects only here are deleted, objects only in the other map are copied here (moved by the landmark offset), changed objects are replaced. The other map is never written. Choose with indices (from transition_compare with the same landmark, map and radius) or with statuses and kinds. | `force`: true or false; `indices`: list of integer; `kinds`: list of text; `landmark`: text; `map`: text; `radius`: number 16.0 to 32768.0; `statuses`: list of text |
 | `map_order` | Reads or sets the mod map order of the active game configuration (stored in the settings): the ordered maps, explicit pairs, and the answers for guessed pairs (yes: sync them, no: not now, never: never offer again). import_folder builds the order from the changelevel targets of the VMFs and BSPs in the open map's folder. Without arguments it returns the order and the pending guesses. | `answer`: one of yes, no, never, forget; `first`: text; `import_folder`: true or false; `maps`: list of text; `pairs`: list of 2 x text; `second`: text |
+
+### Workshop
+
+| Tool | What it does | Arguments |
+|---|---|---|
+| `workshop_targets` | The Workshop targets Prep for Workshop knows (HL2 2024+, HL2 episodes, Garry's Mod, L4D2, Portal 2, TF2, CS2) from its built-in rule table: addon format, allowed file types, size limit, what loads, what cannot ship, uploader, thumbnail, BSP and static prop versions, notes, and the source URL of every rule (confirmed false = community guide or observation, not an official Valve page). id returns one target. | `id`: text |
+| `workshop_audit` | Audits a mod folder (read only) for a Workshop target: per map custom entities (not in the target's stock FGD), custom shaders, BSP and static prop versions, packed overrides; for the release stock file overrides (the Mansion 4 mistake), unprefixed files, missing and unused assets, transitions leading outside, chapters and menu files, captions, VScript, custom game code (bin DLLs), size. Returns counts, the recommended release shape and the items (read them in full with workshop_report). maps empty = whole campaign. | `exclude`: list of text; `game_install_dir`: text; `maps`: list of text; `mod_dir`: text; `prefix`: text; `target`*: text |
+| `workshop_report` | The last Workshop audit: items with severity, why, files and the action (auto fix, user task with steps, or decision with choices), map summaries, release shape, sizes and rule sources. format markdown returns the report text with the checklist ticks. | `files`: integer 0 to 200; `format`: one of json, markdown; `limit`: integer 1 to 1000; `map`: text; `offset`: integer 0 to 4294967295; `severity`: one of blocker, warning, info |
+| `workshop_decide` | Answers a decision item of the last report (release_shape, stock_overrides, mount_mode, pack_format) with one of its choices. apply_fixes and the checklist use the answers. | `choice`*: text; `id`*: text |
+| `workshop_apply_fixes` | Applies the automatic fixes of the last report to a staging copy (never the mod folder, which must not contain the staging folder): copies what ships, prefix renames of textures with VMT references rewritten, strips unused files, drops blocked types and chapter/menu/caption files, packs a folder and/or VPK, writes addoninfo.txt or addon.json, makes placeholder preview images, checks the size. dry_run (default true) only reports what would happen. | `addon_name`: text; `dry_run`: true or false; `fixes`: list of text; `staging_dir`*: text |
+| `workshop_checklist` | The re-runnable release checklist (one entry per report item and map; automatic checks tick themselves when a re-run no longer reports them): reads it, ticks entries (key = item id or id@map), syncs it with the last report, and exports the report with ticks as markdown. Stored as JSON at checklist_path. | `checklist_path`*: text; `done`: true or false; `export_markdown_path`: text; `set_key`: text; `sync`: true or false |
+| `show_workshop` | Opens (or closes with open false) the Prep for Workshop window: target picker, scope, report, decisions as buttons, fixes with dry run, and the checklist. | `open`: true or false |
 
 ### Seamless
 

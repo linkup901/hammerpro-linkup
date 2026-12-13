@@ -142,6 +142,7 @@ New to Hammer Pro? Read [Installation](getting-started/installation.md), [Game s
 | [Map assets](features/map-assets.md) | Every file the map uses, where it comes from, collecting it. |
 | [Build and save as content](features/build-content-release.md) | Release window, checklist, addon, Workshop publishing. |
 | [Protect your BSP](features/bsp-protection.md) | Shipping a protected copy of the map, server lock. |
+| [Prep for Workshop](features/workshop-prep.md) | Audit a mod or campaign for a Workshop (HL2 2024+, Garry's Mod, L4D2, Portal 2, TF2), release shape, staging fixes, checklist. |
 
 ### The application
 
@@ -229,6 +230,7 @@ Every CSEET feature can be driven by an AI app through MCP ([setup](guides/mcp-w
 | View overlays, tours, hints | `list_view_overlays`, `set_view_overlay`, `apply_hammerpp_overlay_defaults`, `show_overlays_panel`, `list_tutorials`, `start_tutorial`, `step_tutorial`, `stop_tutorial`, `set_tutorial_options` |
 | Layouts | `get_layout`, `set_layout`, `list_layout_groups`, `set_layout_group`, `set_hammerpp_only` |
 | Parallel batch compile, LAN workers | `set_compile_options`, `dispatch_batch`, `get_batch_status`, `cancel_batch`, `list_workers`, `add_worker`, `remove_worker`, `set_workers`, `discover_workers`, `get_worker_status` |
+| Prep for Workshop | `workshop_targets`, `workshop_audit`, `workshop_report`, `workshop_decide`, `workshop_apply_fixes` (dry run), `workshop_checklist`, `show_workshop` |
 | Privacy, Offline only, AI permissions | `get_ai_permissions` (read only) |
 | Any other setting or menu action | `get_settings` / `set_setting`, `list_actions` / `run_action` |
 ## Troubleshooting
