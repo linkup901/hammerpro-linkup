@@ -178,6 +178,26 @@ impl PrivacyPage {
                 state.settings_dirty = true;
             }
         });
+        ui.add_space(4.0);
+        let p = &mut state.settings.privacy;
+        let mut dirty = false;
+        dirty |= ui
+            .checkbox(&mut p.ai_auto_read_outside, t!("shell.privacy.auto_read_outside"))
+            .on_hover_text(t!("shell.privacy.auto_read_outside_tip"))
+            .changed();
+        dirty |= ui
+            .checkbox(&mut p.ai_allow_unc, t!("shell.privacy.allow_unc"))
+            .on_hover_text(t!("shell.privacy.allow_unc_tip"))
+            .changed();
+        ui.horizontal(|ui| {
+            ui.label(t!("shell.privacy.timeout"));
+            dirty |= ui.add(egui::DragValue::new(&mut p.ai_prompt_timeout_secs).range(10..=600).suffix(" s")).changed();
+        })
+        .response
+        .on_hover_text(t!("shell.privacy.timeout_tip"));
+        if dirty {
+            state.settings_dirty = true;
+        }
         ui.add_space(6.0);
         if ui.button(t!("shell.privacy.recent")).clicked() {
             state.runtime.mcp.show_actions = true;
@@ -189,13 +209,54 @@ impl PrivacyPage {
 pub fn ai_dialogs(ctx: &egui::Context, state: &mut AppState) {
     if let Some(call) = state.runtime.mcp.pending.first().cloned() {
         let mut answer = None;
+        if let Some(ask) = &call.folder {
+            egui::Window::new(t!("shell.privacy.folder_title"))
+                .id(egui::Id::unique("hp_ai_approval"))
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+                .show(ctx, |ui| {
+                    let paths: Vec<String> = ask.paths.iter().map(|p| p.display().to_string()).collect();
+                    ui.label(
+                        RichText::new(tf!("shell.privacy.folder_body", call.client, verb_label(&ask.verb), paths.join(", ")))
+                            .strong(),
+                    );
+                    ui.label(RichText::new(tf!("shell.privacy.folder_detail", call.tool)).small().weak());
+                    let more = state.runtime.mcp.pending.len() - 1;
+                    if more > 0 {
+                        ui.label(RichText::new(tf!("shell.privacy.ask_more", more)).small().weak());
+                    }
+                    ui.add_space(6.0);
+                    let folders: Vec<String> = ask.folders.iter().map(|p| p.display().to_string()).collect();
+                    ui.horizontal(|ui| {
+                        if ui.button(t!("shell.privacy.ask_allow")).clicked() {
+                            answer = Some(AiAnswer::Allow);
+                        }
+                        if ui
+                            .button(t!("shell.privacy.folder_always"))
+                            .on_hover_text(tf!("shell.privacy.folder_always_tip", folders.join(", ")))
+                            .clicked()
+                        {
+                            answer = Some(AiAnswer::AllowFolderAlways);
+                        }
+                        if ui.button(t!("shell.privacy.ask_deny")).clicked() {
+                            answer = Some(AiAnswer::Deny);
+                        }
+                    });
+                });
+            if let Some(a) = answer {
+                state.runtime.mcp.answers.push((call.id, a));
+                state.runtime.mcp.pending.retain(|p| p.id != call.id);
+            }
+            return actions_window(ctx, state);
+        }
         egui::Window::new(t!("shell.privacy.ask_title"))
             .id(egui::Id::unique("hp_ai_approval"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
-                ui.label(tf!("shell.privacy.ask_body", call.tool, level_label(call.level)));
+                ui.label(tf!("shell.privacy.ask_body_client", call.client, call.tool, level_label(call.level)));
                 ui.add_space(4.0);
                 egui::ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
                     ui.monospace(&call.arguments);
@@ -222,6 +283,19 @@ pub fn ai_dialogs(ctx: &egui::Context, state: &mut AppState) {
             state.runtime.mcp.pending.retain(|p| p.id != call.id);
         }
     }
+    actions_window(ctx, state);
+}
+
+fn verb_label(verb: &str) -> &'static str {
+    match verb {
+        "open" => t!("shell.privacy.verb.open"),
+        "read" => t!("shell.privacy.verb.read"),
+        "create" => t!("shell.privacy.verb.create"),
+        _ => t!("shell.privacy.verb.write"),
+    }
+}
+
+fn actions_window(ctx: &egui::Context, state: &mut AppState) {
     if !state.runtime.mcp.show_actions {
         return;
     }
@@ -279,11 +353,22 @@ mod tests {
             tool: "export_obj".into(),
             level: AiLevel::WriteFiles,
             arguments: "{}".into(),
+            client: "Codex".into(),
+            folder: None,
         });
         let ctx = egui::Context::default();
         let _ = ctx.run_ui(egui::RawInput::default(), |ui| ai_dialogs(ui.ctx(), &mut state));
         assert_eq!(state.runtime.mcp.pending.len(), 1, "waits for a click");
         assert!(state.runtime.mcp.answers.is_empty());
+        state.runtime.mcp.pending[0].folder = Some(hp_app::runtime::FolderAsk {
+            verb: "open".into(),
+            paths: vec!["C:/new/a.vmf".into()],
+            folders: vec!["C:/new".into()],
+        });
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| ai_dialogs(ui.ctx(), &mut state));
+        assert_eq!(state.runtime.mcp.pending.len(), 1, "the folder prompt waits for a click too");
+        assert!(state.runtime.mcp.answers.is_empty());
+        assert!(state.settings.privacy.ai_extra_roots.is_empty(), "showing the prompt never adds a folder");
     }
 }
 pub(crate) const TR: TrTable = &[
@@ -354,6 +439,50 @@ pub(crate) const TR: TrTable = &[
     ("shell.privacy.ask_title", "Allow this AI action?", "Autoriser cette action de l'IA ?"),
     ("shell.privacy.ask_body", "An AI app wants to run {0} ({1}).", "Une application d'IA veut lancer {0} ({1})."),
     ("shell.privacy.ask_more", "{0} more waiting", "{0} autre(s) en attente"),
+    ("shell.privacy.ask_body_client", "{0} wants to run {1} ({2}).", "{0} veut lancer {1} ({2})."),
+    ("shell.privacy.folder_title", "Allow this folder for AI?", "Autoriser ce dossier pour l'IA ?"),
+    ("shell.privacy.folder_body", "{0} wants to {1} {2}.", "{0} veut {1} {2}."),
+    (
+        "shell.privacy.folder_detail",
+        "Tool: {0}. This path is outside the folders AI tools may use.",
+        "Outil : {0}. Ce chemin est en dehors des dossiers autorisés pour les outils d'IA.",
+    ),
+    ("shell.privacy.folder_always", "Always allow this folder", "Toujours autoriser ce dossier"),
+    (
+        "shell.privacy.folder_always_tip",
+        "Adds {0} to the folders AI tools may use (Settings > Privacy and network)",
+        "Ajoute {0} aux dossiers autorisés pour les outils d'IA (Paramètres > Confidentialité et réseau)",
+    ),
+    ("shell.privacy.verb.open", "open", "ouvrir"),
+    ("shell.privacy.verb.read", "read", "lire"),
+    ("shell.privacy.verb.write", "write", "écrire"),
+    ("shell.privacy.verb.create", "create", "créer"),
+    (
+        "shell.privacy.auto_read_outside",
+        "Auto mode may open files outside allowed folders (read only)",
+        "Le mode Auto peut ouvrir des fichiers hors des dossiers autorisés (lecture seule)",
+    ),
+    (
+        "shell.privacy.auto_read_outside_tip",
+        "Off: in Auto mode too, Hammer Pro asks before an AI app opens a map outside the allowed folders. Writes always ask.",
+        "Désactivé : en mode Auto aussi, Hammer Pro demande avant qu'une application d'IA ouvre une map hors des dossiers autorisés. Les écritures demandent toujours.",
+    ),
+    (
+        "shell.privacy.allow_unc",
+        "Ask about network paths (\\\\server\\share) instead of refusing them",
+        "Demander pour les chemins réseau (\\\\serveur\\partage) au lieu de les refuser",
+    ),
+    (
+        "shell.privacy.allow_unc_tip",
+        "Off: AI tools may only use this computer's drives.",
+        "Désactivé : les outils d'IA ne peuvent utiliser que les disques de cet ordinateur.",
+    ),
+    ("shell.privacy.timeout", "Approval prompt timeout:", "Délai des demandes d'autorisation :"),
+    (
+        "shell.privacy.timeout_tip",
+        "An AI call waits this long for your answer, then gets \"still waiting for the user's approval\" and nothing is done.",
+        "Un appel d'IA attend votre réponse pendant ce délai, puis reçoit « en attente de l'accord de l'utilisateur » et rien n'est fait.",
+    ),
     ("shell.privacy.ask_allow", "Allow once", "Autoriser une fois"),
     ("shell.privacy.ask_allow_level", "Allow {0} for this session", "Autoriser {0} pour cette session"),
     ("shell.privacy.ask_deny", "Deny", "Refuser"),

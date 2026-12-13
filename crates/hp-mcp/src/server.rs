@@ -58,13 +58,15 @@ pub struct ToolRequest {
     pub name: String,
     pub arguments: Value,
     pub version: &'static str,
+    /// CSEET: the AI app's name from `initialize` (through the bridge too).
+    pub client: Option<String>,
     reply: SyncSender<ToolResult>,
 }
 
 impl ToolRequest {
     pub fn new(name: impl Into<String>, arguments: Value) -> (Self, Receiver<ToolResult>) {
         let (tx, rx) = mpsc::sync_channel(1);
-        (Self { name: name.into(), arguments, version: protocol::LATEST_VERSION, reply: tx }, rx)
+        (Self { name: name.into(), arguments, version: protocol::LATEST_VERSION, client: None, reply: tx }, rx)
     }
 
     pub fn respond(self, result: ToolResult) {
@@ -294,7 +296,7 @@ fn serve_connection(stream: TcpStream, token: &str, config: &ServerConfig, share
     }
     shared.clients.fetch_add(1, Ordering::Relaxed);
     wake(config);
-    let mut host = ChannelHost { tx, config, shared };
+    let mut host = ChannelHost { tx, config, shared, client: None };
     let mut session = Session::new(ServerInfo::hammer_pro());
     let mut writer = &stream;
     loop {
@@ -306,6 +308,7 @@ fn serve_connection(stream: TcpStream, token: &str, config: &ServerConfig, share
             Ok(frame) => frame,
         };
         let too_large = frame == Frame::TooLarge;
+        host.client = session.client_name().map(str::to_owned);
         if let Some(answer) = session.handle_frame(&frame, &mut host)
             && protocol::write_message(&mut writer, &answer).is_err()
         {
@@ -330,6 +333,7 @@ struct ChannelHost<'a> {
     tx: Sender<ToolRequest>,
     config: &'a ServerConfig,
     shared: &'a Shared,
+    client: Option<String>,
 }
 
 impl ToolHost for ChannelHost<'_> {
@@ -343,7 +347,7 @@ impl ToolHost for ChannelHost<'_> {
         }
         self.shared.calls.fetch_add(1, Ordering::Relaxed);
         let (reply, answer) = mpsc::sync_channel(1);
-        let request = ToolRequest { name: name.to_owned(), arguments, version, reply };
+        let request = ToolRequest { name: name.to_owned(), arguments, version, client: self.client.clone(), reply };
         if self.tx.send(request).is_err() {
             return Some(ToolResult::error("The Hammer Pro MCP server stopped."));
         }

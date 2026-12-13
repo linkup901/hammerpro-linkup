@@ -158,6 +158,13 @@ pub(crate) fn read_only(path: &str) -> Option<&'static str> {
     if READ_ONLY.iter().any(|p| path == *p || path.starts_with(&format!("{p}."))) {
         return Some(if path.starts_with("keybindings") {
             "change key bindings with set_keybinding"
+        } else if path == "privacy" || path.starts_with("privacy.") {
+            "only the user changes privacy settings (Settings > Privacy and network). To use a folder outside the \
+             allowed ones, just call the tool with the full path: Hammer Pro asks the user to allow it"
+        } else if path == "mcp" || path.starts_with("mcp.") {
+            "only the user changes the MCP server settings (Settings > MCP)"
+        } else if path == "game" || path.starts_with("game.") {
+            "choose the game with set_game; only the user changes game folders (Settings > Game)"
         } else {
             "MCP cannot change this setting: ask the user to change it in Settings"
         });

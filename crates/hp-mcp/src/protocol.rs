@@ -266,11 +266,20 @@ pub struct Session {
     info: ServerInfo,
     version: Option<&'static str>,
     initialized: bool,
+    client: Option<String>,
+}
+
+/// CSEET: the client name from `initialize` (clientInfo.title or name), made
+/// safe to show in a dialog: printable characters only, at most 48.
+pub fn clean_client_name(raw: &str) -> Option<String> {
+    let s: String = raw.chars().filter(|c| !c.is_control()).take(48).collect();
+    let s = s.trim().to_owned();
+    (!s.is_empty()).then_some(s)
 }
 
 impl Session {
     pub fn new(info: ServerInfo) -> Self {
-        Self { info, version: None, initialized: false }
+        Self { info, version: None, initialized: false, client: None }
     }
 
     pub fn version(&self) -> &'static str {
@@ -283,6 +292,11 @@ impl Session {
 
     pub fn client_ready(&self) -> bool {
         self.initialized
+    }
+
+    /// CSEET: the AI app's own name from `initialize`, if it gave one.
+    pub fn client_name(&self) -> Option<&str> {
+        self.client.as_deref()
     }
 
     pub fn handle_frame(&mut self, frame: &Frame, host: &mut dyn ToolHost) -> Option<Value> {
@@ -345,6 +359,9 @@ impl Session {
         };
         let version = negotiate_version(Some(requested));
         self.version = Some(version);
+        let info = params.get("clientInfo");
+        let name = info.and_then(|i| i.get("title").or_else(|| i.get("name"))).and_then(Value::as_str);
+        self.client = name.and_then(clean_client_name);
         let mut server_info = json!({ "name": self.info.name, "version": self.info.version });
         if has_structured_content(version) {
             server_info["title"] = Value::String(self.info.title.clone());

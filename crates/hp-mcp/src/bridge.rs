@@ -56,6 +56,7 @@ pub fn run<R: BufRead, W: Write>(mut input: R, mut output: W, options: BridgeOpt
         if frame == Frame::Eof {
             return Ok(());
         }
+        host.client = session.client_name().map(str::to_owned);
         if let Some(answer) = session.handle_frame(&frame, &mut host) {
             protocol::write_message(&mut output, &answer)?;
         }
@@ -70,7 +71,12 @@ struct Link {
 }
 
 impl Link {
-    fn open(record: InstanceRecord, version: &str, options: &BridgeOptions) -> Result<Self, String> {
+    fn open(
+        record: InstanceRecord,
+        version: &str,
+        options: &BridgeOptions,
+        client: Option<&str>,
+    ) -> Result<Self, String> {
         let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, record.port));
         let (pid, port) = (record.pid, record.port);
         let fail =
@@ -92,7 +98,8 @@ impl Link {
             json!({
                 "protocolVersion": version,
                 "capabilities": {},
-                "clientInfo": { "name": "hammer-pro-bridge", "version": crate::VERSION },
+                // CSEET: the AI app's own name, so approval prompts can say who asks.
+                "clientInfo": { "name": client.unwrap_or("hammer-pro-bridge"), "version": crate::VERSION },
             }),
         )?;
         if init.get("result").is_none() {
@@ -132,11 +139,12 @@ impl Link {
 struct BridgeHost {
     options: BridgeOptions,
     link: Option<Link>,
+    client: Option<String>,
 }
 
 impl BridgeHost {
     fn new(options: BridgeOptions) -> Self {
-        Self { options, link: None }
+        Self { options, link: None, client: None }
     }
 
     fn choose(&self) -> Result<InstanceRecord, String> {
@@ -160,7 +168,7 @@ impl BridgeHost {
         }
         if self.link.is_none() {
             let record = self.choose()?;
-            let link = Link::open(record, version, &self.options)?;
+            let link = Link::open(record, version, &self.options, self.client.as_deref())?;
             let _ = writeln!(io::stderr(), "hammer-pro mcp bridge: connected to process {}", link.record.pid);
             self.link = Some(link);
         }

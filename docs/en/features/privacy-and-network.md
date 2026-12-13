@@ -51,11 +51,37 @@ A call that asks shows a dialog: **Allow once**, **Allow (level) for this sessio
 
 ### Allowed folders
 
-In every mode, Auto included, a tool that writes may only use paths inside: the folder of the open map, the game folders (`game_dirs`, the Garry's Mod folder, extra game folders, the map folder setting), the Hammer Pro settings, cache and autosave folders, and the extra folders listed on the page. Paths with `..` and network (UNC) paths are refused.
+In every mode, Auto included, a tool that writes (or opens a map) may use paths inside: the folder of the open map, the game folders (`game_dirs`, the Garry's Mod folder, extra game folders, the map folder setting), the Hammer Pro settings, cache and autosave folders, and the extra folders listed on the page.
+
+### Folder prompt
+
+A call whose only problem is a path outside those folders is not refused: Hammer Pro asks, on the same approval dialog, **"Codex wants to open C:\new folder\a.vmf."** (the AI app's own name, then open, read, write or create, then the full path). The choices are:
+
+| Choice | What happens |
+| --- | --- |
+| **Allow once** | This call runs (it also counts as the answer to a level that would ask). The next call to that folder asks again. |
+| **Always allow this folder** | The folder (a file's parent folder) is added to the extra folders on this page, then the call runs. |
+| **Deny** | The AI app gets "denied by the user". |
+
+Opening or creating a map in a new folder is a normal folder prompt. Only a click adds a folder: AI apps cannot change any `privacy.*` setting, and cannot write the settings file.
+
+**Auto mode still asks about folders.** It never widens folder access silently. The opt-in **Auto mode may open files outside allowed folders (read only)** (key `ai_auto_read_outside`, default off) lets Auto open (read) maps outside the folders without the prompt; writes always ask.
+
+**Approval prompt timeout** (key `ai_prompt_timeout_secs`, default 50 s, 10 to 600): a call that waits longer on any approval prompt (folder or level) gets "still waiting for the user's approval", nothing is done and the prompt closes, so AI apps never hang (Codex stops waiting on a tool after 60 s by default). Call again after telling the user.
+
+### Always refused
+
+These stay hard refusals, with no prompt, in every mode:
+
+- paths with `..`, device paths (`\\?\`, `\\.\`) and drive-relative paths (`C:file`);
+- network (UNC) paths, unless **Ask about network paths instead of refusing them** (key `ai_allow_unc`, default off) is on, then they ask;
+- system and credential places, even inside an allowed folder: the Windows folder, writes in Program Files and ProgramData (except inside a game folder), `%USERPROFILE%\.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `.docker`, `.git-credentials`, `.netrc`, `.config\gh`, Windows credential stores, web browser profiles (Chrome, Edge, Brave, Vivaldi, Chromium, Firefox, Opera), AI app configuration (`.claude`, `.claude.json`, `.codex`, `.cursor`, `.gemini`, `.continue`, `%APPDATA%\Claude`, VS Code and Cursor user settings), Hammer Pro's settings file and the AI actions log, and the MCP instance records;
+- a level set to **Deny** (no folder prompt is shown for it);
+- everything while Offline only is on.
 
 ## Recent AI actions
 
-Every AI call (allowed, asked, denied, refused, failed) is logged with the time, tool, level, outcome and arguments (passwords, tokens and invitations are hidden) to `%APPDATA%\HammerPro\logs\ai-actions.log` (one JSON object per line). **Recent AI actions** on the page (or a click on the AI Auto badge) shows the latest 200 of this session.
+Every AI call (allowed, asked, folder prompt, folder allowed once, folder always allowed, denied, timed out, refused, failed) is logged with the time, tool, level, outcome and arguments (passwords, tokens and invitations are hidden) to `%APPDATA%\HammerPro\logs\ai-actions.log` (one JSON object per line). **Recent AI actions** on the page (or a click on the AI Auto badge) shows the latest 200 of this session.
 
 ## Network endpoints of Hammer Pro
 
