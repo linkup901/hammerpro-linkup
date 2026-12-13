@@ -26,6 +26,8 @@ pub struct LabRuntime {
     pub combine_request: Option<Box<CombineRequest>>,
     pub combine_busy: bool,
     pub combine_target: Option<CombineTarget>,
+    /// Combine cables waiting for their model compile (run one at a time after combine_request).
+    pub cable_queue: Vec<Box<CombineRequest>>,
     pub particles: ParticleReport,
     pub particle_preview: ParticlePreviewRuntime,
     pub fly_texture: FlyTextureRuntime,
@@ -113,6 +115,8 @@ pub struct PropCreationRequest {
     pub surface_prop: String,
     pub reuse_materials: bool,
     pub lod: crate::settings::ModelLodSettings,
+    /// Generated files (materials/... .vmt and .vtf) packed with the model, used before the game content.
+    pub generated: Vec<(String, Vec<u8>)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

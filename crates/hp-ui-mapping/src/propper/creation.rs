@@ -641,6 +641,7 @@ impl Draft {
             surface_prop: self.surface.clone(),
             reuse_materials: self.reuse_materials,
             lod: state.settings.lab.model_lod,
+            generated: Vec::new(),
         }
     }
 

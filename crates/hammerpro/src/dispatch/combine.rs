@@ -44,6 +44,9 @@ pub(crate) fn apply(state: &mut AppState, request: &CombineRequest, prepared: &P
         state.settings_dirty = true;
     }
     state.assets.remount(&state.settings);
+    if hp_tools_create::spline::cable_compile::is_cable_request(request) {
+        return Ok(request.target.as_ref().and_then(|t| t.owner).unwrap_or(0));
+    }
     let owner = request
         .target
         .as_ref()
@@ -72,7 +75,13 @@ pub(crate) fn start(app: &mut HammerProApp, ctx: &egui::Context, job: &mut Optio
     if job.is_some() {
         return;
     }
-    let Some(request) = app.state.runtime.lab.combine_request.take() else { return };
+    let lab = &mut app.state.runtime.lab;
+    let next = match lab.combine_request.take() {
+        Some(r) => Some(r),
+        None if !lab.cable_queue.is_empty() => Some(lab.cable_queue.remove(0)),
+        None => None,
+    };
+    let Some(request) = next else { return };
     if hp_compile::sandbox::is_sandboxed() {
         app.state.notify(Severity::Warning, t!("lab.prop.sandboxed"));
         return;
@@ -124,6 +133,9 @@ pub(crate) fn poll(app: &mut HammerProApp, job: &mut Option<CombineJob>) {
     }
     match built {
         Ok((request, prepared)) => match apply(&mut app.state, &request, &prepared) {
+            Ok(_) if hp_tools_create::spline::cable_compile::is_cable_request(&request) => {
+                app.state.log(Severity::Success, tf!("spline.cable_compiled", format!("models/{}.mdl", prepared.model)));
+            }
             Ok(_) => hp_ui_mapping::propper::combine::report_done(&mut app.state, &request, &prepared.model),
             Err(e) => app.state.notify(Severity::Error, e),
         },

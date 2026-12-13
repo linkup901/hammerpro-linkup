@@ -15,7 +15,7 @@ use super::apply::{self, model_bounds};
 use super::build::{Bounds, EntityRole, Plan, model_names};
 use super::curve::{Controls, Path};
 use super::model::{
-    CableStyle, FenceStyle, Interp, MAX_ROLL, MAX_WIDTH, MIN_WIDTH, Mode, ModelAxis, OPTIONS, Profile, Sides,
+    CableStyle, CableSurface, FenceStyle, Interp, MAX_ROLL, MAX_WIDTH, MIN_WIDTH, Mode, ModelAxis, OPTIONS, Profile, Sides,
     SplineMeta, SplinePoint, parse_flag,
 };
 use super::store;
@@ -185,7 +185,8 @@ impl SplineTool {
             return plan.clone();
         }
         let exclude = apply::excluded_solids(&state.doc, self.editing);
-        let made = apply::plan_in(&state.doc, &self.meta, self.bounds.clone(), &exclude).map_err(|e| e.to_string());
+        let made = apply::plan_for_anchor(&state.doc, self.editing, &self.meta, self.bounds.clone(), &exclude)
+            .map_err(|e| e.to_string());
         let rc = Rc::new(made);
         *self.cache.borrow_mut() = Some((key, rev, self.bounds.len(), rc.clone()));
         rc
@@ -217,6 +218,10 @@ impl SplineTool {
                 self.applied = Some(self.meta.clone());
                 self.dirty_at = None;
                 self.seen_revision = state.doc.revision();
+                if let Some(build) = &done.cable {
+                    super::cable_compile::queue(state, build);
+                    state.log(Severity::Info, tf!("spline.cable_queued", build.model_path(), build.tris.len()));
+                }
                 if super::merge::wants_merge(&self.meta) {
                     match super::merge::request(state, done.applied.anchor) {
                         Ok(n) => state.log(Severity::Info, tf!("spline.merge_offered", n)),
@@ -712,11 +717,55 @@ impl SplineTool {
             Mode::Cable => {
                 ui.selectable_value(&mut m.cable, CableStyle::Rope, t!("spline.cable_rope"));
                 ui.selectable_value(&mut m.cable, CableStyle::Brush, t!("spline.cable_brush"));
-                ui.label(t!("spline.slack")).on_hover_text(t!("spline.slack_tip"));
-                ui.add(egui::DragValue::new(&mut m.slack).speed(1.0).range(0.0..=4096.0));
-                ui.label(t!("spline.rope_every")).on_hover_text(t!("spline.rope_every_tip"));
-                ui.add(egui::DragValue::new(&mut m.rope_every).speed(1.0).range(0.0..=8192.0));
+                ui.selectable_value(&mut m.cable, CableStyle::Combine, t!("spline.cable_combine"))
+                    .on_hover_text(t!("spline.cable_combine_tip"));
+                if m.cable != CableStyle::Combine {
+                    ui.label(t!("spline.slack")).on_hover_text(t!("spline.slack_tip"));
+                    ui.add(egui::DragValue::new(&mut m.slack).speed(1.0).range(0.0..=4096.0));
+                    ui.label(t!("spline.rope_every")).on_hover_text(t!("spline.rope_every_tip"));
+                    ui.add(egui::DragValue::new(&mut m.rope_every).speed(1.0).range(0.0..=8192.0));
+                }
                 match m.cable {
+                    CableStyle::Combine => {
+                        ui.label(t!("spline.radius"));
+                        ui.add(egui::DragValue::new(&mut m.radius).speed(0.25).range(0.5..=2048.0));
+                        ui.label(t!("spline.cable_segments")).on_hover_text(t!("spline.cable_segments_tip"));
+                        ui.add(egui::DragValue::new(&mut m.sides).range(3..=32));
+                        ui.selectable_value(&mut m.cable_surface, CableSurface::Floor, t!("spline.cable_floor"))
+                            .on_hover_text(t!("spline.cable_floor_tip"));
+                        ui.selectable_value(&mut m.cable_surface, CableSurface::Air, t!("spline.cable_air"))
+                            .on_hover_text(t!("spline.cable_air_tip"));
+                        if m.cable_surface == CableSurface::Floor {
+                            let mut auto = m.floor_z.is_none();
+                            if ui
+                                .checkbox(&mut auto, t!("spline.floor_auto"))
+                                .on_hover_text(t!("spline.floor_auto_tip"))
+                                .changed()
+                            {
+                                m.floor_z = if auto {
+                                    None
+                                } else {
+                                    let low = m.points.iter().map(|p| p.pos.z).fold(f64::INFINITY, f64::min);
+                                    Some(if low.is_finite() { low - m.radius } else { 0.0 })
+                                };
+                            }
+                            if let Some(z) = &mut m.floor_z {
+                                ui.label(t!("spline.floor_z"));
+                                ui.add(egui::DragValue::new(z).speed(1.0));
+                            }
+                            ui.label(t!("spline.floor_wave")).on_hover_text(t!("spline.floor_wave_tip"));
+                            ui.add(egui::DragValue::new(&mut m.floor_wave).speed(0.5).range(0.0..=64.0));
+                            ui.checkbox(&mut m.lift_crossings, t!("spline.lift_crossings"))
+                                .on_hover_text(t!("spline.lift_crossings_tip"));
+                        } else {
+                            ui.label(t!("spline.sag")).on_hover_text(t!("spline.sag_tip"));
+                            ui.add(egui::DragValue::new(&mut m.sag).speed(0.5).range(0.0..=512.0));
+                        }
+                        ui.label(t!("spline.cable_material")).on_hover_text(t!("spline.cable_material_tip"));
+                        ui.add(egui::TextEdit::singleline(&mut m.cable_material).desired_width(180.0));
+                        ui.label(t!("spline.cable_model")).on_hover_text(t!("spline.cable_model_tip"));
+                        ui.add(egui::TextEdit::singleline(&mut m.cable_model).desired_width(180.0));
+                    }
                     CableStyle::Rope => {
                         ui.label(t!("spline.rope_width"));
                         ui.add(egui::DragValue::new(&mut m.rope_width).speed(0.1).range(0.1..=64.0));
@@ -772,7 +821,8 @@ impl SplineTool {
                 ui.label(t!("spline.offset")).on_hover_text(t!("spline.offset_tip"));
                 ui.add(egui::DragValue::new(&mut m.offset_x).speed(1.0).range(-4096.0..=4096.0).prefix("x "));
                 ui.add(egui::DragValue::new(&mut m.offset_z).speed(1.0).range(-4096.0..=4096.0).prefix("z "));
-                if matches!(m.mode, Mode::Sweep | Mode::Cable)
+                if m.mode == Mode::Sweep
+                    || (m.mode == Mode::Cable && m.cable != CableStyle::Combine)
                     || (m.mode == Mode::Fence && m.fence == FenceStyle::Rails)
                 {
                     ui.label(t!("create.block.tex_scale"));

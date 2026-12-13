@@ -53,7 +53,11 @@ pub fn prepare_creation(fs: &GameFs, request: PropCreationRequest) -> Result<Pre
         return Err(t!("propper.invalid_surface").into());
     }
     let baked = bake::bake_blends(fs, &mut geometry, &format!("models/{model}"), &surface);
-    let generated = baked.as_ref().map_or(&[][..], |baked| baked.files.as_slice());
+    let mut generated: Vec<(String, Vec<u8>)> = request.generated.clone();
+    if let Some(baked) = &baked {
+        generated.extend(baked.files.iter().cloned());
+    }
+    let generated = generated.as_slice();
     let materials = materials::stage_creation(
         fs,
         &mut geometry,
@@ -276,6 +280,7 @@ mod tests {
                 surface_prop: "fixture_foam".into(),
                 reuse_materials: true,
                 lod: hp_app::settings::ModelLodSettings { enabled: false, ..Default::default() },
+                generated: Vec::new(),
             };
             let mut prepared = prepare_creation(&fs, request).unwrap();
             assert_eq!(prepared.target.as_ref().unwrap().source_serial, 47);

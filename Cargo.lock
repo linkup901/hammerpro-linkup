@@ -2788,7 +2788,9 @@ dependencies = [
  "hp-tools-select",
  "hp-ui-viewports",
  "hp-vmf",
+ "hp-vtf",
  "log",
+ "serde_json",
 ]
 
 [[package]]

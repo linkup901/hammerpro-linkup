@@ -3,7 +3,8 @@ use std::collections::HashMap;
 use glam::{DMat3, DVec2, DVec3};
 
 use super::curve::{CurveError, Frame, GroundFn, Path, frame_from, sag_curve};
-use super::model::{CableStyle, FenceStyle, Mode, ModelAxis, Profile, Sides, SplineMeta};
+use super::combine_cable::{self as cc, CableVertex};
+use super::model::{CableStyle, CableSurface, FenceStyle, Mode, ModelAxis, Profile, Sides, SplineMeta};
 
 pub const MAX_SOLIDS: usize = 8192;
 pub const MAX_ENTITIES: usize = 4096;
@@ -41,6 +42,8 @@ pub enum EntityRole {
     Corner,
     Rope,
     Prop,
+    /// The prop_static of a compiled Combine cable.
+    Cable,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -65,6 +68,30 @@ pub struct Plan {
     pub wires: Vec<Vec<DVec3>>,
     pub skipped: usize,
     pub notes: Vec<String>,
+    pub cable: Option<CablePlan>,
+}
+
+/// A routed Combine cable: its path, model origin and mesh (relative to the origin).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CablePlan {
+    pub path: Vec<DVec3>,
+    pub origin: DVec3,
+    pub mesh: Vec<[CableVertex; 3]>,
+    pub radius: f64,
+    pub surface: CableSurface,
+    /// Floor height used by a floor cable.
+    pub floor_z: Option<f64>,
+    /// Path relative to the floor (for the lift of later cables).
+    pub floor_relative: Option<Vec<DVec3>>,
+    pub material: String,
+}
+
+/// An earlier floor cable that later floor cables are lifted over.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EarlierCable {
+    pub floor_z: f64,
+    pub path: Vec<DVec3>,
+    pub radius: f64,
 }
 
 impl Plan {
@@ -98,6 +125,8 @@ impl From<CurveError> for GenError {
 pub struct GenEnv<'a> {
     pub ground: Option<&'a GroundFn<'a>>,
     pub bounds: HashMap<String, Bounds>,
+    /// Earlier floor Combine cables (any floor; the plan keeps the ones of its own floor).
+    pub cables: Vec<EarlierCable>,
 }
 
 impl GenEnv<'_> {
@@ -651,6 +680,7 @@ fn cable(meta: &SplineMeta, path: &Path, out: &mut Plan) -> Result<(), GenError>
                 out.wires.push(sag_curve(*a, *b, meta.slack, CABLE_STEPS * 2));
             }
         }
+        CableStyle::Combine => unreachable!("combine cables are planned by combine_cable_plan"),
         CableStyle::Brush => {
             let parts = vec![polygon(meta.sides, meta.radius, meta.radius, 0.0)];
             for (a, b) in &pairs {
@@ -754,6 +784,105 @@ fn props(meta: &SplineMeta, path: &Path, env: &GenEnv<'_>, out: &mut Plan) -> Re
     Ok(())
 }
 
+/// The floor height of a floor cable: the stored one, else the highest surface under the floor points
+/// (points 3 to n-2), else the lowest floor point minus the radius.
+pub fn cable_floor_z(meta: &SplineMeta, env: &GenEnv<'_>) -> f64 {
+    if let Some(z) = meta.floor_z {
+        return z;
+    }
+    let pts: Vec<DVec3> = meta.points.iter().map(|p| p.pos).collect();
+    let floor = if pts.len() >= 6 { &pts[2..pts.len() - 2] } else { &pts[..] };
+    let hits: Vec<f64> = match env.ground {
+        Some(g) => floor
+            .iter()
+            .filter_map(|p| g(DVec2::new(p.x, p.y), p.z))
+            .filter(|z| z.is_finite())
+            .collect(),
+        None => Vec::new(),
+    };
+    match hits.iter().copied().reduce(f64::max) {
+        Some(z) => z,
+        None => floor.iter().map(|p| p.z).fold(f64::INFINITY, f64::min) - meta.radius,
+    }
+}
+
+fn round4(v: DVec3) -> DVec3 {
+    v.map(|x| {
+        let r = (x * 1.0e4).round() / 1.0e4;
+        if r == 0.0 { 0.0 } else { r }
+    })
+}
+
+/// Routes and meshes a Combine cable through the spline points (the points are the guides; the
+/// interpolation setting is not used). Adds the prop_static (model path filled in by the caller).
+pub fn combine_cable_plan(meta: &SplineMeta, env: &GenEnv<'_>, out: &mut Plan) -> Result<(), GenError> {
+    let guides: Vec<DVec3> = meta.points.iter().map(|p| p.pos + DVec3::Z * meta.offset_z).collect();
+    let surface = match meta.cable_surface {
+        CableSurface::Floor => cc::Surface::Floor,
+        CableSurface::Air => cc::Surface::Air,
+    };
+    let floor_z = (surface == cc::Surface::Floor).then(|| cable_floor_z(meta, env));
+    let fz = floor_z.unwrap_or(0.0);
+    let previous: Vec<(Vec<DVec3>, f64)> = env
+        .cables
+        .iter()
+        .filter(|c| (c.floor_z - fz).abs() < 0.5)
+        .map(|c| (c.path.clone(), c.radius))
+        .collect();
+    let params = cc::RouteParams {
+        surface,
+        radius: meta.radius,
+        floor_z: fz,
+        floor_wave: meta.floor_wave,
+        sag: meta.sag,
+        lift: meta.lift_crossings,
+    };
+    let routed = cc::route(&guides, &params, &previous).map_err(|e| GenError::Invalid(e.0))?;
+    let origin = round4(cc::origin_of(&guides));
+    let rel: Vec<DVec3> = routed.points.iter().map(|p| *p - origin).collect();
+    let mesh = cc::mesh(&rel, meta.radius, meta.sides);
+    let mut lo = DVec3::splat(f64::INFINITY);
+    let mut hi = DVec3::splat(f64::NEG_INFINITY);
+    for t in &mesh {
+        for v in t {
+            lo = lo.min(v.pos);
+            hi = hi.max(v.pos);
+        }
+    }
+    out.wires = cc::preview_wires(&routed.points, meta.radius, meta.sides);
+    out.curve = routed.points.clone();
+    out.length = routed.points.windows(2).map(|w| w[0].distance(w[1])).sum();
+    out.notes.push(format!("{} triangles", mesh.len()));
+    if let Some(w) = routed.wave.filter(|w| (*w - meta.floor_wave).abs() > 1e-9) {
+        out.notes.push(format!("floor wave lowered to {w} to stay above the floor"));
+    }
+    if meta.floor_z.is_none() && let Some(z) = floor_z {
+        out.notes.push(format!("floor height {} (from the surface under the points)", format_num(z)));
+    }
+    out.entities.push(EntityPlan {
+        class: "prop_static".to_owned(),
+        origin,
+        angles: DVec3::ZERO,
+        model: Some(String::new()),
+        scale: 1.0,
+        role: EntityRole::Cable,
+        bounds: lo.is_finite().then_some((lo, hi)),
+        next: None,
+        keyvalues: vec![("solid".to_owned(), "0".to_owned())],
+    });
+    out.cable = Some(CablePlan {
+        path: routed.points,
+        origin,
+        mesh,
+        radius: meta.radius,
+        surface: meta.cable_surface,
+        floor_z,
+        floor_relative: routed.floor_relative,
+        material: meta.cable_material.clone(),
+    });
+    Ok(())
+}
+
 pub fn format_num(x: f64) -> String {
     let r = (x * 1000.0).round() / 1000.0;
     let r = if r == 0.0 { 0.0 } else { r };
@@ -762,6 +891,14 @@ pub fn format_num(x: f64) -> String {
 
 pub fn plan(meta: &SplineMeta, env: &GenEnv<'_>) -> Result<Plan, GenError> {
     let meta = meta.clone().clamped();
+    if meta.mode == Mode::Cable && meta.cable == CableStyle::Combine {
+        if meta.points.len() < 2 {
+            return Err(GenError::Invalid("a cable needs at least two points".to_owned()));
+        }
+        let mut out = Plan::default();
+        combine_cable_plan(&meta, env, &mut out)?;
+        return Ok(out);
+    }
     let path = Path::build(&meta, env.ground)?;
     let mut out = Plan { length: path.length(), curve: path.polyline(), ..Plan::default() };
     match meta.mode {
