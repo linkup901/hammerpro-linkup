@@ -256,6 +256,27 @@ fn coming_from(ui: &mut Ui, state: &mut AppState) {
             }
         }
     });
+    if current == Some(ComingFrom::HammerPlusPlus) {
+        let mut dark = is_hammerpp_dark(state);
+        let r = ui.push_id("hp_wizard/hammerpp_dark", |ui| ui.checkbox(&mut dark, t!("shell.wizard.hammerpp_dark"))).inner;
+        if r.on_hover_text(t!("shell.wizard.hammerpp_dark_tip")).changed() {
+            set_hammerpp_dark(state, dark);
+        }
+    }
+}
+
+/// The Hammer++ (dark) layout is in use (or is the base of a custom one).
+pub fn is_hammerpp_dark(state: &AppState) -> bool {
+    state.settings.layout.reset_target() == hp_app::layout::LayoutPreset::HammerPlusPlusDark
+}
+
+/// "Dark theme" under Hammer++ controls: Hammer++ (dark) or the grey Hammer++ preset.
+pub fn set_hammerpp_dark(state: &mut AppState, dark: bool) {
+    use hp_app::layout::LayoutPreset;
+    let preset = if dark { LayoutPreset::HammerPlusPlusDark } else { LayoutPreset::HammerPlusPlus };
+    crate::layout::apply_layout(state, preset);
+    state.settings.workflow.nav_scheme = ComingFrom::HammerPlusPlus.scheme();
+    state.settings_dirty = true;
 }
 
 fn game_step(ui: &mut Ui, state: &mut AppState, jobs: &mut GameJobs) {
@@ -311,6 +332,12 @@ pub(crate) const TR: hp_app::i18n::TrTable = &[
     ("shell.wizard.from_none", "No, Hammer Pro defaults", "Non, réglages Hammer Pro"),
     ("shell.wizard.from_hammer", "Hammer", "Hammer"),
     ("shell.wizard.from_hammerpp", "Hammer++", "Hammer++"),
+    ("shell.wizard.hammerpp_dark", "Dark theme", "Thème sombre"),
+    (
+        "shell.wizard.hammerpp_dark_tip",
+        "Hammer++ menus, toolbars, views and shortcuts with Hammer Pro's dark theme instead of the Windows grey look",
+        "Menus, barres d'outils, vues et raccourcis de Hammer++ avec le thème sombre de Hammer Pro au lieu de l'aspect gris de Windows",
+    ),
     ("shell.wizard.game_title", "Which game do you map for?", "Pour quel jeu faites-vous des maps ?"),
     (
         "shell.wizard.game_intro",
@@ -356,6 +383,16 @@ mod tests {
         assert!(state.settings_dirty);
         assert_eq!(state.settings.layout.preset, hp_app::layout::LayoutPreset::HammerPlusPlus);
         assert!(state.settings.layout.hammerpp_only, "the layout follows the controls");
+        set_hammerpp_dark(&mut state, true);
+        assert_eq!(state.settings.layout.preset, hp_app::layout::LayoutPreset::HammerPlusPlusDark);
+        assert_eq!(state.settings.ui.theme, hp_app::settings::ThemeChoice::Dark);
+        assert!(!state.settings.layout.hammer_grey && is_hammerpp_dark(&state));
+        assert_eq!(ComingFrom::current(&state), Some(ComingFrom::HammerPlusPlus), "still Hammer++ controls");
+        crate::register_translations();
+        hp_app::testing::run_ui(&mut state, language_step);
+        set_hammerpp_dark(&mut state, false);
+        assert_eq!(state.settings.layout.preset, hp_app::layout::LayoutPreset::HammerPlusPlus);
+        assert!(state.settings.layout.hammer_grey && !is_hammerpp_dark(&state));
         apply_coming_from(&mut state, ComingFrom::Hammer);
         assert_eq!(ComingFrom::current(&state), Some(ComingFrom::Hammer));
         assert_eq!(state.settings.layout.preset, hp_app::layout::LayoutPreset::ClassicHammer);

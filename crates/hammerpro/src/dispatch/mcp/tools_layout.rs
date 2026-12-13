@@ -6,11 +6,11 @@ use serde_json::{Value, json};
 use super::semantic::*;
 use super::tools::{Args, R};
 
-const PRESETS: &[&str] = &["hammerpro", "hammer", "hammerpp", "custom"];
+const PRESETS: &[&str] = &["hammerpro", "hammer", "hammerpp", "hammerppdark", "custom"];
 
 domain! { "layout";
     get_layout: Read, "GUI layout",
-        "The CSEET GUI layout (Settings > Interface): preset (hammerpro, hammer for classic Hammer, hammerpp, or \
+        "The CSEET GUI layout (Settings > Interface): preset (hammerpro, hammer for classic Hammer, hammerpp, hammerppdark for Hammer++ with the dark theme, or \
         custom after a hand change), base (the preset that reset goes back to), hammerpp_only (\"Show only \
         Hammer++ features\": the extras groups are folded), hammer_grey (the Windows grey look), the folded and \
         open group ids, the keymap preset and camera controls, the theme and the 2D/3D background and selection \
@@ -154,6 +154,16 @@ mod tests {
         let v = ok(&mut s, "set_hammerpp_only", json!({ "on": false }));
         assert_eq!(v["hammerpp_only"], false);
         assert_eq!(v["folded_groups"], json!([]));
+        let v = ok(&mut s, "set_layout", json!({ "preset": "hammerppdark" }));
+        assert_eq!(v["preset"], "hammerppdark");
+        assert_eq!(v["hammer_grey"], false);
+        assert_eq!(v["hammerpp_only"], true);
+        assert_eq!(v["theme"], "Dark");
+        ok(&mut s, "set_layout_group", json!({ "id": "extras.spline_tools", "open": true }));
+        let v = ok(&mut s, "set_layout", json!({ "reset": true }));
+        assert_eq!(v["preset"], "hammerppdark");
+        assert_eq!(v["theme"], "Dark", "reset keeps it dark");
+        assert_eq!(ok(&mut s, "get_layout", json!({}))["base"], "hammerppdark");
         ok(&mut s, "set_layout", json!({ "preset": "hammerpro" }));
         hp_app::theme::set_hammer_grey(false);
     }

@@ -209,6 +209,7 @@ pub(crate) const TR: TrTable = &[
     ("shell.layout.preset_hammerpro", "Hammer Pro", "Hammer Pro"),
     ("shell.layout.preset_hammer", "Classic Hammer", "Hammer classique"),
     ("shell.layout.preset_hammerpp", "Hammer++", "Hammer++"),
+    ("shell.layout.preset_hammerppdark", "Hammer++ (dark)", "Hammer++ (sombre)"),
     ("shell.layout.preset_custom", "Custom", "Personnalisée"),
     ("shell.layout.preset_tip", "Apply this layout now", "Appliquer cette disposition maintenant"),
     (
@@ -287,6 +288,27 @@ mod tests {
         apply_layout(&mut state, LayoutPreset::HammerPro);
         assert_eq!(state.keys.preset(), KeymapPreset::HammerPro);
         assert!(!state.settings.layout.hammerpp_only);
+        hp_app::theme::set_hammer_grey(false);
+    }
+
+    #[test]
+    fn hammerpp_dark_stays_dark_after_reset() {
+        let mut state = hp_app::testing::test_state();
+        apply_layout(&mut state, LayoutPreset::HammerPlusPlusDark);
+        assert_eq!(state.keys.preset(), KeymapPreset::HammerPlusPlus);
+        assert_eq!(state.settings.workflow.nav_scheme, NavScheme::HammerPlusPlus);
+        assert_eq!(state.settings.ui.theme, ThemeChoice::Dark);
+        assert!(state.settings.layout.hammerpp_only && !state.settings.layout.hammer_grey);
+        assert!(set_group_open(&mut state, "extras.spline_tools", true));
+        assert_eq!(state.settings.layout.preset, LayoutPreset::Custom);
+        reset_layout(&mut state);
+        assert_eq!(state.settings.layout.preset, LayoutPreset::HammerPlusPlusDark);
+        assert_eq!(state.settings.ui.theme, ThemeChoice::Dark, "reset keeps it dark");
+        assert!(!state.settings.layout.hammer_grey);
+        assert!(!state.settings.layout.group_shown("extras.spline_tools"));
+        crate::register_translations();
+        hp_app::testing::run_ui(&mut state, interface_ui);
+        apply_layout(&mut state, LayoutPreset::HammerPro);
         hp_app::theme::set_hammer_grey(false);
     }
 
