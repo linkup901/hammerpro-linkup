@@ -119,7 +119,7 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
         }
         MenuGroup::FileRun => &[A::RunMap, A::CompileNow, A::CancelCompile, A::BatchCompile],
         MenuGroup::FileGame => &[A::LaunchGame, A::ReloadInGame],
-        MenuGroup::FilePublish => &[A::BuildContent, A::PublishWorkshop],
+        MenuGroup::FilePublish => &[A::BuildContent, A::ShowWorkshop, A::PublishWorkshop],
         MenuGroup::EditFind => &[A::FindEntities, A::FindReplaceText],
         MenuGroup::EditProperties => &[A::Properties, A::SetMaxDistance],
         MenuGroup::EditKeyvalues => {
@@ -172,7 +172,6 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
             A::AudioAudit,
             A::ShowOptimize,
             A::ShowReview,
-            A::ShowWorkshop,
             A::GoToBrush,
             A::EntityReport,
             A::ShowMapAssets,
@@ -1100,7 +1099,7 @@ mod tests {
                     ]
                     .concat()
                 ),
-                sub("menu.publish", &acts(&[A::BuildContent, A::PublishWorkshop])),
+                sub("menu.publish", &acts(&[A::BuildContent, A::ShowWorkshop, A::PublishWorkshop])),
                 S,
                 I(A::Exit),
             ]
@@ -1202,7 +1201,6 @@ mod tests {
                 A::AudioAudit.id(),
                 A::ShowOptimize.id(),
                 A::ShowReview.id(),
-                A::ShowWorkshop.id(),
                 A::GoToBrush.id(),
                 A::EntityReport.id(),
                 A::ShowMapAssets.id(),

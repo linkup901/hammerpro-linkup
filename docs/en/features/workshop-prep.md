@@ -1,6 +1,6 @@
 # Prep for Workshop
 
-**Map > Map information > Prep for Workshop...** checks a mod, or a whole campaign, against the rules of a Steam Workshop and tells you what can ship, what must change and which release shape fits. It works offline from a built-in rule table. It only reads the mod folder. Automatic fixes go to a staging copy, and CSEET never uploads or publishes anything.
+**File > Publish > Prep for Workshop...** checks a mod, or a whole campaign, against the rules of a Steam Workshop and tells you what can ship, what must change and which release shape fits. It works offline from a built-in rule table. It only reads the mod folder. Automatic fixes go to a staging copy, and CSEET never uploads or publishes anything.
 
 ## Targets
 

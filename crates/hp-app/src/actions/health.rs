@@ -13,7 +13,7 @@ action_list! { health_actions {
     ShowDetailSuggestions => "show_detail_suggestions", Map, MapOptimize, None, Ready;
     ShowOptimize => "show_optimize", Map, MapInfo, None, Ready;
     ShowReview => "show_review", Map, MapInfo, None, Ready;
-    ShowWorkshop => "show_workshop", Map, MapInfo, None, Ready;
+    ShowWorkshop => "show_workshop", File, FilePublish, None, Ready;
     AnalyzeOptimization => "analyze_optimization", Map, MapOptimize, None, Ready;
     ToggleVisleaves => "toggle_visleaves", Map, MapOptimize, None, Ready;
     ShowCubemaps => "show_cubemaps", Tools, ToolsPlacement, None, Ready;
