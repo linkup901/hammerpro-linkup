@@ -706,14 +706,14 @@ mod tests {
         err(&mut s, "add_mod_profile", json!({ "path": path, "confirm": true }));
         ok(&mut s, "switch_mod_profile", json!({ "id": id }));
         assert_eq!(s.settings.mod_profiles.active, id);
-        assert_eq!(s.settings.game.extra_fgds.len(), 1);
+        assert!(s.settings.game.extra_fgds.iter().any(|f| f.ends_with("a.fgd")), "the base game FGD comes first when the SDK is installed");
         ok(&mut s, "update_mod_profile", json!({ "launch_args": "-dev", "confirm": true }));
         assert_eq!(s.settings.compile.game_args, "-dev", "the active profile applies live");
         let h = ok(&mut s, "mod_health", json!({}));
         assert!(h["problems"].as_array().unwrap().iter().any(|p| p["id"] == "no_main_fgd"));
         ok(&mut s, "fix_mod_problem", json!({ "fix": "remove_missing_map_dirs", "confirm": true }));
         let b = ok(&mut s, "build_mod_fgds", json!({}));
-        assert_eq!(b["set"]["files"].as_array().unwrap().len(), 1);
+        assert!(b["set"]["files"].as_array().unwrap().iter().any(|f| f["path"].as_str().unwrap().ends_with("a.fgd")));
         let file = dir.join("p.cseetmod").display().to_string();
         ok(&mut s, "export_mod_profile", json!({ "path": file }));
         err(&mut s, "export_mod_profile", json!({ "path": file }));

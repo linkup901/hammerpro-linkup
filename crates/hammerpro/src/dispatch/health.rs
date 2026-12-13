@@ -193,6 +193,10 @@ impl Package for Health {
         if app.state.runtime.mod_profiles.scanning() {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
+        hp_app::fgd_scan::tick(&mut app.state);
+        if app.state.runtime.fgd_scan.scanning() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
         let span = hp_app::runtime::Span::new("smart_ground_suggestion");
         let smart = app.pkg.health.smart.tick(&mut app.state);
         let smart_worker = smart && app.pkg.health.smart.on_worker();

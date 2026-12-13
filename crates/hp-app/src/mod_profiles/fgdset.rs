@@ -94,22 +94,8 @@ impl FgdSet {
     }
 }
 
-/// Names of the @include lines of an FGD (same rule as the new FGD detection, cseet-fgdscan).
-pub fn include_names(text: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for line in text.lines() {
-        let line = line.split("//").next().unwrap_or("").trim();
-        if !line.get(..8).is_some_and(|h| h.eq_ignore_ascii_case("@include")) {
-            continue;
-        }
-        let rest = line[8..].trim();
-        let name = rest.strip_prefix('"').and_then(|r| r.split('"').next()).unwrap_or(rest).trim();
-        if !name.is_empty() && !out.iter().any(|o| o.eq_ignore_ascii_case(name)) {
-            out.push(name.to_owned());
-        }
-    }
-    out
-}
+/// Names of the @include lines of an FGD: the new FGD detection's parser (crate::fgd_scan).
+pub use crate::fgd_scan::include_names;
 
 /// The entity classes an FGD defines itself (not through @include): (name, is a BaseClass).
 pub fn class_names(text: &str) -> Vec<(String, bool)> {
@@ -155,17 +141,6 @@ fn read_text(p: &Path) -> Option<String> {
         return None;
     }
     std::fs::read(p).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
-}
-
-fn fgds_in(dir: &Path) -> Vec<PathBuf> {
-    let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut v: Vec<PathBuf> = read
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("fgd")))
-        .collect();
-    v.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()));
-    v
 }
 
 fn file_key(p: &Path) -> String {
@@ -243,10 +218,17 @@ pub fn build(input: &SetInput) -> FgdSet {
             set.missing_files.push(p.clone());
         }
     }
-    for dir in [input.game_dir.clone(), input.game_dir.join("fgd"), input.game_dir.join("bin")] {
-        for p in fgds_in(&dir) {
-            candidates.push((p, FgdOrigin::ModFolder, false));
-        }
+    // The mod's own FGDs (mod folder, fgd\, bin\), found by the new FGD detection's scanner (crate::fgd_scan).
+    let scan_input = crate::fgd_scan::ScanInput { game_dir: Some(input.game_dir.clone()), ..Default::default() };
+    let (found, _) = crate::fgd_scan::find_fgds(&scan_input);
+    let mut own: Vec<PathBuf> = found
+        .into_iter()
+        .filter(|(_, sources)| sources.contains(&crate::fgd_scan::FgdSource::Mod))
+        .map(|(p, _)| p)
+        .collect();
+    own.sort_by_key(|p| (p.parent().map(path_key).unwrap_or_default().len(), file_key(p)));
+    for p in own {
+        candidates.push((p, FgdOrigin::ModFolder, false));
     }
     // Read every candidate once.
     let mut texts: BTreeMap<String, String> = BTreeMap::new();

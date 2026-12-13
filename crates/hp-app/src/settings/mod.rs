@@ -335,9 +335,8 @@ impl Settings {
             },
             Err(_) => Settings::default(),
         };
-        if crate::mod_profiles::needs_migration(&s) && let Some(b) = crate::mod_profiles::backup_before_migration(path) {
-            log::info!("settings backed up before the mod profiles conversion: {}", b.display());
-        }
+        // CSEET: the file is backed up when the converted settings are first saved (Settings::save).
+        s.mod_profiles.backup_pending = crate::mod_profiles::needs_migration(&s) && path.is_file();
         s.migrate();
         s.render.migrate();
         if !s.language_chosen {
@@ -350,6 +349,11 @@ impl Settings {
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
+        }
+        if self.mod_profiles.backup_pending
+            && let Some(b) = crate::mod_profiles::backup_before_migration(path)
+        {
+            log::info!("settings backed up before the mod profiles conversion: {}", b.display());
         }
         let text = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
         let tmp = path.with_extension("toml.tmp");

@@ -378,6 +378,10 @@ impl HammerProApp {
         if !automated {
             hp_app::mod_profiles::discover::request_startup(&mut state);
         }
+        // CSEET: new FGD detection runs in the background after start-up (Checks and automation: fgd_scan).
+        if !automated {
+            hp_app::fgd_scan::request_startup(&mut state);
+        }
         let native_frames_at_start = state.settings.ui.native_frames;
         let startup_maximized = (!automated).then_some(state.settings.ui.start_fullscreen);
         let cli_restore = cli.restore.clone();

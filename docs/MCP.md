@@ -397,7 +397,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 
 <!-- BEGIN TOOL LIST: generated from the registry, see tools_help.rs -->
 
-562 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
+566 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
 
 ### Help
 
@@ -1155,6 +1155,10 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 | `remove_fgd` | Remove an extra FGD file from the settings and load the definitions again. Set confirm to true when the user asked for it. | `confirm`*: true or false; `path`*: text |
 | `reload_fgd` | Read the FGD files again (after editing one). Files that change on disk are also reloaded on their own within a few seconds. | none |
 | `validate_fgd` | Parse an FGD file without loading it in the editor: the classes it defines, its @include files, and every problem found (file:line: message). Runs on a worker thread. | `notes`: integer 0 to 200; `path`*: text |
+| `list_detected_fgds` | The result of the new FGD detection (it runs in the background at start-up when the Checks and automation task fgd_scan is on, or after rescan_fgds): whether a scan is running, the FGDs offered (new: never seen or changed since seen; updated: in use and changed), each with its path, where it was found (mod, search_path, game_bin, hammerplusplus, hammer_config, hammerplusplus_config, extra_game_dir, steam_app, in_use), the entity classes it adds and overrides, its @include files, the includes and base classes it misses and the include files Use adds first; whether the prompt is shown, how many FGDs and folders were scanned, the ignored files found again and the record of FGDs seen for this game. | `all_found`: true or false |
+| `use_detected_fgds` | Use detected FGDs (list_detected_fgds): add them to the game's FGD list, includes found elsewhere and files defining their base classes first, record them as seen and reload the entity definitions live. Updated FGDs already in use are only reloaded. Changes the settings: confirm: true when the user asked. | `all`: true or false; `confirm`*: true or false; `paths`: list of text |
+| `ignore_detected_fgds` | Ignore this file: the detected FGDs are recorded as ignored and never offered again, even when they change (rescan_fgds forget_ignored: true forgets them). Without paths, not_now: true closes the prompt instead (the files are offered again at the next start). confirm: true when the user asked. | `confirm`*: true or false; `not_now`: true or false; `paths`: list of text |
+| `rescan_fgds` | Look for new or changed FGD files again in the background (the game's bin folders with bin/hammerplusplus, the mod and its gameinfo.txt search paths, the extra game folders, the Steam AppID mounts and the folders of the FGDs in Hammer's and Hammer++'s game configurations, which are only read). Never blocks: list_detected_fgds shows the result when scanning is false; the prompt opens when something is found. forget_ignored: true first forgets the ignored files of this game. | `forget_ignored`: true or false |
 
 ### Games
 

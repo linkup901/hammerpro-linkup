@@ -414,6 +414,7 @@ pub(crate) const TR: TrTable = &[
     ("shell.automation.item.budget_popup", "Budget near-limit popup", "Fenêtre de budget proche de la limite"),
     ("shell.automation.item.smart_ground", "Smart ground", "Sol intelligent"),
     ("shell.automation.item.mod_scan", "Look for new mods at start-up", "Chercher de nouveaux mods au d\u{e9}marrage"),
+    ("shell.automation.item.fgd_scan", "Look for new FGDs at start-up", "Chercher de nouveaux FGD au d\u{e9}marrage"),
     ("shell.automation.item.transition_sync", "Transition sync prompt", "Proposition de synchronisation des transitions"),
     ("shell.automation.level.auto_nodraw", "Auto nodraw", "Nodraw automatique"),
     ("shell.automation.level.auto_nodraw.safe", "Safe", "Sûr"),

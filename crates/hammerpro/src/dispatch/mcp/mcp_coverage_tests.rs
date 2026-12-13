@@ -63,6 +63,8 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
         "add_mod_profile", "confirm_add_mod", "update_mod_profile", "remove_mod_profile", "import_hammer_configs", "build_mod_fgds",
         "mod_health", "fix_mod_problem", "find_mods", "answer_mod_prompt", "pick_mod_for_map", "choose_mod_for_map",
         "export_mod_profile", "import_mod_profile", "get_automation", "set_automation"]),
+    ("new FGD detection", &["list_detected_fgds", "use_detected_fgds", "ignore_detected_fgds", "rescan_fgds",
+        "get_automation", "set_automation", "add_fgd", "remove_fgd"]),
     ("LAN workers", &["list_workers", "add_worker", "remove_worker", "set_workers", "discover_workers", "get_worker_status"]),
 ];
 

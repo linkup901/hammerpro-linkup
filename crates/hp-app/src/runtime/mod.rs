@@ -130,4 +130,6 @@ pub struct Runtime {
     pub review: crate::review::ReviewRuntime,
     /// CSEET: mod profiles (start-up mod scan, prompts, confirmation, health page).
     pub mod_profiles: crate::mod_profiles::discover::ModRuntime,
+    /// CSEET: new FGD detection (start-up scan, prompt).
+    pub fgd_scan: crate::fgd_scan::FgdScanRuntime,
 }

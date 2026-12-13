@@ -7,8 +7,8 @@
 //! The live settings (`Settings::game`, `Settings::compile`, `Settings::automation`) always hold the active
 //! profile: switching captures them into the profile left and applies the profile chosen, then reloads the
 //! content and the FGDs live ([`switch`]). The first time a settings file without profiles is loaded, the single
-//! Settings > Game configuration becomes the first profile ([`migrate`]); `Settings::load_or_default` backs the
-//! file up first ([`backup_before_migration`]).
+//! Settings > Game configuration becomes the first profile ([`migrate`]); the first `Settings::save` of the
+//! converted settings backs the old file up first ([`backup_before_migration`]); loading alone writes nothing.
 //!
 //! Nothing here writes Hammer / Hammer++ configuration files, gameinfo.txt or FGD files: they are only read.
 //! The generated main FGD is a new file in the profile's own folder (never overwrites a file).
@@ -172,6 +172,9 @@ pub struct ModProfilesSettings {
     /// Never ask which profile an ambiguous map belongs to (keep the active one).
     #[serde(skip_serializing_if = "is_false")]
     pub never_ask: bool,
+    /// The file was loaded before the conversion: Settings::save backs it up first (not saved).
+    #[serde(skip)]
+    pub backup_pending: bool,
 }
 
 impl ModProfilesSettings {
@@ -389,6 +392,11 @@ pub fn backup_before_migration(path: &Path) -> Option<PathBuf> {
         .map(|d| d.as_secs())
         .unwrap_or_default();
     let name = path.file_name()?.to_string_lossy().into_owned();
+    let prefix = format!("{name}.pre-modprofiles-");
+    let dir = path.parent().unwrap_or(Path::new("."));
+    if std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| e.file_name().to_string_lossy().starts_with(&prefix)) {
+        return None;
+    }
     let mut backup = path.with_file_name(format!("{name}.pre-modprofiles-{stamp}.bak"));
     let mut n = 2;
     while backup.exists() {

@@ -218,11 +218,15 @@ fn settings_file_is_backed_up_before_the_conversion() {
     std::fs::write(&path, "[game]\ngame = \"tf\"\n").unwrap();
     let s = Settings::load_or_default(&path);
     assert_eq!(s.mod_profiles.profiles.len(), 1);
+    let none = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains("pre-modprofiles")).count();
+    assert_eq!(none, 0, "loading alone writes nothing");
+    s.save(&path).unwrap();
     let backups: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains("pre-modprofiles")).collect();
     assert_eq!(backups.len(), 1);
     assert_eq!(std::fs::read_to_string(backups[0].path()).unwrap(), "[game]\ngame = \"tf\"\n");
     s.save(&path).unwrap();
-    let _again = Settings::load_or_default(&path);
+    let again = Settings::load_or_default(&path);
+    again.save(&path).unwrap();
     let n = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains("pre-modprofiles")).count();
     assert_eq!(n, 1, "no second backup once converted");
     let _ = std::fs::remove_dir_all(&dir);

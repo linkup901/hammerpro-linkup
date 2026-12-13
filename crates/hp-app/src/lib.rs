@@ -9,6 +9,7 @@ pub mod data_colors;
 pub mod dialog_keys;
 pub mod dnd;
 pub mod extend;
+pub mod fgd_scan;
 pub mod foliage;
 pub mod fonts;
 pub mod games;
