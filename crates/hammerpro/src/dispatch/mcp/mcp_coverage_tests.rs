@@ -12,6 +12,8 @@ use super::tools::all_specs;
 const ACTION_TOOLS: &[(&str, &[&str])] = &[
     ("nodraw_hidden_faces", &["auto_nodraw", "find_hidden_faces", "apply_nodraw"]),
     ("tool_knife", &["knife_cut"]),
+    ("deform_mode", &["show_deform", "set_deform", "get_deform", "clear_deform", "bake_deform"]),
+    ("tool_deform", &["set_deform", "get_deform", "get_tool_options"]),
     ("tool_loop_cut", &["insert_edge_loop", "select_edge_loop"]),
     ("bridge_faces", &["bridge_faces"]),
     ("insert_edge_loop", &["insert_edge_loop"]),
@@ -40,6 +42,8 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
     ("repeat any model (scale handles: Repeat instead of scale)", &["repeat_model", "reflow_repeat", "set_tool_options",
         "set_setting"]),
     ("repeat keep level (Transform > Keep level)", &["repeat_model", "reflow_repeat", "set_setting"]),
+    ("Deform mode (scale, taper, bend a prop; preview, round-trip gate, bake, swap)", &["set_deform", "get_deform",
+        "clear_deform", "bake_deform", "deform_roundtrip", "show_deform", "get_tool_options", "undo"]),
     ("mesh tools", &["bridge_faces", "insert_edge_loop", "knife_cut", "extend_face_to_plane", "get_tool_options", "set_tool_options"]),
     ("grounding / smart ground", &["drop_to_ground", "smart_ground", "smart_ground_prompt"]),
     ("model inventory / review visgroups", &["model_inventory", "review_visgroup"]),

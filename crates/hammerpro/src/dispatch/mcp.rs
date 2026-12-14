@@ -129,6 +129,7 @@ mod tools_update;
 mod tools_views;
 mod tools_vtf;
 mod tools_weld;
+mod tools_deform;
 mod window;
 
 pub(crate) use semantic::local_path;

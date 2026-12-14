@@ -356,6 +356,10 @@ pub struct Renderer {
     sky_signature: (u64, u64),
     shadow_sampler: wgpu::Sampler,
     dummy_storage: wgpu::Buffer,
+    /// CSEET Deform mode: deform blocks (3 x vec4 each, binding 24), indexed from the upper 16 bits
+    /// of the instance's cube field; fixed size, never reallocated (bind groups stay valid).
+    deform_buffer: wgpu::Buffer,
+    deforms: ahash::AHashMap<ObjectId, ModelDeform>,
     light_styles: wgpu::Buffer,
     shadow_epoch: u64,
     sun_fit: Option<shadow::ShadowFit>,
@@ -1086,6 +1090,12 @@ impl Renderer {
             mapped_at_creation: false,
         });
         let light_styles = compiled_light::light_styles_buffer(&device);
+        let deform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("hp-render deform blocks"),
+            size: ((MAX_DEFORMS + 1) * DEFORM_BLOCK_BYTES) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let mut r = Self {
             supports_bc,
             max_tex_dim: limits.max_texture_dimension_2d,
@@ -1149,6 +1159,8 @@ impl Renderer {
             sky_signature: (0, 0),
             shadow_sampler,
             dummy_storage,
+            deform_buffer,
+            deforms: ahash::AHashMap::default(),
             light_styles,
             shadow_epoch: 1,
             sun_fit: None,
@@ -2232,6 +2244,18 @@ impl Renderer {
         }
     }
 
+    /// CSEET Deform mode: the deform of each deformed model instance, by object id (replaces the
+    /// previous list). Takes effect at the next [`Self::set_model_instances`]. At most
+    /// [`MAX_DEFORMS`] instances are deformed; the others draw undeformed.
+    pub fn set_model_deforms(&mut self, deforms: &[(ObjectId, ModelDeform)]) {
+        self.deforms = deforms.iter().copied().collect();
+    }
+
+    /// Deform of an object as last set (tests, picking helpers).
+    pub fn model_deform(&self, object: ObjectId) -> Option<&ModelDeform> {
+        self.deforms.get(&object)
+    }
+
     pub fn set_model_instances(&mut self, instances: &[ModelInstance]) {
         let limit = (self.max_buffer / size_of::<InstanceGpu>() as u64) as usize;
         if instances.len() > limit {
@@ -2279,17 +2303,29 @@ impl Renderer {
         let mut lo = Vec3::INFINITY;
         let mut hi = Vec3::NEG_INFINITY;
         let cube_points = self.model_cube_points();
+        let mut deform_data: Vec<[f32; 4]> = Vec::new();
         for &i in &order {
             let Some(inst) = instances.get(i) else { continue };
             let slot = self.scene.acquire_ref(inst.object);
             refs.push(inst.object);
             let m = sanitize_transform(&inst.transform);
-            let (bmin, bmax) = self
+            let (mut bmin, mut bmax) = self
                 .models
                 .get(&inst.model.0)
                 .map_or((Vec3::splat(-UNKNOWN_MODEL_HALF), Vec3::splat(UNKNOWN_MODEL_HALF)), |md| {
                     (md.aabb_min, md.aabb_max)
                 });
+            let mut deform_index = 0u32;
+            if let Some(d) = self.deforms.get(&inst.object).filter(|_| deform_data.len() / 3 < MAX_DEFORMS) {
+                if d.block.iter().flatten().all(|v| v.is_finite()) {
+                    deform_data.extend(d.block);
+                    deform_index = (deform_data.len() / 3) as u32;
+                    if let Some((a, b)) = d.bounds.filter(|(a, b)| a.iter().chain(b).all(|v| v.is_finite())) {
+                        bmin = Vec3::from(a);
+                        bmax = Vec3::from(b);
+                    }
+                }
+            }
             let (mut ilo, mut ihi) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
             for c in 0..8 {
                 let corner = Vec3::new(
@@ -2321,7 +2357,7 @@ impl Renderer {
                 bmax: bmax.to_array(),
                 fade,
                 light: self.model_lights.record_of(inst.object, inst.model),
-                cube: u32::from(self.cubes.model_cubemap(&cube_points, m.w_axis.truncate())),
+                cube: u32::from(self.cubes.model_cubemap(&cube_points, m.w_axis.truncate())) | (deform_index << 16),
             });
             let n = gpu_data.len() as u32;
             let h = u32::from(hull(i));
@@ -2335,6 +2371,10 @@ impl Renderer {
         }
         for id in std::mem::replace(&mut self.instance_refs, refs) {
             self.scene.release_ref(id);
+        }
+        if !deform_data.is_empty() {
+            // Index 0 means no deform; index k reads block k - 1 (3 x vec4 from (k - 1) * 3).
+            self.queue.write_buffer(&self.deform_buffer, 0, bytemuck::cast_slice(&deform_data));
         }
         let bytes: &[u8] = bytemuck::cast_slice(&gpu_data);
         let _ = self.instances.ensure(&self.device, &self.queue, bytes.len() as u64, self.max_buffer, false);
@@ -2917,6 +2957,7 @@ impl Renderer {
                     ),
                 },
                 wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(surface_view) },
+                wgpu::BindGroupEntry { binding: 24, resource: self.deform_buffer.as_entire_binding() },
             ],
         })
     }

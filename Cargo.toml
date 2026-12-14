@@ -15,6 +15,7 @@ description = "HammerPro: a modern, fast level editor for Source engine maps (Ga
 hp-kv = { path = "crates/hp-kv" }
 hp-vmf = { path = "crates/hp-vmf" }
 hp-geom = { path = "crates/hp-geom" }
+hp-deform = { path = "crates/hp-deform" }
 hp-vpk = { path = "crates/hp-vpk" }
 hp-gma = { path = "crates/hp-gma" }
 hp-vtf = { path = "crates/hp-vtf" }

@@ -455,6 +455,16 @@ fn paint_tool(pen: &Pen, tool: ToolId) {
             }
             pen.seg((-8.0, 8.0), (8.0, 2.0), pen.line);
         }
+        ToolId::Deform => {
+            // A bar bent through a quarter circle, with a handle at its end.
+            pen.path(&[(-8.0, 8.0), (-8.0, 2.0), (-7.0, -2.0), (-4.5, -5.5), (-1.0, -7.5), (3.0, -8.0)]);
+            pen.path(&[(-4.0, 8.0), (-4.0, 2.5), (-3.2, -0.5), (-1.3, -3.0), (1.0, -4.0), (3.0, -4.2)]);
+            pen.seg((3.0, -8.0), (3.0, -4.2), pen.thin);
+            pen.seg((5.0, -9.0), (8.0, -9.0), pen.line);
+            pen.seg((8.0, -9.0), (8.0, -6.0), pen.line);
+            pen.seg((5.0, -6.0), (8.0, -6.0), pen.line);
+            pen.seg((5.0, -9.0), (5.0, -6.0), pen.line);
+        }
         ToolId::Measure => {
             pen.seg((-8.0, 4.0), (8.0, 4.0), pen.line);
             pen.seg((-8.0, 0.0), (-8.0, 8.0), pen.line);

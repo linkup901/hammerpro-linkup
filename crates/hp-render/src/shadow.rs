@@ -770,6 +770,7 @@ impl Renderer {
                     resource: wgpu::BindingResource::TextureView(&self.shadow_dummy_array),
                 },
                 wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(&self.surface_dummy) },
+                wgpu::BindGroupEntry { binding: 24, resource: self.deform_buffer.as_entire_binding() },
             ],
         })
     }

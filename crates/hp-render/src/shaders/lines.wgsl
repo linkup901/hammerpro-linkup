@@ -200,6 +200,7 @@ fn vs_model_edge(
     @location(6) m2: vec4<f32>,
     @location(7) m3: vec4<f32>,
     @location(10) slot: u32,
+    @location(15) cube: u32,
 ) -> LineOut {
     let st = object_state(slot);
     var out: LineOut;
@@ -209,7 +210,8 @@ fn vs_model_edge(
         return out;
     }
     let m = mat4x4<f32>(m0, m1, m2, m3);
-    out.clip = biased(view.view_proj * (m * vec4<f32>(pos, 1.0)));
+    let dpos = instance_deform(cube, pos, vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0)).pos;
+    out.clip = biased(view.view_proj * (m * vec4<f32>(dpos, 1.0)));
     if COLLISION {
         out.color = vec4<f32>(COLLISION_RGB, 0.9);
     } else {

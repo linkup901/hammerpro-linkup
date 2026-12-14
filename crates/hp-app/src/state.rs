@@ -434,6 +434,16 @@ pub trait AssetsApi {
         let _ = (entity, ray);
         hp_editor::EntityRay::Bounds
     }
+    /// CSEET Deform mode: preview a deform on a prop without changing the document (gizmo drags);
+    /// None ends the preview and shows the document's deform again.
+    fn set_deform_preview(&mut self, id: hp_vmf::Id, params: Option<hp_deform::DeformParams>) {
+        let _ = (id, params);
+    }
+    /// What the deform preview of a prop shows (cuts, triangles, budget), when it has one.
+    fn deform_preview_info(&self, id: hp_vmf::Id) -> Option<hp_deform::PreviewInfo> {
+        let _ = id;
+        None
+    }
     fn material_tool(&self, name: &str) -> Option<hp_vmt::ToolKind> {
         crate::pick::guess_tool(name)
     }

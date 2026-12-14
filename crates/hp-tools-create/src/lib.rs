@@ -12,6 +12,7 @@ mod common;
 mod cordon;
 pub mod curve;
 mod decal;
+pub mod deform_tool;
 mod entity;
 mod extrude;
 pub mod foliage;
@@ -66,6 +67,7 @@ pub use inset_modal::{
     issue_key as inset_issue_key,
 };
 pub use mesh_tools::{KnifeTool, LoopCutTool, MESH_TOOLS_TR};
+pub use deform_tool::{DEFORM_TR, DeformTool};
 pub use measure::{MEASURE_TR, MeasureTool, Measurement};
 pub use overlay_tool::{OverlayTool, overlay_basis, overlay_keyvalues};
 pub use path::{PATH_TR, PathTool};
@@ -96,6 +98,7 @@ pub fn register_translations() {
     hp_app::i18n::register(INSET_MODAL_TR);
     hp_app::i18n::register(SPLINE_TR);
     hp_app::i18n::register(MEASURE_TR);
+    hp_app::i18n::register(DEFORM_TR);
     hp_app::i18n::register(CATWALK_TR);
 }
 
@@ -119,5 +122,6 @@ pub fn tools() -> Vec<Box<dyn hp_app::Tool>> {
         Box::new(SplineTool::new()),
         Box::new(MeasureTool::new()),
         Box::new(CatwalkTool::new()),
+        Box::new(DeformTool::new()),
     ]
 }

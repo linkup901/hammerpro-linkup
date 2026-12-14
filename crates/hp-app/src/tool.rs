@@ -30,10 +30,11 @@ pub enum ToolId {
     Physics,
     Spline,
     Foliage,
+    Deform,
 }
 
 impl ToolId {
-    pub const ALL: [ToolId; 27] = [
+    pub const ALL: [ToolId; 28] = [
         ToolId::Select,
         ToolId::Camera,
         ToolId::Entity,
@@ -61,6 +62,7 @@ impl ToolId {
         ToolId::Physics,
         ToolId::Spline,
         ToolId::Foliage,
+        ToolId::Deform,
     ];
 
     pub fn label_key(self) -> &'static str {
@@ -92,6 +94,7 @@ impl ToolId {
             ToolId::Physics => "tool.physics",
             ToolId::Spline => "tool.spline",
             ToolId::Foliage => "tool.foliage",
+            ToolId::Deform => "tool.deform",
         }
     }
 
@@ -129,6 +132,7 @@ impl ToolId {
             ToolId::Physics => Action::ToolPhysics,
             ToolId::Spline => Action::ToolSpline,
             ToolId::Foliage => Action::ToolFoliage,
+            ToolId::Deform => Action::ToolDeform,
         }
     }
 
@@ -161,6 +165,7 @@ impl ToolId {
             ToolId::Physics => "⚖",
             ToolId::Spline => "〽",
             ToolId::Foliage => "🌳",
+            ToolId::Deform => "〽",
         }
     }
 }

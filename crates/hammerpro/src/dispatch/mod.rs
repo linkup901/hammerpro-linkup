@@ -8,6 +8,8 @@ mod blender;
 mod brush;
 pub(crate) mod combine;
 mod compile;
+pub(crate) mod deform;
+mod deform_panel;
 mod content;
 pub(crate) mod detail_split;
 mod entities;

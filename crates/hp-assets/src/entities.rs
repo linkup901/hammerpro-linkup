@@ -50,6 +50,8 @@ pub(crate) struct EntityDesc {
     pub sprite_color: [f32; 4],
     pub light: Option<crate::lights::SceneLight>,
     pub decal: Option<String>,
+    /// CSEET Deform mode: deform previewed on the model (cseet_deform, original model in use).
+    pub deform: Option<hp_deform::DeformParams>,
 }
 
 pub(crate) fn class_of<'a>(fgd: Option<&'a ResolvedFgd>, e: &Entity) -> Option<&'a ResolvedClass> {
@@ -241,6 +243,7 @@ pub(crate) fn entity_desc(e: &Entity, fgd: Option<&ResolvedFgd>) -> EntityDesc {
     let tint = if light_rgb.is_some() && model.is_some() { sprite_color } else { tint };
     let decal = decal_material(e, class);
     EntityDesc {
+        deform: crate::deform::entity_deform(e),
         origin,
         angles,
         scale: model_scale(e),

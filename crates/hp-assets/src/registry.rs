@@ -537,6 +537,13 @@ impl AssetManager {
         }
         let class = class_of(self.fgd.as_deref(), e);
         let origin = e.origin().filter(|o| o.is_finite()).unwrap_or(glam::DVec3::ZERO);
+        if let Some((lo, hi)) = self.deform_local_bounds(e) {
+            let m = entity_matrix(origin, crate::entities::model_angles(e, class), model_scale(e));
+            let b = transformed_bounds(lo, hi, &m);
+            if !b.is_empty() && b.min.is_finite() && b.max.is_finite() {
+                return Some(b);
+            }
+        }
         if let Some(path) = model_path(e, class) {
             let plain = model_key_cow(&path);
             let key =

@@ -610,6 +610,10 @@ impl AssetManager {
                     self.update_entity(doc, renderer, id, opts, &display);
                 }
             }
+            self.deform_ready();
+            for id in std::mem::take(&mut self.deform.dirty) {
+                self.update_entity(doc, renderer, id, opts, &display);
+            }
             if changes.visibility_changed || changes.visgroups_changed || changes.groups_changed || reflag {
                 let _span = hp_app::runtime::Span::new("all_flags");
                 self.refresh_all_flags(doc, renderer, &display);
@@ -1257,6 +1261,8 @@ impl AssetManager {
     }
 
     fn remove_entity(&mut self, renderer: &mut Renderer, id: Id) {
+        self.deform.ents.remove(&id);
+        self.deform.waiting.remove(&id);
         if let Some(old) = self.scene.ents.remove(&id) {
             self.scene.instances_dirty |= old.model.is_some();
             self.scene.sprites_dirty |= old.sprite.is_some();
@@ -1299,6 +1305,9 @@ impl AssetManager {
             return;
         }
         let mut desc = entity_desc(&node.entity, fgd.as_deref());
+        if let Some(p) = self.deform.overrides.get(&id) {
+            desc.deform = (!p.is_identity()).then_some(*p);
+        }
         if !display.render_effects {
             desc.tint[3] = 1.0;
             desc.body = 0;
@@ -1346,6 +1355,7 @@ impl AssetManager {
             }
             _ => None,
         };
+        let model = self.apply_deform(renderer, id, &desc, model);
         let stand_in_for = match (&desc.model, model, opts.show_models) {
             (Some((path, _)), None, true) => {
                 let key = model_data_key(path, desc.anim.as_deref());
@@ -1750,6 +1760,7 @@ impl AssetManager {
         }
         self.place_animated_models(renderer, &list);
         let _span = hp_app::runtime::Span::new("model_upload");
+        self.sync_deform_instances(renderer);
         renderer.set_model_instances(&list);
     }
 

@@ -2179,6 +2179,7 @@ dependencies = [
  "hp-colorgrade",
  "hp-compile",
  "hp-decompile",
+ "hp-deform",
  "hp-discord",
  "hp-editor",
  "hp-fgd",
@@ -2315,6 +2316,7 @@ dependencies = [
  "glam 0.34.1",
  "hp-audio",
  "hp-colorgrade",
+ "hp-deform",
  "hp-editor",
  "hp-fgd",
  "hp-fs",
@@ -2354,6 +2356,7 @@ dependencies = [
  "hp-app",
  "hp-bsp",
  "hp-bspc",
+ "hp-deform",
  "hp-editor",
  "hp-fgd",
  "hp-fs",
@@ -2480,6 +2483,13 @@ dependencies = [
  "hp-vmf",
  "rayon",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "hp-deform"
+version = "2.5.0"
+dependencies = [
+ "glam 0.34.1",
 ]
 
 [[package]]
@@ -2690,6 +2700,7 @@ dependencies = [
  "ahash",
  "bytemuck",
  "glam 0.34.1",
+ "hp-deform",
  "hp-pcf",
  "hp-sched",
  "hp-vmt",
@@ -2779,6 +2790,7 @@ dependencies = [
  "glam 0.34.1",
  "hp-app",
  "hp-bspc",
+ "hp-deform",
  "hp-editor",
  "hp-fgd",
  "hp-fs",
@@ -2932,6 +2944,7 @@ dependencies = [
  "hp-audio",
  "hp-bsp",
  "hp-compile",
+ "hp-deform",
  "hp-editor",
  "hp-fgd",
  "hp-fs",

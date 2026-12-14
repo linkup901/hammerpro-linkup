@@ -14,8 +14,32 @@ macro_rules! shader_source {
     };
 }
 
-pub(crate) const MESH_WGSL: &str = shader_source!("material.wgsl", "parallax.wgsl", "lighting.wgsl", "mesh.wgsl");
-pub(crate) const LINES_WGSL: &str = shader_source!("lines.wgsl");
+// CSEET Deform mode: hp-deform's shared deform math (WGSL twin of hp_deform::math) and the
+// per-instance block binding (deform_inst.wgsl) go before the model vertex shaders that use them.
+pub(crate) const MESH_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    "\n",
+    include_str!("../../hp-deform/src/deform.wgsl"),
+    "\n",
+    include_str!("shaders/deform_inst.wgsl"),
+    "\n",
+    include_str!("shaders/material.wgsl"),
+    "\n",
+    include_str!("shaders/parallax.wgsl"),
+    "\n",
+    include_str!("shaders/lighting.wgsl"),
+    "\n",
+    include_str!("shaders/mesh.wgsl")
+);
+pub(crate) const LINES_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    "\n",
+    include_str!("../../hp-deform/src/deform.wgsl"),
+    "\n",
+    include_str!("shaders/deform_inst.wgsl"),
+    "\n",
+    include_str!("shaders/lines.wgsl")
+);
 pub(crate) const SPRITE_WGSL: &str = shader_source!("material.wgsl", "parallax.wgsl", "sprite.wgsl");
 pub(crate) const GRID_WGSL: &str = shader_source!("grid.wgsl");
 pub(crate) const SKY_WGSL: &str = shader_source!("sky.wgsl");
@@ -158,6 +182,7 @@ impl Shared {
                 depth_entry(21),
                 depth_entry(22),
                 texture_entry(23),
+                storage_entry(24, wgpu::ShaderStages::VERTEX),
                 wgpu::BindGroupLayoutEntry {
                     binding: 20,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -354,6 +379,22 @@ pub(crate) const INSTANCE_ATTRS: [wgpu::VertexAttribute; 10] = [
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 96, shader_location: 11 },
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 108, shader_location: 12 },
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 116, shader_location: 14 },
+];
+
+/// Instance attributes of the model edge / LOD wire / hull layouts: INSTANCE_ATTRS plus the cube field
+/// at location 15 (its upper 16 bits hold the CSEET deform index).
+pub(crate) const INSTANCE_EDGE_ATTRS: [wgpu::VertexAttribute; 11] = [
+    INSTANCE_ATTRS[0],
+    INSTANCE_ATTRS[1],
+    INSTANCE_ATTRS[2],
+    INSTANCE_ATTRS[3],
+    INSTANCE_ATTRS[4],
+    INSTANCE_ATTRS[5],
+    INSTANCE_ATTRS[6],
+    INSTANCE_ATTRS[7],
+    INSTANCE_ATTRS[8],
+    INSTANCE_ATTRS[9],
+    wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 120, shader_location: 15 },
 ];
 
 pub(crate) const INSTANCE_MESH_ATTRS: [wgpu::VertexAttribute; 11] = [
@@ -598,7 +639,7 @@ impl PipelineSet {
         let chunk_vb = [Some(vertex_layout(size_of::<GpuVertex>(), wgpu::VertexStepMode::Vertex, &CHUNK_ATTRS))];
         let model_vb = [
             Some(vertex_layout(size_of::<GpuVertex>(), wgpu::VertexStepMode::Vertex, &MODEL_ATTRS)),
-            Some(vertex_layout(size_of::<InstanceGpu>(), wgpu::VertexStepMode::Instance, &INSTANCE_ATTRS)),
+            Some(vertex_layout(size_of::<InstanceGpu>(), wgpu::VertexStepMode::Instance, &INSTANCE_EDGE_ATTRS)),
         ];
         let model_mesh_vb = model_mesh_buffers();
         let edge_vb = [Some(vertex_layout(size_of::<EdgeVertex>(), wgpu::VertexStepMode::Vertex, &EDGE_ATTRS))];

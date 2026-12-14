@@ -48,6 +48,7 @@ hp-editor.workspace = true
 hp-vmf.workspace = true
 hp-kv.workspace = true
 hp-geom.workspace = true
+hp-deform.workspace = true
 hp-fgd.workspace = true
 hp-fs.workspace = true
 hp-vmt.workspace = true

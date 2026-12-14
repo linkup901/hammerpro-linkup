@@ -3,6 +3,7 @@ mod builtin_icons;
 mod bump;
 mod cubemaps;
 mod decals;
+mod deform;
 mod detail;
 pub mod detail_preview;
 mod entities;
@@ -211,6 +212,7 @@ pub struct AssetManager {
     pub(crate) parked_limit: u64,
     pub(crate) residency: residency::Residency,
     pub(crate) anim_models: animated::AnimatedModels,
+    pub(crate) deform: deform::DeformSync,
 }
 
 impl AssetManager {
@@ -278,6 +280,7 @@ impl AssetManager {
             parked_limit: gpu_memory::DEFAULT_PARKED_LIMIT,
             residency: residency::Residency::default(),
             anim_models: animated::AnimatedModels::default(),
+            deform: deform::DeformSync::default(),
         };
         m.start_mount(settings);
         m.start_fgd(settings);
@@ -702,6 +705,14 @@ impl hp_app::AssetsApi for AssetManager {
 
     fn entity_ray(&self, entity: &hp_vmf::Entity, ray: &hp_geom::Ray) -> hp_editor::EntityRay {
         self.entity_ray_impl(entity, ray)
+    }
+
+    fn set_deform_preview(&mut self, id: hp_vmf::Id, params: Option<hp_deform::DeformParams>) {
+        self.set_deform_preview_impl(id, params);
+    }
+
+    fn deform_preview_info(&self, id: hp_vmf::Id) -> Option<hp_deform::PreviewInfo> {
+        self.deform_preview_info_impl(id)
     }
 
     fn material_tool(&self, name: &str) -> Option<hp_vmt::ToolKind> {
