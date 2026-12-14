@@ -51,7 +51,7 @@ impl SelectTool {
         let invalid = |e: String| hp_editor::EditError::Invalid(e);
         let options = apply::options_from_settings(state, r.seed);
         let info = apply::frame(state, r.source.id).map_err(invalid)?;
-        let steps = repeat::axis_steps(&info.frame, options.gap);
+        let steps = repeat::steps_for(&info.frame, &options);
         let ranges = ranges_after_drag(
             r.source.meta.ranges,
             &steps,
@@ -128,6 +128,10 @@ impl SelectTool {
                 }
             }
         });
+        dirty |= ui
+            .checkbox(&mut s.repeat_keep_level, t!("seltool.repeat.keep_level"))
+            .on_hover_text(t!("seltool.repeat.keep_level_tip"))
+            .changed();
         dirty |= ui.checkbox(&mut s.repeat_flip, t!("seltool.repeat.flip")).on_hover_text(t!("seltool.repeat.flip_tip")).changed();
         ui.horizontal(|ui| {
             ui.label(t!("seltool.repeat.jitter")).on_hover_text(t!("seltool.repeat.jitter_tip"));

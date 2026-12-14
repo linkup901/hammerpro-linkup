@@ -19,7 +19,8 @@ domain! { "repeat";
         default to the selection, one prop or one repeat group) along world axes instead of stretching it, like \
         dragging a 2D scale handle with Transform > Repeat instead of scale. The step is the model's own length \
         along the local axis that best matches each world axis (render bounds times modelscale, or the mesh \
-        tiling length when its end faces match), plus gap. Give axis with count (pieces including the original, \
+        tiling length when its end faces match), plus gap; keep_level true flattens the X and Y steps onto the XY plane so a pitched model repeats \
+        level. Give axis with count (pieces including the original, \
         negative toward negative coordinates) or length (units), or counts [x, y, z] for a grid. The copies are \
         separate entities grouped with the source in the visgroup \"Repeated: <model>\" and linked to it, so \
         reflow_repeat or a new drag re-flows them. One undo step. The answer has the steps (length, step, \
@@ -38,13 +39,14 @@ domain! { "repeat";
             "jitter": number("Largest random yaw change in degrees (default selection.repeat_jitter_deg).", 0.0, MAX_JITTER),
             "keep_keyvalues": boolean("Copies keep every keyvalue of the source (default selection.repeat_keep_keyvalues)."),
             "merge": boolean("Answer the ids to merge with combine_props (default selection.repeat_merge)."),
+            "keep_level": boolean("Keep level: step X and Y along the model axis flattened onto the XY plane, one horizontal footprint apart, so pitched or rolled copies stay at the source's height (default selection.repeat_keep_level; false: the model's own turned axis; a near-vertical axis keeps its own axis)."),
             "seed": integer("Seed of the random variations.", 0, i64::from(u32::MAX)),
             "dry_run": boolean("Only return the positions (default false)."),
         }, [];
     reflow_repeat: Edit, "Re-flow a repeated model",
         "Rebuild the copies of a repeat group (id: the source or any copy, default the selection) from the \
         source as it is now: after moving, turning or editing the source, or with new counts [x, y, z] or \
-        options (gap, skins, flip, jitter, keep_keyvalues, merge, seed). Unchanged values keep the group's \
+        options (gap, skins, flip, jitter, keep_keyvalues, merge, keep_level, seed). Unchanged values keep the group's \
         stored ones. One undo step. dry_run returns the positions and changes nothing.",
         {
             "id": integer("Source or copy of the repeat group (default: the selection).", 1, i64::from(u32::MAX)),
@@ -55,6 +57,7 @@ domain! { "repeat";
             "jitter": number("Largest random yaw change in degrees.", 0.0, MAX_JITTER),
             "keep_keyvalues": boolean("Copies keep every keyvalue of the source."),
             "merge": boolean("Answer the ids to merge with combine_props."),
+            "keep_level": boolean("Keep level: X and Y steps flattened onto the XY plane (same height)."),
             "seed": integer("Seed of the random variations.", 0, i64::from(u32::MAX)),
             "dry_run": boolean("Only return the positions (default false)."),
         }, [];
@@ -78,6 +81,9 @@ fn options(a: &Args<'_>, mut o: RepeatOptions) -> R<RepeatOptions> {
     }
     if let Some(b) = a.opt_bool("merge")? {
         o.merge = b;
+    }
+    if let Some(b) = a.opt_bool("keep_level")? {
+        o.keep_level = b;
     }
     if let Some(s) = a.opt_u64("seed", 0, u64::from(u32::MAX))? {
         o.seed = s;
@@ -137,7 +143,7 @@ fn report(p: &Planned, ids: Option<&[u32]>, dry: bool) -> Value {
         "options": {
             "gap": p.options.gap, "skins": p.options.skins.id(), "flip": p.options.flip,
             "jitter": p.options.jitter_deg, "keep_keyvalues": p.options.keep_keyvalues,
-            "merge": p.options.merge, "seed": p.options.seed,
+            "merge": p.options.merge, "seed": p.options.seed, "keep_level": p.options.keep_level,
         },
     });
     if dry {
@@ -212,7 +218,7 @@ fn repeat_model(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
                 (Some(c), None) if c.fract() == 0.0 => AxisRange::from_count(c as i32),
                 (None, Some(l)) => {
                     let info = rapply::frame(state, src.id)?;
-                    let steps = hp_tools_select::repeat::axis_steps(&info.frame, o.gap);
+                    let steps = hp_tools_select::repeat::steps_for(&info.frame, &o);
                     let n = ((l.abs() / steps[w].proj).round() as i32).max(1);
                     AxisRange::from_count(if l < 0.0 { -n } else { n })
                 }

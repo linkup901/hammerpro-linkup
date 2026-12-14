@@ -221,7 +221,7 @@ impl SelectTool {
                  with one prop or one repeat group selected. repeat copies the model along the dragged axes, one \
                  model length apart (a corner fills a grid); auto repeats when the game's FGD gives the class no \
                  modelscale. Holding A during a drag swaps it. The options are the settings selection.repeat_* \
-                 (gap, skins, flip, jitter_deg, keep_keyvalues, merge); the MCP tools repeat_model and \
+                 (gap, skins, flip, jitter_deg, keep_keyvalues, merge, keep_level); the MCP tools repeat_model and \
                  reflow_repeat do the same without a drag (saved with the settings).",
             ),
             ToolOption::new(

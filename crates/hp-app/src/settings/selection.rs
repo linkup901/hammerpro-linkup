@@ -120,6 +120,8 @@ pub struct SelectionSettings {
     pub repeat_keep_keyvalues: bool,
     /// CSEET: after a repeat of prop_static, open Combine props on the pieces to merge them into one model.
     pub repeat_merge: bool,
+    /// CSEET: repeat a pitched or rolled prop at the same height (steps flattened onto the XY plane).
+    pub repeat_keep_level: bool,
 }
 
 impl Default for SelectionSettings {
@@ -151,6 +153,7 @@ impl Default for SelectionSettings {
             repeat_jitter_deg: 0.0,
             repeat_keep_keyvalues: true,
             repeat_merge: false,
+            repeat_keep_level: false,
         }
     }
 }

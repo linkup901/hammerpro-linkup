@@ -39,6 +39,7 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
         "get_spline"]),
     ("repeat any model (scale handles: Repeat instead of scale)", &["repeat_model", "reflow_repeat", "set_tool_options",
         "set_setting"]),
+    ("repeat keep level (Transform > Keep level)", &["repeat_model", "reflow_repeat", "set_setting"]),
     ("mesh tools", &["bridge_faces", "insert_edge_loop", "knife_cut", "extend_face_to_plane", "get_tool_options", "set_tool_options"]),
     ("grounding / smart ground", &["drop_to_ground", "smart_ground", "smart_ground_prompt"]),
     ("model inventory / review visgroups", &["model_inventory", "review_visgroup"]),
