@@ -1458,9 +1458,10 @@ mod tests {
                 time: Some(f64::from(frame) * 0.1),
                 ..Default::default()
             };
-            let out = ctx.run_ui(input, |ui| {
+            let mut out = ctx.run_ui(input, |ui| {
                 egui::CentralPanel::default().show(ui, |ui| toolbar(ui, &mut state));
             });
+            out.textures_delta.clear();
             shapes = out.shapes;
         }
         for text in ["Put in GMod", "Mettre dans GMod", "Launch the game", "Lancer le jeu"] {
@@ -1809,7 +1810,9 @@ mod tests {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 300.0))),
                 ..Default::default()
             };
-            shapes = ctx.run_ui(input, |ui| selection_bar(ui, &mut state)).shapes;
+            let mut out = ctx.run_ui(input, |ui| selection_bar(ui, &mut state));
+            out.textures_delta.clear();
+            shapes = out.shapes;
         }
         for text in ["Groups", "Objects", "Solids", "To world", "To entity"] {
             assert!(find_text(&shapes, text).is_some(), "{text}");
@@ -1830,14 +1833,14 @@ mod tests {
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0))),
                     ..Default::default()
                 };
-                let _ = ctx.run_ui(input, |ui| {
+                ctx.run_ui(input, |ui| {
                     let r = egui::Panel::right("hp_test_dock")
                         .resizable(true)
                         .default_size(220.0)
                         .min_size(220.0)
                         .show(ui, |ui| selection_bar(ui, &mut state));
                     widths.push(r.response.rect.width());
-                });
+                }).textures_delta.clear();
             }
             let last = *widths.last().expect("frames");
             hp_app::i18n::set_lang(hp_app::i18n::Lang::En);

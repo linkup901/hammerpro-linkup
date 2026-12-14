@@ -117,7 +117,7 @@ mod tests {
             ..Default::default()
         };
         let mut rects = [egui::Rect::NOTHING; 5];
-        let _ = ctx.run_ui(input, |ui| {
+        ctx.run_ui(input, |ui| {
             rects[0] = egui::Panel::top("t").exact_size(90.0).show(ui, |_| {}).response.rect;
             rects[1] = egui::Panel::bottom("s").exact_size(24.0).show(ui, |_| {}).response.rect;
             rects[2] = egui::Panel::left("l").exact_size(48.0).show(ui, |_| {}).response.rect;
@@ -144,7 +144,7 @@ mod tests {
             assert!(center.width() >= CENTER_MIN_WIDTH - 1.0, "{size:?} center {center:?}");
             assert!(center.height() >= CENTER_MIN_HEIGHT - 1.0, "{size:?} center {center:?}");
             assert!(!c.intersects(center.shrink(1.0)) && !rects[3].intersects(center.shrink(1.0)));
-        });
+        }).textures_delta.clear();
         rects
     }
 
@@ -177,7 +177,7 @@ mod tests {
             ..Default::default()
         };
         let mut out = None;
-        let _ = ctx.run_ui(input, |ui| {
+        ctx.run_ui(input, |ui| {
             let max = dock_max(ui.available_width());
             out = Some(sized_panel(ui, Side::Right, "hp_dock", wanted, (DOCK_MIN, max), |ui| {
                 ui.horizontal(|ui| {
@@ -186,7 +186,7 @@ mod tests {
                 });
             }));
             egui::CentralPanel::default().show(ui, |_| {});
-        });
+        }).textures_delta.clear();
         out.expect("frame")
     }
 
@@ -264,7 +264,7 @@ mod tests {
             ..Default::default()
         };
         let mut out = (0.0, 0.0);
-        let _ = ctx.run_ui(input, |ui| {
+        ctx.run_ui(input, |ui| {
             let r = fitted_top(ui, "hp_top_test", |ui| {
                 ui.horizontal_top(|ui| ui.separator());
                 for _ in 0..rows {
@@ -273,7 +273,7 @@ mod tests {
                 ui.min_rect().height()
             });
             out = (r.response.rect.height(), r.inner);
-        });
+        }).textures_delta.clear();
         out
     }
 

@@ -45,7 +45,7 @@ pub fn scroll_step(rect: Rect, pos: Pos2, dt: f32) -> Vec2 {
 }
 
 pub fn apply(cam: &mut Camera2d, scroll: Vec2) -> bool {
-    if scroll == Vec2::ZERO || !scroll.is_finite() {
+    if !scroll.is_finite() || scroll == Vec2::ZERO {
         return false;
     }
     let before = cam.center;

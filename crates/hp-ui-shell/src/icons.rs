@@ -521,10 +521,11 @@ mod tests {
         ctx.set_pixels_per_point(ppp);
         let mut shapes = Vec::new();
         for _ in 0..2 {
-            let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                 let (rect, _) = ui.allocate_exact_size(vec2(34.0, 32.0), egui::Sense::hover());
                 paint(ui.painter(), rect.center(), Color32::WHITE, icon, scale);
             });
+            out.textures_delta.clear();
             shapes = out.shapes;
         }
         shapes

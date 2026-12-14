@@ -1495,7 +1495,7 @@ fn collision_only_draws_hulls_instead_of_models() {
     let mut p = params(kind, RenderMode::Flat, false);
     p.grid = None;
     let orange = |c: [u8; 3]| c[0] > 200 && c[1] > 60 && c[1] < 200 && c[2] < 90;
-    let green = |c: [u8; 3]| c[1] > 90 && c[1] > c[2] + 40 && c[0] + 20 < c[1] + 60;
+    let green = |c: [u8; 3]| c[1] > 90 && c[1] as u16 > c[2] as u16 + 40 && c[0] as u16 + 20 < c[1] as u16 + 60;
 
     r.render_view(0, &p, &Overlay::default());
     let normal = save(&r, 0, "collision_off");

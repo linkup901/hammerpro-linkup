@@ -55,21 +55,23 @@ mod tests {
         let texture = wait(1);
         assert_eq!(texture.size, [512, 256]);
         assert_eq!(texture.handle.size(), [512, 256]);
-        let delta = ctx.tex_manager().write().take_delta();
+        let mut delta = ctx.tex_manager().write().take_delta();
         let upload = &delta.set.get(&texture.handle.id()).unwrap()[0];
         let egui::ImageData::Color(image) = &upload.image;
         assert_eq!(image.pixels[0], egui::Color32::from_rgb(255, 30, 80));
         assert_eq!(image.pixels[1], egui::Color32::from_rgb(0, 30, 80));
         assert_eq!(upload.options.magnification, egui::TextureFilter::Nearest);
+        delta.clear();
         write(true);
         fs.refresh();
         let refreshed = wait(2);
         assert_ne!(texture.handle.id(), refreshed.handle.id());
-        let delta = ctx.tex_manager().write().take_delta();
+        let mut delta = ctx.tex_manager().write().take_delta();
         let upload = &delta.set.get(&refreshed.handle.id()).unwrap()[0];
         let egui::ImageData::Color(image) = &upload.image;
         assert_eq!(image.pixels[0], egui::Color32::from_rgb(0, 30, 80));
         assert_eq!(image.pixels[1], egui::Color32::from_rgb(255, 30, 80));
+        delta.clear();
         drop(textures);
         let _ = std::fs::remove_dir_all(&dir);
     }

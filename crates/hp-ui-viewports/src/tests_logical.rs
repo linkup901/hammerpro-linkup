@@ -86,9 +86,10 @@ impl H {
             focused: true,
             ..Default::default()
         };
-        let out = self.ctx.run_ui(input, |ui| {
+        let mut out = self.ctx.run_ui(input, |ui| {
             egui::CentralPanel::default().show(ui, |ui| self.vp.ui(ui, &mut self.state, &mut self.tool));
         });
+        out.textures_delta.clear();
         self.shapes = out.shapes;
     }
 

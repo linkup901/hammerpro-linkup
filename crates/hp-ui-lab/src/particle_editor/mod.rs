@@ -1272,7 +1272,7 @@ mod tests {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1600.0, 900.0))),
                 ..Default::default()
             };
-            let _ = ctx.run_ui(input, |ui| window.show(ui.ctx(), &mut state));
+            ctx.run_ui(input, |ui| window.show(ui.ctx(), &mut state)).textures_delta.clear();
             let bounds = ctx.memory(|memory| memory.area_rect(egui::Id::unique("particle_editor"))).unwrap();
             assert!(bounds.height() <= 900.0, "{bounds:?}");
             assert!(bounds.width() < 1450.0, "{bounds:?}");

@@ -507,7 +507,8 @@ mod tests {
             ..Default::default()
         };
         let mut answer = CrashAnswer::Open;
-        let out = ctx.run_ui(raw, |ui| answer = crash_modal(ui.ctx(), crash));
+        let mut out = ctx.run_ui(raw, |ui| answer = crash_modal(ui.ctx(), crash));
+        out.textures_delta.clear();
         let controls = out
             .platform_output
             .accesskit_update

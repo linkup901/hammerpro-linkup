@@ -486,12 +486,12 @@ mod tests {
             ..Default::default()
         };
         let mut taken = None;
-        let _ = ctx.run_ui(input, |ui| {
+        ctx.run_ui(input, |ui| {
             ui.label("main window");
             if tree_ready(ui.ctx()) {
                 taken = take_tree(ui.ctx());
             }
-        });
+        }).textures_delta.clear();
         taken
     }
 

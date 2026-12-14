@@ -1228,6 +1228,7 @@ mod tests {
             hp_app::i18n::set_lang(lang);
             let ctx = egui::Context::default();
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| active_options_ui(ui, &mut state));
+            output.textures_delta.clear();
             let mut shown = String::new();
             for clipped in &output.shapes {
                 text(&clipped.shape, &mut shown);
