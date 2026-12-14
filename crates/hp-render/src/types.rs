@@ -708,15 +708,15 @@ pub struct ModelInstance {
 
 /// Most deformed model instances drawn deformed at once (16-bit index in the instance).
 pub const MAX_DEFORMS: usize = 4096;
-/// Bytes of one deform block (3 x vec4<f32>).
-pub const DEFORM_BLOCK_BYTES: usize = 48;
+/// Bytes of one deform block (4 x vec4<f32>).
+pub const DEFORM_BLOCK_BYTES: usize = 64;
 
 /// CSEET Deform mode: the deform block of one model instance (keyed by its object id), drawn by the
 /// vertex shader (hp-deform's deform.wgsl) on the sliced preview mesh. `block` comes from
 /// hp_deform::DeformParams::gpu; `bounds` are the deformed local bounds (culling and boxes).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModelDeform {
-    pub block: [[f32; 4]; 3],
+    pub block: [[f32; 4]; 4],
     pub bounds: Option<([f32; 3], [f32; 3])>,
 }
 

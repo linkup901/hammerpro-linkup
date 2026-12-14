@@ -12,17 +12,21 @@ use crate::dispatch::deform as dfm;
 
 domain! { "deform";
     set_deform: Edit, "Deform a prop",
-        "CSEET Deform mode: bend, taper and scale (per axis) one prop non-destructively. The deform is stored \
+        "CSEET Deform mode: bend, twist, taper and scale (per axis) one prop non-destructively. The deform is stored \
         on the prop (keyvalues cseet_deform = the parameters, cseet_deform_model = the original model) in one \
         undo step; the editor previews it at once on a sliced copy of the model (the vertex shader deforms it, \
         the 2D views, picking and the selection box use the same math on the CPU). Order: scale, then taper, \
-        then bend, in the model's own axes, around center (default the model bounds center, at its bottom on \
+        then twist, then bend, in the model's own axes, around center (default the model bounds center, at its bottom on \
         Z). axis is the length of the prop (default its longest side); bend_axis the side it bends toward \
         (\"+x\", \"-x\", \"+y\"... never the axis; default the thinnest side); bend the total angle in degrees \
         spread over the range; the parts outside the range stay straight and rigid (carried along the end \
         tangent). range [from, to] gives the range as fractions of the model length along the axis (0 = \
         min end, 1 = max end); lo and hi give it in model units relative to center instead. taper changes \
-        the cross section linearly over the range (1 + taper at the end). The bend is cut into segments of \
+        the cross section linearly over the range (1 + taper at the end). twist turns the cross section \
+        about the axis (degrees, right-handed about +axis), spread over the same range: nothing turns before \
+        it, the part beyond it turns rigidly by the whole angle; it turns about the middle of the model's cross \
+        section. cross_cuts (default false) also cuts a \
+        twisted model along its widest cross axis so wide flat faces stay planar. The bend or twist is cut into segments of \
         at most tolerance degrees (default 7.5) and a chord error of at most sagitta units (default 0.25), \
         cuts snapped onto the model's own edge loops, within a triangle budget (raised tolerance and a \
         warning when over). By default (bake true) a background bake starts: slice, deform (normals by the \
@@ -38,13 +42,15 @@ domain! { "deform";
             "axis": choice("Deform axis of the model.", &["x", "y", "z"]),
             "bend_axis": choice("Side the bend turns toward.", &["+x", "-x", "+y", "-y", "+z", "-z", "x", "y", "z"]),
             "bend": number("Total bend angle in degrees over the range.", -360.0, 360.0),
+            "twist": number("Total twist about the axis in degrees over the range (right-handed about +axis).", -1440.0, 1440.0),
+            "cross_cuts": boolean("Twist only: also cut along the widest cross axis so wide flat faces stay planar (default false)."),
             "range": vec2("[from, to]: the range as fractions 0..1 of the model length along the axis."),
             "lo": number("Range start along the axis, model units from center.", -100_000.0, 100_000.0),
             "hi": number("Range end along the axis, model units from center.", -100_000.0, 100_000.0),
             "taper": number("Cross-section change over the range (0 none, -0.5 half size at the end).", -0.99, 10.0),
             "scale": vec3("Scale along the model's x, y and z."),
             "center": vec3("Deform origin in model space."),
-            "tolerance": number("Most degrees per bend segment (default 7.5).", 0.5, 90.0),
+            "tolerance": number("Most degrees of bend or twist per segment (default 7.5).", 0.5, 90.0),
             "sagitta": number("Most chord error in units at the outer radius (default 0.25, 0 off).", 0.0, 1000.0),
             "reset": boolean("Start from the neutral deform of the model instead of the stored one."),
             "preview_only": boolean("Only preview, do not change the document (default false)."),
@@ -54,7 +60,9 @@ domain! { "deform";
     get_deform: Read, "Read the deform of a prop",
         "CSEET Deform mode: the deform stored on a prop (parameters, original model, whether the prop uses its \
         baked model), what the editor preview shows (cut planes, reused loops, segments, effective tolerance, \
-        triangles before and after, budget, deformed bounds) and the background bake (stage, progress, \
+        triangles before and after, budget, deformed bounds), the budget readout of the Deform panel \
+        (projected triangles against the budget, cut count, degrees per segment asked and used, collision \
+        pieces, level ok / near / over, warnings) and the background bake (stage, progress, \
         triangles and collision pieces before and after, collision method, warnings, error, swapped).",
         {
             "id": integer("Prop entity id (default: the one selected prop).", 1, 4_294_967_295),
@@ -104,6 +112,9 @@ fn params_json(p: &DeformParams) -> Value {
         "axis": p.axis.name(),
         "bend_axis": format!("{}{}", if p.bend_negative { "-" } else { "+" }, p.bend_axis.name()),
         "bend": p.bend,
+        "twist": p.twist,
+        "cross_cuts": p.cross_cuts,
+        "twist_pivot": p.twist_pivot.to_array(),
         "lo": p.lo,
         "hi": p.hi,
         "taper": p.taper,
@@ -133,6 +144,7 @@ fn deform_json(state: &AppState, id: u32) -> R<Value> {
     if let Some(info) = state.assets.deform_preview_info(id) {
         v["preview"] = json!({
             "planes": info.planes,
+            "cross_planes": info.cross_planes,
             "segments": info.segments,
             "reused_loops": info.reused_loops,
             "effective_tolerance": info.effective_tolerance,
@@ -151,8 +163,12 @@ fn deform_json(state: &AppState, id: u32) -> R<Value> {
     {
         let pos: Vec<glam::DVec3> = src.mesh.verts.iter().map(|v| v.pos).collect();
         let plan = hp_deform::plan_cuts(p, &pos, &src.mesh.tris, 0);
+        let pieces = deform_bake::projected_pieces(&src, p.axis.unit(), &plan, dfm::MAX_PIECES);
         v["plan"] = json!({
             "planes": plan.planes,
+            "cross_axis": plan.cross_axis.and_then(Axis::from_index).map(Axis::name),
+            "cross_planes": plan.cross_planes,
+            "collision_pieces": { "before": pieces.0, "cut": pieces.1, "kept": pieces.2, "max": dfm::MAX_PIECES },
             "segments": plan.segments,
             "reused_loops": plan.reused,
             "effective_tolerance": plan.effective_tolerance,
@@ -164,6 +180,13 @@ fn deform_json(state: &AppState, id: u32) -> R<Value> {
             "warning": plan.over_budget.then(|| format!(
                 "over the triangle budget ({}): tolerance raised to {:.1} degrees", plan.budget, plan.effective_tolerance)),
         });
+    }
+    let budget = crate::dispatch::deform_panel::budget_readout(
+        state.assets.deform_preview_info(id).as_ref(),
+        v["plan"]["collision_pieces"]["cut"].as_u64().map(|n| n as usize),
+    );
+    if let Some(b) = budget {
+        v["budget"] = budget_json(&b);
     }
     if let Some(s) = dfm::status_of(state, id) {
         v["bake"] = json!({
@@ -184,6 +207,25 @@ fn deform_json(state: &AppState, id: u32) -> R<Value> {
         });
     }
     Ok(v)
+}
+
+fn budget_json(b: &crate::dispatch::deform_panel::BudgetReadout) -> Value {
+    json!({
+        "projected_triangles": b.projected,
+        "triangles_before": b.before,
+        "budget": b.budget,
+        "fraction": b.fraction,
+        "cut_planes": b.planes,
+        "cross_planes": b.cross_planes,
+        "segments": b.segments,
+        "degrees_per_segment": b.effective,
+        "tolerance_asked": b.tolerance,
+        "tolerance_raised": b.raised,
+        "collision_pieces": b.pieces,
+        "max_collision_pieces": dfm::MAX_PIECES,
+        "level": b.level.name(),
+        "warnings": b.warnings,
+    })
 }
 
 fn destination(a: &Args<'_>) -> R<Option<std::path::PathBuf>> {
@@ -217,6 +259,7 @@ fn set_deform(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
             if p.bend_axis == ax {
                 p.bend_axis = Axis::from_index((i + 1) % 3).unwrap_or(Axis::X);
             }
+            p.twist_pivot = p.middle_pivot(bounds.0, bounds.1);
         }
     }
     if let Some(b) = a.opt_enum("bend_axis", &["+x", "-x", "+y", "-y", "+z", "-z", "x", "y", "z"])? {
@@ -228,6 +271,15 @@ fn set_deform(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     }
     if let Some(v) = a.opt_f64("bend", -360.0, 360.0)? {
         p.bend = v;
+    }
+    if let Some(v) = a.opt_f64("twist", -1440.0, 1440.0)? {
+        p.twist = v;
+    }
+    if let Some(v) = a.opt_bool("cross_cuts")? {
+        p.cross_cuts = v;
+    }
+    if p.has_twist() {
+        p.ensure_twist_pivot(bounds.0, bounds.1);
     }
     if let Some(r) = a.get("range") {
         let arr: Vec<f64> = r.as_array().map(|x| x.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();

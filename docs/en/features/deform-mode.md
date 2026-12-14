@@ -1,19 +1,21 @@
-# Deform mode (bend, taper and scale a prop)
+# Deform mode (bend, twist, taper and scale a prop)
 
-Deform mode bends, tapers and scales one prop without touching its model file. The editor shows the result at once, and a background bake turns it into a real static model that the game loads.
+Deform mode bends, twists, tapers and scales one prop without touching its model file. The editor shows the result at once, and a background bake turns it into a real static model that the game loads.
 
 Open it with **Tools > Props > Deform mode...** (action `deform_mode`). For handles in the views, use the **Deform** tool: its button in the tool palette next to Measure, or **Deform handles** in the command palette (action `tool_deform`).
 
 ## What it does
 
-- **Scale per axis** (X, Y, Z of the model), then **taper** (the cross section grows or shrinks linearly over the range), then **bend** (the range is laid on a circular arc of the chosen angle). They are applied in that order, in the model's own axes, around a pivot that defaults to the middle of the model, at its bottom on Z, so scaling Z keeps the prop on the ground.
+- **Scale per axis** (X, Y, Z of the model), then **taper** (the cross section grows or shrinks linearly over the range), then **twist** (the cross section turns about the axis, spread evenly over the range), then **bend** (the range is laid on a circular arc of the chosen angle). They are applied in that order, in the model's own axes, around a pivot that defaults to the middle of the model, at its bottom on Z, so scaling Z keeps the prop on the ground.
 - **Axis** is the length of the prop (default its longest side). **Bend toward** is the side it bends to (default its thinnest side).
 - **Range from / to** give the part that bends, as fractions of the model length along the axis. The parts outside the range stay straight and rigid: the end beyond the range carries on along the arc's end tangent, like a pipe bent in its middle.
+- **Twist** (degrees, -1440 to 1440) turns the cross section about the axis, right-handed about the axis's + direction whatever the bend side. It uses the same range as the bend: nothing turns before the range, and the part beyond it turns rigidly by the whole angle. A plank twisted 180 degrees over its whole length turns over once.
+- **Cross-section cuts** (twist only, off by default): a wide, flat face that is twisted turns into a warped surface. Cuts along the axis alone leave long thin quads that are no longer flat and shade badly; this option also cuts the model along its widest cross axis into strips about as wide as a segment is long, so every cell stays close to flat. It adds triangles (the budget readout shows how many).
 - Normals follow the surface (inverse-transpose of the deform's Jacobian), so hard edges and smoothing stay as the modeller made them.
 
 ## Handles
 
-With the Deform tool and one prop selected, every view shows the bent neutral line of the prop and three handles: two round ones for the start and end of the range (drag along the axis) and a square one for the bend (drag across; 0.5 degree per pixel, `Shift` snaps to 15 degrees). The drag previews live; releasing it stores the deform (one undo step) and starts the bake. `Escape` cancels a drag.
+With the Deform tool and one prop selected, every view shows the bent neutral line of the prop and four handles: two round ones for the start and end of the range (drag along the axis), a square one for the bend (drag across; 0.5 degree per pixel, `Shift` snaps to 15 degrees) and a diamond knob on a ring around the end of the range for the twist. The ring is drawn deformed, so the knob turns with the twist; drag it around the ring (a full lap of the ring is 360 degrees, `Shift` snaps to 15 degrees). Where the ring is seen edge-on, dragging sideways twists 0.5 degree per pixel. The drag previews live; releasing it stores the deform (one undo step) and starts the bake. `Escape` cancels a drag.
 
 ## Live preview
 
@@ -23,11 +25,22 @@ The prop is drawn from a sliced copy of its model, deformed by the vertex shader
 
 A model does not bend smoothly by itself: Deform mode adds cuts across the axis, only inside the range.
 
-- **Tolerance** (default 7.5 degrees): the most bend per segment. A 90 degree bend makes 12 segments.
-- **Chord error** (default 0.25 units): segments are added when a segment's chord would leave the arc by more than this at the outer radius.
+- **Tolerance** (default 7.5 degrees): the most bend or twist per segment. A 90 degree bend makes 12 segments, a 180 degree twist 24. When both are set they share the cuts and the larger count wins.
+- **Chord error** (default 0.25 units): segments are added when a segment's chord would leave the arc by more than this at the outer radius (bend), or at the point farthest from the axis (twist).
 - A cut close to one of the model's own edge loops snaps onto it (no slivers, the modeller's loops are reused).
 - Every triangle crossing a cut is split along the whole cut, and the cut point of an edge is computed once and shared by the faces on both sides of a seam, so no cracks appear. UVs, normals and materials are interpolated per corner: seams and hard edges carry straight through the cut.
-- **Budget**: the panel shows the triangles before and after. When the sliced model would pass the budget (10000 triangles, or twice the model when that is more; never more than studiomdl's 65536), the tolerance is raised and the panel shows a warning with the tolerance actually used.
+- **Budget**: when the sliced model would pass the budget (10000 triangles, or twice the model when that is more; never more than studiomdl's 65536), the tolerance is raised and the panel shows a warning with the tolerance actually used.
+
+### Budget readout
+
+Under the settings, the panel shows a **Budget** readout that updates live while you drag:
+
+- a bar of the **projected triangles** against the budget, with the triangles before and after,
+- the **cuts**: planes along the axis (and across, with cross-section cuts), segments and the model's own loops reused (hover it for why the count is what it is: angle, twist, sagitta or budget),
+- the **degrees per segment** actually used; when the budget raised the tolerance it shows the tolerance you asked for next to it,
+- the **collision pieces** the bake will make (each convex piece cut per segment), against the 20 of `$maxconvexpieces`.
+
+Colours: green while under 80 % of the budget, yellow from 80 % or when the collision passes 20 pieces (neighbouring segments will then share hulls), red when over the budget (the tolerance was raised) or over studiomdl's 65536 triangles. `get_deform` gives the same readout in `budget` (level `ok`, `near` or `over`, with the warnings in plain text).
 
 ## Bake and swap
 
@@ -48,7 +61,7 @@ The keyvalues on the prop are `cseet_deform` (the parameters), `cseet_deform_mod
 - Single-bone (static) models only. Animated or multi-bone models are refused with a message.
 - The baked model is always `$staticprop`; a non-static original gets a warning.
 - Body groups other than the prop's own are not baked; LODs are dropped.
-- Twist, spline-follow, V-HACD collision and the simplification of straight parts are not part of this stage.
+- Spline-follow, V-HACD collision and the simplification of straight parts are not part of this stage.
 
 ## Round-trip gate
 
@@ -56,4 +69,4 @@ The keyvalues on the prop are `cseet_deform` (the parameters), `cseet_deform_mod
 
 ## MCP
 
-`set_deform` (bend, bend_axis, axis, range or lo/hi, taper, scale, center, tolerance, sagitta, preview_only, bake, destination), `get_deform` (stored deform, preview cuts and triangles, plan, bake status), `clear_deform`, `bake_deform`, `deform_roundtrip`, `show_deform`. The Deform tool's state is in `get_tool_options`.
+`set_deform` (bend, twist, cross_cuts, bend_axis, axis, range or lo/hi, taper, scale, center, tolerance, sagitta, preview_only, bake, destination), `get_deform` (stored deform, preview cuts and triangles, plan with collision pieces, budget readout, bake status), `clear_deform`, `bake_deform`, `deform_roundtrip`, `show_deform`. The Deform tool's state is in `get_tool_options`.

@@ -15,7 +15,7 @@ use hp_deform::DeformParams;
 use hp_deform::cuts::CutPlan;
 use hp_deform::math::Prepared;
 use hp_deform::params::KEY_MODEL;
-use hp_deform::slice::{SliceMesh, SliceVertex, slice};
+use hp_deform::slice::{SliceMesh, SliceVertex};
 use hp_editor::prop_export::{EditableCollision, PropDirectives, PropGeometry, PropOptions, PropTri};
 use hp_editor::unprop::PropTransform;
 use hp_fs::GameFs;
@@ -193,7 +193,7 @@ pub fn deformed_mesh(src: &DeformSource, params: Option<&DeformParams>) -> (Slic
     let Some(params) = params else { return (src.mesh.clone(), CutPlan::default()) };
     let positions: Vec<DVec3> = src.mesh.verts.iter().map(|v| v.pos).collect();
     let plan = hp_deform::plan_cuts(params, &positions, &src.mesh.tris, 0);
-    let (mut mesh, _) = slice(&src.mesh, params.axis.unit(), &plan.planes, plan.snap);
+    let mut mesh = hp_deform::cuts::slice_planned(&src.mesh, &plan);
     let prep = Prepared::new(params);
     for v in &mut mesh.verts {
         let (p, n, _) = prep.apply(v.pos, v.normal, v.normal.any_orthonormal_vector());
@@ -201,6 +201,17 @@ pub fn deformed_mesh(src: &DeformSource, params: Option<&DeformParams>) -> (Slic
         v.normal = n;
     }
     (mesh, plan)
+}
+
+/// Collision pieces a bake of `src` with `plan` makes: (pieces before, pieces after the per-segment
+/// cut, pieces kept once merged down to `max_pieces`). Same cut as the bake, without hulling.
+pub fn projected_pieces(src: &DeformSource, axis: DVec3, plan: &CutPlan, max_pieces: usize) -> (usize, usize, usize) {
+    if !src.solid {
+        return (0, 0, 0);
+    }
+    let hulls: Vec<Vec<[DVec3; 3]>> = src.pieces.iter().filter_map(|p| hull(p)).collect();
+    let after = hp_deform::collision::segment_pieces(&hulls, axis, &plan.planes).len();
+    (hulls.len(), after, after.min(max_pieces.max(1)))
 }
 
 /// Plans the bake of `entity` with `params` (None: the undeformed round-trip model of the gate).

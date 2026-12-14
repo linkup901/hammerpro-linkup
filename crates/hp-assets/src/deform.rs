@@ -15,7 +15,7 @@ use hp_deform::DeformParams;
 use hp_deform::cuts::CutPlan;
 use hp_deform::math::Prepared;
 use hp_deform::params::{KEY, KEY_MODEL};
-use hp_deform::slice::{SliceMesh, SliceVertex, slice};
+use hp_deform::slice::{SliceMesh, SliceVertex};
 use hp_render::{ModelDeform, ModelId, ModelPart, Renderer, Vertex};
 use hp_vmf::Id;
 
@@ -136,7 +136,7 @@ pub(crate) type SlicedPart = (Vec<Vertex>, Vec<u32>, Vec<[f32; 4]>);
 
 /// Slices parts (vertices, indices, tangents) with the planes of `plan`, all parts together so the
 /// cuts agree across material borders.
-pub(crate) fn slice_parts(parts: &[(&[Vertex], &[u32], &[[f32; 4]])], params: &DeformParams, plan: &CutPlan) -> Vec<SlicedPart> {
+pub(crate) fn slice_parts(parts: &[(&[Vertex], &[u32], &[[f32; 4]])], _params: &DeformParams, plan: &CutPlan) -> Vec<SlicedPart> {
     let mut mesh: SliceMesh<PV> = SliceMesh::default();
     for (gi, (verts, idx, tans)) in parts.iter().enumerate() {
         let base = mesh.verts.len() as u32;
@@ -148,7 +148,7 @@ pub(crate) fn slice_parts(parts: &[(&[Vertex], &[u32], &[[f32; 4]])], params: &D
             }
         }
     }
-    let (sliced, _) = slice(&mesh, params.axis.unit(), &plan.planes, plan.snap);
+    let sliced = hp_deform::cuts::slice_planned(&mesh, plan);
     let mut out: Vec<SlicedPart> = vec![(Vec::new(), Vec::new(), Vec::new()); parts.len()];
     let mut remap: Vec<AHashMap<u32, u32>> = vec![AHashMap::new(); parts.len()];
     for (t, g) in sliced.tris.iter().zip(&sliced.groups) {
@@ -346,6 +346,8 @@ impl AssetManager {
             over_budget: e.plan.over_budget,
             segments: e.plan.segments,
             planes: e.plan.planes.len(),
+            cross_planes: e.plan.cross_planes.len(),
+            tolerance: e.params.tolerance,
             reused_loops: e.plan.reused,
             effective_tolerance: e.plan.effective_tolerance,
             reason: e.plan.reason.to_owned(),

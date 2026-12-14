@@ -6,6 +6,12 @@
 //! starts and stops. A plane within 15 % of a spacing of an existing vertex ring snaps onto that
 //! ring (the modeller's own loops are reused, no slivers). Taper and scale are linear along the
 //! axis: they add no cuts except at the limits when those lie inside the model.
+//!
+//! Twist: n = ceil(|phi| / tolerance), raised so the chord of a segment's turn at the farthest point
+//! from the axis, r_max * (1 - cos(alpha/2)), stays under `sagitta`. A bend and a twist share the
+//! planes: the larger count wins. With `cross_cuts` on, a twisted model is also cut along its widest
+//! cross-section axis into strips about as wide as a segment is long, so wide flat faces (a plank)
+//! become near-square cells that stay close to planar instead of long warped quads.
 
 use glam::DVec3;
 
@@ -17,6 +23,8 @@ use crate::params::DeformParams;
 pub const MAX_SEGMENTS: usize = 512;
 /// A plane snaps to an existing vertex ring within this part of a spacing.
 pub const SNAP_FRACTION: f64 = 0.15;
+/// Most cross-section strips of a twist with cross cuts.
+pub const MAX_CROSS_STRIPS: usize = 32;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CutPlan {
@@ -37,8 +45,13 @@ pub struct CutPlan {
     pub over_budget: bool,
     /// Distance under which a vertex counts as lying on a plane (slicers use the same value).
     pub snap: f64,
-    /// Why the cut count is what it is ("angle", "sagitta", "budget", "none").
+    /// Why the cut count is what it is ("angle", "twist", "sagitta", "budget", "none").
     pub reason: &'static str,
+    /// Model axis index the planes are perpendicular to.
+    pub axis: usize,
+    /// Cross-section cuts (twist with cross cuts): model axis index and plane positions on it.
+    pub cross_axis: Option<usize>,
+    pub cross_planes: Vec<f64>,
 }
 
 impl CutPlan {
@@ -50,7 +63,29 @@ impl CutPlan {
                 h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
             }
         }
+        if let Some(c) = self.cross_axis {
+            h = (h ^ (0x100 + c as u64)).wrapping_mul(0x0100_0000_01b3);
+            for p in &self.cross_planes {
+                for b in ((p * 1024.0).round() as i64).to_le_bytes() {
+                    h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                }
+            }
+        }
         h
+    }
+
+    /// Total cut planes (along the axis and across it).
+    pub fn plane_count(&self) -> usize {
+        self.planes.len() + self.cross_planes.len()
+    }
+}
+
+/// Slices `mesh` with the planes of `plan`: along the deform axis, then the cross-section cuts.
+pub fn slice_planned<V: crate::slice::SliceVertex>(mesh: &crate::slice::SliceMesh<V>, plan: &CutPlan) -> crate::slice::SliceMesh<V> {
+    let (m, _) = crate::slice::slice(mesh, prep_axis(plan.axis), &plan.planes, plan.snap);
+    match plan.cross_axis {
+        Some(c) if !plan.cross_planes.is_empty() => crate::slice::slice(&m, prep_axis(c), &plan.cross_planes, plan.snap).0,
+        _ => m,
     }
 }
 
@@ -66,7 +101,7 @@ pub fn plan_cuts(params: &DeformParams, positions: &[DVec3], tris: &[[u32; 3]], 
     let prep = Prepared::new(&p);
     let a = prep.a;
     let budget = if budget == 0 { default_budget(tris.len()) } else { budget.min(limits::MAX_STUDIO_TRIANGLES) };
-    let mut plan = CutPlan { triangles: tris.len(), estimate: tris.len(), budget, reason: "none", ..Default::default() };
+    let mut plan = CutPlan { triangles: tris.len(), estimate: tris.len(), budget, reason: "none", axis: a, ..Default::default() };
     if positions.is_empty() {
         return plan;
     }
@@ -116,11 +151,71 @@ pub fn plan_cuts(params: &DeformParams, positions: &[DVec3], tris: &[[u32; 3]], 
         n = by_angle.max(by_sag).clamp(1, MAX_SEGMENTS);
         plan.reason = if by_sag > by_angle { "sagitta" } else { "angle" };
     }
+    if p.has_twist() {
+        let phi = p.twist.abs();
+        let by_angle = (phi / p.tolerance).ceil() as usize;
+        let mut by_sag = 0usize;
+        if p.sagitta > 0.0 {
+            // Farthest point from the axis in the (scaled, tapered at its widest) cross section.
+            let grow = 1.0 + p.taper.max(0.0);
+            let r_max = positions
+                .iter()
+                .map(|v| {
+                    let q = prep.to_frame(*v - p.center);
+                    (q.y * prep.scale.y).hypot(q.z * prep.scale.z) * grow
+                })
+                .fold(0.0, f64::max);
+            if r_max > p.sagitta {
+                let alpha = 2.0 * (1.0 - p.sagitta / r_max).clamp(-1.0, 1.0).acos();
+                if alpha > 1e-9 {
+                    by_sag = (phi.to_radians() / alpha).ceil() as usize;
+                }
+            }
+        }
+        let nt = by_angle.max(by_sag).clamp(1, MAX_SEGMENTS);
+        if nt > n {
+            n = nt;
+            plan.reason = if by_sag > by_angle { "sagitta" } else { "twist" };
+        }
+    }
+    // Cross cuts: the widest of the two cross axes (model space).
+    let cross = (p.cross_cuts && p.has_twist()).then(|| {
+        let (_, b, c, _) = prep_frame(&p);
+        let ext = |i: usize| {
+            let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+            for v in positions {
+                lo = lo.min(v[i]);
+                hi = hi.max(v[i]);
+            }
+            (lo, hi)
+        };
+        let (eb, ec) = (ext(b), ext(c));
+        if eb.1 - eb.0 >= ec.1 - ec.0 { (b, eb) } else { (c, ec) }
+    });
+    let cross_rings: Vec<f64> = match cross {
+        Some((ci, _)) => {
+            let mut r: Vec<f64> = positions.iter().map(|v| v[ci]).collect();
+            r.sort_by(f64::total_cmp);
+            r.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
+            r
+        }
+        None => Vec::new(),
+    };
     loop {
         let raw = wanted(n);
         let spacing = if n > 0 { (hi - lo) / n as f64 } else { hi - lo };
         let (planes, reused) = snap_planes(&raw, &rings, spacing * SNAP_FRACTION, amin, amax);
-        let estimate = sliced_count(positions, tris, prep_axis(a), &planes, plan.snap);
+        let mut cross_planes = Vec::new();
+        if let Some((ci, (cmin, cmax))) = cross {
+            let width = cmax - cmin;
+            let strips = ((width / spacing.max(1e-6)).ceil() as usize).clamp(2, MAX_CROSS_STRIPS);
+            let raw: Vec<f64> = (1..strips).map(|i| cmin + width * i as f64 / strips as f64).collect();
+            let step = width / strips as f64;
+            cross_planes = snap_planes(&raw, &cross_rings, step * SNAP_FRACTION, cmin, cmax).0;
+            plan.cross_axis = Some(ci);
+        }
+        let estimate = sliced_count(positions, tris, a, &planes, plan.cross_axis, &cross_planes, plan.snap);
+        plan.cross_planes = cross_planes;
         plan.planes = planes;
         plan.reused = reused;
         plan.estimate = estimate;
@@ -134,8 +229,14 @@ pub fn plan_cuts(params: &DeformParams, positions: &[DVec3], tris: &[[u32; 3]], 
         plan.over_budget = true;
         plan.reason = "budget";
     }
-    plan.effective_tolerance = if n > 0 { p.bend.abs() / n as f64 } else { 0.0 };
+    let turn = if p.has_bend() { p.bend.abs() } else { 0.0 }.max(if p.has_twist() { p.twist.abs() } else { 0.0 });
+    plan.effective_tolerance = if n > 0 { turn / n as f64 } else { 0.0 };
     plan
+}
+
+/// (a, b, c, sign) of the deform frame.
+fn prep_frame(p: &DeformParams) -> (usize, usize, usize, f64) {
+    p.frame()
 }
 
 /// Moves planes onto existing rings within `eps`, drops planes outside the mesh or duplicated.
@@ -193,8 +294,16 @@ impl crate::slice::SliceVertex for Pos {
 }
 
 /// Exact triangle count after slicing (positions only, same slicer and snap as the real cut).
-fn sliced_count(positions: &[DVec3], tris: &[[u32; 3]], axis: DVec3, planes: &[f64], snap: f64) -> usize {
-    if planes.is_empty() {
+fn sliced_count(
+    positions: &[DVec3],
+    tris: &[[u32; 3]],
+    axis: usize,
+    planes: &[f64],
+    cross_axis: Option<usize>,
+    cross_planes: &[f64],
+    snap: f64,
+) -> usize {
+    if planes.is_empty() && cross_planes.is_empty() {
         return tris.len();
     }
     let n = positions.len() as u32;
@@ -203,7 +312,8 @@ fn sliced_count(positions: &[DVec3], tris: &[[u32; 3]], axis: DVec3, planes: &[f
         tris: tris.iter().filter(|t| t.iter().all(|&i| i < n)).copied().collect(),
         groups: Vec::new(),
     };
-    crate::slice::slice(&mesh, axis, planes, snap).0.tris.len()
+    let plan = CutPlan { planes: planes.to_vec(), axis, cross_axis, cross_planes: cross_planes.to_vec(), snap, ..Default::default() };
+    slice_planned(&mesh, &plan).tris.len()
 }
 
 #[cfg(test)]
@@ -255,6 +365,43 @@ mod tests {
         assert_eq!(plan.planes.len(), 11);
         let tight = plan_cuts(&p, &v, &t, 80);
         assert!(tight.over_budget && tight.estimate <= 80 && tight.effective_tolerance > 7.5, "{tight:?}");
+    }
+
+    /// A plank 40 wide (x), 100 long (y), 2 thick (z), with rings only at its ends.
+    fn plank() -> (Vec<DVec3>, Vec<[u32; 3]>) {
+        let (v, t) = beam();
+        (v.into_iter().map(|p| DVec3::new(p.x * 10.0, p.y, p.z * 0.5)).collect(), t)
+    }
+
+    #[test]
+    fn twist_count_comes_from_the_twist_angle_and_cross_cuts_split_the_wide_side() {
+        let (v, t) = plank();
+        let p = DeformParams { axis: Axis::Y, bend_axis: Axis::Z, lo: -40.0, hi: 40.0, twist: 180.0, sagitta: 0.0, ..Default::default() };
+        let plan = plan_cuts(&p, &v, &t, 0);
+        assert_eq!(plan.segments, 24, "180 / 7.5");
+        assert_eq!(plan.reason, "twist");
+        assert!((plan.effective_tolerance - 7.5).abs() < 1e-9);
+        assert!(plan.cross_planes.is_empty() && plan.cross_axis.is_none());
+        // Bend and twist share the planes: the bigger count wins.
+        let both = plan_cuts(&DeformParams { bend: 30.0, ..p }, &v, &t, 0);
+        assert_eq!(both.segments, 24);
+        // Sagitta: r_max = hypot(20, 1) = 20.02; 0.01 units needs far more than 24.
+        let fine = plan_cuts(&DeformParams { sagitta: 0.01, ..p }, &v, &t, 0);
+        assert_eq!(fine.reason, "sagitta");
+        assert!(fine.segments > 24);
+        // Cross cuts go along x (the widest cross axis), about one per segment length (80/24 = 3.33).
+        let x = plan_cuts(&DeformParams { cross_cuts: true, ..p }, &v, &t, 0);
+        assert_eq!(x.cross_axis, Some(0));
+        assert_eq!(x.cross_planes.len(), 11, "40 / 3.33 -> 12 strips, 11 planes");
+        assert!(x.cross_planes.iter().all(|c| c.abs() < 20.0));
+        assert!(x.estimate > plan.estimate);
+        assert_ne!(x.signature(), plan.signature());
+        // The sliced mesh really has the cross cuts.
+        let mesh = crate::slice::SliceMesh { verts: v.iter().map(|p| Pos(*p)).collect(), tris: t.clone(), groups: Vec::new() };
+        assert_eq!(slice_planned(&mesh, &x).tris.len(), x.estimate);
+        // Cross cuts without a twist add nothing.
+        let none = plan_cuts(&DeformParams { cross_cuts: true, twist: 0.0, bend: 45.0, ..p }, &v, &t, 0);
+        assert!(none.cross_planes.is_empty());
     }
 
     #[test]

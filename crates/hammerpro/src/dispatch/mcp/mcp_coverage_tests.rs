@@ -42,7 +42,7 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
     ("repeat any model (scale handles: Repeat instead of scale)", &["repeat_model", "reflow_repeat", "set_tool_options",
         "set_setting"]),
     ("repeat keep level (Transform > Keep level)", &["repeat_model", "reflow_repeat", "set_setting"]),
-    ("Deform mode (scale, taper, bend a prop; preview, round-trip gate, bake, swap)", &["set_deform", "get_deform",
+    ("Deform mode (scale, taper, twist, bend a prop; budget readout; preview, round-trip gate, bake, swap)", &["set_deform", "get_deform",
         "clear_deform", "bake_deform", "deform_roundtrip", "show_deform", "get_tool_options", "undo"]),
     ("mesh tools", &["bridge_faces", "insert_edge_loop", "knife_cut", "extend_face_to_plane", "get_tool_options", "set_tool_options"]),
     ("grounding / smart ground", &["drop_to_ground", "smart_ground", "smart_ground_prompt"]),

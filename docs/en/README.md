@@ -91,7 +91,7 @@ New to Hammer Pro? Read [Installation](getting-started/installation.md), [Game s
 | [Model browser](features/model-browser.md) | Model grid, 3D preview, model inspector and tools. |
 | [Model import](features/model-import.md) | FBX, OBJ, glTF and GLB straight into the game. |
 | [Blender link](features/blender.md) | Send brushes, displacements or a prop to Blender and get the edit back by itself. |
-| [Deform mode](features/deform-mode.md) | Bend, taper and scale a prop with a live preview; a background bake makes it a real static model and swaps the prop. |
+| [Deform mode](features/deform-mode.md) | Bend, twist, taper and scale a prop with a live preview and a triangle and collision budget readout; a background bake makes it a real static model and swaps the prop. |
 | [Propper](features/propper.md) | Brushes to a static prop (LODs, collision, displacement bake) props back to brushes, and Combine props merges many props into one model. |
 | [Sound browser](features/sound-browser.md) | Game sounds, soundscripts and the sound picker. |
 | [Sound editor](features/sound-editor.md) | Trim, gain, loop markers and WAV output for any game sound. |

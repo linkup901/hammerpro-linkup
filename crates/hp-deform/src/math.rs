@@ -4,7 +4,12 @@
 //! Stages, in order:
 //! 1. scale: (a, b, c) *= (sa, sb, sc); the limits scale with a: lo' = lo*sa, hi' = hi*sa.
 //! 2. taper: k = 1 + taper * clamp((a - lo') / (hi' - lo'), 0, 1); b *= k, c *= k.
-//! 3. bend (when the angle is not 0): the span [lo', hi'] is laid on a circular arc of angle θ and
+//! 3. twist (when the angle is not 0): the cross section (b, c) turns about the axis by
+//!    phi(a) = Phi * clamp((a - lo') / (hi' - lo'), 0, 1): nothing before lo, a rigid turn by the
+//!    whole angle beyond hi (the same range and carry-over as the bend). Jacobian: the rotation plus
+//!    the shear column phi' * (-z', y') along a inside the range. Right-handed about +axis in model
+//!    space (the frame's handedness is folded into the angle).
+//! 4. bend (when the angle is not 0): the span [lo', hi'] is laid on a circular arc of angle θ and
 //!    radius R = (hi' - lo') / |θ| whose centre is R away from the neutral line (b = 0) at a = lo',
 //!    on the bend side. a is clamped into the span; the clamped-off distance carries on straight along
 //!    the arc's end tangent, so the parts beyond the limits stay rigid. Points before lo stay put.
@@ -30,6 +35,10 @@ pub struct Prepared {
     pub hi: f64,
     pub taper: f64,
     pub theta: f64,
+    /// Twist over the range, radians, in the frame's handedness.
+    pub twist: f64,
+    /// Twist pivot in frame coordinates (b, c), before scale and taper.
+    pub pivot: (f64, f64),
 }
 
 impl Prepared {
@@ -48,6 +57,8 @@ impl Prepared {
             hi: p.hi * scale.x,
             taper: p.taper,
             theta: p.bend.to_radians(),
+            twist: p.twist.to_radians() * p.frame_handedness(),
+            pivot: (p.twist_pivot[b] * sign, p.twist_pivot[c]),
         }
     }
 
@@ -77,10 +88,28 @@ impl Prepared {
         let u = ((x - self.lo) / len).clamp(0.0, 1.0);
         let k = 1.0 + self.taper * u;
         let dk = if x > self.lo && x < self.hi { self.taper / len } else { 0.0 };
-        let (mut y, z) = (y0 * k, z0 * k);
+        let (mut y, mut z) = (y0 * k, z0 * k);
         // Columns of the taper Jacobian: d/dx, d/dy, d/dz.
         let jt = DMat3::from_cols(DVec3::new(1.0, dk * y0, dk * z0), DVec3::new(0.0, k, 0.0), DVec3::new(0.0, 0.0, k));
         let mut j = jt * js;
+        if self.twist.abs() > BEND_EPS {
+            // The pivot is scaled and tapered with the model, so it stays on the same material line.
+            let (py, pz) = (self.pivot.0 * s.y * k, self.pivot.1 * s.z * k);
+            let (dpy, dpz) = (self.pivot.0 * s.y * dk, self.pivot.1 * s.z * dk);
+            let phi = self.twist * u;
+            let dphi = if x > self.lo && x < self.hi { self.twist / len } else { 0.0 };
+            let (sp, cp) = phi.sin_cos();
+            let (yr, zr) = (cp * (y - py) - sp * (z - pz), sp * (y - py) + cp * (z - pz));
+            // Columns d/dx, d/dy, d/dz of the twist (x moves the pivot under a taper).
+            let jw = DMat3::from_cols(
+                DVec3::new(1.0, dpy * (1.0 - cp) + sp * dpz - dphi * zr, dpz * (1.0 - cp) - sp * dpy + dphi * yr),
+                DVec3::new(0.0, cp, sp),
+                DVec3::new(0.0, -sp, cp),
+            );
+            j = jw * j;
+            y = py + yr;
+            z = pz + zr;
+        }
         if self.theta.abs() <= BEND_EPS {
             return (DVec3::new(x, y, z), j);
         }
@@ -210,6 +239,8 @@ mod tests {
                 scale: DVec3::new(1.2, 0.8, 1.5),
                 taper: 0.6,
                 bend: 75.0 - 40.0 * case as f64,
+                twist: 200.0 - 90.0 * case as f64,
+                twist_pivot: rnd(&mut s) * 0.2,
                 ..Default::default()
             }
             .clamped();
@@ -235,8 +266,38 @@ mod tests {
     }
 
     #[test]
+    fn twist_turns_the_section_by_the_angle_with_rigid_carry_over() {
+        // Axis y, frame (y, x, z) is left-handed: the twist must still be right-handed about +y.
+        let p = Prepared::new(&DeformParams { axis: Axis::Y, bend_axis: Axis::X, lo: -50.0, hi: 50.0, twist: 90.0, ..Default::default() });
+        assert!((p.point(DVec3::new(3.0, -60.0, 0.0)) - DVec3::new(3.0, -60.0, 0.0)).length() < 1e-12, "before lo: untouched");
+        // At hi and beyond: +90 degrees about +y takes +z to +x and +x to -z.
+        assert!((p.point(DVec3::new(0.0, 50.0, 2.0)) - DVec3::new(2.0, 50.0, 0.0)).length() < 1e-9);
+        assert!((p.point(DVec3::new(2.0, 80.0, 0.0)) - DVec3::new(0.0, 80.0, -2.0)).length() < 1e-9);
+        // Halfway: 45 degrees.
+        let m = p.point(DVec3::new(0.0, 0.0, 2.0));
+        let h = 2.0 * std::f64::consts::FRAC_1_SQRT_2;
+        assert!((m - DVec3::new(h, 0.0, h)).length() < 1e-9, "{m}");
+        // The bend side flag does not change the twist direction.
+        let n = Prepared::new(&DeformParams { axis: Axis::Y, bend_axis: Axis::X, bend_negative: true, lo: -50.0, hi: 50.0, twist: 90.0, ..Default::default() });
+        assert!((n.point(DVec3::new(0.0, 50.0, 2.0)) - DVec3::new(2.0, 50.0, 0.0)).length() < 1e-9);
+        // A pivot off the center: the line through it does not move, points turn about it.
+        let q = Prepared::new(&DeformParams { axis: Axis::Y, bend_axis: Axis::X, lo: -50.0, hi: 50.0, twist: 180.0, twist_pivot: DVec3::new(0.0, 0.0, 10.0), ..Default::default() });
+        assert!((q.point(DVec3::new(0.0, 20.0, 10.0)) - DVec3::new(0.0, 20.0, 10.0)).length() < 1e-9);
+        assert!((q.point(DVec3::new(0.0, 60.0, 12.0)) - DVec3::new(0.0, 60.0, 8.0)).length() < 1e-9);
+        // About +z: +x goes to +y (right-handed frame).
+        let z = Prepared::new(&DeformParams { axis: Axis::Z, bend_axis: Axis::X, lo: -50.0, hi: 50.0, twist: 90.0, ..Default::default() });
+        assert!((z.point(DVec3::new(2.0, 0.0, 60.0)) - DVec3::new(0.0, 2.0, 60.0)).length() < 1e-9);
+    }
+
+    #[test]
     fn normals_stay_perpendicular_to_deformed_surfaces() {
-        let p = Prepared::new(&DeformParams { taper: -0.5, scale: DVec3::new(2.0, 1.0, 0.5), ..bend90() });
+        let p = Prepared::new(&DeformParams {
+            taper: -0.5,
+            twist: 120.0,
+            twist_pivot: DVec3::new(3.0, 0.0, -7.0),
+            scale: DVec3::new(2.0, 1.0, 0.5),
+            ..bend90()
+        });
         let mut s = 3;
         for _ in 0..500 {
             let v = rnd(&mut s);

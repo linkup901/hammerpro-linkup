@@ -2316,10 +2316,10 @@ impl Renderer {
                     (md.aabb_min, md.aabb_max)
                 });
             let mut deform_index = 0u32;
-            if let Some(d) = self.deforms.get(&inst.object).filter(|_| deform_data.len() / 3 < MAX_DEFORMS) {
+            if let Some(d) = self.deforms.get(&inst.object).filter(|_| deform_data.len() / 4 < MAX_DEFORMS) {
                 if d.block.iter().flatten().all(|v| v.is_finite()) {
                     deform_data.extend(d.block);
-                    deform_index = (deform_data.len() / 3) as u32;
+                    deform_index = (deform_data.len() / 4) as u32;
                     if let Some((a, b)) = d.bounds.filter(|(a, b)| a.iter().chain(b).all(|v| v.is_finite())) {
                         bmin = Vec3::from(a);
                         bmax = Vec3::from(b);
@@ -2373,7 +2373,7 @@ impl Renderer {
             self.scene.release_ref(id);
         }
         if !deform_data.is_empty() {
-            // Index 0 means no deform; index k reads block k - 1 (3 x vec4 from (k - 1) * 3).
+            // Index 0 means no deform; index k reads block k - 1 (4 x vec4 from (k - 1) * 4).
             self.queue.write_buffer(&self.deform_buffer, 0, bytemuck::cast_slice(&deform_data));
         }
         let bytes: &[u8] = bytemuck::cast_slice(&gpu_data);
