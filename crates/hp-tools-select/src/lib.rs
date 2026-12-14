@@ -60,6 +60,12 @@ pub const TR: hp_app::i18n::TrTable = &[
     ("seltool.repeat.skins.same", "Same", "Identique"),
     ("seltool.repeat.skins.cycle", "Cycle", "Cycle"),
     ("seltool.repeat.skins.random", "Random", "Au hasard"),
+    ("seltool.repeat.keep_level", "Keep level", "Garder à niveau"),
+    (
+        "seltool.repeat.keep_level_tip",
+        "Copies step along the model's axis flattened onto the ground plane, one horizontal footprint apart, so a pitched or rolled model repeats at the same height instead of climbing or sinking. Copies keep the original's rotation. Off: along the model's own turned axis.",
+        "Les copies avancent selon l'axe du modèle ramené au plan du sol, à une emprise horizontale d'écart, pour qu'un modèle incliné se répète à la même hauteur au lieu de monter ou de s'enfoncer. Les copies gardent la rotation de l'original. Désactivé : selon l'axe tourné du modèle.",
+    ),
     ("seltool.repeat.flip", "Random 180° flip", "Retournement de 180° au hasard"),
     (
         "seltool.repeat.flip_tip",

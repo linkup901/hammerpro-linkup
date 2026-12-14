@@ -11,7 +11,7 @@ use hp_vmf::{EditorInfo, Entity};
 
 use super::{
     AxisRange, AxisStep, Budget, ModelFrame, Placement, REPEAT_DATA, REPEAT_KEY, REPEAT_OF, RepeatMeta, RepeatOptions,
-    SkinMode, VISGROUP_PREFIX, axis_steps, placements, tiling_length, total_count,
+    SkinMode, VISGROUP_PREFIX, placements, steps_for, tiling_length, total_count,
 };
 
 /// A prop to repeat: a single model entity, or the source of an existing repeat group with its copies.
@@ -124,6 +124,7 @@ pub fn options_from_settings(state: &AppState, seed: u64) -> RepeatOptions {
         keep_keyvalues: s.repeat_keep_keyvalues,
         merge: s.repeat_merge,
         seed,
+        keep_level: s.repeat_keep_level,
     }
     .clamped()
 }
@@ -216,7 +217,7 @@ impl Planned {
 pub fn plan(state: &mut AppState, src: &Source, ranges: [AxisRange; 3], options: RepeatOptions) -> Result<Planned, String> {
     let options = options.clamped();
     let info = frame(state, src.id)?;
-    let steps = axis_steps(&info.frame, options.gap);
+    let steps = steps_for(&info.frame, &options);
     let ranges = ranges.map(|r| AxisRange::new(r.lo, r.hi));
     let total = total_count(&ranges);
     if total > super::MAX_COPIES {

@@ -73,11 +73,15 @@ pub struct RepeatOptions {
     /// After the repeat, merge the pieces into one model with Combine props.
     pub merge: bool,
     pub seed: u64,
+    /// Keep level: the X and Y steps go along the model axis flattened onto the world XY plane (its Z part
+    /// removed), one horizontal footprint apart, so a pitched or rolled model repeats at the same height
+    /// instead of climbing or sinking. Off: along the model's own rotated axis.
+    pub keep_level: bool,
 }
 
 impl Default for RepeatOptions {
     fn default() -> Self {
-        Self { gap: 0.0, skins: SkinMode::Same, flip: false, jitter_deg: 0.0, keep_keyvalues: true, merge: false, seed: 1 }
+        Self { gap: 0.0, skins: SkinMode::Same, flip: false, jitter_deg: 0.0, keep_keyvalues: true, merge: false, seed: 1, keep_level: false }
     }
 }
 
@@ -132,7 +136,7 @@ impl RepeatMeta {
         let r = &self.ranges;
         let o = &self.options;
         format!(
-            "1;{},{};{},{};{},{};{};{};{};{};{};{};{}",
+            "1;{},{};{},{};{},{};{};{};{};{};{};{};{};{}",
             r[0].lo,
             r[0].hi,
             r[1].lo,
@@ -145,13 +149,14 @@ impl RepeatMeta {
             o.jitter_deg,
             u8::from(o.keep_keyvalues),
             u8::from(o.merge),
-            o.seed
+            o.seed,
+            u8::from(o.keep_level)
         )
     }
 
     pub fn decode(s: &str) -> Option<RepeatMeta> {
         let p: Vec<&str> = s.trim().split(';').collect();
-        if p.len() != 11 || p[0] != "1" {
+        if !(p.len() == 11 || p.len() == 12) || p[0] != "1" {
             return None;
         }
         let range = |t: &str| -> Option<AxisRange> {
@@ -167,6 +172,7 @@ impl RepeatMeta {
             keep_keyvalues: flag(p[8]),
             merge: flag(p[9]),
             seed: p[10].parse().ok()?,
+            keep_level: p.get(11).is_some_and(|t| flag(t)),
         }
         .clamped();
         Some(RepeatMeta { ranges: [range(p[1])?, range(p[2])?, range(p[3])?], options })
@@ -256,6 +262,49 @@ pub fn axis_steps(frame: &ModelFrame, gap: f64) -> [AxisStep; 3] {
         out[w] = AxisStep { world: w, local: k, dir, length, step, proj: step * dot.abs(), source };
     }
     out
+}
+
+/// Below this horizontal length (of a unit axis) Keep level falls back to the model's own axis.
+pub const LEVEL_MIN_HORIZONTAL: f64 = 0.2;
+
+/// The steps for these options: `axis_steps`, then with `keep_level` the X and Y steps flattened onto the
+/// world XY plane. A flattened step is the model's horizontal footprint along the flat direction (its
+/// turned bounds projected on it, times modelscale) plus the gap, so neighbours touch without overlapping;
+/// the copies keep the source's angles and height. An axis already level (a yaw-only prop) is unchanged, so
+/// both modes agree there; a near-vertical axis (horizontal length under 0.2) keeps its own axis. The Z
+/// step is never flattened.
+pub fn steps_for(frame: &ModelFrame, opts: &RepeatOptions) -> [AxisStep; 3] {
+    let mut out = axis_steps(frame, opts.gap);
+    if !opts.keep_level {
+        return out;
+    }
+    let rot = frame.rot();
+    let cols = [rot.x_axis, rot.y_axis, rot.z_axis];
+    let scale = if frame.scale.is_finite() && frame.scale > 0.0 { frame.scale } else { 1.0 };
+    let size = (frame.max - frame.min).max(DVec3::ZERO) * scale;
+    for s in out.iter_mut().take(2) {
+        let Some(dir) = level_dir(s.dir, s.world) else { continue };
+        let footprint: f64 = (0..3).map(|k| cols[k].dot(dir).abs() * size[k]).sum();
+        let step = (footprint + opts.gap).max(MIN_STEP);
+        *s = AxisStep { dir, length: footprint, step, proj: step * dir[s.world].abs(), source: StepSource::Bounds, ..*s };
+    }
+    out
+}
+
+/// The step direction flattened onto the world XY plane and renormalized, signed toward the positive
+/// `world` axis. None when it is already level (nothing to change) or near-vertical (horizontal length under
+/// [`LEVEL_MIN_HORIZONTAL`]): then the model's own axis is kept.
+pub fn level_dir(dir: DVec3, world: usize) -> Option<DVec3> {
+    if dir.z.abs() < 1e-9 || world > 2 {
+        return None;
+    }
+    let flat = DVec3::new(dir.x, dir.y, 0.0);
+    let h = flat.length();
+    if !h.is_finite() || h < LEVEL_MIN_HORIZONTAL {
+        return None;
+    }
+    let d = flat / h;
+    Some(if d[world] < 0.0 { -d } else { d })
 }
 
 /// New ranges after the selection box went from `old` to `new` (min, max): each side moved by a whole

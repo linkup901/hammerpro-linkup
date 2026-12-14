@@ -133,6 +133,7 @@ fn meta_round_trips() {
             keep_keyvalues: false,
             merge: true,
             seed: 99,
+            keep_level: true,
         },
     };
     assert_eq!(RepeatMeta::decode(&m.encode()), Some(m));
@@ -272,4 +273,72 @@ fn merging_hands_static_copies_to_combine_props() {
     state.doc.select(&[ObjRef::Entity(dynamic)], SelectOp::Replace);
     assert!(apply::request_merge(&mut state, &[dynamic, id]).is_err(), "only prop_static can be combined");
     let _ = Source { id, uid: None, meta: RepeatMeta::default(), copies: Vec::new() };
+}
+
+fn level_opts(on: bool) -> RepeatOptions {
+    RepeatOptions { keep_level: on, ..RepeatOptions::default() }
+}
+
+fn four_along_x(f: &ModelFrame, on: bool) -> (Vec<Placement>, [AxisStep; 3]) {
+    let o = level_opts(on);
+    let s = steps_for(f, &o);
+    let r = [AxisRange::from_count(4), AxisRange::default(), AxisRange::default()];
+    (placements(f, &s, &r, &o, 1, 0), s)
+}
+
+#[test]
+fn keep_level_pitch_20_keeps_every_copy_at_the_same_height() {
+    let f = frame(DVec3::new(20.0, 0.0, 0.0));
+    // Own axis: the copies sink along the pitched axis.
+    let (own, s) = four_along_x(&f, false);
+    assert!(s[0].dir.z < -0.3);
+    assert!(own.iter().all(|p| p.origin.z < f.origin.z - 1.0));
+    // Keep level: same Z, same angles, one horizontal footprint apart.
+    let (lvl, s) = four_along_x(&f, true);
+    assert_eq!(lvl.len(), 3);
+    assert!(close(s[0].dir.z, 0.0) && close(s[0].dir.x, 1.0));
+    let (c, sn) = (20f64.to_radians().cos(), 20f64.to_radians().sin());
+    let footprint = 64.0 * c + 64.0 * sn;
+    assert!(close(s[0].step, footprint), "step {} footprint {}", s[0].step, footprint);
+    for (i, p) in lvl.iter().enumerate() {
+        assert!(close(p.origin.z, f.origin.z), "copy {i} z {}", p.origin.z);
+        assert!((p.origin.x - (f.origin.x + footprint * (i + 1) as f64)).abs() < 1e-3);
+        assert_eq!(p.angles, hp_geom::clean_angles(f.angles));
+    }
+}
+
+#[test]
+fn keep_level_yaw_only_is_the_same_in_both_modes() {
+    let f = frame(DVec3::new(0.0, 30.0, 0.0));
+    let (a, sa) = four_along_x(&f, false);
+    let (b, sb) = four_along_x(&f, true);
+    assert_eq!(sa, sb);
+    assert_eq!(a, b);
+}
+
+#[test]
+fn keep_level_near_vertical_axis_keeps_its_own_axis() {
+    let up = DVec3::new(0.1, 0.0, -0.995).normalize();
+    assert_eq!(level_dir(up, 0), None, "horizontal length under 0.2");
+    assert!(level_dir(DVec3::new(0.94, 0.0, -0.342), 0).is_some_and(|d| close(d.x, 1.0) && d.z == 0.0));
+    assert_eq!(level_dir(DVec3::X, 0), None, "already level");
+    // Pitched 85: the steps match the own-axis ones wherever the axis is near-vertical, and Z is never flattened.
+    let f = frame(DVec3::new(85.0, 0.0, 0.0));
+    let own = axis_steps(&f, 0.0);
+    let lvl = steps_for(&f, &level_opts(true));
+    assert_eq!(own[2], lvl[2]);
+    for w in 0..2 {
+        if level_dir(own[w].dir, w).is_none() {
+            assert_eq!(own[w], lvl[w]);
+        }
+    }
+}
+
+#[test]
+fn keep_level_round_trips_in_the_group_data() {
+    let meta = RepeatMeta { ranges: [AxisRange::from_count(3), AxisRange::default(), AxisRange::default()], options: level_opts(true) };
+    assert_eq!(RepeatMeta::decode(&meta.encode()), Some(meta.clone()));
+    // Groups saved before the option decode as own axis.
+    let old = "1;0,2;0,0;0,0;0;same;0;0;1;0;1";
+    assert_eq!(RepeatMeta::decode(old).map(|m| m.options.keep_level), Some(false));
 }

@@ -159,9 +159,10 @@ With **one prop selected** (prop_static, prop_dynamic, prop_physics or any point
 | Random 180° flip | Turns about half of the copies by 180 degrees around their center. |
 | Yaw jitter | Largest random yaw change in degrees (0, the default, is off). |
 | Keep keyvalues | Copies get every keyvalue of the source (default); off keeps only model, modelscale, skin and solid. |
+| Keep level | Off (default): copies step along the model's own turned axis, so a pitched pipe climbs or sinks. On: the X and Y steps go along that axis flattened onto the ground plane (its Z part removed), one horizontal footprint apart (the turned bounds measured along the flat direction), so neighbours touch without overlapping; the copies keep the original's rotation and height. A yaw-only prop gives the same result either way; an axis that is nearly vertical (horizontal length under 0.2) keeps its own axis; Z drags are never flattened. Example: pipeset08d_128_001a at pitch 20 drops about 44 units per copy with it off and stays level with it on. |
 | Merge into one model | After the drag, the pieces are selected and Combine props opens on them (prop_static only), the same path as Tools > Props > Combine props. |
 
-The random variations depend on a seed stored with the group, so a re-flow keeps them. Shift (clone) and the 3D stretch arrows keep their usual behaviour. Settings: `selection.scale_repeat`, `selection.repeat_gap`, `selection.repeat_skins`, `selection.repeat_flip`, `selection.repeat_jitter_deg`, `selection.repeat_keep_keyvalues`, `selection.repeat_merge`; tool option `scale_repeat`. MCP: `repeat_model` (ids, axis with count or length, or counts [x, y, z], the options, `dry_run` returning every position) and `reflow_repeat`.
+The random variations depend on a seed stored with the group, so a re-flow keeps them. Shift (clone) and the 3D stretch arrows keep their usual behaviour. Settings: `selection.scale_repeat`, `selection.repeat_gap`, `selection.repeat_skins`, `selection.repeat_flip`, `selection.repeat_jitter_deg`, `selection.repeat_keep_keyvalues`, `selection.repeat_merge`, `selection.repeat_keep_level`; tool option `scale_repeat`. MCP: `repeat_model` (ids, axis with count or length, or counts [x, y, z], the options including `keep_level`, `dry_run` returning every position) and `reflow_repeat`.
 ## Transforming in the 3D view
 
 ### Transform gizmo
