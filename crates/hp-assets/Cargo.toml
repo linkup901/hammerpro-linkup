@@ -12,6 +12,7 @@ hp-ragdoll.workspace = true
 hp-app = { path = "../hp-app" }
 hp-editor.workspace = true
 hp-geom.workspace = true
+hp-deform.workspace = true
 hp-vmf.workspace = true
 hp-vmt.workspace = true
 hp-vtf.workspace = true

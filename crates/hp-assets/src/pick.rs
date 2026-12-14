@@ -323,7 +323,10 @@ impl AssetManager {
         };
         let plain = d.body == 0 && d.anim.is_none();
         let key = if plain { path.clone() } else { model_data_key(path, d.anim.as_deref()) };
+        // CSEET Deform mode: a deformed preview picks against its CPU-deformed slices.
+        let deformed = self.deform_local_bounds(e).and_then(|_| self.deform.ents.get(&e.id)).map(|x| x.pick.clone());
         let bvh = match (self.models.map.get(&key), self.models.pick.get(&key)) {
+            _ if deformed.is_some() => deformed.unwrap_or_default(),
             (Some(crate::models::ModelEntry::Ready(data)), _) => {
                 let body = (!plain).then(|| data.body_key(d.body));
                 self.pick_meshes.get((key, body.unwrap_or(0)), data, body)

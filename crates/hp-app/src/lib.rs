@@ -6,6 +6,7 @@ pub mod checks;
 pub mod chrome;
 pub mod console;
 pub mod data_colors;
+pub mod deform;
 pub mod dialog_keys;
 pub mod dnd;
 pub mod extend;

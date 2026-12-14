@@ -106,7 +106,8 @@ fn tool_list() {
             ToolId::Pipe,
             ToolId::Spline,
             ToolId::Measure,
-            ToolId::Catwalk
+            ToolId::Catwalk,
+            ToolId::Deform
         ]
     );
 }

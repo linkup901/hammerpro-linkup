@@ -64,7 +64,7 @@ pub fn tool_group(tool: ToolId) -> PaletteGroup {
         | ToolId::Knife
         | ToolId::Vertex
         | ToolId::Displacement => PaletteGroup::Edit,
-        ToolId::Path | ToolId::Cordon | ToolId::Measure | ToolId::Physics => PaletteGroup::Special,
+        ToolId::Path | ToolId::Cordon | ToolId::Measure | ToolId::Physics | ToolId::Deform => PaletteGroup::Special,
     }
 }
 
@@ -84,7 +84,7 @@ pub fn tool_tint(tool: ToolId) -> Tint {
         ToolId::Clip | ToolId::Slice | ToolId::Knife => Tint::Cut,
         ToolId::Extrude | ToolId::Bevel | ToolId::LoopCut | ToolId::Vertex => Tint::Shape,
         ToolId::Displacement => Tint::Terrain,
-        ToolId::Path | ToolId::Cordon | ToolId::Measure | ToolId::Physics => Tint::Helper,
+        ToolId::Path | ToolId::Cordon | ToolId::Measure | ToolId::Physics | ToolId::Deform => Tint::Helper,
     }
 }
 
@@ -520,6 +520,7 @@ mod tests {
                 T(ToolId::Cordon),
                 T(ToolId::Measure),
                 T(ToolId::Physics),
+                T(ToolId::Deform),
                 A(Action::BrushesToProp),
                 A(Action::PropToBrushes),
                 A(Action::SendToBlender),

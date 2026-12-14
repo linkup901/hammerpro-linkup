@@ -73,6 +73,7 @@ fn samples(p: &Value) -> Vec<Value> {
 const SEMANTIC: &[&Domain] = &[
     &super::tools_edit::DOMAIN,
     &super::tools_weld::DOMAIN,
+    &super::tools_deform::DOMAIN,
     &super::tools_loops::DOMAIN,
     &super::tools_roadside::DOMAIN,
     &super::tools_pipe::DOMAIN,

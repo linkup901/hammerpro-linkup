@@ -327,6 +327,7 @@ fn tool_switches_follow_the_tools() {
             crate::tool::ToolId::Spline => MenuGroup::ToolsCurves,
             crate::tool::ToolId::Foliage => MenuGroup::ToolsScatter,
             crate::tool::ToolId::Measure => MenuGroup::ToolsOrigin,
+            crate::tool::ToolId::Deform => MenuGroup::Hidden,
             crate::tool::ToolId::Catwalk => MenuGroup::ToolsRoads,
             crate::tool::ToolId::LoopCut | crate::tool::ToolId::Knife => MenuGroup::ToolsMesh,
             _ => MenuGroup::ToolsSwitch,
@@ -370,6 +371,7 @@ fn tools_follow_the_hammer_order_and_keys() {
             T::Physics,
             T::Spline,
             T::Foliage,
+            T::Deform,
         ]
     );
     let hammer_keys = [

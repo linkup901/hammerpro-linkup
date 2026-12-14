@@ -183,7 +183,7 @@ pub const EXTRA_GROUPS: &[ExtraGroup] = &[
         id: "extras.helper_tools",
         label_key: "shell.layout.group.helper_tools",
         place: GroupPlace::ToolPalette,
-        tools: &[ToolId::Measure],
+        tools: &[ToolId::Measure, ToolId::Deform],
         actions: &[Action::PropToBrushes, Action::SendToBlender],
         widgets: &[PALETTE_ISOLATE],
     },

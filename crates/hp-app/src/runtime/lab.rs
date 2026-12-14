@@ -34,6 +34,50 @@ pub struct LabRuntime {
     pub sniffer: SnifferRuntime,
     pub sound_color: super::soundcolor::SoundColorRuntime,
     pub soundscape: super::soundscape::SoundscapeRuntime,
+    /// CSEET Deform mode: panel, bake requests and the background bake status.
+    pub deform: DeformRuntime,
+}
+
+/// CSEET Deform mode runtime.
+#[derive(Debug, Default)]
+pub struct DeformRuntime {
+    pub panel_open: bool,
+    /// Bakes asked for (the newest request for a prop replaces an older one and cancels its running bake).
+    pub bake_requests: Vec<DeformBakeRequest>,
+    /// The running or last bake per prop.
+    pub status: Vec<DeformBakeStatus>,
+    /// Prop being dragged in the panel or with a handle (its preview is not in the document yet).
+    pub dragging: Option<hp_editor::Id>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeformBakeRequest {
+    pub prop: hp_editor::Id,
+    /// Content folder the model is exported to (default the game folder).
+    pub destination: Option<PathBuf>,
+    /// Swap the prop to the baked model when it is done (one undo step).
+    pub swap: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DeformBakeStatus {
+    pub prop: hp_editor::Id,
+    /// models/cseet_deform/....mdl
+    pub model: String,
+    pub hash: u64,
+    pub stage: String,
+    pub fraction: f32,
+    pub running: bool,
+    pub swapped: bool,
+    pub error: Option<String>,
+    pub triangles_before: usize,
+    pub triangles_after: usize,
+    pub pieces_before: usize,
+    pub pieces_after: usize,
+    pub collision: String,
+    pub warnings: Vec<String>,
+    pub destination: Option<PathBuf>,
+    pub seconds: f32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

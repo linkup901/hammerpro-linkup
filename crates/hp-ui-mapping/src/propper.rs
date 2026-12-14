@@ -14,6 +14,7 @@ use crate::util::{enter_pressed, escape_pressed, icon_title, plural};
 pub mod bake;
 pub mod combine;
 mod creation;
+pub mod deform_bake;
 mod export;
 pub mod lod_preview;
 mod viewport;

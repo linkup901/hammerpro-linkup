@@ -10,6 +10,7 @@ authors.workspace = true
 hp-app = { path = "../hp-app" }
 hp-editor.workspace = true
 hp-geom.workspace = true
+hp-deform.workspace = true
 hp-vmf.workspace = true
 hp-render.workspace = true
 hp-tools-select = { path = "../hp-tools-select" }

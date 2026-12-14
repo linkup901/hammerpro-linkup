@@ -1,0 +1,10 @@
+[package]
+name = "hp-deform"
+description = "Non-destructive model deforms (per-axis scale, taper, bend): shared CPU math (mirrored in WGSL), angle-budget cut planning, crack-free planar slicing and per-segment collision clipping."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+glam.workspace = true

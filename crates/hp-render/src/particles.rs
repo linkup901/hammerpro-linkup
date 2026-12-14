@@ -11,6 +11,10 @@ pub(crate) mod refract;
 pub(crate) const PARTICLE_WGSL: &str = concat!(
     include_str!("shaders/common.wgsl"),
     "\n",
+    include_str!("../../hp-deform/src/deform.wgsl"),
+    "\n",
+    include_str!("shaders/deform_inst.wgsl"),
+    "\n",
     include_str!("shaders/material.wgsl"),
     "\n",
     include_str!("shaders/parallax.wgsl"),

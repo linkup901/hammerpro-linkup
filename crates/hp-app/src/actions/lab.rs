@@ -36,6 +36,8 @@ action_list! { lab_actions {
     ToggleColorCorrectionPreview => "toggle_color_correction_preview", View, ViewEnvironment, None, Ready;
     PropperOptions => "propper_options", Tools, ToolsProps, None, Ready;
     CombineProps => "combine_props", Tools, ToolsProps, None, Ready;
+    DeformMode => "deform_mode", Tools, ToolsProps, None, Ready;
+    ToolDeform => "tool_deform", Tools, Hidden, None, Ready;
     ToggleSoundscapeView => "toggle_soundscape_view", View, ViewEnvironment, None, Ready;
     ToggleSoundscapeHearing => "toggle_soundscape_hearing", View, ViewEnvironment, None, Ready;
 }}
@@ -94,6 +96,7 @@ pub(super) fn check(state: &AppState, action: Action) -> Option<Check> {
         Action::ShowLogicalView => Some(Check::Toggle(state.runtime.lab.logic_open)),
         Action::PropperOptions => Some(Check::Toggle(state.runtime.lab.propper_options_open)),
         Action::CombineProps => Some(Check::Toggle(state.runtime.lab.combine_open)),
+        Action::DeformMode => Some(Check::Toggle(state.runtime.lab.deform.panel_open)),
         Action::OpenBspSniffer => Some(Check::Toggle(state.runtime.lab.sniffer.open)),
         Action::OpenSoundEditor => Some(Check::Toggle(state.runtime.lab.sound_color.sound_open)),
         Action::OpenColorCorrectionEditor => Some(Check::Toggle(state.runtime.lab.sound_color.color_open)),
@@ -122,6 +125,15 @@ pub(super) fn icon(action: Action) -> Option<&'static str> {
 }
 
 pub(super) const TR: TrTable = &[
+    ("action.tool_deform", "Deform handles (bend a prop in the views)", "Poignées de déformation (plier un prop dans les vues)"),
+    ("tool.deform", "Deform", "Déformer"),
+    ("shell.undo.deform", "Deform", "Déformation"),
+    ("shell.undo.clear_deform", "Clear deform", "Suppression de la déformation"),
+    ("shell.undo.use_baked_deform_model", "Use baked deform model", "Utiliser le modèle déformé cuit"),
+    ("action.deform_mode", "Deform mode (bend, taper, scale a prop)...", "Mode déformation (plier, effiler, mettre à l'échelle un prop)..."),
+    ("shell.undo.mcp_set_deform", "MCP: deform a prop", "MCP : déformation d'un prop"),
+    ("shell.undo.mcp_clear_deform", "MCP: clear a deform", "MCP : suppression d'une déformation"),
+    ("shell.undo.mcp_bake_deform", "MCP: bake a deform", "MCP : cuisson d'une déformation"),
     ("action.toggle_soundscape_view", "Show soundscapes", "Afficher les soundscapes"),
     ("shell.undo.assign_soundscape", "Assign soundscape", "Attribution de soundscape"),
     (

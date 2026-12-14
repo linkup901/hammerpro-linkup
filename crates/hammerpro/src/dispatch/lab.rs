@@ -59,6 +59,7 @@ pub(crate) struct State {
     nav_gen: Option<Receiver<NavGenAnswer>>,
     prop_job: Option<PropJob>,
     combine_job: Option<super::combine::CombineJob>,
+    pub(crate) deform_jobs: super::deform::DeformJobs,
     compare_pick: Option<Receiver<Option<PathBuf>>>,
     compare_job: Option<hp_ui_lab::compare::CompareJob>,
     compare: hp_ui_lab::compare::CompareWindow,
@@ -87,6 +88,7 @@ const HANDLED: &[Action] = &[
     Action::PropToBrushes,
     Action::PropperOptions,
     Action::CombineProps,
+    Action::DeformMode,
     Action::ToggleParticles,
     Action::ToggleParticlesSelected,
     Action::ToggleEntityFx,
@@ -285,6 +287,10 @@ impl Package for Lab {
                 let open = &mut app.state.runtime.lab.combine_open;
                 *open = !*open;
             }
+            Action::DeformMode => {
+                let open = &mut app.state.runtime.lab.deform.panel_open;
+                *open = !*open;
+            }
             Action::ImportModel => app.pkg.lab.model_import.open(ctx),
             Action::TogglePlayerView => {
                 let p = &mut app.state.runtime.lab.player;
@@ -408,6 +414,9 @@ impl Package for Lab {
         super::combine::start(app, ctx, &mut combine);
         super::combine::poll(app, &mut combine);
         app.pkg.lab.combine_job = combine;
+        let mut deform_jobs = std::mem::take(&mut app.pkg.lab.deform_jobs);
+        super::deform::tick(app, ctx, &mut deform_jobs);
+        app.pkg.lab.deform_jobs = deform_jobs;
         if let Some(path) = poll_pick(&mut app.pkg.lab.compare_pick, ctx) {
             app.state.log(Severity::Info, tf!("lab.compare.working", file_name(&path)));
             app.pkg.lab.compare_job =

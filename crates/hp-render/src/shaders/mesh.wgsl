@@ -99,14 +99,15 @@ fn vs_model(
 ) -> VsOut {
     let m = mat4x4<f32>(m0, m1, m2, m3);
     let st = object_state(slot);
-    let world = m * vec4<f32>(pos, 1.0);
+    let dfm = instance_deform(cube, pos, unpack_normal(nrm_alpha), tangent.xyz);
+    let world = m * vec4<f32>(dfm.pos, 1.0);
     var out: VsOut;
     out.world = world.xyz;
-    out.normal = (m * vec4<f32>(unpack_normal(nrm_alpha), 0.0)).xyz;
+    out.normal = (m * vec4<f32>(dfm.normal, 0.0)).xyz;
     out.baked = model_light(light, vertex, world.xyz, out.normal);
     out.light_rec = light;
     out.static_light = model_static_light(light, vertex);
-    out.tangent = vec4<f32>((m * vec4<f32>(tangent.xyz, 0.0)).xyz, select(1.0, -1.0, tangent.w < 0.0));
+    out.tangent = vec4<f32>((m * vec4<f32>(dfm.tangent, 0.0)).xyz, select(1.0, -1.0, tangent.w < 0.0));
     out.uv = uv;
     out.cube = cube & 0xffffu;
     out.state = vec3<u32>(st.flags, state_color(st), 1u);
@@ -608,16 +609,18 @@ fn vs_model_lod(
     @location(8) tint: vec4<f32>,
     @location(10) slot: u32,
     @location(12) fade: vec2<f32>,
+    @location(15) cube: u32,
 ) -> WireOut {
     var out: WireOut;
     let m = mat4x4<f32>(m0, m1, m2, m3);
+    let dpos = instance_deform(cube, pos, vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0)).pos;
     let metric = lod_metric(m3.xyz);
     let picked = metric >= bitcast<f32>(lod_lo) && metric < bitcast<f32>(lod_hi);
     let gone = tint.a <= 0.0 || model_fade(m3.xyz, fade) <= 0.0;
     if game_wire_skipped(object_state(slot).flags) || !picked || gone {
         out.clip = COLLAPSED;
     } else {
-        out.clip = view.view_proj * (m * vec4<f32>(pos, 1.0));
+        out.clip = view.view_proj * (m * vec4<f32>(dpos, 1.0));
     }
     return out;
 }
