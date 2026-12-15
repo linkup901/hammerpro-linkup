@@ -425,12 +425,13 @@ mod tests {
         });
         let revision = state.doc.revision();
         let context = egui::Context::default();
-        let output = context.run_ui(egui::RawInput::default(), |ui| {
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
             let painter = ui.painter().clone();
             for kind in [hp_app::ViewKind::Perspective, hp_app::ViewKind::Top] {
                 TeamLayer.paint(&state, &view(kind), &painter);
             }
         });
+        output.textures_delta.clear();
         assert!(output.shapes.len() >= 4, "{} shapes", output.shapes.len());
         assert_eq!(state.doc.revision(), revision);
     }

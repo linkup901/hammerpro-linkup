@@ -1013,7 +1013,7 @@ fn overlay_case(state: &mut AppState, peers: u32, per_peer: usize, label: &str) 
     let mut primitives = 0;
     for _ in 0..40 {
         let started = Instant::now();
-        let output = context.run_ui(
+        let mut output = context.run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1200.0))),
                 ..Default::default()
@@ -1027,6 +1027,7 @@ fn overlay_case(state: &mut AppState, peers: u32, per_peer: usize, label: &str) 
                 }
             },
         );
+        output.textures_delta.clear();
         primitives = context.tessellate(output.shapes, 1.0).len();
         frames.push(started.elapsed().as_secs_f64() * 1000.0);
     }

@@ -1531,7 +1531,7 @@ mod tests {
                 events: all,
                 ..Default::default()
             };
-            let _ = ctx.run_ui(input, |ui| {
+            ctx.run_ui(input, |ui| {
                 let response = ui.interact(rect, egui::Id::unique("tex_paint_view"), egui::Sense::click_and_drag());
                 let input = ViewInput {
                     view: &view,
@@ -1541,7 +1541,7 @@ mod tests {
                     navigating: false,
                 };
                 tool.view_input(state, &input);
-            });
+            }).textures_delta.clear();
         };
         let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton {
             pos,

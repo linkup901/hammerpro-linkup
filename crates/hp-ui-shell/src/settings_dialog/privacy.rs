@@ -357,7 +357,7 @@ mod tests {
             folder: None,
         });
         let ctx = egui::Context::default();
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| ai_dialogs(ui.ctx(), &mut state));
+        ctx.run_ui(egui::RawInput::default(), |ui| ai_dialogs(ui.ctx(), &mut state)).textures_delta.clear();
         assert_eq!(state.runtime.mcp.pending.len(), 1, "waits for a click");
         assert!(state.runtime.mcp.answers.is_empty());
         state.runtime.mcp.pending[0].folder = Some(hp_app::runtime::FolderAsk {
@@ -365,7 +365,7 @@ mod tests {
             paths: vec!["C:/new/a.vmf".into()],
             folders: vec!["C:/new".into()],
         });
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| ai_dialogs(ui.ctx(), &mut state));
+        ctx.run_ui(egui::RawInput::default(), |ui| ai_dialogs(ui.ctx(), &mut state)).textures_delta.clear();
         assert_eq!(state.runtime.mcp.pending.len(), 1, "the folder prompt waits for a click too");
         assert!(state.runtime.mcp.answers.is_empty());
         assert!(state.settings.privacy.ai_extra_roots.is_empty(), "showing the prompt never adds a folder");

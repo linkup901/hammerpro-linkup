@@ -62,10 +62,10 @@ mod tests {
     fn anchors_expire_when_not_drawn() {
         let ctx = Context::default();
         let r = Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(50.0, 20.0));
-        let _ = ctx.run_ui(Default::default(), |ui| record(ui.ctx(), TOOLBAR, r));
+        ctx.run_ui(Default::default(), |ui| record(ui.ctx(), TOOLBAR, r)).textures_delta.clear();
         assert_eq!(lookup(&ctx, TOOLBAR), Some(r));
-        let _ = ctx.run_ui(Default::default(), |_| {});
-        let _ = ctx.run_ui(Default::default(), |_| {});
+        ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
+        ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
         assert_eq!(lookup(&ctx, TOOLBAR), None);
         assert_eq!(lookup(&ctx, "nothing"), None);
     }

@@ -850,9 +850,10 @@ fn custom_folder_without_materials_shows_zero() {
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(480.0, 900.0))),
         ..Default::default()
     };
-    let out = ctx.run_ui(input, |ui| {
+    let mut out = ctx.run_ui(input, |ui| {
         egui::CentralPanel::default().show(ui, |ui| b.ui(ui, &mut state));
     });
+    out.textures_delta.clear();
     for clipped in &out.shapes {
         if let egui::Shape::Text(t) = &clipped.shape
             && t.galley.text() == title

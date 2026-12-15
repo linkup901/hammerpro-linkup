@@ -497,9 +497,10 @@ mod tests {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 400.0))),
                 ..Default::default()
             };
-            let out = ctx.run_ui(input, |ui| {
+            let mut out = ctx.run_ui(input, |ui| {
                 egui::CentralPanel::default().show(ui, |ui| view.ui(ui, state));
             });
+            out.textures_delta.clear();
             shapes = out.shapes;
         }
         text_rects(&shapes)
