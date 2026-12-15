@@ -3,14 +3,15 @@
 //! * [`params`]: the deform block stored on a prop (`cseet_deform` keyvalue), its hash and GPU packing.
 //! * [`math`]: the deform function f(p) and its Jacobian (normals use the inverse-transpose).
 //!   The same math is written in WGSL in `deform.wgsl` ([`WGSL`]); hp-render tests compare both.
-//! * [`cuts`]: how many cut planes a bend needs (angle tolerance + sagitta check), snapped to the
-//!   model's own vertex rings, with a triangle budget.
+//! * [`cuts`]: how many cut planes a bend or twist needs (angle tolerance + sagitta check), snapped
+//!   to the model's own vertex rings, optional cross-section cuts for twists, with a triangle budget.
 //! * [`slice`]: crack-free planar slicing of an indexed triangle mesh (cuts computed once per
 //!   position edge, attributes lerped per corner, slivers snapped away).
 //! * [`collision`]: convex pieces clipped per segment between cut planes (re-hulled by the caller).
 //!
 //! The math is written from the textbook definitions (arc bend with straight carry-over beyond the
-//! limits, linear taper, per-axis scale); no code was copied from GPL tools.
+//! limits, linear twist with rigid carry-over, linear taper, per-axis scale); no code was copied from
+//! GPL tools.
 
 pub mod collision;
 pub mod cuts;
@@ -21,7 +22,7 @@ pub mod slice;
 pub use cuts::{CutPlan, plan_cuts};
 pub use params::{Axis, DeformParams};
 
-/// The WGSL twin of [`math`] (functions only, no bindings): `deform_apply(d0, d1, d2, p, n, t)`.
+/// The WGSL twin of [`math`] (functions only, no bindings): `deform_apply(d0, d1, d2, d3, p, n, t)`.
 pub const WGSL: &str = include_str!("deform.wgsl");
 
 /// Source SDK 2013 limits (public/studio.h, public/optimize.h of the SDK 2013 SP tree).
@@ -58,8 +59,12 @@ pub struct PreviewInfo {
     pub segments: usize,
     pub planes: usize,
     pub reused_loops: usize,
-    /// Degrees per bend segment actually used.
+    /// Degrees per segment actually used (the larger of bend and twist over the segment count).
     pub effective_tolerance: f64,
+    /// Tolerance asked for (degrees per segment); smaller than `effective_tolerance` when over budget.
+    pub tolerance: f64,
+    /// Cross-section cut planes (twist with cross cuts).
+    pub cross_planes: usize,
     /// Why the cut count is what it is: angle, sagitta, budget or none.
     pub reason: String,
     /// Deformed local bounds.

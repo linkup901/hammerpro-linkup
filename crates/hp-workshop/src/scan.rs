@@ -342,9 +342,8 @@ pub fn map_needs(scan: &ModScan, map: &str, sounds: &BTreeMap<String, Vec<String
         if !seen_mdl.insert(m.clone()) {
             continue;
         }
-        let (_, sibs) = hp_mdl::sibling_paths(&m);
         n.needed.insert(m.clone());
-        for s in sibs {
+        for s in model_companions(&m) {
             let s = norm(&s);
             if scan.has(&s) {
                 n.needed.insert(s);
@@ -384,4 +383,15 @@ pub fn map_needs(scan: &ModScan, map: &str, sounds: &BTreeMap<String, Vec<String
     }
     n.bsp = Some(info);
     n
+}
+/// Every file that ships with a compiled model on the same path: .vvd, the .vtx variants, .phy, .ani.
+/// (The audit lists them with the .mdl, so a stock override or a missing part is never half-reported.)
+pub fn model_companions(mdl_path: &str) -> Vec<String> {
+    let (vvd, vtx) = hp_mdl::sibling_paths(mdl_path);
+    let base = vvd.trim_end_matches(".vvd").to_owned();
+    let mut out = vec![vvd];
+    out.extend(vtx);
+    out.push(format!("{base}.phy"));
+    out.push(format!("{base}.ani"));
+    out
 }

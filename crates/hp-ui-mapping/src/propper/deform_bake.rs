@@ -15,7 +15,7 @@ use hp_deform::DeformParams;
 use hp_deform::cuts::CutPlan;
 use hp_deform::math::Prepared;
 use hp_deform::params::KEY_MODEL;
-use hp_deform::slice::{SliceMesh, SliceVertex, slice};
+use hp_deform::slice::{SliceMesh, SliceVertex};
 use hp_editor::prop_export::{EditableCollision, PropDirectives, PropGeometry, PropOptions, PropTri};
 use hp_editor::unprop::PropTransform;
 use hp_fs::GameFs;
@@ -193,7 +193,7 @@ pub fn deformed_mesh(src: &DeformSource, params: Option<&DeformParams>) -> (Slic
     let Some(params) = params else { return (src.mesh.clone(), CutPlan::default()) };
     let positions: Vec<DVec3> = src.mesh.verts.iter().map(|v| v.pos).collect();
     let plan = hp_deform::plan_cuts(params, &positions, &src.mesh.tris, 0);
-    let (mut mesh, _) = slice(&src.mesh, params.axis.unit(), &plan.planes, plan.snap);
+    let mut mesh = hp_deform::cuts::slice_planned(&src.mesh, &plan);
     let prep = Prepared::new(params);
     for v in &mut mesh.verts {
         let (p, n, _) = prep.apply(v.pos, v.normal, v.normal.any_orthonormal_vector());
@@ -201,6 +201,17 @@ pub fn deformed_mesh(src: &DeformSource, params: Option<&DeformParams>) -> (Slic
         v.normal = n;
     }
     (mesh, plan)
+}
+
+/// Collision pieces a bake of `src` with `plan` makes: (pieces before, pieces after the per-segment
+/// cut, pieces kept once merged down to `max_pieces`). Same cut as the bake, without hulling.
+pub fn projected_pieces(src: &DeformSource, axis: DVec3, plan: &CutPlan, max_pieces: usize) -> (usize, usize, usize) {
+    if !src.solid {
+        return (0, 0, 0);
+    }
+    let hulls: Vec<Vec<[DVec3; 3]>> = src.pieces.iter().filter_map(|p| hull(p)).collect();
+    let after = hp_deform::collision::segment_pieces(&hulls, axis, &plan.planes).len();
+    (hulls.len(), after, after.min(max_pieces.max(1)))
 }
 
 /// Plans the bake of `entity` with `params` (None: the undeformed round-trip model of the gate).
@@ -476,5 +487,161 @@ mod tests {
         // The far end now faces +x.
         let end: Vec<_> = mesh.verts.iter().filter(|v| v.normal.x > 0.999).collect();
         assert!(!end.is_empty());
+    }
+}
+
+/// Placement checks: the bake against the live preview in world space, with real stock models when
+/// the game content and the bake test output are on this PC.
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+    use glam::DQuat;
+
+    /// Same plank as `tests::plank`, but lying flat (4 x 100 x 2 along y, bottom at z = 0).
+    fn flat_plank() -> DeformSource {
+        let mut src = DeformSource { materials: vec!["wood/plank".into()], solid: true, static_prop: true, ..Default::default() };
+        // Several rings along y so the original has vertices in the unbent part too.
+        for k in 0..=10u32 {
+            let y = -50.0 + f64::from(k) * 10.0;
+            for (x, z) in [(-2.0, 0.0), (2.0, 0.0), (2.0, 2.0), (-2.0, 2.0)] {
+                let p = DVec3::new(x, y, z);
+                src.mesh.verts.push(BakeVertex { pos: p, normal: DVec3::new(x, 0.0, z - 1.0).normalize(), uv: [0.0, y / 100.0] });
+            }
+        }
+        for k in 0..10u32 {
+            for s in 0..4u32 {
+                let (a, b) = (k * 4 + s, k * 4 + (s + 1) % 4);
+                let (c, d) = (a + 4, b + 4);
+                src.mesh.tris.push([a, b, d]);
+                src.mesh.tris.push([a, d, c]);
+                src.mesh.groups.extend([0, 0]);
+            }
+        }
+        src
+    }
+
+    /// World position of a model-space point for a prop at `origin` with `angles` (as the renderer
+    /// and the engine place a prop_static).
+    fn world(origin: DVec3, angles: DVec3, p: DVec3) -> DVec3 {
+        origin + hp_geom::angles_to_quat(angles) * p
+    }
+
+    /// The baked mesh (CPU slice + deform, written to the SMD) lands on the preview (the same sliced
+    /// mesh moved by the deform the shader runs) in world space, and the part before the range does
+    /// not move at all from where the original prop was placed.
+    #[test]
+    fn baked_mesh_matches_the_preview_in_world_space_and_the_unbent_part_stays() {
+        let src = flat_plank();
+        let (min, max) = src.bounds();
+        let origin = DVec3::new(400.0, -32.0, 48.0);
+        let angles = DVec3::new(0.0, 30.0, 0.0);
+        for bend_axis in [hp_deform::Axis::X, hp_deform::Axis::Z] {
+            for twist in [0.0, 90.0] {
+                let mut p = DeformParams::for_bounds(min, max);
+                p.bend_axis = bend_axis;
+                p.center_on_bend_axis(min, max);
+                p.set_range_fraction(min, max, 0.25, 0.75);
+                p.bend = 90.0;
+                p.twist = twist;
+                p.ensure_twist_pivot(min, max);
+                let (baked, plan) = deformed_mesh(&src, Some(&p));
+                // The preview: the undeformed slice the renderer uploads, moved by the deform.
+                let undeformed = hp_deform::cuts::slice_planned(&src.mesh, &plan);
+                assert_eq!(undeformed.verts.len(), baked.verts.len());
+                let prep = Prepared::new(&p);
+                let lo_world = p.center.y + p.lo;
+                for (u, b) in undeformed.verts.iter().zip(&baked.verts) {
+                    let preview = world(origin, angles, prep.point(u.pos));
+                    let bake = world(origin, angles, b.pos);
+                    assert!((preview - bake).length() < 1e-9, "{bend_axis:?} twist {twist}: preview {preview} baked {bake}");
+                    if u.pos.y < lo_world - 1e-9 {
+                        let placed = world(origin, angles, u.pos);
+                        assert!((bake - placed).length() < 1e-9, "unbent part moved: {placed} -> {bake}");
+                    }
+                }
+                // The neutral line is inside the model: the middle of the plank keeps its length
+                // through the bend (arc length = range length), whatever the bend axis.
+                let b = bend_axis.index();
+                assert!((p.center[b] - (min[b] + max[b]) * 0.5).abs() < 1e-9, "{bend_axis:?}: neutral line at {}", p.center[b]);
+            }
+        }
+    }
+
+    /// A flat plank bent up (bend axis Z) used to turn about its bottom face; it turns about its
+    /// middle now, so the bent part's mid-surface follows a circle of radius length / angle.
+    #[test]
+    fn bend_along_z_turns_about_the_middle_of_the_model() {
+        let src = flat_plank();
+        let (min, max) = src.bounds();
+        let mut p = DeformParams::for_bounds(min, max);
+        assert_eq!(p.bend_axis, hp_deform::Axis::Z, "the thinnest side of a flat plank is Z");
+        assert!((p.center.z - 1.0).abs() < 1e-12, "neutral line through the middle, not the bottom: {}", p.center);
+        p.set_range_fraction(min, max, 0.25, 0.75);
+        p.bend = 90.0;
+        let prep = Prepared::new(&p);
+        // The far end of the mid-surface: one radius up and one radius along, plus the straight rest.
+        let r = 50.0 / std::f64::consts::FRAC_PI_2;
+        let end = prep.point(DVec3::new(0.0, 50.0, 1.0));
+        assert!((end - DVec3::new(0.0, -25.0 + r, 1.0 + r + 25.0)).length() < 1e-9, "{end}");
+        // The near end does not move.
+        assert_eq!(prep.point(DVec3::new(2.0, -50.0, 0.0)), DVec3::new(2.0, -50.0, 0.0));
+    }
+
+    /// The SMD writer turns points by -90 degrees about Z, studiomdl turns $staticprop SMDs by +90:
+    /// a baked vertex ends up in the model exactly where the deform put it.
+    #[test]
+    fn smd_rotation_cancels_the_staticprop_turn() {
+        let p = DVec3::new(3.0, 7.0, -2.0);
+        let tri = PropTri { material: "m".into(), pos: [p; 3], normal: [DVec3::X; 3], uv: [[0.0; 2]; 3], disp: None };
+        let smd = hp_editor::prop_export::smd_text(&[tri]);
+        let line = smd.lines().find(|l| l.starts_with("0 ") && l.split_whitespace().count() == 9).unwrap();
+        let v: Vec<f64> = line.split_whitespace().skip(1).take(3).map(|x| x.parse().unwrap()).collect();
+        let studiomdl = DQuat::from_rotation_z(std::f64::consts::FRAC_PI_2) * DVec3::new(v[0], v[1], v[2]);
+        assert!((studiomdl - p).length() < 1e-3, "{studiomdl}");
+    }
+
+    fn real_fs() -> Option<GameFs> {
+        use hp_fs::{SourceMount, SourceMountKind, SourceOrigin};
+        let hl2 = std::path::Path::new(r"C:\SteamLibrary\steamapps\common\Half-Life 2\hl2");
+        let out = std::path::Path::new(r"E:\SourceDev\CSEET\tests\deform\game");
+        if !hl2.join("hl2_misc_dir.vpk").is_file() || !out.is_dir() {
+            return None;
+        }
+        let m = |kind, path: std::path::PathBuf| SourceMount { kind, label: "test".into(), path, enabled: true, origin: SourceOrigin::Custom };
+        GameFs::from_source_mounts(None, None, &[m(SourceMountKind::Dir, out.to_path_buf()), m(SourceMountKind::Vpk, hl2.join("hl2_misc_dir.vpk"))]).ok()
+    }
+
+    /// Models baked by studiomdl (tests/deform) hold exactly the CPU deform of the original.
+    #[test]
+    fn compiled_bakes_of_stock_models_match_the_cpu_deform() {
+        let Some(fs) = real_fs() else {
+            eprintln!("skipping: HL2 content or the deform test bakes are not on this PC");
+            return;
+        };
+        let cases = [
+            (
+                "models/props_pipes/pipe01_straight01_long.mdl",
+                "models/cseet_deform/props_pipes/pipe01_straight01_long_04b428d9.mdl",
+                "v1 axis=y bend_axis=+x center=0.000050067901611328125,0.000049591064453125,-1.982699990272522 lo=-11.813674926757813 hi=11.813674926757813 scale=1,1,1 taper=0 bend=90 tol=7.5 sag=0.25",
+            ),
+            (
+                "models/props_debris/wood_board04a.mdl",
+                "models/cseet_deform/props_debris/wood_board04a_d66aaf47.mdl",
+                "v1 axis=z bend_axis=+x center=0,0,-32 lo=16 hi=48 scale=1,1,1 taper=0 bend=90 tol=7.5 sag=0.25",
+            ),
+        ];
+        for (orig, baked, kv) in cases {
+            if fs.read(baked).is_none() {
+                eprintln!("skipping {baked}: not baked on this PC");
+                continue;
+            }
+            let src = load_source(&fs, orig, &hp_vmf::Entity::default()).unwrap();
+            let p = DeformParams::from_kv(kv).unwrap();
+            let (mesh, _) = deformed_mesh(&src, Some(&p));
+            let cpu = mesh.verts.iter().fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), v| (a.min(v.pos), b.max(v.pos)));
+            let st = model_stats(&fs, baked).unwrap();
+            let err = (st.bounds.0 - cpu.0).abs().max_element().max((st.bounds.1 - cpu.1).abs().max_element());
+            assert!(err < 0.01, "{baked}: compiled {:?} vs CPU {cpu:?}", st.bounds);
+        }
     }
 }

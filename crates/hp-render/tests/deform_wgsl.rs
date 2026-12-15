@@ -1,13 +1,14 @@
 //! CSEET Deform mode: the WGSL deform (crates/hp-deform/src/deform.wgsl, used by the model vertex
 //! shaders) must match the Rust deform (hp_deform::math) that drives picking, bounds, 2D work and the
-//! bake. Runs both on random parameters and points and compares positions, normals and tangents.
+//! bake. Runs both on random parameters (scale, taper, twist, bend) and points and compares positions,
+//! normals and tangents.
 
 use glam::DVec3;
 use hp_deform::math::Prepared;
 use hp_deform::{Axis, DeformParams};
 
 const SHADER: &str = r"
-struct Case { d0: vec4<f32>, d1: vec4<f32>, d2: vec4<f32>, p: vec4<f32>, n: vec4<f32>, t: vec4<f32> };
+struct Case { d0: vec4<f32>, d1: vec4<f32>, d2: vec4<f32>, d3: vec4<f32>, p: vec4<f32>, n: vec4<f32>, t: vec4<f32> };
 @group(0) @binding(0) var<storage, read> cases: array<Case>;
 @group(0) @binding(1) var<storage, read_write> outs: array<vec4<f32>>;
 @compute @workgroup_size(64)
@@ -17,7 +18,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let c = cases[i];
-    let r = deform_apply(c.d0, c.d1, c.d2, c.p.xyz, c.n.xyz, c.t.xyz);
+    let r = deform_apply(c.d0, c.d1, c.d2, c.d3, c.p.xyz, c.n.xyz, c.t.xyz);
     outs[i * 3u] = vec4<f32>(r.pos, 0.0);
     outs[i * 3u + 1u] = vec4<f32>(r.normal, 0.0);
     outs[i * 3u + 2u] = vec4<f32>(r.tangent, 0.0);
@@ -63,6 +64,13 @@ fn params(rng: &mut Rng, i: usize) -> DeformParams {
             1 => rng.range(-0.01, 0.01),
             _ => rng.range(-270.0, 270.0),
         },
+        // Twist on most cases (alone when the bend is 0), all frames and both bend sides.
+        twist: match i % 7 {
+            0 => 0.0,
+            1 => rng.range(-0.01, 0.01),
+            _ => rng.range(-540.0, 540.0),
+        },
+        twist_pivot: if i % 3 == 0 { DVec3::ZERO } else { rng.vec(15.0) },
         ..Default::default()
     }
     .clamped()
@@ -75,7 +83,7 @@ fn wgsl_deform_matches_the_rust_deform_on_random_points() {
         return;
     };
     let mut rng = Rng(0x5eed);
-    let mut cases: Vec<[[f32; 4]; 6]> = Vec::new();
+    let mut cases: Vec<[[f32; 4]; 7]> = Vec::new();
     let mut want: Vec<(DVec3, DVec3, DVec3, bool)> = Vec::new();
     for i in 0..4000 {
         let p = params(&mut rng, i / 20);
@@ -89,7 +97,7 @@ fn wgsl_deform_matches_the_rust_deform_on_random_points() {
         let near_kink = (a - prep.lo).abs() < 0.05 || (a - prep.hi).abs() < 0.05;
         let g = p.gpu();
         let f = |d: DVec3| [d.x as f32, d.y as f32, d.z as f32, 0.0];
-        cases.push([g[0], g[1], g[2], f(v), f(n), f(t)]);
+        cases.push([g[0], g[1], g[2], g[3], f(v), f(n), f(t)]);
         want.push((pos, nn, tt, near_kink));
     }
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {

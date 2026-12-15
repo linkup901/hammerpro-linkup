@@ -189,3 +189,39 @@ fn real_bs2_audit() {
     let r = run_audit(&AuditOptions { target: "hl2".into(), mod_dir: m, maps: vec!["bs2_mansion_hall".into()], ..Default::default() }).unwrap();
     eprintln!("{}", r.to_markdown(&|_, _| false));
 }
+#[test]
+fn stock_model_overrides_list_every_companion_file() {
+    let (root, game) = fixture("companions");
+    let exts = [".mdl", ".vvd", ".dx90.vtx", ".dx80.vtx", ".sw.vtx", ".phy", ".ani"];
+    for ext in exts {
+        write(&root, &format!("models/props/crate{ext}"), b"IDST");
+    }
+    let stock_src = scratch("companions_stock_src");
+    let mut files = Vec::new();
+    for ext in exts {
+        let p = stock_src.join(format!("crate{ext}"));
+        std::fs::write(&p, b"stock").unwrap();
+        files.push((format!("models/props/crate{ext}"), p));
+    }
+    std::fs::create_dir_all(game.join("hl2")).unwrap();
+    hp_vpk::write_vpk(&game.join("hl2/hl2_misc_dir.vpk"), &files).unwrap();
+    let opts = AuditOptions {
+        target: "hl2".into(),
+        mod_dir: root,
+        maps: vec!["mymod_a".into()],
+        game_install: Some(game),
+        prefix: Some("mymod".into()),
+        ..Default::default()
+    };
+    let r = run_audit(&opts).unwrap();
+    let over = r.items.iter().find(|i| i.id == "stock_overrides").expect("stock_overrides item");
+    for ext in exts {
+        let p = format!("models/props/crate{ext}");
+        assert!(r.shipped.contains(&p), "{p} not shipped: {:?}", r.shipped);
+        assert!(over.files.contains(&p), "{p} not in the override list: {:?}", over.files);
+    }
+    assert_eq!(
+        scan::model_companions("models/a/b.mdl"),
+        ["models/a/b.vvd", "models/a/b.dx90.vtx", "models/a/b.dx80.vtx", "models/a/b.sw.vtx", "models/a/b.vtx", "models/a/b.phy", "models/a/b.ani"]
+    );
+}

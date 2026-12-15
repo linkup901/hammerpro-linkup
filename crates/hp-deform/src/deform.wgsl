@@ -1,9 +1,10 @@
-// CSEET Deform mode: the WGSL twin of crates/hp-deform/src/math.rs (per-axis scale, taper, bend
+// CSEET Deform mode: the WGSL twin of crates/hp-deform/src/math.rs (per-axis scale, taper, twist, bend
 // with straight carry-over beyond the limits, normals by the inverse-transpose Jacobian).
 // Keep both in step: hp-render's deform test runs this on the GPU against the Rust code.
 //
-// Block (3 x vec4, packed by DeformParams::gpu): d0 = (flags bits, lo, hi, bend radians),
-// d1 = (scale a, scale b, scale c, taper), d2 = (center xyz, 0).
+// Block (4 x vec4, packed by DeformParams::gpu): d0 = (flags bits, lo, hi, bend radians),
+// d1 = (scale a, scale b, scale c, taper), d2 = (center xyz, twist radians in the frame's handedness),
+// d3 = (twist pivot b, twist pivot c, 0, 0) in frame coordinates before scale and taper.
 // flags: bit 0 on, bits 1-2 axis a, bits 3-4 bend axis b, bit 5 bend toward -b.
 
 struct DeformResult {
@@ -36,7 +37,7 @@ fn deform_arc_ratios(th: f32, sn: f32, cs: f32) -> vec2<f32> {
     return vec2<f32>(sn / th, (1.0 - cs) / th);
 }
 
-fn deform_apply(d0: vec4<f32>, d1: vec4<f32>, d2: vec4<f32>, p: vec3<f32>, n: vec3<f32>, t: vec3<f32>) -> DeformResult {
+fn deform_apply(d0: vec4<f32>, d1: vec4<f32>, d2: vec4<f32>, d3: vec4<f32>, p: vec3<f32>, n: vec3<f32>, t: vec3<f32>) -> DeformResult {
     var r: DeformResult;
     r.pos = p;
     r.normal = n;
@@ -68,10 +69,31 @@ fn deform_apply(d0: vec4<f32>, d1: vec4<f32>, d2: vec4<f32>, p: vec3<f32>, n: ve
     let inside = x > lo && x < hi;
     let dk = select(0.0, taper / len, inside);
     var y = y0 * k;
-    let z = z0 * k;
+    var z = z0 * k;
     let js = mat3x3<f32>(vec3<f32>(scale.x, 0.0, 0.0), vec3<f32>(0.0, scale.y, 0.0), vec3<f32>(0.0, 0.0, scale.z));
     let jt = mat3x3<f32>(vec3<f32>(1.0, dk * y0, dk * z0), vec3<f32>(0.0, k, 0.0), vec3<f32>(0.0, 0.0, k));
     var j = jt * js;
+    let twist = d2.w;
+    if abs(twist) > 1e-6 {
+        let py = d3.x * scale.y * k;
+        let pz = d3.y * scale.z * k;
+        let dpy = d3.x * scale.y * dk;
+        let dpz = d3.y * scale.z * dk;
+        let phi = twist * u;
+        let dphi = select(0.0, twist / len, inside);
+        let sp = sin(phi);
+        let cp = cos(phi);
+        let yr = cp * (y - py) - sp * (z - pz);
+        let zr = sp * (y - py) + cp * (z - pz);
+        let jw = mat3x3<f32>(
+            vec3<f32>(1.0, dpy * (1.0 - cp) + sp * dpz - dphi * zr, dpz * (1.0 - cp) - sp * dpy + dphi * yr),
+            vec3<f32>(0.0, cp, sp),
+            vec3<f32>(0.0, -sp, cp),
+        );
+        j = jw * j;
+        y = py + yr;
+        z = pz + zr;
+    }
     var o = vec3<f32>(x, y, z);
     if abs(theta) > 1e-6 {
         let sg = sign(theta);

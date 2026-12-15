@@ -645,7 +645,7 @@ impl HostCore {
                 }
             }
             Network::Oversized { id, generation, sequence, size } => {
-                self.received = self.received.saturating_add(size as u64 + 4);
+                self.received = self.received.saturating_add((size as u64).saturating_add(4));
                 let refused = Rejection::too_large(size, PEER_FRAME_LIMIT);
                 self.defer(&id, generation, sequence, Vec::new(), Some(refused), Vec::new());
             }
