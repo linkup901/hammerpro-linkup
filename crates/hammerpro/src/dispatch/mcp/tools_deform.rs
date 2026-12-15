@@ -269,6 +269,9 @@ fn set_deform(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
             return Err("bend_axis must differ from axis".to_owned());
         }
     }
+    if a.get("axis").is_some() || a.get("bend_axis").is_some() {
+        p.center_on_bend_axis(bounds.0, bounds.1);
+    }
     if let Some(v) = a.opt_f64("bend", -360.0, 360.0)? {
         p.bend = v;
     }

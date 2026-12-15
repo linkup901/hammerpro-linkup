@@ -122,7 +122,8 @@ fn finite_or(x: f64, d: f64) -> f64 {
 impl DeformParams {
     /// Neutral parameters for a model with these local bounds: axis along the longest side, bend
     /// toward the thinnest other side, limits over the whole length, pivot at the bounds center
-    /// (on Z at the bottom, so scaling Z keeps the prop on the ground).
+    /// (on Z at the bottom, so scaling Z keeps the prop on the ground, unless the bend is along Z:
+    /// the neutral line of a bend always runs through the middle of the model).
     pub fn for_bounds(min: DVec3, max: DVec3) -> Self {
         let size = (max - min).abs();
         let mut order = [0usize, 1, 2];
@@ -143,7 +144,25 @@ impl DeformParams {
             ..Self::default()
         };
         p.twist_pivot = p.middle_pivot(min, max);
+        p.center_on_bend_axis(min, max);
         p
+    }
+
+    /// Puts the bend's neutral line through the middle of the model along the bend axis (it runs
+    /// through `center`): the bend then turns about a line inside the model, not about its bottom
+    /// face (a plank lying flat and bent up or down). Only `center` along the bend axis moves; the
+    /// limits are along the deform axis and the twist pivot is kept where it was in the model.
+    pub fn center_on_bend_axis(&mut self, min: DVec3, max: DVec3) {
+        let b = self.bend_axis.index();
+        if b == self.axis.index() || !(min[b].is_finite() && max[b].is_finite()) {
+            return;
+        }
+        let mid = (min[b] + max[b]) * 0.5;
+        let d = mid - self.center[b];
+        self.center[b] = mid;
+        if self.twist_pivot != DVec3::ZERO {
+            self.twist_pivot[b] -= d;
+        }
     }
 
     /// Offset from `center` to the middle of the cross section of bounds (min, max), across the axis.

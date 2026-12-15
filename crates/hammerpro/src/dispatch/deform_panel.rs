@@ -200,9 +200,10 @@ impl DeformPanel {
                         let mut q = DeformParams::for_bounds(bounds.0, bounds.1);
                         q.axis = a;
                         q.bend_axis = Axis::ALL.into_iter().find(|b| *b != a).unwrap_or(Axis::X);
-                        let (lo, hi) = (bounds.0[a.index()] - q.center[a.index()], bounds.1[a.index()] - q.center[a.index()]);
+                        let (lo, hi) = (bounds.0[a.index()] - p.center[a.index()], bounds.1[a.index()] - p.center[a.index()]);
                         p = DeformParams { axis: a, bend_axis: q.bend_axis, lo, hi, ..p };
                         p.twist_pivot = p.middle_pivot(bounds.0, bounds.1);
+                        p.center_on_bend_axis(bounds.0, bounds.1);
                     }
                     track(&r);
                 }
@@ -217,6 +218,7 @@ impl DeformPanel {
                         if r.clicked() {
                             p.bend_axis = b;
                             p.bend_negative = neg;
+                            p.center_on_bend_axis(bounds.0, bounds.1);
                             picked_side = true;
                         }
                     }
