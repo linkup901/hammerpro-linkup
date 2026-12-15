@@ -211,7 +211,8 @@ impl DeformPanel {
             ui.end_row();
             ui.label("Bend toward");
             ui.horizontal(|ui| {
-                for b in Axis::ALL.into_iter().filter(|b| *b != p.axis) {
+                let deform_axis = p.axis;
+                for b in Axis::ALL.into_iter().filter(|b| *b != deform_axis) {
                     for neg in [false, true] {
                         let on = p.bend_axis == b && p.bend_negative == neg;
                         let r = ui.selectable_label(on, format!("{}{}", if neg { "-" } else { "+" }, axis_label(b)));
