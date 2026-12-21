@@ -9,6 +9,7 @@ mod visgroups;
 
 pub mod areaportals;
 pub mod budget;
+pub mod budget_panel;
 pub mod smart_ground;
 pub mod mod_profiles;
 pub mod fgd_scan;

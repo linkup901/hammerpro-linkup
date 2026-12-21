@@ -335,6 +335,7 @@ toggle_nav_mesh
 toggle_nodraw
 toggle_object_colors_2d
 toggle_object_colors_3d
+toggle_offgrid
 toggle_opaque_materials
 toggle_overlays
 toggle_particles
@@ -414,3 +415,6 @@ vtf_editor
 write_cubemaps
 zoom_2d_in
 zoom_2d_out
+show_budget
+toggle_perf_overlay
+sample_budget_heatmap

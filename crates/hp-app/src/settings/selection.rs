@@ -122,6 +122,7 @@ pub struct SelectionSettings {
     pub repeat_merge: bool,
     /// CSEET: repeat a pitched or rolled prop at the same height (steps flattened onto the XY plane).
     pub repeat_keep_level: bool,
+    pub floor_on_props: bool,
 }
 
 impl Default for SelectionSettings {
@@ -154,6 +155,7 @@ impl Default for SelectionSettings {
             repeat_keep_keyvalues: true,
             repeat_merge: false,
             repeat_keep_level: false,
+            floor_on_props: false,
         }
     }
 }

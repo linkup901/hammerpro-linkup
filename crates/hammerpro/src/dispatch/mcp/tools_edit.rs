@@ -222,6 +222,25 @@ domain! { "editing";
             "faces": faces("Two faces [{solid, side}]: the face to move, then the face whose plane it goes onto (default: the two selected faces)."),
             "dry_run": boolean("Only answer the result, or why it fails (default false)."),
         }, [];
+    add_trims: Edit, "Add trims",
+        "Brushwork trims: boards along the edges of wall faces, like the Tools menu Add trims (one undo step, the new \
+        brushes are grouped and selected). Faces: the given faces, else the selected faces, else the textured side \
+        faces of the given or selected solids (tool textures such as nodraw are skipped). Only wall faces (not floors \
+        or roofs) get trims. Each chosen edge gets a board width units wide on the face and thickness units out of it; \
+        outside corners shared by two faces get a corner post, inside corners do not overlap, top and bottom boards \
+        stop at the corner boards. Answers the board count and the new solid ids.",
+        {
+            "faces": faces("Wall faces [{solid, side}] (default: the selected faces, or the side faces of the solids)."),
+            "ids": target_ids(),
+            "solid_ids": target_solid_ids(),
+            "width": number("Width of the boards on the wall (default 8, or the last used in the window).", 1.0, 512.0),
+            "thickness": number("How far the boards stand out of the wall (default 2).", 0.25, 128.0),
+            "vertical": boolean("Trim the vertical edges: house corners and wall ends (default true)."),
+            "top": boolean("Trim the top edges (default false)."),
+            "bottom": boolean("Trim the bottom edges (default false)."),
+            "material": string("Material of the trims (default: the current material)."),
+            "dry_run": boolean("Only answer the board count (default false)."),
+        }, [];
     hollow: Destructive, "Make hollow",
         "Turn solids into rooms with walls of a thickness (negative: walls outside). The walls of each solid are \
         grouped and selected.",
@@ -1278,6 +1297,49 @@ fn bevel_edges(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     })))
 }
 
+fn add_trims(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    // Whole brushes (ids, solid_ids or selected solids): hidden shared faces and flat seams get no trims.
+    let whole = a.get("faces").is_none()
+        && (a.get("ids").is_some() || a.get("solid_ids").is_some() || state.doc.selected_faces().is_empty());
+    let faces = match opt_faces(&state.doc, a, "faces")? {
+        Some(f) if !f.is_empty() => f,
+        Some(_) => return Err("faces is empty".to_owned()),
+        None if a.get("ids").is_some() || a.get("solid_ids").is_some() => {
+            let objs = targets(state, a)?;
+            state
+                .doc
+                .all_faces_of(&objs)
+                .into_iter()
+                .filter(|f| {
+                    state.doc.face_side(*f).is_some_and(|s| !hp_app::foliage::is_tool_material(&s.material))
+                })
+                .collect()
+        }
+        None => state.doc.trim_faces(&state.doc.selected_faces()),
+    };
+    if faces.is_empty() {
+        return Err("no wall face to trim: give faces or solids, or select them".to_owned());
+    }
+    let base = state.settings.brush.trim;
+    let o = hp_editor::TrimOptions {
+        width: a.opt_f64("width", 1.0, 512.0)?.unwrap_or(base.options().width),
+        thickness: a.opt_f64("thickness", 0.25, 128.0)?.unwrap_or(base.options().thickness),
+        vertical: a.opt_bool("vertical")?.unwrap_or(true),
+        top: a.opt_bool("top")?.unwrap_or(false),
+        bottom: a.opt_bool("bottom")?.unwrap_or(false),
+    };
+    let boards = state.doc.trim_plan_ext(&faces, &o, whole).len();
+    if a.opt_bool("dry_run")?.unwrap_or(false) {
+        return Ok(ToolResult::json(json!({ "boards": boards, "faces": faces.len() })));
+    }
+    let material = match a.opt_str("material", MAX_NAME)? {
+        Some(m) => material_name(m)?,
+        None => state.current_material.clone(),
+    };
+    let ids = edit(state, "add_trims", |doc| doc.add_trims_ext(&faces, &o, &material, whole))?;
+    Ok(ToolResult::json(json!({ "boards": boards, "solid_ids": ids, "material": material })))
+}
+
 fn hollow(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let solids = target_solids(state, a, "solid_ids")?;
     let t = a.opt_f64("thickness", -1024.0, 1024.0)?.unwrap_or(16.0);
@@ -2181,6 +2243,99 @@ mod tests {
         let r = ok(&mut s, "carve", json!({ "solid_ids": [carver] }));
         assert_eq!(r["carved"], 1);
         assert_eq!(s.doc.undo_label(), Some("MCP: carve"));
+        let mut t = hp_app::testing::test_state();
+        let block = ok(&mut t, "create_primitive", json!({ "min": [512, 512, 0], "max": [640, 640, 128] }));
+        let id = block["solid_ids"][0].as_u64().unwrap();
+        let dry = ok(&mut t, "add_trims", json!({ "solid_ids": [id], "dry_run": true }));
+        assert_eq!(dry["boards"], 12, "two vertical edges on each of four walls, four corner posts");
+        let made = ok(&mut t, "add_trims", json!({ "solid_ids": [id], "width": 6, "thickness": 1, "top": true, "material": "wood/woodtrim001" }));
+        assert_eq!(made["solid_ids"].as_array().unwrap().len(), 16, "and a top board per wall");
+        assert_eq!(t.doc.undo_label(), Some("MCP: add_trims"));
+        err(&mut t, "add_trims", json!({ "faces": [] }));
+        // Two touching boxes in an L: no boards on the hidden shared face, none at the flat seam, posts once.
+        let mut l = hp_app::testing::test_state();
+        let a1 =
+            ok(&mut l, "create_primitive", json!({ "min": [2048, 2048, 0], "max": [2304, 2064, 128] }))["solid_ids"][0]
+                .clone();
+        let b1 =
+            ok(&mut l, "create_primitive", json!({ "min": [2048, 2064, 0], "max": [2064, 2304, 128] }))["solid_ids"][0]
+                .clone();
+        let dry = ok(&mut l, "add_trims", json!({ "solid_ids": [a1, b1], "dry_run": true }));
+        // Outside corners (2048,2048) (2304,2048) (2304,2064) (2064,2304) (2048,2304) get two boards and a post;
+        // the inside corner (2064,2064) one board on the visible wall. 11 boards + 5 posts = 16.
+        assert_eq!(dry["boards"], 16, "{dry}");
+        let made = ok(&mut l, "add_trims", json!({ "solid_ids": [a1, b1] }));
+        let boxes: Vec<hp_geom::Aabb> = made["solid_ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| l.doc.scene().solid(u32::try_from(v.as_u64()?).ok()?).map(|n| n.bounds))
+            .collect();
+        assert_eq!(boxes.len(), 16);
+        for b in &boxes {
+            let c = b.center();
+            let in_a = c.x > 2048.0 && c.x < 2304.0 && c.y > 2048.0 && c.y < 2064.0;
+            let in_b = c.x > 2048.0 && c.x < 2064.0 && c.y > 2064.0 && c.y < 2304.0;
+            assert!(!in_a && !in_b, "no board inside a wall: {b:?}");
+        }
+        // Walls that overlap at a corner (8 thick, the second starts inside the first): the end of the first wall
+        // lies inside the second wall's outer face, so it gets nothing; one post at the corner; no overlaps.
+        let mut v = hp_app::testing::test_state();
+        let w1 = ok(&mut v, "create_primitive", json!({ "min": [4096, 4096, 0], "max": [4608, 4104, 128] }))["solid_ids"][0]
+            .clone();
+        let w2 = ok(&mut v, "create_primitive", json!({ "min": [4600, 4096, 0], "max": [4608, 4352, 128] }))["solid_ids"][0]
+            .clone();
+        let made = ok(&mut v, "add_trims", json!({ "solid_ids": [w1, w2] }));
+        let boards: Vec<hp_geom::Aabb> = made["solid_ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|x| v.doc.scene().solid(u32::try_from(x.as_u64()?).ok()?).map(|n| n.bounds))
+            .collect();
+        let hit = |a: &hp_geom::Aabb, b: &hp_geom::Aabb| {
+            (0..3).all(|k| a.min[k] < b.max[k] - 0.01 && b.min[k] < a.max[k] - 0.01)
+        };
+        let walls = [
+            hp_geom::Aabb::new(glam::DVec3::new(4096.0, 4096.0, 0.0), glam::DVec3::new(4608.0, 4104.0, 128.0)),
+            hp_geom::Aabb::new(glam::DVec3::new(4600.0, 4096.0, 0.0), glam::DVec3::new(4608.0, 4352.0, 128.0)),
+        ];
+        for (i, a) in boards.iter().enumerate() {
+            assert!(walls.iter().all(|w| !hit(a, w)), "board inside a wall: {a:?}");
+            assert!(boards[i + 1..].iter().all(|b| !hit(a, b)), "boards overlap: {a:?}");
+        }
+        let corner = boards
+            .iter()
+            .filter(|b| (b.size().x - 2.0).abs() < 0.01 && (b.size().y - 2.0).abs() < 0.01 && b.min.x >= 4607.9 && b.max.y <= 4096.1)
+            .count();
+        assert_eq!(corner, 1, "one post at the outer corner: {boards:?}");
+        // A closed room of four overlapping walls with top and bottom boards: inside and outside trims, no board
+        // inside a wall, no two boards overlapping (inside corners included).
+        let mut rm = hp_app::testing::test_state();
+        let ring = [
+            ([6000.0, 6000.0], [6512.0, 6008.0]),
+            ([6504.0, 6000.0], [6512.0, 6512.0]),
+            ([6000.0, 6504.0], [6512.0, 6512.0]),
+            ([6000.0, 6000.0], [6008.0, 6512.0]),
+        ];
+        let mut ids = Vec::new();
+        let mut walls = Vec::new();
+        for (lo, hi) in ring {
+            let made = ok(&mut rm, "create_primitive", json!({ "min": [lo[0], lo[1], 0], "max": [hi[0], hi[1], 128] }));
+            ids.push(made["solid_ids"][0].clone());
+            walls.push(hp_geom::Aabb::new(glam::DVec3::new(lo[0], lo[1], 0.0), glam::DVec3::new(hi[0], hi[1], 128.0)));
+        }
+        let made = ok(&mut rm, "add_trims", json!({ "solid_ids": ids, "top": true, "bottom": true }));
+        let boards: Vec<hp_geom::Aabb> = made["solid_ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|x| rm.doc.scene().solid(u32::try_from(x.as_u64()?).ok()?).map(|n| n.bounds))
+            .collect();
+        assert!(boards.len() >= 24, "{}", boards.len());
+        for (i, a) in boards.iter().enumerate() {
+            assert!(walls.iter().all(|w| !hit(a, w)), "board inside a wall: {a:?}");
+            assert!(boards[i + 1..].iter().all(|b| !hit(a, b)), "boards overlap: {a:?}");
+        }
         let r = ok(&mut s, "hollow", json!({ "solid_ids": [3], "thickness": 4 }));
         assert!(r["wall_ids"].as_array().unwrap().len() >= 6);
         err(&mut s, "hollow", json!({ "solid_ids": [carver], "thickness": 0.1 }));

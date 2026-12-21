@@ -19,7 +19,10 @@ action_list! { health_actions {
     ShowCubemaps => "show_cubemaps", Tools, ToolsPlacement, None, Ready;
     ToggleCubemapAssignment => "toggle_cubemap_assignment", View, ViewDiagnostics, None, Ready;
     ToggleCompiledTriangles => "toggle_compiled_triangles", View, ViewDiagnostics, None, Ready;
-    TrimOverlayFaces => "trim_overlay_faces", Tools, ToolsBrushMisc, None, Ready;
+    TrimOverlayFaces => "trim_overlay_faces", Tools, ToolsTextures, None, Ready;
+    ShowBudget => "show_budget", View, ViewPanels, None, Ready;
+    TogglePerfOverlay => "toggle_perf_overlay", View, ViewDiagnostics, None, Ready;
+    SampleBudgetHeatmap => "sample_budget_heatmap", Map, MapOptimize, None, Ready;
 }}
 
 pub(super) const REPEATS: &[Action] = &[];
@@ -50,6 +53,8 @@ fn selected_overlays(state: &AppState) -> impl Iterator<Item = hp_editor::Id> + 
 pub(super) fn check(state: &AppState, action: Action) -> Option<Check> {
     match action {
         Action::TogglePvs => Some(Check::Toggle(state.runtime.health.pvs)),
+        Action::ShowBudget => Some(Check::Toggle(state.settings.budget.show_panel)),
+        Action::TogglePerfOverlay => Some(Check::Toggle(state.settings.budget.perf_overlay)),
         Action::ShowReview => Some(Check::Toggle(state.runtime.review.show_panel)),
         Action::ToggleVisleaves => Some(Check::Toggle(state.runtime.optimize.view)),
         Action::ToggleCubemapAssignment => Some(Check::Toggle(state.runtime.cubemaps.view)),
@@ -69,6 +74,9 @@ pub(super) fn icon(action: Action) -> Option<&'static str> {
 }
 
 pub(super) const TR: TrTable = &[
+    ("action.show_budget", "Budget", "Budget"),
+    ("action.toggle_perf_overlay", "Performance budget overlay", "Superposition du budget de performance"),
+    ("action.sample_budget_heatmap", "Performance heatmap", "Carte de chaleur des performances"),
     ("action.check_leaks", "Check for leaks", "Vérifier les fuites"),
     ("action.show_review", "Review and approvals", "Revue et approbations"),
     ("action.show_workshop", "Prep for Workshop...", "Pr\u{e9}parer pour le Workshop..."),

@@ -2,6 +2,7 @@ mod bevel;
 mod boolean;
 pub mod bridge;
 pub mod mesh_ops;
+pub mod trim;
 mod create;
 mod csg;
 pub mod nodraw_vis;

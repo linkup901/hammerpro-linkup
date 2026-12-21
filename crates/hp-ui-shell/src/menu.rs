@@ -219,7 +219,6 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
             A::SelectDetailCandidates,
             A::TieEachToEntity,
             A::NodrawHiddenFaces,
-            A::TrimOverlayFaces,
         ],
         MenuGroup::ToolsDisp => {
             &[A::DispSubdivide, A::DispSmoothLoop, A::DispLoopHeight, A::DispInvertAlpha, A::DispSelectBySlope]
@@ -228,7 +227,7 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
             &[A::GenerateTerrain, A::DispTileSelection, A::MeshToDisp, A::DispConformMesh, A::DispToMesh]
         }
         MenuGroup::ToolsRoads => &[A::RoadEdit, A::RoadsideEdit, A::RoadSidewalk, A::RoadCurb, A::RoadTerrain],
-        MenuGroup::ToolsTextures => &[A::ReplaceTextures, A::ToggleTextureLock, A::ToggleTextureScaleLock],
+        MenuGroup::ToolsTextures => &[A::ReplaceTextures, A::ToggleTextureLock, A::ToggleTextureScaleLock, A::TrimOverlayFaces],
         MenuGroup::ToolsPlacement => &[A::CreatePrefab, A::InsertOriginalPrefab],
         MenuGroup::ToolsScatter => &[A::PhysicsPlacement, A::ScatterByMaterial],
         MenuGroup::ToolsProps => &[A::BrushesToProp, A::PropToBrushes, A::CombineProps, A::DeformMode, A::PropperOptions],

@@ -611,17 +611,7 @@ pub(crate) fn create_targets_mode(doc: &Document, full: bool) -> CreateTargets {
     let candidates: Vec<FaceRef> = if from_faces {
         selected
     } else {
-        let mut out = Vec::new();
-        for id in doc.selected_solid_ids() {
-            let Some(node) = doc.scene().solid(id) else { continue };
-            for f in &node.geom.faces {
-                let face = FaceRef::new(id, f.side_index);
-                if (full || f.normal().z > UP_FACING_Z) && !is_disp(&face) {
-                    out.push(face);
-                }
-            }
-        }
-        out
+        doc.selected_solid_ids().into_iter().flat_map(|id| solid_candidates(doc, id, full, false)).collect()
     };
     let mut faces = Vec::with_capacity(candidates.len());
     let mut skipped = 0;
@@ -633,6 +623,43 @@ pub(crate) fn create_targets_mode(doc: &Document, full: bool) -> CreateTargets {
         }
     }
     CreateTargets { faces, from_faces, skipped }
+}
+
+/// The faces of one solid that "create displacements" turns into displacements: the one rule shared by the
+/// Displacement panel and MCP. A brush with tool-textured (nodraw, clip...) sides plus textured sides gets them on
+/// its textured sides only. Otherwise the panel takes the upward faces and MCP (`unmasked_all`) every face; `full`
+/// takes every face. Faces that are already displacements are left out. Non-quads are not filtered here.
+pub(crate) fn solid_candidates(doc: &Document, id: Id, full: bool, unmasked_all: bool) -> Vec<FaceRef> {
+    let Some(node) = doc.scene().solid(id) else { return Vec::new() };
+    let tool = |side: usize| node.solid.sides.get(side).is_some_and(|s| hp_app::foliage::is_tool_material(&s.material));
+    let masked =
+        node.geom.faces.iter().any(|f| tool(f.side_index)) && node.geom.faces.iter().any(|f| !tool(f.side_index));
+    let mut out = Vec::new();
+    for f in &node.geom.faces {
+        let wanted = full || if masked { !tool(f.side_index) } else { unmasked_all || f.normal().z > UP_FACING_Z };
+        if wanted && node.solid.sides.get(f.side_index).is_some_and(|s| s.disp.is_none()) {
+            out.push(FaceRef::new(id, f.side_index));
+        }
+    }
+    out
+}
+
+/// MCP create_displacements targets for whole solids: the panel's rule (only the textured sides of a brush with
+/// tool-textured sides), every face of a brush textured all over, four-sided faces only.
+/// Returns (faces, skipped non-quads).
+pub fn mcp_create_targets(doc: &Document, solids: &[Id]) -> (Vec<FaceRef>, usize) {
+    let mut faces = Vec::new();
+    let mut skipped = 0;
+    for &id in solids {
+        for f in solid_candidates(doc, id, false, true) {
+            if doc.face_polygon(f).is_some_and(|p| p.len() == 4) {
+                faces.push(f);
+            } else {
+                skipped += 1;
+            }
+        }
+    }
+    (faces, skipped)
 }
 
 pub(crate) fn selected_disp_faces(doc: &Document) -> Vec<FaceRef> {

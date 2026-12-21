@@ -528,7 +528,9 @@ pub fn budget(
             scene.entities().values().filter(|n| n.entity.classname.eq_ignore_ascii_case("prop_static")).count() as u64;
         Budget { kind: BudgetKind::StaticProps, used, adding, max: profile.max_static_props() }
     } else {
-        let used = hp_editor::limits::edict_estimate(scene.entities().values().map(|n| n.entity.classname.as_str()));
+        let used = hp_editor::limits::edict_estimate(
+            scene.entities().values().map(|n| (n.entity.classname.as_str(), hp_editor::edicts::has_name(&n.entity))),
+        );
         Budget { kind: BudgetKind::Edicts, used, adding, max: profile.max(hp_editor::limits::Limit::Edicts) }
     }
 }

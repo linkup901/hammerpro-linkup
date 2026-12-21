@@ -10,7 +10,9 @@ pub mod instances;
 pub mod labels;
 pub mod mesh_disp;
 pub mod optimize;
+pub mod offgrid;
 pub mod paste_preview;
+pub mod perf_budget;
 pub mod review;
 pub mod pointfile;
 pub mod portals;
@@ -53,6 +55,7 @@ pub fn default_layers() -> Vec<Box<dyn OverlayLayer>> {
     list.extend(portals::layers());
     list.extend(problem_faces::layers());
     list.extend(optimize::layers());
+    list.extend(offgrid::layers());
     list.extend(cubemaps::layers());
     list.extend(roadside::layers());
     list.extend(instances::layers());
@@ -60,6 +63,7 @@ pub fn default_layers() -> Vec<Box<dyn OverlayLayer>> {
     list.extend(selection::layers());
     list.extend(paste_preview::layers());
     list.extend(review::layers());
+    list.extend(perf_budget::layers());
     list.extend(box_preview::layers());
     list.extend(labels::layers());
     list.extend(fog::layers());
