@@ -228,7 +228,7 @@ impl Package for Health {
         let rt = &app.state.runtime.health;
         let heat = app.state.settings.health.portal_heat && rt.portals.is_some();
         let playing = rt.play_from.is_some();
-        if (rt.pvs || heat || playing) && rt.vis.is_none() && !app.pkg.health.vis_tried {
+        if (rt.pvs || heat || playing || hp_app::budget::perf_wanted(&app.state)) && rt.vis.is_none() && !app.pkg.health.vis_tried {
             let quiet = !rt.pvs;
             app.pkg.health.vis_tried = true;
             let state = &mut app.state;

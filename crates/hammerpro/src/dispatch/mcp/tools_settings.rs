@@ -20,6 +20,9 @@ pub(crate) const RANGES: &[(&str, f64, f64)] = &[
     ("view.fov_deg", 40.0, 120.0),
     ("placement.smart_ground_interval", 0.0, 1440.0),
     ("placement.smart_tall_ratio", 0.5, 20.0),
+    ("budget.min_percent", 0.0, 150.0),
+    ("budget.heat_cell", 64.0, 16384.0),
+    ("budget.heat_samples", 16.0, 20000.0),
     ("input.trackpad_pan_speed", 0.25, 4.0),
     ("input.trackpad_zoom_speed", 0.25, 4.0),
     ("input.trackpad_orbit_speed", 0.25, 4.0),
@@ -270,7 +273,7 @@ pub(crate) fn settings_json(s: &Settings) -> Value {
         tables!(
             selection, brush, workflow, instances, visibility, helpers, mesh, entities, render, lighting, placement,
             physics, startup, launch, content, health, lab, mcp, grid, discord, scan, update, sniffer, blender, vtf,
-            input, livelink, vertex, transitions, overlays, tour, privacy, seamless, automation, layout, mod_profiles,
+            input, livelink, vertex, transitions, overlays, tour, privacy, seamless, budget, automation, layout, mod_profiles,
         );
     }
     v

@@ -38,6 +38,7 @@ mod shell;
 mod startup;
 pub mod transitions;
 pub mod seamless;
+pub mod budget;
 mod update;
 mod visibility;
 mod vtf;
@@ -219,6 +220,9 @@ pub struct Settings {
     /// CSEET: Smart Seamless (displacement sewing and smart tiling).
     #[serde(skip_serializing_if = "is_default")]
     pub seamless: SeamlessSettings,
+    /// CSEET: the Budget panel and the in-game performance budget.
+    #[serde(skip_serializing_if = "is_default")]
+    pub budget: budget::BudgetSettings,
     /// CSEET: mod profiles (one per mod; the live game / compile / automation settings are the active one).
     #[serde(skip_serializing_if = "is_default")]
     pub mod_profiles: crate::mod_profiles::ModProfilesSettings,
@@ -273,6 +277,7 @@ impl Default for Settings {
             tour: TourSettings::default(),
             privacy: PrivacySettings::default(),
             seamless: SeamlessSettings::default(),
+            budget: budget::BudgetSettings::default(),
             mod_profiles: crate::mod_profiles::ModProfilesSettings::default(),
         }
     }

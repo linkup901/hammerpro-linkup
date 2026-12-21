@@ -194,6 +194,10 @@ When an edit raises an engine limit that is already at 85% or more of its maximu
 
 Both choices are saved in the map's sidecar (section `budget_popup`), not in the global settings, so other maps still warn. To get the popup back, delete that section from the sidecar. Edits that lower a limit, and the first check after opening a map, never show it.
 
+### Budget panel and performance budget (CSEET)
+
+**View > Budget** keeps every engine limit of the active profile on screen with live bars, the last compile's exact counts, pins, a percent filter and each limit's biggest users. The same panel estimates the in-game cost of the 3D camera's view (triangles, props, draw calls, texture memory, lights, particles) and samples a heatmap of the whole map. See [Budget panel and performance budget](budget.md).
+
 ## Go to an id or a position
 
 **Map > Go to brush or entity id...** (`Ctrl+Shift+G`) opens **Go to**. Type an object id (`1234`, `#1234`, `id 1234`) or three coordinates (`0 0 512`, `(1, 2, 3)`, `[1 2 3]`) and press **Go**. A line pasted from a compile log works too: the brush it names, else the first coordinates in parentheses, else its last three numbers. An id selects the solid or entity and centers the views on it (a hidden object is only centered); coordinates center the views.
@@ -279,6 +283,7 @@ The changelevel pair checks (next map missing, landmark missing in it, no change
 
 ## Related pages
 
+- [Budget panel and performance budget](budget.md)
 - [Transition sync](transition-sync.md)
 - [Leaks and pointfiles](leaks-pointfiles.md)
 - [Placement on real shapes](real-shape-placement.md)
