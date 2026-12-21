@@ -2307,7 +2307,36 @@ mod tests {
             .iter()
             .filter(|b| (b.size().x - 2.0).abs() < 0.01 && (b.size().y - 2.0).abs() < 0.01 && b.min.x >= 4607.9 && b.max.y <= 4096.1)
             .count();
-        assert_eq!(corner, 1, "one post at the outer corner: {boards:?}");        let r = ok(&mut s, "hollow", json!({ "solid_ids": [3], "thickness": 4 }));
+        assert_eq!(corner, 1, "one post at the outer corner: {boards:?}");
+        // A closed room of four overlapping walls with top and bottom boards: inside and outside trims, no board
+        // inside a wall, no two boards overlapping (inside corners included).
+        let mut rm = hp_app::testing::test_state();
+        let ring = [
+            ([6000.0, 6000.0], [6512.0, 6008.0]),
+            ([6504.0, 6000.0], [6512.0, 6512.0]),
+            ([6000.0, 6504.0], [6512.0, 6512.0]),
+            ([6000.0, 6000.0], [6008.0, 6512.0]),
+        ];
+        let mut ids = Vec::new();
+        let mut walls = Vec::new();
+        for (lo, hi) in ring {
+            let made = ok(&mut rm, "create_primitive", json!({ "min": [lo[0], lo[1], 0], "max": [hi[0], hi[1], 128] }));
+            ids.push(made["solid_ids"][0].clone());
+            walls.push(hp_geom::Aabb::new(glam::DVec3::new(lo[0], lo[1], 0.0), glam::DVec3::new(hi[0], hi[1], 128.0)));
+        }
+        let made = ok(&mut rm, "add_trims", json!({ "solid_ids": ids, "top": true, "bottom": true }));
+        let boards: Vec<hp_geom::Aabb> = made["solid_ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|x| rm.doc.scene().solid(u32::try_from(x.as_u64()?).ok()?).map(|n| n.bounds))
+            .collect();
+        assert!(boards.len() >= 24, "{}", boards.len());
+        for (i, a) in boards.iter().enumerate() {
+            assert!(walls.iter().all(|w| !hit(a, w)), "board inside a wall: {a:?}");
+            assert!(boards[i + 1..].iter().all(|b| !hit(a, b)), "boards overlap: {a:?}");
+        }
+        let r = ok(&mut s, "hollow", json!({ "solid_ids": [3], "thickness": 4 }));
         assert!(r["wall_ids"].as_array().unwrap().len() >= 6);
         err(&mut s, "hollow", json!({ "solid_ids": [carver], "thickness": 0.1 }));
         let mut s = hp_app::testing::test_state();

@@ -150,8 +150,28 @@ pub fn trim_boards_with(
                     continue;
                 }
             }
-            if let Some(&(_, other, on, oc)) = seen.iter().find(|s| s.0 == k && s.1 != fi) {
-                let mid = (a + b) * 0.5;
+            let mid = (a + b) * 0.5;
+            let partner = match buried {
+                // Face selections: the first face met on this edge line, as before.
+                None => seen.iter().find(|s| s.0 == k && s.1 != fi).copied(),
+                // Whole brushes: up to four faces can share a line (brushes touching along an edge). Pair with an
+                // inside corner (both faces in front of each other) first, else an outside corner whose post is
+                // not inside a solid; faces that only meet across a solid are not a corner.
+                Some(test) => {
+                    let pairs = seen.iter().filter(|s| s.0 == k && s.1 != fi && s.2.dot(n) < 0.99);
+                    let pairs: Vec<_> = pairs
+                        .filter(|s| {
+                            let (s1, s2) = ((s.3 - mid).dot(n), (*c - mid).dot(s.2));
+                            (s1 > 1e-3 && s2 > 1e-3) || (s1 < -1e-3 && s2 < -1e-3)
+                        })
+                        .copied()
+                        .collect();
+                    pairs.iter().find(|s| (s.3 - mid).dot(n) > 1e-3).copied().or_else(|| {
+                        pairs.iter().find(|s| !test(usize::MAX, mid + (n + s.2) * (o.thickness * 0.5))).copied()
+                    })
+                }
+            };
+            if let Some((_, other, on, oc)) = partner {
                 let side = (oc - mid).dot(n);
                 if side < -1e-3 && on.dot(n) < 0.99 {
                     let _ = other;
@@ -165,13 +185,51 @@ pub fn trim_boards_with(
             }
             seen.push((k, fi, n, *c));
             let (mut a2, mut b2) = (a, b);
+            let len = (b - a).length();
+            // Whole brushes: where the end of a top or bottom edge runs into another solid, the board starts where
+            // the face comes out of it, one board thickness further (room for the board of the wall it meets).
+            let (mut cut_a, mut cut_b) = (false, false);
+            if let (Some(test), EdgeKind::Top | EdgeKind::Bottom) = (buried, kind) {
+                let hidden = |s: f64| test(fi, a + dir * s + w * 0.5 + n * 0.25);
+                let visible_from = |from_a: bool| -> Option<f64> {
+                    let at = |s: f64| if from_a { s } else { len - s };
+                    if !hidden(at(0.25)) {
+                        return Some(0.0);
+                    }
+                    let mut s = 0.25;
+                    while s < len && hidden(at(s)) {
+                        s += 1.0;
+                    }
+                    if s >= len {
+                        return None;
+                    }
+                    let (mut lo, mut hi) = ((s - 1.0).max(0.0), s);
+                    for _ in 0..24 {
+                        let m = (lo + hi) * 0.5;
+                        if hidden(at(m)) { lo = m } else { hi = m }
+                    }
+                    Some(hi)
+                };
+                let (Some(sa), Some(sb)) = (visible_from(true), visible_from(false)) else { continue };
+                if sa > 0.0 {
+                    a2 = a + dir * (sa + o.thickness);
+                    cut_a = true;
+                }
+                if sb > 0.0 {
+                    b2 = b - dir * (sb + o.thickness);
+                    cut_b = true;
+                }
+                if (b2 - a2).dot(dir) <= 0.05 {
+                    continue;
+                }
+            }
             if matches!(kind, EdgeKind::Top | EdgeKind::Bottom) && o.vertical {
                 let prev = (pts[(i + count - 1) % count], a);
                 let next = (b, pts[(i + 2) % count]);
-                if kind_of(prev.0, prev.1, *c) == EdgeKind::Vertical {
+                if !cut_a && kind_of(prev.0, prev.1, *c) == EdgeKind::Vertical {
                     a2 += dir * width;
                 }
-                if kind_of(next.0, next.1, *c) == EdgeKind::Vertical {
+                if !cut_b && kind_of(next.0, next.1, *c) == EdgeKind::Vertical {
                     b2 -= dir * width;
                 }
                 if (b2 - a2).dot(dir) <= 0.05 {
