@@ -190,3 +190,13 @@ For AI assistants: `carve`, `hollow`, `merge_brushes` (`convex_hull` true for Me
 **Tools > Brush operations > Insert edge loop** (`insert_edge_loop`) is the loop cut of Source 2 Hammer on brushes: pick an edge with the Select tool (**Pick: Edge**) and run it. The edge ring of that edge is found like the [vertex tool](vertex-tool.md#edge-loops-and-rings) ring (across brushes that share edges) and every brush it crosses is cut in the middle of the ring, by a plane through the ring edges. Each piece is a valid convex brush and keeps its textures. One undo step, the pieces are selected. MCP: `insert_edge_loop` with `solid`, `edge` (an index from `get_brush_edges` or two points) and `cuts` (1 to 32 evenly spaced loops).
 
 The design of the mesh modeling operations is in [Mesh modeling plan](../development/mesh-modeling-plan.md).
+
+## Add trims
+
+**Tools > Add trims...** (`add_trims`) puts boards of the current texture along the edges of walls, for example the corner boards of a wooden house. Select the outside wall faces (**Pick: Face**) or whole wall brushes (their textured side faces are used, nodraw sides are skipped), then set in the window:
+
+- **Width**: how wide the boards are on the wall (8 units by default).
+- **Thickness**: how far they stand out of the wall (2 units by default).
+- **Edges**: **Corners and sides** (the vertical edges: house corners and wall ends), **Top**, **Bottom**.
+
+The boards show in every view while the window is open, with their count. Where two selected faces make an outside corner, a corner post fills the gap between their boards; at inside corners the boards butt against each other without overlapping, and top and bottom boards stop at the corner boards. **Apply** creates them as brushes, grouped and selected, in one undo step. The window remembers its values (`brush.trim`). MCP: `add_trims` (faces or solids, `width`, `thickness`, `vertical`, `top`, `bottom`, `material`, `dry_run`).

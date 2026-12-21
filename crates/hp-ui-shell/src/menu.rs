@@ -165,7 +165,7 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
         ],
         MenuGroup::ViewNav => &[A::Center2dOnSelection, A::Center3dOnSelection, A::MaximizeView, A::ToggleFullscreen],
         MenuGroup::ViewZoom => &[A::Zoom2dIn, A::Zoom2dOut, A::FarPlaneCloser, A::FarPlaneFarther, A::ResetViewSplits],
-        MenuGroup::MapGrid => &[A::ToggleSnap, A::ToggleGrid, A::ToggleGrid3d, A::GridSmaller, A::GridLarger],
+        MenuGroup::MapGrid => &[A::ToggleSnap, A::ToggleGrid, A::ToggleGrid3d, A::ToggleOffGrid, A::GridSmaller, A::GridLarger],
         MenuGroup::MapInfo => &[
             A::CheckProblems,
             A::SmartSeamless,
@@ -1192,6 +1192,7 @@ mod tests {
                 A::ToggleSnap.id(),
                 A::ToggleGrid.id(),
                 A::ToggleGrid3d.id(),
+                A::ToggleOffGrid.id(),
                 A::GridSmaller.id(),
                 A::GridLarger.id(),
                 "menu.grids >",
