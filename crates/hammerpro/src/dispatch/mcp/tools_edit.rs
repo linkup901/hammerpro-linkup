@@ -1298,6 +1298,9 @@ fn bevel_edges(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
 }
 
 fn add_trims(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    // Whole brushes (ids, solid_ids or selected solids): hidden shared faces and flat seams get no trims.
+    let whole = a.get("faces").is_none()
+        && (a.get("ids").is_some() || a.get("solid_ids").is_some() || state.doc.selected_faces().is_empty());
     let faces = match opt_faces(&state.doc, a, "faces")? {
         Some(f) if !f.is_empty() => f,
         Some(_) => return Err("faces is empty".to_owned()),
@@ -1325,7 +1328,7 @@ fn add_trims(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         top: a.opt_bool("top")?.unwrap_or(false),
         bottom: a.opt_bool("bottom")?.unwrap_or(false),
     };
-    let boards = state.doc.trim_plan(&faces, &o).len();
+    let boards = state.doc.trim_plan_ext(&faces, &o, whole).len();
     if a.opt_bool("dry_run")?.unwrap_or(false) {
         return Ok(ToolResult::json(json!({ "boards": boards, "faces": faces.len() })));
     }
@@ -1333,7 +1336,7 @@ fn add_trims(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         Some(m) => material_name(m)?,
         None => state.current_material.clone(),
     };
-    let ids = edit(state, "add_trims", |doc| doc.add_trims(&faces, &o, &material))?;
+    let ids = edit(state, "add_trims", |doc| doc.add_trims_ext(&faces, &o, &material, whole))?;
     Ok(ToolResult::json(json!({ "boards": boards, "solid_ids": ids, "material": material })))
 }
 
@@ -2249,6 +2252,32 @@ mod tests {
         assert_eq!(made["solid_ids"].as_array().unwrap().len(), 16, "and a top board per wall");
         assert_eq!(t.doc.undo_label(), Some("MCP: add_trims"));
         err(&mut t, "add_trims", json!({ "faces": [] }));
+        // Two touching boxes in an L: no boards on the hidden shared face, none at the flat seam, posts once.
+        let mut l = hp_app::testing::test_state();
+        let a1 =
+            ok(&mut l, "create_primitive", json!({ "min": [2048, 2048, 0], "max": [2304, 2064, 128] }))["solid_ids"][0]
+                .clone();
+        let b1 =
+            ok(&mut l, "create_primitive", json!({ "min": [2048, 2064, 0], "max": [2064, 2304, 128] }))["solid_ids"][0]
+                .clone();
+        let dry = ok(&mut l, "add_trims", json!({ "solid_ids": [a1, b1], "dry_run": true }));
+        // Outside corners (2048,2048) (2304,2048) (2304,2064) (2064,2304) (2048,2304) get two boards and a post;
+        // the inside corner (2064,2064) one board on the visible wall. 11 boards + 5 posts = 16.
+        assert_eq!(dry["boards"], 16, "{dry}");
+        let made = ok(&mut l, "add_trims", json!({ "solid_ids": [a1, b1] }));
+        let boxes: Vec<hp_geom::Aabb> = made["solid_ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| l.doc.scene().solid(u32::try_from(v.as_u64()?).ok()?).map(|n| n.bounds))
+            .collect();
+        assert_eq!(boxes.len(), 16);
+        for b in &boxes {
+            let c = b.center();
+            let in_a = c.x > 2048.0 && c.x < 2304.0 && c.y > 2048.0 && c.y < 2064.0;
+            let in_b = c.x > 2048.0 && c.x < 2064.0 && c.y > 2064.0 && c.y < 2304.0;
+            assert!(!in_a && !in_b, "no board inside a wall: {b:?}");
+        }
         let r = ok(&mut s, "hollow", json!({ "solid_ids": [3], "thickness": 4 }));
         assert!(r["wall_ids"].as_array().unwrap().len() >= 6);
         err(&mut s, "hollow", json!({ "solid_ids": [carver], "thickness": 0.1 }));

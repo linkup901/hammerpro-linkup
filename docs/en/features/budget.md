@@ -29,6 +29,18 @@ luxels, ...); clicking one selects it and centers the views on it.
 The panel reads the live checks' results: it adds no work of its own, and like the live checks it waits while you
 drag. The numbers are the same as **Map information > Engine limits** and `get_map_limits`.
 
+**Edicts.** One estimator (`hp-editor` `edicts.rs`, `edicts_used` / `edict_free`) gives the edict number everywhere: the
+status bar gauge, this panel, **Map information**, the near-limit popup, the edict optimizer, the repeat label and
+`get_map_limits` (`estimated.limits` edicts and `estimated.edicts.used` are the same number). It counts worldspawn plus
+every entity that keeps an edict once the map has spawned: compile-only classes (`func_detail`, `prop_static`,
+overlays, `env_cubemap`, instances...) are left out, unnamed `light`/`light_spot`/`light_environment` and
+`infodecal` are removed at spawn, `info_node` goes into the node graph, and server-only logical entities
+(`logic_*` except `logic_auto` and `logic_choreographed_scene`, `math_*`, `filter_*`, `point_template`, `env_global`,
+`env_fade`, `sky_camera`) never get one. Unknown classes count, so the estimate errs high. Checked against the compiled
+entity lumps of `bs2_power_station` and `bs2_majestic_forest`: the editor estimate equals the same rules applied to
+the BSP's entity lump (no class is compiled away that the estimator keeps). The edicts held for a moment while the
+map loads are higher by the unnamed lights and infodecals (removed in the first frame).
+
 ## Performance budget (estimates)
 
 The lower part of the panel, and the overlay in the 3D views (**View > Diagnostics > Performance budget overlay**),

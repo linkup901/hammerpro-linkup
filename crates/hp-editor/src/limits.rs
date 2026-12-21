@@ -226,18 +226,12 @@ const NOT_IN_ENTITY_LUMP: &[&str] = &[
 const NOT_MODELS: &[&str] =
     &["func_detail", "func_areaportal", "func_areaportalwindow", "func_viscluster", "func_occluder"];
 
-/// CSEET: classes the Map Audit Tool's edict optimizer verified as server-only (no edict).
-const SERVER_ONLY: &[&str] = &[
-    "env_fade", "filter_activator_name", "info_node", "logic_autosave", "logic_branch", "logic_case",
-    "logic_relay", "logic_timer", "math_counter", "point_template", "sky_camera",
-];
-
-/// CSEET: entities that take an edict at spawn, in the SP engine's 2048 (Map Audit Tool estimate:
-/// every entity in the entity lump except the verified server-only classes and the compile-only
-/// ones; unknown classes count, so the estimate errs high).
-/// CSEET: edicts a map uses (worldspawn plus the networked entities), as the limits estimate counts them.
-pub fn edict_estimate<'a>(classes: impl Iterator<Item = &'a str>) -> u64 {
-    1 + classes.filter(|c| !class_in(c, NOT_IN_ENTITY_LUMP) && !class_in(c, SERVER_ONLY)).count() as u64
+/// CSEET: edicts a map uses at spawn in the engine's 2048 (8192 in Garry's Mod): worldspawn plus every entity
+/// that keeps one. Delegates to [crate::edicts::edicts_used], the single estimator (compile-only classes, unnamed
+/// lights and infodecals removed at spawn, server-only logical entities; unknown classes count, to err high).
+/// Items: (classname, has a targetname).
+pub fn edict_estimate<'a>(ents: impl Iterator<Item = (&'a str, bool)>) -> u64 {
+    crate::edicts::edicts_used(ents)
 }
 
 fn class_in(class: &str, list: &[&str]) -> bool {
@@ -309,7 +303,13 @@ pub fn estimate_limits(snap: &MapSnapshot, k: &dyn CheckKnowledge, profile: Limi
         make(Limit::Cubemaps, class_count(&["env_cubemap"]), Vec::new()),
         make(Limit::WorldLights, lights, Vec::new()),
         make(Limit::Lightmaps, luxels * 4, top_of(lux_top)),
-        make(Limit::Edicts, edict_estimate(entities.iter().map(|(_, r)| r.entity.classname.as_str())), Vec::new()),
+        make(
+            Limit::Edicts,
+            edict_estimate(
+                entities.iter().map(|(_, r)| (r.entity.classname.as_str(), crate::edicts::has_name(&r.entity))),
+            ),
+            Vec::new(),
+        ),
     ]
 }
 
@@ -443,8 +443,9 @@ mod tests {
     #[test]
     fn edict_estimate_skips_server_only_and_compile_only() {
         let names = ["prop_dynamic", "logic_relay", "func_detail", "prop_static", "light", "my_custom_thing"];
-        // worldspawn + prop_dynamic + light + the unknown class (counted, to err high)
-        assert_eq!(edict_estimate(names.into_iter()), 4);
+        // worldspawn + prop_dynamic + the unknown class (counted, to err high); an unnamed light is removed at spawn
+        assert_eq!(edict_estimate(names.into_iter().map(|c| (c, false))), 3);
+        assert_eq!(edict_estimate(names.into_iter().map(|c| (c, true))), 4, "a named light keeps its edict");
         assert_eq!(LimitProfile::Stock.max(Limit::Edicts), 2_048);
     }
 

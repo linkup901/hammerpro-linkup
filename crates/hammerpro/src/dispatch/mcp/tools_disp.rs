@@ -38,7 +38,7 @@ domain! { "displacements";
         the editor and in the compiled map.",
         { "face": faces("The face (one item)."), "positions": boolean("Include the world positions (default true).") }, ["face"];
     create_displacements: Edit, "Create displacements",
-        "Turn quad faces into flat displacements of power 2, 3 or 4 (default 3).",
+        "Turn quad faces into flat displacements of power 2, 3 or 4 (default 3). With ids or solid_ids (whole solids) it follows the Displacement panel rule: a brush with tool-textured sides (nodraw, clip...) gets displacements on its textured four-sided sides only; a brush textured all over on all its four-sided sides. Returns applies_to and the faces used, like the panel's Applies to N face(s).",
         { "faces": faces("Faces (default: the selected faces)."), "ids": target_ids(), "solid_ids": target_solid_ids(), "power": integer("Power.", 2, 4) }, [];
     destroy_displacements: Destructive, "Destroy displacements",
         "Turn displacement faces back into plain faces.",
@@ -278,10 +278,27 @@ fn get_displacement(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
 }
 
 fn create_displacements(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
-    let faces = target_faces(state, a, "faces")?;
+    let explicit = opt_faces(&state.doc, a, "faces")?.is_some()
+        || (a.get("ids").is_none() && a.get("solid_ids").is_none() && !state.doc.selected_faces().is_empty());
+    let (faces, skipped) = if explicit {
+        (target_faces(state, a, "faces")?, 0)
+    } else {
+        // Whole solids: same rule as the Displacement panel (textured sides only on brushes with tool sides).
+        let objs = targets(state, a)?;
+        let mut solids: Vec<hp_editor::Id> = state.doc.all_faces_of(&objs).iter().map(|f| f.solid).collect();
+        solids.dedup();
+        let got = hp_tools_mesh::disp::mcp_create_targets(&state.doc, &solids);
+        if got.0.is_empty() {
+            return Err("the solids have no four-sided faces to turn into displacements".to_owned());
+        }
+        got
+    };
     let power = a.opt_u64("power", 2, 4)?.unwrap_or(3) as u32;
     let n = edit(state, "create_displacements", |doc| doc.create_displacements(&faces, power))?;
-    Ok(ToolResult::json(json!({ "created": n, "power": power })))
+    let used: Vec<Value> = faces.iter().map(|f| json!({ "solid": f.solid, "side": f.side })).collect();
+    Ok(ToolResult::json(json!({
+        "created": n, "power": power, "applies_to": faces.len(), "faces": used, "skipped_non_quads": skipped
+    })))
 }
 
 fn destroy_displacements(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
@@ -801,6 +818,30 @@ mod tests {
     use serde_json::json;
 
     use super::super::semantic_tests::{err, ok};
+
+    #[test]
+    fn create_on_solids_skips_nodraw_sides_like_the_panel() {
+        let mut s = hp_app::testing::test_state();
+        let sides = s.doc.scene().solid(2).expect("solid 2").solid.sides.len();
+        assert!(sides >= 6);
+        s.doc
+            .transaction("mask", |doc| {
+                doc.edit_solid(2, |solid| {
+                    for side in solid.sides.iter_mut().skip(1) {
+                        side.material = "TOOLS/TOOLSNODRAW".to_owned();
+                    }
+                })
+            })
+            .expect("nodraw");
+        let r = ok(&mut s, "create_displacements", json!({ "solid_ids": [2], "power": 2 }));
+        assert_eq!(r["applies_to"], 1, "{r}");
+        assert_eq!(r["created"], 1, "{r}");
+        assert_eq!(r["faces"], json!([{ "solid": 2, "side": 0 }]), "{r}");
+        s.doc.undo();
+        s.doc.undo();
+        let r = ok(&mut s, "create_displacements", json!({ "solid_ids": [2], "power": 2 }));
+        assert_eq!(r["applies_to"].as_u64(), Some(sides as u64), "a brush textured all over keeps every side: {r}");
+    }
 
     #[test]
     fn resample_keeps_the_shape_through_mcp() {

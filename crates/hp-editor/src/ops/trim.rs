@@ -83,6 +83,18 @@ fn center(points: &[DVec3]) -> DVec3 {
 }
 
 pub fn trim_boards(faces: &[TrimFace], o: &TrimOptions) -> Vec<[DVec3; 8]> {
+    trim_boards_with(faces, o, None)
+}
+
+/// `buried`: whole-brush mode. Edges whose board would sit against a face hidden inside another solid (the probe
+/// point just in front of the face near the edge is inside a world solid) get no board and no corner post, and
+/// an edge shared by two coplanar selected faces (a wall that continues flat across two brushes) gets nothing.
+/// Corner posts are made once per edge line.
+pub fn trim_boards_with(
+    faces: &[TrimFace],
+    o: &TrimOptions,
+    buried: Option<&dyn Fn(usize, DVec3) -> bool>,
+) -> Vec<[DVec3; 8]> {
     if !(o.width.is_finite() && o.width > 0.0 && o.thickness.is_finite() && o.thickness > 0.0) {
         return Vec::new();
     }
@@ -92,6 +104,17 @@ pub fn trim_boards(faces: &[TrimFace], o: &TrimOptions) -> Vec<[DVec3; 8]> {
         .map(|f| (f, center(&f.points)))
         .collect();
     let mut seen: Vec<([i64; 6], usize, DVec3, DVec3)> = Vec::new();
+    let mut posts: Vec<[i64; 6]> = Vec::new();
+    let mut edges: Vec<([i64; 6], usize, DVec3)> = Vec::new();
+    if buried.is_some() {
+        for (fi, (face, _)) in walls.iter().enumerate() {
+            let n = face.normal.normalize();
+            let count = face.points.len();
+            for i in 0..count {
+                edges.push((key(face.points[i], face.points[(i + 1) % count]), fi, n));
+            }
+        }
+    }
     let mut out = Vec::new();
     for (fi, (face, c)) in walls.iter().enumerate() {
         let n = face.normal.normalize();
@@ -110,12 +133,24 @@ pub fn trim_boards(faces: &[TrimFace], o: &TrimOptions) -> Vec<[DVec3; 8]> {
             }
             let mut start = 0.0;
             let k = key(a, b);
+            if let Some(test) = buried {
+                let mid = (a + b) * 0.5;
+                if test(fi, mid + w * 0.5 + n * 0.25) {
+                    continue;
+                }
+                if edges.iter().any(|e| e.0 == k && e.1 != fi && e.2.dot(n) > 0.99) {
+                    continue;
+                }
+            }
             if let Some(&(_, other, on, oc)) = seen.iter().find(|s| s.0 == k && s.1 != fi) {
                 let mid = (a + b) * 0.5;
                 let side = (oc - mid).dot(n);
                 if side < -1e-3 && on.dot(n) < 0.99 {
                     let _ = other;
-                    out.push(prism(a, b, [n * o.thickness, on * o.thickness, (n + on) * o.thickness]));
+                    if !posts.contains(&k) {
+                        posts.push(k);
+                        out.push(prism(a, b, [n * o.thickness, on * o.thickness, (n + on) * o.thickness]));
+                    }
                 } else if side > 1e-3 {
                     start = o.thickness;
                 }
@@ -166,21 +201,61 @@ impl Document {
         out
     }
 
+    /// Trims for the given faces, or for the wall faces of the selected solids when `faces` is empty
+    /// (whole-brush mode, see [`Document::trim_plan_ext`]).
     pub fn trim_plan(&self, faces: &[FaceRef], o: &TrimOptions) -> Vec<[DVec3; 8]> {
-        let list: Vec<TrimFace> = self
-            .trim_faces(faces)
+        self.trim_plan_ext(faces, o, faces.is_empty())
+    }
+
+    /// `whole`: the faces are every wall face of whole brushes, so faces hidden against another world solid
+    /// (touching brushes) get no boards and coplanar seams get no boards or posts. Face selections (`whole`
+    /// false) are trimmed exactly as picked.
+    pub fn trim_plan_ext(&self, faces: &[FaceRef], o: &TrimOptions, whole: bool) -> Vec<[DVec3; 8]> {
+        let refs = self.trim_faces(faces);
+        let mut owners = Vec::new();
+        let list: Vec<TrimFace> = refs
             .iter()
             .filter_map(|f| {
                 let node = self.scene.solids.get(&f.solid)?;
                 let face = node.geom.face_for_side(f.side)?;
-                Some(TrimFace { points: face.vertices.clone(), normal: face.plane.normal })
+                let n = face.plane.normal;
+                if face.vertices.len() >= 3 && n.is_finite() && n.z.abs() < WALL_MAX_Z {
+                    owners.push(f.solid);
+                }
+                Some(TrimFace { points: face.vertices.clone(), normal: n })
             })
             .collect();
-        trim_boards(&list, o)
+        if !whole {
+            return trim_boards(&list, o);
+        }
+        let inside = |wall: usize, p: DVec3| -> bool {
+            let own = owners.get(wall).copied();
+            let probe = Aabb::new(p, p).expand(1.0);
+            self.solids_in_box(&probe).into_iter().any(|id| {
+                if Some(id) == own {
+                    return false;
+                }
+                let Some(node) = self.scene.solids.get(&id) else { return false };
+                node.owner == Owner::World
+                    && !node.geom.faces.is_empty()
+                    && node.geom.faces.iter().all(|f| f.plane.distance(p) < -0.01)
+            })
+        };
+        trim_boards_with(&list, o, Some(&inside))
     }
 
     pub fn add_trims(&mut self, faces: &[FaceRef], o: &TrimOptions, material: &str) -> EditResult<Vec<Id>> {
-        let boards = self.trim_plan(faces, o);
+        self.add_trims_ext(faces, o, material, faces.is_empty())
+    }
+
+    pub fn add_trims_ext(
+        &mut self,
+        faces: &[FaceRef],
+        o: &TrimOptions,
+        material: &str,
+        whole: bool,
+    ) -> EditResult<Vec<Id>> {
+        let boards = self.trim_plan_ext(faces, o, whole);
         if boards.is_empty() {
             return Err(EditError::Nothing("no wall edge to trim"));
         }

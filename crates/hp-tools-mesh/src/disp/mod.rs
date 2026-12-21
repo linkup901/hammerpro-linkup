@@ -35,6 +35,7 @@ use hp_editor::{FaceRef, ObjRef, SelectOp};
 use hp_geom::{Falloff, Ray};
 
 use crate::common::{DocKey, edit_error_text, line_on_top, point, rgba, view_axis};
+pub use paint::mcp_create_targets;
 pub use paint::{AlphaEffect, BrushSettings, GeoEffect, Interaction, PaintAxis};
 use paint::{
     ELEVATION_TAG, Sample, UNDO_ELEVATION, UNDO_STROKE, UP_FACING_Z, build_sample, count_disp_faces, destroy_targets,

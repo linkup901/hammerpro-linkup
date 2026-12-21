@@ -28,7 +28,10 @@ const COMPILED_AWAY: &[&str] = &[
 ];
 
 const SERVER_ONLY_PREFIXES: &[&str] = &["logic_", "math_", "filter_"];
-const SERVER_ONLY: &[&str] = &["point_template", "env_global", "info_lighting", "game_ragdoll_manager"];
+/// logic_ classes that are networked entities (CBaseEntity, not CLogicalEntity) and keep their edict.
+const NETWORKED_LOGIC: &[&str] = &["logic_auto", "logic_choreographed_scene"];
+const SERVER_ONLY: &[&str] =
+    &["point_template", "env_global", "info_lighting", "game_ragdoll_manager", "env_fade", "sky_camera"];
 
 const LIGHTS: &[&str] = &["light", "light_spot", "light_environment", "light_glspot"];
 
@@ -47,10 +50,24 @@ pub fn edict_free(class: &str, named: bool) -> Option<EdictFree> {
     if (!named && (LIGHTS.contains(&c.as_str()) || c == "infodecal")) || c.starts_with("info_node") {
         return Some(EdictFree::RemovedAtSpawn);
     }
-    if SERVER_ONLY.contains(&c.as_str()) || SERVER_ONLY_PREFIXES.iter().any(|p| c.starts_with(p)) {
+    if SERVER_ONLY.contains(&c.as_str())
+        || (SERVER_ONLY_PREFIXES.iter().any(|p| c.starts_with(p)) && !NETWORKED_LOGIC.contains(&c.as_str()))
+    {
         return Some(EdictFree::ServerOnly);
     }
     None
+}
+
+/// CSEET: the one edict count (worldspawn plus every entity [edict_free] keeps), used by the limits table, the
+/// gauge, the Budget panel, Map information, the near-limit popup, the edict optimizer, repeat_model and MCP.
+/// Each item is (classname, has a targetname).
+pub fn edicts_used<'a>(ents: impl Iterator<Item = (&'a str, bool)>) -> u64 {
+    1 + ents.filter(|(c, named)| edict_free(c, *named).is_none()).count() as u64
+}
+
+/// The targetname rule of [edict_free]: a non-blank targetname.
+pub fn has_name(e: &hp_vmf::Entity) -> bool {
+    e.get("targetname").is_some_and(|n| !n.trim().is_empty())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -216,5 +233,28 @@ mod tests {
         assert_eq!(edict_free("light_spot", true), None);
         assert_eq!(edict_free("math_counter", false), Some(EdictFree::ServerOnly));
         assert_eq!(edict_free("func_detail", false), Some(EdictFree::Compiled));
+        assert_eq!(edict_free("logic_auto", false), None, "logic_auto is a networked CBaseEntity");
+        assert_eq!(edict_free("env_fade", true), Some(EdictFree::ServerOnly));
+        assert_eq!(edict_free("sky_camera", false), Some(EdictFree::ServerOnly));
+    }
+
+    #[test]
+    fn the_limits_table_and_the_entity_budget_agree() {
+        let mut doc = Document::new_empty();
+        let kv = |k: &str, v: &str| vec![(k.to_owned(), v.to_owned())];
+        for class in
+            ["light", "light", "infodecal", "logic_auto", "logic_relay", "env_fade", "prop_dynamic", "info_node"]
+        {
+            doc.create_point_entity(class, DVec3::ZERO, &[]).expect("e");
+        }
+        doc.create_point_entity("light", DVec3::ZERO, &kv("targetname", "lamp")).expect("e");
+        let snap = MapSnapshot::capture(&doc);
+        let report = estimate_edicts_for(&snap, 2048);
+        // worldspawn, logic_auto, prop_dynamic, the named light
+        assert_eq!(report.used, 4);
+        let k = crate::limits::checks::NoKnowledge;
+        let limits = crate::limits::estimate_limits(&snap, &k, crate::limits::LimitProfile::Stock);
+        let e = limits.iter().find(|l| l.limit == crate::limits::Limit::Edicts).expect("edicts row");
+        assert_eq!(e.used, report.used as u64, "one estimator for both");
     }
 }
