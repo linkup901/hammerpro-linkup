@@ -26,7 +26,7 @@ action_list! { brush_actions {
     ConvertToDetail => "convert_to_detail", Tools, ToolsBrushMisc, sc(CTRL_ALT, Key::D), Ready;
     SelectDetailCandidates => "select_detail_candidates", Tools, ToolsBrushMisc, None, Ready;
     ToggleDetailTint => "toggle_detail_tint", View, ViewDisplay, None, Ready;
-    ToggleOffGrid => "toggle_offgrid", Map, MapGrid, None, Ready;
+    ToggleOffGrid => "toggle_offgrid", Map, MapGrids, None, Ready;
     CurveEdit => "curve_edit", Tools, ToolsCurves, None, Ready;
     ToolRoad => "tool_road", Tools, ToolsSwitch, None, Ready;
     ToolPipe => "tool_pipe", Tools, ToolsSwitch, None, Ready;

@@ -74,7 +74,7 @@ An overlay (`info_overlay`) is cut into one fragment per brush face of its `side
 - removes from the `sides` list the faces the overlay rectangle does not touch (faces it touches are kept; an overlay that touches none of its faces is left as is);
 - splits an overlay that really covers more than 64 faces into several overlays of 64 faces at most: same material, keys, name and outputs, each piece gets its part of the rectangle and of `StartU`, `EndU`, `StartV`, `EndV`, so the texture continues across the pieces without a seam.
 
-A message gives the numbers: overlays fixed, brush faces before and after, overlays added by splitting. The fixed findings leave the list. **Tools > Brush operations > Trim overlay faces** still trims the selected overlays without the advisor, and [Check for problems](../features/check-problems.md) fixes an overlay on more than 64 faces the same way.
+A message gives the numbers: overlays fixed, brush faces before and after, overlays added by splitting. The fixed findings leave the list. **Tools > Textures > Trim overlay faces** still trims the selected overlays without the advisor, and [Check for problems](../features/check-problems.md) fixes an overlay on more than 64 faces the same way.
 
 ## The Optimize the map window
 

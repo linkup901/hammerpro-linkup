@@ -96,7 +96,7 @@ The 2D view draws the minor and major lines along the rotated axes, clipped to t
 
 ## Highlight off-grid brushes
 
-**Map > Grid > Highlight off-grid brushes** (`toggle_offgrid`, setting `view.offgrid_highlight`, off by default) draws in orange, in the 2D views, every brush edge with an end that is not on the current grid in that view, so misaligned brushes stand out. It follows the grid size: at grid 16 a brush 7 units off the grid is orange, at grid 1 only the fractional ones are.
+**Map > Grids > Highlight off-grid brushes** (`toggle_offgrid`, setting `view.offgrid_highlight`, off by default) draws in orange, in the 2D views, every brush edge with an end that is not on the current grid in that view, so misaligned brushes stand out. It follows the grid size: at grid 16 a brush 7 units off the grid is orange, at grid 1 only the fractional ones are.
 
 ## How the grid is drawn
 

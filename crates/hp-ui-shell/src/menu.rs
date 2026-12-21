@@ -165,7 +165,7 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
         ],
         MenuGroup::ViewNav => &[A::Center2dOnSelection, A::Center3dOnSelection, A::MaximizeView, A::ToggleFullscreen],
         MenuGroup::ViewZoom => &[A::Zoom2dIn, A::Zoom2dOut, A::FarPlaneCloser, A::FarPlaneFarther, A::ResetViewSplits],
-        MenuGroup::MapGrid => &[A::ToggleSnap, A::ToggleGrid, A::ToggleGrid3d, A::ToggleOffGrid, A::GridSmaller, A::GridLarger],
+        MenuGroup::MapGrid => &[A::ToggleSnap, A::ToggleGrid, A::ToggleGrid3d, A::GridSmaller, A::GridLarger],
         MenuGroup::MapInfo => &[
             A::CheckProblems,
             A::SmartSeamless,
@@ -219,7 +219,6 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
             A::SelectDetailCandidates,
             A::TieEachToEntity,
             A::NodrawHiddenFaces,
-            A::TrimOverlayFaces,
         ],
         MenuGroup::ToolsDisp => {
             &[A::DispSubdivide, A::DispSmoothLoop, A::DispLoopHeight, A::DispInvertAlpha, A::DispSelectBySlope]
@@ -228,7 +227,7 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
             &[A::GenerateTerrain, A::DispTileSelection, A::MeshToDisp, A::DispConformMesh, A::DispToMesh]
         }
         MenuGroup::ToolsRoads => &[A::RoadEdit, A::RoadsideEdit, A::RoadSidewalk, A::RoadCurb, A::RoadTerrain],
-        MenuGroup::ToolsTextures => &[A::ReplaceTextures, A::ToggleTextureLock, A::ToggleTextureScaleLock],
+        MenuGroup::ToolsTextures => &[A::ReplaceTextures, A::ToggleTextureLock, A::ToggleTextureScaleLock, A::TrimOverlayFaces],
         MenuGroup::ToolsPlacement => &[A::CreatePrefab, A::InsertOriginalPrefab],
         MenuGroup::ToolsScatter => &[A::PhysicsPlacement, A::ScatterByMaterial],
         MenuGroup::ToolsProps => &[A::BrushesToProp, A::PropToBrushes, A::CombineProps, A::DeformMode, A::PropperOptions],
@@ -1192,7 +1191,6 @@ mod tests {
                 A::ToggleSnap.id(),
                 A::ToggleGrid.id(),
                 A::ToggleGrid3d.id(),
-                A::ToggleOffGrid.id(),
                 A::GridSmaller.id(),
                 A::GridLarger.id(),
                 "menu.grids >",

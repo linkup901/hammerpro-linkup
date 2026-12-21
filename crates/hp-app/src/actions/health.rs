@@ -19,7 +19,7 @@ action_list! { health_actions {
     ShowCubemaps => "show_cubemaps", Tools, ToolsPlacement, None, Ready;
     ToggleCubemapAssignment => "toggle_cubemap_assignment", View, ViewDiagnostics, None, Ready;
     ToggleCompiledTriangles => "toggle_compiled_triangles", View, ViewDiagnostics, None, Ready;
-    TrimOverlayFaces => "trim_overlay_faces", Tools, ToolsBrushMisc, None, Ready;
+    TrimOverlayFaces => "trim_overlay_faces", Tools, ToolsTextures, None, Ready;
 }}
 
 pub(super) const REPEATS: &[Action] = &[];
