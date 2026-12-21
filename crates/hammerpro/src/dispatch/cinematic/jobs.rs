@@ -1,0 +1,343 @@
+//! Offline render: the render queue runs frame by frame on the cinematic clock (never wall time), waits for
+//! assets before each frame, writes a PNG sequence, encodes it with ffmpeg when ffmpeg is found (never
+//! downloaded), and writes one manifest per take.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+
+use hp_app::AppState;
+use hp_cine::manifest::{Manifest, sha256_file, sha256_hex};
+use hp_cine::queue::{FRAME_PATTERN, Job, JobStatus};
+
+use super::render::{self, CINE_VIEW, R};
+
+/// What reads the cinematic clock during renders, and what does not.
+pub(crate) const FOLLOWS_CLOCK: &[&str] = &[
+    "animated materials (AnimatedTexture frames) and texture scroll / transform proxies (renderer frame time)",
+    "water surfaces (flow and ripples use the renderer frame time)",
+    "detail sprite and foliage sway",
+    "the sky time uniform",
+    "camera paths, look targets, FOV and roll keys, handheld noise",
+];
+pub(crate) const IGNORES_CLOCK: &[&str] = &[
+    "model sequence animation (animated props play on wall time in the editor; captures show their current pose)",
+    "particle system previews (wall-time simulation; leave them off for deterministic takes)",
+    "light styles (flickering or pulsing lights follow wall time)",
+    "rope simulation (off during capture: ropes render at rest)",
+    "auto exposure (captures use a fixed exposure instead)",
+];
+
+static ENCODES: Mutex<Option<HashMap<String, Receiver<Result<PathBuf, String>>>>> = Mutex::new(None);
+
+/// ffmpeg from the project setting, else from PATH. Never downloaded.
+pub(crate) fn find_ffmpeg(configured: Option<&Path>) -> Option<PathBuf> {
+    if let Some(p) = configured.filter(|p| p.is_file()) {
+        return Some(p.to_path_buf());
+    }
+    let names: &[&str] = if cfg!(windows) { &["ffmpeg.exe"] } else { &["ffmpeg"] };
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
+}
+
+pub(crate) fn project_dir(state: &AppState) -> Option<PathBuf> {
+    let rt = &state.runtime.cine;
+    rt.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)).or_else(|| state.doc.path().and_then(|p| p.parent().map(Path::to_path_buf)))
+}
+
+/// Queues a take of one or more shots. Returns the job id.
+pub(crate) fn submit(state: &mut AppState, shots: &[String], take: &str, size: Option<[u32; 2]>, fps: Option<u32>, encode: bool, out_dir: Option<PathBuf>) -> R<String> {
+    let base = project_dir(state).ok_or("save the project (or the map) first: renders go next to it")?;
+    let rt = &mut state.runtime.cine;
+    let p = rt.project.as_ref().ok_or("no cinematic project is open")?;
+    let ids: Vec<String> = if shots.is_empty() { p.ordered().iter().map(|s| s.id.clone()).collect() } else { shots.to_vec() };
+    if ids.is_empty() {
+        return Err("the project has no shots".into());
+    }
+    let mut list = Vec::new();
+    for id in &ids {
+        let s = p.shot(id).ok_or(format!("no shot {id}"))?;
+        let problems = s.problems();
+        if !problems.is_empty() {
+            return Err(problems.join("; "));
+        }
+        list.push(s);
+    }
+    let size = size.unwrap_or([p.render.width, p.render.height]);
+    let fps = fps.unwrap_or(p.render.fps);
+    if ![24, 25, 30, 48, 50, 60].contains(&fps) {
+        return Err(format!("{fps} fps: use 24, 30 or 60 (25, 48 and 50 also work)"));
+    }
+    let root = out_dir.or_else(|| p.render.output_dir.clone()).unwrap_or_else(|| base.join("renders"));
+    let id = rt.queue.new_id();
+    let take = hp_cine::queue::safe_name(take);
+    let dir = root.join(format!("{take}_{id}"));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
+    let mut job = Job::new(id.clone(), take, &list, fps, size, dir);
+    job.encode = encode;
+    rt.queue.push(job);
+    rt.status = format!("queued {id}");
+    render::begin(state);
+    Ok(id)
+}
+
+/// Renders queued frames for up to `budget`. Returns true while a job is active.
+pub(crate) fn pump(state: &mut AppState, budget: Duration) -> bool {
+    let start = Instant::now();
+    loop {
+        let Some(job) = state.runtime.cine.queue.current() else {
+            render::end(state);
+            return false;
+        };
+        let id = job.id.clone();
+        match job.status.clone() {
+            JobStatus::Encoding => {
+                poll_encode(state, &id);
+                return state.runtime.cine.queue.busy();
+            }
+            JobStatus::Running => {}
+            _ => return state.runtime.cine.queue.busy(),
+        }
+        if job.next_frame >= job.total_frames {
+            finish_frames(state, &id);
+            continue;
+        }
+        render::begin(state);
+        if let Err(e) = render_next(state, &id, start, budget) {
+            if let Some(j) = state.runtime.cine.queue.get_mut(&id) {
+                j.status = JobStatus::Failed(e.clone());
+            }
+            state.runtime.cine.status = format!("{id} failed: {e}");
+            continue;
+        }
+        if start.elapsed() >= budget {
+            return true;
+        }
+    }
+}
+
+fn render_next(state: &mut AppState, id: &str, start: Instant, budget: Duration) -> R<()> {
+    let wait_max = state.runtime.cine.project.as_ref().map_or(30.0, |p| p.render.asset_wait_seconds).clamp(0.0, 600.0);
+    // Wait for assets (within this call's budget; the wait continues on the next call).
+    let since = *state.runtime.cine.wait_since.get_or_insert(state.frame.time);
+    let mut waited = false;
+    let ready = loop {
+        if render::sync_ready(state) {
+            break true;
+        }
+        waited = true;
+        let elapsed_total = (state.frame.time - since).max(0.0) + start.elapsed().as_secs_f64();
+        if elapsed_total >= wait_max {
+            break false;
+        }
+        if start.elapsed() >= budget {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    state.runtime.cine.wait_since = None;
+    let rt = &state.runtime.cine;
+    let job = rt.queue.get(id).ok_or("the job is gone")?;
+    let frame = job.next_frame;
+    let (shot_id, t) = job.locate(frame).ok_or("frame outside the take")?;
+    let shot = rt.project.as_ref().and_then(|p| p.shot(shot_id)).cloned().ok_or(format!("shot {shot_id} was deleted"))?;
+    let path = job.frame_path(frame);
+    let size = [job.width, job.height];
+    let pose = shot.sample(t);
+    // The clock of the whole take (frame / fps) drives material animation, so it runs on across shots.
+    let clock = hp_cine::CinematicClock { fps: job.fps, frame };
+    let img = render::render_pose(state, CINE_VIEW, &pose, &shot.lens, size, clock.time())?;
+    let png = render::png_bytes(&img)?;
+    std::fs::write(&path, &png).map_err(|e| format!("writing {}: {e}", path.display()))?;
+    let j = state.runtime.cine.queue.get_mut(id).ok_or("the job is gone")?;
+    j.frame_sha256.truncate(frame as usize);
+    j.frame_sha256.push(sha256_hex(&png));
+    j.next_frame = frame + 1;
+    if waited {
+        j.frames_waited_for_assets += 1;
+    }
+    if !ready {
+        j.frames_rendered_while_loading += 1;
+    }
+    Ok(())
+}
+
+fn finish_frames(state: &mut AppState, id: &str) {
+    let project_ffmpeg = state.runtime.cine.project.as_ref().and_then(|p| p.render.ffmpeg.clone());
+    let crf = state.runtime.cine.project.as_ref().map_or(18, |p| p.render.crf).min(51);
+    let Some(job) = state.runtime.cine.queue.get_mut(id) else { return };
+    if !job.encode {
+        job.status = JobStatus::Done;
+        write_manifest(state, id);
+        return;
+    }
+    let Some(ffmpeg) = find_ffmpeg(project_ffmpeg.as_deref()) else {
+        job.warnings.push("ffmpeg was not found (set render.ffmpeg or add it to PATH): the take is a PNG sequence only".into());
+        job.status = JobStatus::Done;
+        write_manifest(state, id);
+        return;
+    };
+    job.status = JobStatus::Encoding;
+    let out = job.out_dir.join(format!("{}.mp4", job.take));
+    let args: Vec<String> = vec![
+        "-y".into(),
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-framerate".into(),
+        job.fps.to_string(),
+        "-i".into(),
+        job.out_dir.join(FRAME_PATTERN).display().to_string(),
+        "-c:v".into(),
+        "libx264".into(),
+        "-pix_fmt".into(),
+        "yuv420p".into(),
+        "-crf".into(),
+        crf.to_string(),
+        "-movflags".into(),
+        "+faststart".into(),
+        out.display().to_string(),
+    ];
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut cmd = std::process::Command::new(&ffmpeg);
+        cmd.args(&args).stdin(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let r = match cmd.output() {
+            Ok(o) if o.status.success() && out.is_file() => Ok(out),
+            Ok(o) => Err(format!("ffmpeg failed: {}", String::from_utf8_lossy(&o.stderr).trim())),
+            Err(e) => Err(format!("running ffmpeg: {e}")),
+        };
+        let _ = tx.send(r);
+    });
+    ENCODES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(id.to_owned(), rx);
+}
+
+fn poll_encode(state: &mut AppState, id: &str) {
+    let result = {
+        let mut g = ENCODES.lock().unwrap_or_else(|e| e.into_inner());
+        let map = g.get_or_insert_with(HashMap::new);
+        match map.get(id).map(Receiver::try_recv) {
+            Some(Ok(r)) => {
+                map.remove(id);
+                Some(r)
+            }
+            Some(Err(std::sync::mpsc::TryRecvError::Empty)) => None,
+            Some(Err(_)) | None => Some(Err("the encoder stopped".into())),
+        }
+    };
+    let Some(result) = result else { return };
+    let delete = state.runtime.cine.project.as_ref().is_some_and(|p| p.render.delete_frames_after_encode);
+    let Some(job) = state.runtime.cine.queue.get_mut(id) else { return };
+    match result {
+        Ok(mp4) => {
+            job.outputs.push(mp4.display().to_string());
+            if delete {
+                for f in 0..job.total_frames {
+                    let _ = std::fs::remove_file(job.frame_path(f));
+                }
+                job.warnings.push("frames deleted after encoding (frame hashes kept in the manifest)".into());
+            }
+        }
+        Err(e) => job.warnings.push(e),
+    }
+    job.status = JobStatus::Done;
+    write_manifest(state, id);
+}
+
+/// Builds the manifest of a job.
+pub(crate) fn manifest(state: &AppState, id: &str) -> Option<Manifest> {
+    let rt = &state.runtime.cine;
+    let job = rt.queue.get(id)?;
+    let project = rt.project.as_ref();
+    let map = state.doc.path().map(Path::to_path_buf);
+    let shots = job.segments.iter().filter_map(|s| project.and_then(|p| p.shot(&s.shot)).cloned()).collect::<Vec<_>>();
+    let lens_ratio = shots.first().map_or(16.0 / 9.0, |s| s.lens.ratio());
+    let mut outputs = job.outputs.clone();
+    if (0..job.total_frames).all(|f| job.frame_path(f).is_file()) && job.total_frames > 0 {
+        outputs.insert(0, job.out_dir.join(FRAME_PATTERN).display().to_string());
+    }
+    let mut warnings = job.warnings.clone();
+    if state.doc.is_dirty() {
+        warnings.push("the map had unsaved changes: map_sha256 is the file on disk".into());
+    }
+    Some(Manifest {
+        format: hp_cine::FORMAT_VERSION,
+        job_id: job.id.clone(),
+        take: job.take.clone(),
+        cseet_version: format!("CSEET {}", env!("CARGO_PKG_VERSION")),
+        map_path: map.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
+        map_sha256: map.as_deref().and_then(|p| sha256_file(p).ok()).unwrap_or_default(),
+        project_path: rt.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
+        created_unix: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
+        settings: project.map(|p| p.render.clone()).unwrap_or_default(),
+        resolution: [job.width, job.height],
+        active_area: hp_cine::path::active_area(job.width, job.height, lens_ratio),
+        fps: job.fps,
+        frames: job.next_frame,
+        frame_pattern: FRAME_PATTERN.into(),
+        shots,
+        frame_sha256: job.frame_sha256.clone(),
+        outputs,
+        frames_waited_for_assets: job.frames_waited_for_assets,
+        frames_rendered_while_loading: job.frames_rendered_while_loading,
+        follows_clock: FOLLOWS_CLOCK.iter().map(|s| (*s).to_owned()).collect(),
+        ignores_clock: IGNORES_CLOCK.iter().map(|s| (*s).to_owned()).collect(),
+        warnings,
+    })
+}
+
+pub(crate) fn write_manifest(state: &mut AppState, id: &str) -> Option<PathBuf> {
+    let m = manifest(state, id)?;
+    let job = state.runtime.cine.queue.get(id)?;
+    let path = job.out_dir.join("manifest.json");
+    match m.save(&path) {
+        Ok(()) => {
+            let p = path.display().to_string();
+            if let Some(j) = state.runtime.cine.queue.get_mut(id)
+                && !j.outputs.contains(&p)
+            {
+                j.outputs.push(p);
+            }
+            state.runtime.cine.status = format!("{id} done");
+            Some(path)
+        }
+        Err(e) => {
+            if let Some(j) = state.runtime.cine.queue.get_mut(id) {
+                j.warnings.push(e);
+            }
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ffmpeg_lookup_prefers_the_configured_file() {
+        let dir = std::env::temp_dir().join(format!("cine-ff-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("my-ffmpeg.exe");
+        std::fs::write(&f, b"x").unwrap();
+        assert_eq!(find_ffmpeg(Some(&f)), Some(f.clone()));
+        let missing = dir.join("nope.exe");
+        assert_ne!(find_ffmpeg(Some(&missing)), Some(missing));
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(!FOLLOWS_CLOCK.is_empty() && !IGNORES_CLOCK.is_empty());
+    }
+
+    #[test]
+    fn a_take_without_a_saved_project_or_map_is_refused() {
+        let mut s = hp_app::testing::test_state();
+        s.runtime.cine.project = Some(hp_cine::CineProject::default());
+        assert!(submit(&mut s, &[], "t", None, None, false, None).is_err());
+    }
+}

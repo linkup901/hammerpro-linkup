@@ -859,6 +859,10 @@ impl AppState {
     }
 
     pub fn scene_options(&self) -> SceneOptions {
+        if self.runtime.cine.capturing {
+            // CSEET Cinematic Mode: keep the clean-capture scene while a render job runs.
+            return crate::cinematic::capture_scene_options(self);
+        }
         SceneOptions {
             show_models: self.settings.view.show_models,
             show_helpers: self.settings.view.show_helpers,

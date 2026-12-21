@@ -21,6 +21,7 @@ hp-kv.workspace = true
 hp-pcf = { path = "../hp-pcf" }
 hp-sniffer = { path = "../hp-sniffer" }
 hp-colorgrade = { path = "../hp-colorgrade" }
+hp-cine = { path = "../hp-cine" }
 hp-livelink = { path = "../hp-livelink" }
 hp-shape = { path = "../hp-shape" }
 hp-mdl.workspace = true
