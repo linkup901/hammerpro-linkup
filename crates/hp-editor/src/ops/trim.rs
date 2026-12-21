@@ -120,6 +120,14 @@ pub fn trim_boards_with(
         let n = face.normal.normalize();
         let pts = &face.points;
         let count = pts.len();
+        // Whole brushes: on a face narrower than two boards (the end of a wall) the two vertical boards share it.
+        let width = match (buried, n.cross(DVec3::Z).try_normalize()) {
+            (Some(_), Some(h)) => {
+                let (lo, hi) = pts.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.dot(h)), hi.max(p.dot(h))));
+                o.width.min((hi - lo) * 0.5)
+            }
+            _ => o.width,
+        };
         for i in 0..count {
             let (a, b) = (pts[i], pts[(i + 1) % count]);
             let kind = kind_of(a, b, *c);
@@ -161,16 +169,16 @@ pub fn trim_boards_with(
                 let prev = (pts[(i + count - 1) % count], a);
                 let next = (b, pts[(i + 2) % count]);
                 if kind_of(prev.0, prev.1, *c) == EdgeKind::Vertical {
-                    a2 += dir * o.width;
+                    a2 += dir * width;
                 }
                 if kind_of(next.0, next.1, *c) == EdgeKind::Vertical {
-                    b2 -= dir * o.width;
+                    b2 -= dir * width;
                 }
                 if (b2 - a2).dot(dir) <= 0.05 {
                     continue;
                 }
             }
-            let far = o.width.max(start + 0.5);
+            let far = width.max(start + 0.5);
             let base = [a2 + w * start, b2 + w * start, b2 + w * far, a2 + w * far];
             let t = n * o.thickness;
             out.push([base[0], base[1], base[2], base[3], base[0] + t, base[1] + t, base[2] + t, base[3] + t]);
@@ -228,6 +236,25 @@ impl Document {
         if !whole {
             return trim_boards(&list, o);
         }
+        // Whole brushes: a wall face lying inside a coplanar, same-facing face of another world solid (the end
+        // of a wall that overlaps the next one) is not a wall of its own.
+        let mut kept = Vec::with_capacity(list.len());
+        let mut kept_owners = Vec::with_capacity(list.len());
+        let mut wall = 0;
+        for f in list {
+            let is_wall = f.points.len() >= 3 && f.normal.is_finite() && f.normal.z.abs() < WALL_MAX_Z;
+            if !is_wall {
+                kept.push(f);
+                continue;
+            }
+            let own = owners.get(wall).copied();
+            wall += 1;
+            if !self.face_covered(&f, own) {
+                kept.push(f);
+                kept_owners.extend(own);
+            }
+        }
+        let (list, owners) = (kept, kept_owners);
         let inside = |wall: usize, p: DVec3| -> bool {
             let own = owners.get(wall).copied();
             let probe = Aabb::new(p, p).expand(1.0);
@@ -242,6 +269,38 @@ impl Document {
             })
         };
         trim_boards_with(&list, o, Some(&inside))
+    }
+
+    /// True when every corner of `face` lies on a coplanar, same-facing face of another world solid.
+    fn face_covered(&self, face: &TrimFace, own: Option<Id>) -> bool {
+        let n = face.normal.normalize();
+        let d = n.dot(face.points[0]);
+        let bounds = Aabb::from_points(face.points.iter().copied()).expand(1.0);
+        self.solids_in_box(&bounds).into_iter().any(|id| {
+            if Some(id) == own {
+                return false;
+            }
+            let Some(node) = self.scene.solids.get(&id) else { return false };
+            if node.owner != Owner::World {
+                return false;
+            }
+            node.geom.faces.iter().any(|g| {
+                let m = g.plane.normal;
+                if g.vertices.len() < 3 || m.dot(n) < 0.999 || (m.dot(g.vertices[0]) - d).abs() > 0.05 {
+                    return false;
+                }
+                face.points.iter().all(|p| {
+                    let count = g.vertices.len();
+                    (0..count).all(|i| {
+                        let (a, b) = (g.vertices[i], g.vertices[(i + 1) % count]);
+                        (b - a).cross(*p - a).dot(m) >= -0.05
+                    }) || (0..count).all(|i| {
+                        let (a, b) = (g.vertices[i], g.vertices[(i + 1) % count]);
+                        (b - a).cross(*p - a).dot(m) <= 0.05
+                    })
+                })
+            })
+        })
     }
 
     pub fn add_trims(&mut self, faces: &[FaceRef], o: &TrimOptions, material: &str) -> EditResult<Vec<Id>> {

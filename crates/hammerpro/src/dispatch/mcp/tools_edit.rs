@@ -2278,7 +2278,36 @@ mod tests {
             let in_b = c.x > 2048.0 && c.x < 2064.0 && c.y > 2064.0 && c.y < 2304.0;
             assert!(!in_a && !in_b, "no board inside a wall: {b:?}");
         }
-        let r = ok(&mut s, "hollow", json!({ "solid_ids": [3], "thickness": 4 }));
+        // Walls that overlap at a corner (8 thick, the second starts inside the first): the end of the first wall
+        // lies inside the second wall's outer face, so it gets nothing; one post at the corner; no overlaps.
+        let mut v = hp_app::testing::test_state();
+        let w1 = ok(&mut v, "create_primitive", json!({ "min": [4096, 4096, 0], "max": [4608, 4104, 128] }))["solid_ids"][0]
+            .clone();
+        let w2 = ok(&mut v, "create_primitive", json!({ "min": [4600, 4096, 0], "max": [4608, 4352, 128] }))["solid_ids"][0]
+            .clone();
+        let made = ok(&mut v, "add_trims", json!({ "solid_ids": [w1, w2] }));
+        let boards: Vec<hp_geom::Aabb> = made["solid_ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|x| v.doc.scene().solid(u32::try_from(x.as_u64()?).ok()?).map(|n| n.bounds))
+            .collect();
+        let hit = |a: &hp_geom::Aabb, b: &hp_geom::Aabb| {
+            (0..3).all(|k| a.min[k] < b.max[k] - 0.01 && b.min[k] < a.max[k] - 0.01)
+        };
+        let walls = [
+            hp_geom::Aabb::new(glam::DVec3::new(4096.0, 4096.0, 0.0), glam::DVec3::new(4608.0, 4104.0, 128.0)),
+            hp_geom::Aabb::new(glam::DVec3::new(4600.0, 4096.0, 0.0), glam::DVec3::new(4608.0, 4352.0, 128.0)),
+        ];
+        for (i, a) in boards.iter().enumerate() {
+            assert!(walls.iter().all(|w| !hit(a, w)), "board inside a wall: {a:?}");
+            assert!(boards[i + 1..].iter().all(|b| !hit(a, b)), "boards overlap: {a:?}");
+        }
+        let corner = boards
+            .iter()
+            .filter(|b| (b.size().x - 2.0).abs() < 0.01 && (b.size().y - 2.0).abs() < 0.01 && b.min.x >= 4607.9 && b.max.y <= 4096.1)
+            .count();
+        assert_eq!(corner, 1, "one post at the outer corner: {boards:?}");        let r = ok(&mut s, "hollow", json!({ "solid_ids": [3], "thickness": 4 }));
         assert!(r["wall_ids"].as_array().unwrap().len() >= 6);
         err(&mut s, "hollow", json!({ "solid_ids": [carver], "thickness": 0.1 }));
         let mut s = hp_app::testing::test_state();
