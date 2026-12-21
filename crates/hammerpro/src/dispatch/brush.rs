@@ -89,6 +89,7 @@ const HANDLED: &[Action] = &[
     Action::ConvertToDetail,
     Action::SelectDetailCandidates,
     Action::ToggleDetailTint,
+    Action::ToggleOffGrid,
     Action::CurveEdit,
     Action::RoadEdit,
     Action::MakeHintBrush,
@@ -100,6 +101,7 @@ const HANDLED: &[Action] = &[
     Action::BridgeFaces,
     Action::InsertEdgeLoop,
     Action::ExtendFaceToPlane,
+    Action::AddTrims,
     Action::InsetFace,
     Action::InsetInteractive,
     Action::ExtrudeInteractive,
@@ -136,6 +138,11 @@ impl Package for Brush {
             }
             Action::ConvertToDetail => app.make_func_detail(),
             Action::SelectDetailCandidates => app.open_detail_candidates(),
+            Action::ToggleOffGrid => {
+                let v = &mut app.state.settings.view;
+                v.offgrid_highlight = !v.offgrid_highlight;
+                app.state.settings_dirty = true;
+            }
             Action::ToggleDetailTint => {
                 let d = &mut app.state.settings.brush.detail;
                 d.tint = !d.tint;
@@ -219,6 +226,15 @@ impl Package for Brush {
                 } else {
                     let cell = app.state.settings.mesh.disp_fill_cell;
                     app.nodraw_prompt = Some(crate::prompts::NodrawPrompt::new(solids, cell));
+                }
+            }
+            Action::AddTrims => {
+                let faces: Vec<hp_editor::FaceRef> = app.state.doc.selection().faces.iter().copied().collect();
+                let opts = app.state.settings.brush.trim;
+                if app.state.doc.trim_faces(&faces).is_empty() {
+                    app.state.notify(Severity::Info, t!("brush.trim_need"));
+                } else {
+                    app.trim_prompt = Some(crate::prompts::TrimPrompt::new(faces, opts));
                 }
             }
             Action::BridgeEdges => {

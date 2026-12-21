@@ -15,6 +15,7 @@ const ACTION_TOOLS: &[(&str, &[&str])] = &[
     ("deform_mode", &["show_deform", "set_deform", "get_deform", "clear_deform", "bake_deform"]),
     ("tool_deform", &["set_deform", "get_deform", "get_tool_options"]),
     ("tool_loop_cut", &["insert_edge_loop", "select_edge_loop"]),
+    ("add_trims", &["add_trims"]),
     ("bridge_faces", &["bridge_faces"]),
     ("insert_edge_loop", &["insert_edge_loop"]),
     ("extend_face_to_plane", &["extend_face_to_plane"]),

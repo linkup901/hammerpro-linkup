@@ -335,6 +335,7 @@ toggle_nav_mesh
 toggle_nodraw
 toggle_object_colors_2d
 toggle_object_colors_3d
+toggle_offgrid
 toggle_opaque_materials
 toggle_overlays
 toggle_particles
