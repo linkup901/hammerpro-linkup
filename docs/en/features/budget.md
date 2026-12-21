@@ -81,11 +81,14 @@ there, looking along its worst view.
 
 ### How close is the estimate?
 
-The estimate was compared with the game on a Black Stasis 2 map (see the CSEET test sheet `budget-watch-20261221`):
-world triangles and props from the PVS are close to `r_speeds`, draw calls and texture memory are rougher (the game
-adds lightmap pages, normal maps, the HUD, the viewmodel and decals). Use it to compare spots and versions of a map,
-not as a frame-rate prediction.
-
+It was checked offline against compiled Black Stasis 2 BSPs (no game run): `get_view_cost` returns `compiled_pvs`, everything
+in the eye's PVS of the BSP in every direction. On `bs2_power_station` and `bs2_majestic_forest`, the editor's brush
+faces in front of the eye are about half the BSP faces in the PVS (the other half face away), and VBSP's splits and
+T-junction fixes give compiled faces about 1.5 times the triangles of the editor polygons, which the estimate applies.
+Displacements are not in the BSP leaf face lists, so compare `world_tris - displacement_tris` with `compiled_pvs`.
+Static props in the PVS match within the fade and far-plane culls. Draw calls, texture memory, lights and particles are
+not checked against the game yet: the game adds lightmap pages, normal maps, the HUD, the viewmodel and decals. Use the
+numbers to compare spots and versions of a map, not as a frame-rate prediction.
 ## MCP
 
 | Tool | What it does |
