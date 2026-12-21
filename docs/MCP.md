@@ -397,7 +397,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 
 <!-- BEGIN TOOL LIST: generated from the registry, see tools_help.rs -->
 
-583 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
+588 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
 
 ### Help
 
@@ -966,6 +966,16 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 | `review_history` | The decisions taken on the open map's proposals, newest first (kept in its sidecar): when (unix seconds), proposal, source, tool, title, decision (approved, partial, rejected, dropped), changes, applied, conflicts, note. | `limit`: integer 1 to 1000 |
 | `stage_tool_call` | Run any map-editing tool without changing the map: what it would change becomes a proposal of the Review panel (whatever the staging setting). Returns the tool's own result with staged_for_review (proposal id and counts). Tools that run in the background are not staged. | `arguments`: object; `source`: one of smart_ground, smart_seamless, auto_nodraw, model_fix, edict_optimizer, repair_ids, lighting, problem_fix, mcp; `title`: text; `tool`*: text |
 | `set_review_settings` | "Stage automatic fixes for review" (Settings > Checks and automation, off by default), for all maps or this map. On: automatic fixes, and AI map edits in the Ask AI permission mode, become proposals. | `enabled`*: true or false; `scope`: one of global, map |
+
+### Budget
+
+| Tool | What it does | Arguments |
+|---|---|---|
+| `get_budget_panel` | The Budget panel (View > Budget): every engine limit of the active limit profile (with a maximum), its live estimate, the last compile's exact count when the BSP is known, the maximum, the share, its colour (green, yellow from 80%, red over 100%, like the status bar gauge), whether it is pinned, its change since the map was opened, its recent history (sparkline) and its biggest users. Also the panel's state (shown, pins, only-above threshold, sort) and the 3D camera's performance estimate when the panel or overlay runs. | `all`: true or false; `top`: integer 0 to 50 |
+| `set_budget_panel` | Show or hide the Budget panel, pin or unpin limits (ids from get_budget_panel), set the only-above threshold (percent, 0 lists every limit), sort by percent or engine order, expand a limit's biggest users, select a limit's biggest users in the map. Saved in the settings (budget.*). | `expand`: list of text; `min_percent`: number 0.0 to 150.0; `pin`: list of text; `select_users_of`: text; `show`: true or false; `sort_by_percent`: true or false; `unpin`: list of text |
+| `get_view_cost` | Estimated in-game cost of a view: visible world faces and triangles (PVS of the compiled BSP when known, else frustum and distance with the fog controller's farz), static props and their triangles (LOD by distance), dynamic and physics props, draw calls (unique world materials + meshes of visible props), texture memory of the visible materials, switchable and dynamic lights reaching the view, particle systems in range; each metric's level against the thresholds (ok, warn, over). Default: the 3D camera; point (+ optional direction, or all_directions) for another spot. The scene is built in the background from the live checks: call again when it answers building. | `all_directions`: true or false; `direction`: 3 x number; `fov`: number 10.0 to 170.0; `point`: 3 x number |
+| `get_cost_heatmap` | The performance heatmap (Map > Performance heatmap): eye-height samples over the map's floors on a grid, each with the worst of four views, its worst metric and share of the red threshold. run starts sampling in the background (low priority, like the live checks); call again for the result. worst lists the N worst spots; jump moves the 3D camera to the worst spot of that rank (1 = worst). | `cell`: number 64.0 to 16384.0; `cells`: true or false; `jump`: integer 1 to 500; `run`: true or false; `show`: true or false; `worst`: integer 0 to 500 |
+| `set_perf_thresholds` | Change the yellow (warn) and red (max) thresholds of the performance budget metrics (world_tris, static_props, prop_tris, dynamic_props, draw_calls, texture_mb, lights, particles), reset them to the SDK 2013 defaults, or switch the 3D overlay. Returns every threshold. Saved in the settings (budget.*). | `max`: number 0.0 to 1000000000.0; `metric`: one of world_tris, static_props, prop_tris, dynamic_props, draw_calls, texture_mb, lights, particles; `overlay`: true or false; `reset`: true or false; `warn`: number 0.0 to 1000000000.0 |
 
 ### Lighting audit
 

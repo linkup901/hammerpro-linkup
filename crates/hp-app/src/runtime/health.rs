@@ -500,6 +500,7 @@ impl HealthRuntime {
     }
 
     pub fn map_loaded(state: &mut AppState) {
+        state.runtime.budget.map_loaded();
         let ignored: IgnoredProblems = state.sidecar.get();
         let budget_mute: BudgetMute = state.sidecar.get();
         let map: crate::automation::AutomationSettings = state.sidecar.get();

@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod automation;
+pub mod budget;
 pub mod audio_content;
 pub mod anchors;
 pub mod checks;

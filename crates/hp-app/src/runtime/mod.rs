@@ -115,6 +115,8 @@ pub struct Runtime {
     pub launch: LaunchRuntime,
     pub content: ContentRuntime,
     pub health: HealthRuntime,
+    /// CSEET: the Budget panel and the in-game performance budget.
+    pub budget: crate::budget::BudgetRuntime,
     pub optimize: OptimizeRuntime,
     pub cubemaps: CubemapRuntime,
     pub lab: LabRuntime,

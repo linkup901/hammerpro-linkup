@@ -11,6 +11,7 @@ pub mod light_checks;
 pub mod leak;
 pub mod portals;
 pub mod snapshot;
+pub mod view_cost;
 pub mod world;
 pub mod world_light;
 

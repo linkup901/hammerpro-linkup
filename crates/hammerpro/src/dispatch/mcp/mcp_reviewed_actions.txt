@@ -415,3 +415,6 @@ vtf_editor
 write_cubemaps
 zoom_2d_in
 zoom_2d_out
+show_budget
+toggle_perf_overlay
+sample_budget_heatmap

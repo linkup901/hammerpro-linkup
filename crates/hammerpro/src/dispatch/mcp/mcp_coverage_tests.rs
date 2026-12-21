@@ -35,6 +35,8 @@ const ACTION_TOOLS: &[(&str, &[&str])] = &[
 pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
     ("engine hunk / edicts / limits", &["get_map_limits", "get_problems", "recheck_map"]),
     ("budget near-limit popup", &["budget_popup", "get_automation", "set_automation"]),
+    ("budget panel / in-game performance budget / heatmap", &["get_budget_panel", "set_budget_panel", "get_view_cost",
+        "get_cost_heatmap", "set_perf_thresholds", "set_setting"]),
     ("auto-nodraw modes", &["auto_nodraw", "get_automation", "set_automation", "get_problems"]),
     ("nodraw sliver / player view", &["get_problems", "review_visgroup", "player_view", "fix_problems"]),
     ("spline fence merge / corners", &["generate_along_spline", "combine_props"]),
@@ -89,7 +91,7 @@ const CSEET_TABLES: &[&str] = &["automation", "transitions", "layout", "overlays
     "compile.parallel_jobs", "compile.parallel_ram_cap_mb", "compile.named_presets", "compile.named_preset",
     "compile.preset_step_args", "compile.lighting_auto_order", "placement.smart_ground_interval", "placement.drop_mode",
     "placement.smart_ground_visgroup", "placement.smart_tall_ratio", "placement.ground_tolerance", "health.fixed_visgroup",
-    "mod_profiles"];
+    "mod_profiles", "budget"];
 
 fn under(path: &str, prefix: &str) -> bool {
     path == prefix || path.starts_with(&format!("{prefix}."))

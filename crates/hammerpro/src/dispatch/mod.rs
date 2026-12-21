@@ -6,6 +6,7 @@ use crate::app::HammerProApp;
 
 mod blender;
 mod brush;
+mod budget;
 pub(crate) mod combine;
 mod compile;
 pub(crate) mod deform;
@@ -101,6 +102,7 @@ const PACKAGES: &[&dyn Package] = &[
     &launch::Launch,
     &content::Content,
     &health::Health,
+    &budget::Budget,
     &lab::Lab,
     &soundscape::Soundscape,
     &blender::Bridge,
