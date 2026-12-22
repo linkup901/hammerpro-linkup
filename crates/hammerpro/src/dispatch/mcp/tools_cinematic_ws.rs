@@ -1102,4 +1102,54 @@ mod tests {
         let r = call(&mut s, "cinematic_fit_cuts_to_markers", json!({ "tolerance": 5.0 }));
         assert!(r["moved"].is_array());
     }
+
+    #[test]
+    fn export_to_game_and_import_the_recording_over_mcp() {
+        let mut s = hp_app::testing::test_state();
+        let dir = std::env::temp_dir().join(format!("cine-ingame-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        call(&mut s, "cinematic_create_project", json!({ "name": "Demo 5", "path": dir.join("d.cine.json").display().to_string() }));
+        for x in [0, 1000] {
+            call(&mut s, "cinematic_create_shot", json!({
+                "keyframes": [{ "time": 0, "position": [x, 0, 64], "rotation": [10, 0] }, { "time": 1, "position": [x + 200, 50, 80], "rotation": [-5, 30], "fov": 50 }],
+            }));
+        }
+        let e = call(&mut s, "cinematic_export_ingame", json!({ "fps": 24, "width": 640, "height": 360 }));
+        let folder = PathBuf::from(e["folder"].as_str().unwrap());
+        assert!(folder.ends_with("ingame"));
+        for f in ["cfg/cine/demo_5.cfg", "cfg/cine/demo_5_c000.cfg", "demo_5_camera.vmf", "demo_5_camera.csv", "RUN-PLAN.md", "export.json", "cfg/cine/demo_5_instance.cfg"] {
+            assert!(folder.join(f).is_file(), "{f}");
+        }
+        let vmf = hp_vmf::load(&folder.join("demo_5_camera.vmf")).expect("instance parses");
+        assert!(vmf.entities.iter().any(|e| e.classname == "point_viewcontrol"));
+        assert_eq!(e["frames"], 24 + 25);
+        let only = call(&mut s, "cinematic_export_ingame", json!({ "shot": "shot2", "method": "runtime", "output": dir.join("o2").display().to_string(), "name": "one" }));
+        assert_eq!(only["frames"], 25);
+        assert!(!dir.join("o2").join("one_camera.vmf").exists());
+        // A fake recording: one image per tick, the cut one tick late (offset 1).
+        let info: hp_cine::ingame::ExportInfo = serde_json::from_str(&std::fs::read_to_string(folder.join("export.json")).unwrap()).unwrap();
+        let rec = folder.join("recorded");
+        std::fs::create_dir_all(&rec).unwrap();
+        let cut = info.recorded_index[info.ranges[1].first as usize] as usize + 1;
+        for i in 0..info.recorded_index.last().copied().unwrap() as usize + 6 {
+            let v = if i >= cut { 200u8 } else { 40 };
+            image::RgbImage::from_pixel(16, 9, image::Rgb([v, v, v])).save(rec.join(format!("{}{i:04}.png", info.movie_prefix))).unwrap();
+        }
+        let imp = call(&mut s, "cinematic_import_ingame", json!({ "export": folder.join("export.json").display().to_string(), "encode": false }));
+        assert_eq!(imp["offset"], 1);
+        let takes = imp["takes"].as_array().unwrap();
+        assert_eq!(takes.len(), 2);
+        assert_eq!(takes[0]["frames"], 24);
+        assert_eq!(takes[1]["frames"], 25);
+        let listed = call(&mut s, "cinematic_list_takes", json!({ "shot": "shot2" }));
+        assert_eq!(listed["takes"][0]["selected"], true, "the first in-game take is selected for its shot");
+        let d = PathBuf::from(takes[1]["dir"].as_str().unwrap());
+        let first = image::open(d.join("frame_00000.png")).unwrap().to_luma8();
+        assert_eq!(first.get_pixel(0, 0).0[0], 200, "shot 2 starts after the cut");
+        let last0 = image::open(PathBuf::from(takes[0]["dir"].as_str().unwrap()).join("frame_00023.png")).unwrap().to_luma8();
+        assert_eq!(last0.get_pixel(0, 0).0[0], 40, "shot 1 ends before the cut");
+        let fixed = call(&mut s, "cinematic_import_ingame", json!({ "export": folder.join("export.json").display().to_string(), "encode": false, "offset": 1 }));
+        assert_eq!(fixed["offset"], 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

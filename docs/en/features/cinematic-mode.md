@@ -247,6 +247,88 @@ editable starting points: `cinematic_save_preset` stores edited ones in the proj
 Keyframes take a `focus` field (`cinematic_create_shot`, `cinematic_add_keyframe`, `cinematic_update_keyframe`), and `cinematic_render_preview` / `cinematic_capture` render a shot with its effects unless `effects` is false.
 The actions `show_cinematic` and `cinematic_workspace` also run with `run_action`.
 
+## In-game recording (stage 5)
+
+The editor's render is a preview. For the real look (the game's shaders, particles, NPCs, compiled lightmaps), **Export
+to game** in the workspace's render queue (MCP `cinematic_export_ingame`) writes files that make the game itself play the
+selected shots and record them. CSEET never starts the game: the export writes a `RUN-PLAN.md` with the exact steps,
+and **Import game take** (`cinematic_import_ingame`) brings the recording back as takes.
+
+Output goes to `<project folder>\ingame\` (or `output`). An output folder inside the game's mod folder is refused; the
+run plan copies the cfgs in and deletes them afterwards.
+
+| File | What it is |
+|---|---|
+| `cfg\cine\<name>.cfg` + `<name>_c###.cfg` | Runtime method (default): `exec cine/<name>` in a loaded map. |
+| `<name>_camera.vmf` + `cfg\cine\<name>_instance.cfg` | Instance method: a func_instance for a map compile. |
+| `<name>_camera.csv` | Camera file: one row per output frame (eye, Source angles, Source fov). |
+| `export.json` | Frames, ticks, shot ranges and options; the importer reads it. |
+| `RUN-PLAN.md` | Exact game steps (engine lock, minimized launch, `-hijack` exec, where the frames land, import). |
+
+### How the timing works
+
+Source SDK 2013 game time moves in server ticks (0.015 s in HL2 single player). With `host_framerate` equal to the tick,
+each host frame runs one tick and `startmovie` writes one TGA per tick, so movie frame N is tick N. Every output frame
+(24, 30 or 60 fps, at most the tick rate) is given its own tick, and the camera is placed there at the frame's exact time:
+the camera is frame exact and only the world is up to half a tick early or late. The importer keeps only those ticks.
+
+The runtime cfg queues one `ent_fire point_clientcommand command "setpos_exact x y z;setang_exact p y r;fov n" <delay>`
+per output frame. All delays count from the single host frame in which the cfg (and its chunk cfgs, exec'd back to back)
+runs, half a tick early so rounding never slips a tick; `wait` is never used (it is skipped when run from the menu or a
+map's point_clientcommand). The movie starts in that same frame, after a pre-roll (`start_delay`, default 2 s) with the
+camera held on frame 0. It needs `sv_cheats 1` (the cfg sets it), turns on noclip, hides the HUD, viewmodel and crosshair,
+disables the map's point_viewcontrols (intro cameras hold the view) and ends with `endmovie` and `echo CSEET_CINE_DONE`.
+
+The importer finds the recording's offset from the cuts (the frame difference jumps where shot 2 starts) and falls back
+to 0 with a warning for a single shot; `offset` sets it by hand. Each shot becomes a take (`renders\ingame_<name>_<shot>_<time>`,
+PNG frames, manifest, mp4 when ffmpeg is there) and shows up in the shot library and the edit sequence. The game's
+`<prefix>.wav` holds the game sound; the music is muxed by the edit-sequence export as for editor takes.
+
+### Coordinates and lens
+
+- Positions are Hammer units in both. `setpos` places the feet: the cfg uses eye - 64 (`eye_height`).
+- Source pitch is positive looking down (CSEET: up), yaw and roll are the same. Unit tests check every angle against
+  Source's `AngleVectors`.
+- CSEET's FOV is the vertical FOV of the image area; Source's `fov` is the horizontal FOV of a 4:3 view that the engine
+  widens by the aspect (`ScaleFOVByWidthRatio`). So `fov = 2 atan(tan(v/2) * 4/3 * H/h)` where `h/H` is the image area's
+  share of the frame height (letterbox). 60 deg vertical is `fov 75.18`. The `fov` command takes whole degrees: the export
+  reports the largest error (`fov_quantization_deg`), and letterboxed shots are recorded full frame and cropped on import
+  by their `active_area`.
+- Roll: `setang_exact` and point_viewcontrol `angles` both carry it; the game test checks the player view keeps it.
+
+### Methods compared
+
+| Method | Compile | Pros | Cons |
+|---|---|---|---|
+| Runtime cfg (default) | none | Exact per frame, player view (no interpolation lag), any map, no map change | sv_cheats; whole-degree FOV; the cfg must be copied into the game's cfg folder |
+| Instance VMF (fallback) | yes (review copy) | Works without cheats, can ship as a real in-game camera; path_track layout for mappers | point_viewcontrol is drawn through client interpolation (small constant lag); ~3 outputs per frame of entity data (`instance_stride`, warning above 120 KB) |
+| Camera file (CSV) | none | Input for the client hook below and demo playback | Needs the client change |
+| Demo (.dem) + camera | none | Re-film recorded gameplay | SDK 2013 has no demo camera override: needs the client hook |
+
+The instance's point_viewcontrol targets a moving `<name>_look` info_target: a viewcontrol without a target disables
+itself (`CTriggerCamera::FollowTarget`). Per frame the relay moves the look target and sets the camera's origin and angles
+(so roll survives), and an env_zoom sets the FOV. path_track nodes (`<name>_n###`, angles keyed, speeds for the timing)
+are decimated so linear motion between them stays within `node_tolerance` units and 1 degree; they show the path in
+CSEET and Hammer and can drive a func_tracktrain if wanted. Place the instance with Fix Up Style None.
+
+### Proposal: client-DLL camera hook (not built)
+
+A small client change would make in-game recording exact without cheats, whole-degree FOV or entities, and would also
+re-film demos:
+
+- New `game/client/bs2_cinepath.cpp/.h`: `cine_play <file.csv>` loads the camera CSV, `cine_stop`, cvar `cine_frame_offset`.
+- `ClientModeShared::OverrideView(CViewSetup*)` (`game/client/clientmode_shared.cpp`): when a path is playing, set
+  `pSetup->origin`, `pSetup->angles` (roll included) and `pSetup->fov` (the 4:3 value; `view.cpp` widens it after this
+  call) from the row for the current frame (`gpGlobals->tickcount` since `cine_play`, or the demo tick during `playdemo`).
+- Hide the viewmodel and HUD while playing (`ShouldDrawViewModel`, `ShouldDrawLocalPlayer`).
+- Add the file to `client_hl2.vpc` (BS2 client project). The export's CSV is already in the needed format.
+
+### MCP
+
+`cinematic_export_ingame`: `shots` / `shot`, `method` (all, runtime, instance, camera_file), `fps`, `width`, `height`,
+`output`, `start_delay`, `name`, `tick`, `eye_height`, `instance_stride`, `node_tolerance`, `disable_map_cameras`.
+`cinematic_import_ingame`: `export`, `recorded`, `offset` (+ `offset_negative`), `encode`.
+
 ## Limits
 
 - Particle previews are not on the cinematic clock (they are left out by default; see Advanced camera).
@@ -260,4 +342,5 @@ The actions `show_cinematic` and `cinematic_workspace` also run with `run_action
   1280 x 720 frame on the demo map).
 - The editor camera has no roll: preview playback in the 3D view shows the path without roll; captures have it.
 - Props block rays by their bounds, not their shape.
-- Captures use the editor's lighting preview, not compiled lightmaps.
+- Captures use the editor's lighting preview, not compiled lightmaps (Export to game records the real game).
+- In-game recording is built and unit tested; it has not been run in the game yet (see each export's RUN-PLAN.md).

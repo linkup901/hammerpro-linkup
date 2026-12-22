@@ -174,6 +174,7 @@ pub(crate) fn import(state: &mut AppState, export: &Path, recorded: Option<PathB
         let mut size = [0u32; 2];
         for (k, &i) in idx.iter().enumerate() {
             let img = image::open(&frames[i]).map_err(|e| format!("reading {}: {e}", frames[i].display()))?.to_rgba8();
+            let img = crop_to_area(img, range.active_area, info.resolution);
             size = [img.width(), img.height()];
             let dst = dir.join(format!("frame_{k:05}.png"));
             img.save(&dst).map_err(|e| format!("writing {}: {e}", dst.display()))?;
@@ -244,6 +245,19 @@ pub(crate) fn import(state: &mut AppState, export: &Path, recorded: Option<PathB
     Ok(json!({ "offset": off, "recorded_frames": frames.len(), "takes": takes, "warnings": warnings }))
 }
 
+/// Crops a recorded frame to the shot's image area (letterbox), scaled to the recording's real size.
+fn crop_to_area(img: image::RgbaImage, area: [u32; 4], res: [u32; 2]) -> image::RgbaImage {
+    let (w, h) = (img.width(), img.height());
+    if area == [0, 0, res[0], res[1]] || res[0] == 0 || res[1] == 0 {
+        return img;
+    }
+    let sx = |v: u32| (u64::from(v) * u64::from(w) / u64::from(res[0])) as u32;
+    let sy = |v: u32| (u64::from(v) * u64::from(h) / u64::from(res[1])) as u32;
+    let (x, y) = (sx(area[0]).min(w - 1), sy(area[1]).min(h - 1));
+    let (cw, ch) = (sx(area[2]).clamp(1, w - x), sy(area[3]).clamp(1, h - y));
+    image::imageops::crop_imm(&img, x, y, cw & !1, ch & !1).to_image()
+}
+
 pub(crate) fn methods_from(list: &[String]) -> R<Vec<Method>> {
     if list.is_empty() {
         return Ok(ExportOptions::default().methods);
@@ -264,5 +278,11 @@ mod tests {
         assert!(!inside(Path::new(r"C:\proj\ingame"), g));
         assert_eq!(methods_from(&["cfg".into(), "vmf".into()]).unwrap(), vec![Method::Runtime, Method::Instance]);
         assert!(methods_from(&["x".into()]).is_err());
+        let img = image::RgbaImage::new(1920, 1080);
+        let c = crop_to_area(img.clone(), [0, 138, 1920, 804], [1920, 1080]);
+        assert_eq!((c.width(), c.height()), (1920, 804));
+        let half = crop_to_area(image::RgbaImage::new(960, 540), [0, 138, 1920, 804], [1920, 1080]);
+        assert_eq!((half.width(), half.height()), (960, 402));
+        assert_eq!(crop_to_area(img, [0, 0, 1920, 1080], [1920, 1080]).height(), 1080);
     }
 }
