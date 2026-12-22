@@ -235,7 +235,7 @@ pub(crate) fn export_sequence(state: &AppState, with_music: bool) -> R<PathBuf> 
     std::fs::write(&list_file, list).map_err(|e| format!("writing {}: {e}", list_file.display()))?;
     let out = dir.join("sequence.mp4");
     let music = p.music.as_ref().filter(|m| with_music && m.file.is_file()).map(|m| (m.file.as_path(), m.offset, m.volume));
-    let args = hp_cine::production::sequence_args(&list_file, music, &out, p.render.fps, p.render.crf);
+    let args = hp_cine::production::sequence_args(&hp_cine::production::sequence_inputs(p), music, &out, p.render.fps, p.render.crf);
     let mut cmd = std::process::Command::new(&ffmpeg);
     cmd.args(&args).stdin(std::process::Stdio::null());
     #[cfg(windows)]

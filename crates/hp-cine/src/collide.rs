@@ -30,6 +30,26 @@ pub fn nudge_path(shot: &mut Shot, clearance: f64, nearest: Nearest<'_>, samples
     }
     let origin: Vec<DVec3> = shot.keyframes.iter().map(|k| k.position).collect();
     let samples = samples.max(2);
+    // Distance queries are costly on a big map (thousands of rays), so a point is only asked again when it
+    // moved far enough since its last answer that it could now be inside the clearance (the distance to a
+    // surface changes by at most how far the point moved). `None` counts as far away (beyond the query range).
+    let mut cache: std::collections::HashMap<usize, (DVec3, Option<(f64, DVec3)>)> = std::collections::HashMap::new();
+    let mut nearest_cached = |slot: usize, p: DVec3| -> Option<(f64, DVec3)> {
+        if let Some((at, answer)) = cache.get(&slot) {
+            let moved = (p - *at).length();
+            let known = answer.map_or(clearance * 2.0, |(d, _)| d);
+            if moved == 0.0 {
+                return *answer;
+            }
+            if known - moved >= clearance {
+                return None;
+            }
+        }
+        let answer = nearest(p);
+        cache.insert(slot, (p, answer));
+        answer
+    };
+    let nearest = &mut nearest_cached;
     for pass in 0..max_passes.max(1) {
         report.passes = pass + 1;
         let mut push = vec![DVec3::ZERO; n];
@@ -37,7 +57,7 @@ pub fn nudge_path(shot: &mut Shot, clearance: f64, nearest: Nearest<'_>, samples
         let mut any = false;
         // Keyframes themselves.
         for (i, k) in shot.keyframes.iter().enumerate() {
-            if let Some((d, dir)) = nearest(k.position)
+            if let Some((d, dir)) = nearest(1_000_000 + i, k.position)
                 && d < clearance
             {
                 push[i] += dir * (clearance - d) * 1.05;
@@ -51,7 +71,7 @@ pub fn nudge_path(shot: &mut Shot, clearance: f64, nearest: Nearest<'_>, samples
         for s in 0..samples {
             let t = dur * s as f64 / (samples - 1) as f64;
             let p = shot.sample(t).pos;
-            let Some((d, dir)) = nearest(p) else { continue };
+            let Some((d, dir)) = nearest(s, p) else { continue };
             if d >= clearance {
                 continue;
             }
@@ -87,7 +107,9 @@ pub fn nudge_path(shot: &mut Shot, clearance: f64, nearest: Nearest<'_>, samples
     let dur = shot.duration();
     report.still_close = (0..samples)
         .map(|s| dur * s as f64 / (samples - 1) as f64)
-        .filter(|t| nearest(shot.sample(*t).pos).is_some_and(|(d, _)| d < clearance * 0.999))
+        .enumerate()
+        .filter(|(s, t)| nearest(*s, shot.sample(*t).pos).is_some_and(|(d, _)| d < clearance * 0.999))
+        .map(|(_, t)| t)
         .collect();
     report.moved = shot
         .keyframes
