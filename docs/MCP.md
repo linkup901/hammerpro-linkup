@@ -397,7 +397,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 
 <!-- BEGIN TOOL LIST: generated from the registry, see tools_help.rs -->
 
-661 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
+663 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
 
 ### Help
 
@@ -1043,6 +1043,8 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 | `cinematic_fit_cuts_to_markers` | Retimes shots so each cut (shot end in sequence order) lands on the nearest marker within tolerance seconds. | `tolerance`: number 0.01 to 10.0 |
 | `cinematic_list_takes` | Every take (one per render) of a shot or all shots: folder, video, manifest, frames, digest, rating, notes, and which one is selected. | `shot`: text |
 | `cinematic_update_take` | Sets a take's rating (0-5) and notes, and/or makes it the shot's selected take (used by the sequence). | `notes`: text; `rating`: integer 0 to 5; `select`: true or false; `take`*: text |
+| `cinematic_export_ingame` | Stage 5: writes files so the real game plays a shot or the sequence and records it (real shaders, particles, NPCs, lightmaps). Methods: runtime (cfg that drives the player view per frame with setpos_exact/setang_exact/fov on a tick schedule; no compile, needs sv_cheats), instance (func_instance VMF: point_viewcontrol + look target + env_zoom + a logic_relay timeline + path_track layout; needs a map compile), camera_file (CSV per frame). Also export.json and RUN-PLAN.md with the exact game steps. Never runs the game and never writes into the game's mod folder. | `disable_map_cameras`: true or false; `eye_height`: number 0.0 to 128.0; `fps`: integer 1 to 66; `height`: integer 240 to 4320; `instance_stride`: integer 1 to 64; `method`: one of all, runtime, instance, camera_file; `name`: text; `node_tolerance`: number 0.01 to 256.0; `output`: text; `shot`: text; `shots`: list of text; `start_delay`: number 0.05 to 60.0; `tick`: number 0.001 to 0.1; `width`: integer 320 to 7680 |
+| `cinematic_import_ingame` | Reads an export's export.json and the game's recording (<prefix>####.tga in recorded/ next to it, or recorded), finds the frame offset from the cuts (or offset), picks each output frame and adds one take per shot (PNG frames, manifest, mp4 when ffmpeg is there). The takes show in the shot library. | `encode`: true or false; `export`*: text; `offset`: integer 0 to 64; `offset_negative`: true or false; `recorded`: text |
 | `cinematic_export_project_manifest` | Writes export_manifest.json: the sequence with each shot's timecodes and selected take, the music and its markers, and warnings. | `path`: text |
 | `cinematic_export_storyboard` | Writes a self-contained HTML storyboard (storyboard.html and a storyboard/ folder of frames) in the project folder: every shot's first, middle and last frames (captured now), its take video, keyframe table, music timecodes and warnings. Its Open in CSEET buttons copy an MCP call. | `path`: text; `width`: integer 160 to 1920 |
 | `cinematic_export_sequence` | Concatenates the selected takes in sequence order (frame exact re-encode) with the music muxed in, to <project folder>/final/sequence.mp4. Needs ffmpeg (project setting or PATH); never downloads it. | `music`: true or false |
