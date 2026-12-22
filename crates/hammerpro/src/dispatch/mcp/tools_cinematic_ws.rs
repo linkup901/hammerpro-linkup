@@ -167,6 +167,40 @@ domain! { "cinematic";
             "notes": string("Notes."),
             "select": boolean("Use this take for its shot."),
         }, ["take"];
+    cinematic_export_ingame: Editor, "Export to game",
+        "Stage 5: writes files so the real game plays a shot or the sequence and records it (real shaders, \
+        particles, NPCs, lightmaps). Methods: runtime (cfg that drives the player view per frame with \
+        setpos_exact/setang_exact/fov on a tick schedule; no compile, needs sv_cheats), instance (func_instance \
+        VMF: point_viewcontrol + look target + env_zoom + a logic_relay timeline + path_track layout; needs a map \
+        compile), camera_file (CSV per frame). Also export.json and RUN-PLAN.md with the exact game steps. \
+        Never runs the game and never writes into the game's mod folder.",
+        {
+            "shots": strings("Shot ids in order (default: the sequence).", 256),
+            "shot": string("One shot (instead of shots)."),
+            "method": choice("Which files (default all).", &["all", "runtime", "instance", "camera_file"]),
+            "fps": integer("Output frame rate (default the project's; at most the tick rate).", 1, 66),
+            "width": integer("Recording width (default the project's).", 320, 7680),
+            "height": integer("Recording height (default the project's).", 240, 4320),
+            "output": string("Output folder (default <project folder>/ingame)."),
+            "start_delay": number("Pre-roll seconds before frame 0 (default 2).", 0.05, 60.0),
+            "name": string("Export name: letters, digits, _ (default the project name)."),
+            "tick": number("Server tick length (default 0.015).", 0.001, 0.1),
+            "eye_height": number("Eye above the player origin (default 64).", 0.0, 128.0),
+            "instance_stride": integer("Instance: an output every N frames (default 1).", 1, 64),
+            "node_tolerance": number("path_track layout: largest error in units (default 2).", 0.01, 256.0),
+            "disable_map_cameras": boolean("Runtime: disable the map's point_viewcontrols first (default true)."),
+        }, [];
+    cinematic_import_ingame: Editor, "Import an in-game take",
+        "Reads an export's export.json and the game's recording (<prefix>####.tga in recorded/ next to it, or \
+        recorded), finds the frame offset from the cuts (or offset), picks each output frame and adds one take \
+        per shot (PNG frames, manifest, mp4 when ffmpeg is there). The takes show in the shot library.",
+        {
+            "export": string("Path of export.json."),
+            "recorded": string("Folder of the recorded frames (default <export folder>/recorded)."),
+            "offset": integer("Recorded-frame offset (default: found from the cuts).", 0, 64),
+            "offset_negative": boolean("Treat offset as negative."),
+            "encode": boolean("Encode an mp4 per take (default true)."),
+        }, ["export"];
     cinematic_export_project_manifest: Editor, "Export the project manifest",
         "Writes export_manifest.json: the sequence with each shot's timecodes and selected take, the music and its \
         markers, and warnings.",
@@ -700,6 +734,48 @@ fn cinematic_export_sequence(state: &mut AppState, a: &Args<'_>) -> R<ToolResult
     let out = produce::export_sequence(state, a.opt_bool("music")?.unwrap_or(true))?;
     let size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
     Ok(ToolResult::json(json!({ "path": out.display().to_string(), "bytes": size })))
+}
+
+fn cinematic_export_ingame(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    use hp_cine::ingame::{ExportOptions, Method};
+    let p = proj(state)?;
+    let mut ids = a.strings("shots", 256)?;
+    if let Some(s) = a.opt_str("shot", 128)? {
+        ids = vec![s.to_owned()];
+    }
+    let d = ExportOptions::default();
+    let methods = match a.opt_enum("method", &["all", "runtime", "instance", "camera_file"])?.as_deref() {
+        None | Some("all") => d.methods.clone(),
+        Some(m) => vec![Method::from_id(m).ok_or("bad method")?],
+    };
+    let clean: String = p.name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).take(40).collect();
+    let o = ExportOptions {
+        methods,
+        fps: a.opt_u64("fps", 1, 66)?.map_or(p.render.fps.min(66), |v| v as u32),
+        width: a.opt_u64("width", 320, 7680)?.map_or(p.render.width, |v| v as u32),
+        height: a.opt_u64("height", 240, 4320)?.map_or(p.render.height, |v| v as u32),
+        start_delay: a.opt_f64("start_delay", 0.05, 60.0)?.unwrap_or(d.start_delay),
+        tick: a.opt_f64("tick", 0.001, 0.1)?.unwrap_or(d.tick),
+        eye_height: a.opt_f64("eye_height", 0.0, 128.0)?.unwrap_or(d.eye_height),
+        name: a.opt_str("name", 48)?.map(str::to_owned).unwrap_or(if clean.is_empty() { d.name.clone() } else { clean }),
+        instance_stride: a.opt_u64("instance_stride", 1, 64)?.map_or(1, |v| v as u32),
+        node_tolerance: a.opt_f64("node_tolerance", 0.01, 256.0)?.unwrap_or(d.node_tolerance),
+        disable_map_cameras: a.opt_bool("disable_map_cameras")?.unwrap_or(true),
+        ..d
+    };
+    let out = path_arg(a, "output")?;
+    let v = crate::dispatch::cinematic::ingame::export(state, &ids, o, out)?;
+    Ok(ToolResult::json(v))
+}
+
+fn cinematic_import_ingame(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    let export = path_arg(a, "export")?.ok_or("export is required")?;
+    let recorded = path_arg(a, "recorded")?;
+    let offset = a.opt_u64("offset", 0, 64)?.map(|o| if a.opt_bool("offset_negative").ok().flatten().unwrap_or(false) { -(o as i64) } else { o as i64 });
+    let encode = a.opt_bool("encode")?.unwrap_or(true);
+    let v = crate::dispatch::cinematic::ingame::import(state, &export, recorded, offset, encode)?;
+    label(state, "import in-game take");
+    Ok(ToolResult::json(v))
 }
 
 // ---- advanced camera ----
