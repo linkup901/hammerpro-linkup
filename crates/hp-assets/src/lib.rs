@@ -401,8 +401,7 @@ impl hp_app::AssetsApi for AssetManager {
             .filter(|s| {
                 let Some((p, _)) = s.desc.model.as_ref() else { return false };
                 let still = models::model_data_key(p, s.desc.anim.as_deref());
-                // An animation not asked for yet (or let go) counts too: it is requested on the next sync.
-                let anim = s.anim_wait && !failed(&anim_key(p)) && !failed(&still) && !failed(p);
+                let anim = s.anim_wait && !failed(&still) && !failed(p) && (loading(&anim_key(p)) || loading(&still));
                 let model = (s.stand_in || s.model.is_none()) && (loading(p) || loading(&still));
                 anim || model
             })

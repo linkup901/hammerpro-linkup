@@ -116,14 +116,22 @@ pub(crate) fn sync_ready(state: &mut AppState, time: Option<f64>) -> bool {
         gfx.renderer.step_cubemaps(std::time::Duration::from_millis(40));
         cubes = gfx.renderer.cubemaps_waiting();
     }
-    !mounting
-        && !assets.busy()
-        && assets.scene_prepared()
-        && streaming.reduced == 0
-        && streaming.pending == 0
-        && !cubes
-        && !indirect_busy
-        && assets.models_waiting() == 0
+    let waiting = assets.models_waiting();
+    let reasons: Vec<String> = [
+        (mounting, "game content mounting".to_owned()),
+        (assets.busy(), "assets loading".to_owned()),
+        (!assets.scene_prepared(), "scene preparing".to_owned()),
+        (streaming.reduced > 0 || streaming.pending > 0, format!("{} textures at reduced size, {} streaming", streaming.reduced, streaming.pending)),
+        (cubes, "editor cubemaps drawing".to_owned()),
+        (indirect_busy, "indirect light baking".to_owned()),
+        (waiting > 0, format!("{waiting} models or animations loading")),
+    ]
+    .into_iter()
+    .filter_map(|(on, why)| on.then_some(why))
+    .collect();
+    let ready = reasons.is_empty();
+    state.runtime.cine.waiting_for = reasons;
+    ready
 }
 
 /// Syncs until the scene is ready or `max_seconds` passed. Returns (ready, waited).

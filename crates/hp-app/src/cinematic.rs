@@ -40,6 +40,8 @@ pub struct CineRuntime {
     pub wait_since: Option<f64>,
     /// The Auto performance level and lock before capture started (captures hold the full plan).
     pub saved_perf: Option<(crate::runtime::PerfLevel, bool)>,
+    /// What the last readiness check waited for (empty: ready).
+    pub waiting_for: Vec<String>,
 }
 
 impl CineRuntime {

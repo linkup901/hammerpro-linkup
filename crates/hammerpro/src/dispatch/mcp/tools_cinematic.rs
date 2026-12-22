@@ -1365,7 +1365,9 @@ fn job_id(state: &AppState, a: &Args<'_>) -> R<String> {
 fn cinematic_get_progress(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let id = job_id(state, a)?;
     let j = state.runtime.cine.queue.get(&id).ok_or(format!("no render job {id}"))?;
-    Ok(ToolResult::json(job_json(j)))
+    let mut v = job_json(j);
+    v["waiting_for"] = json!(state.runtime.cine.waiting_for);
+    Ok(ToolResult::json(v))
 }
 
 fn cinematic_cancel_render(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
