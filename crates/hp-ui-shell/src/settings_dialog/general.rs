@@ -184,6 +184,12 @@ impl SettingsDialog {
             ui.label(t!("shell.settings.autosave_keep"));
             changed |= ui.add(egui::DragValue::new(&mut e.autosave_keep).range(1..=100)).changed();
             ui.end_row();
+            ui.label("");
+            changed |= ui
+                .checkbox(&mut e.crash_dialog_real_only, t!("shell.settings.crash_dialog_real_only"))
+                .on_hover_text(t!("shell.settings.crash_dialog_real_only_tip"))
+                .changed();
+            ui.end_row();
             if changed {
                 state.settings_dirty = true;
             }
@@ -365,6 +371,7 @@ pub(super) fn reset(state: &mut AppState) {
     let e = EditSettings::default();
     s.edit.autosave_minutes = e.autosave_minutes;
     s.edit.autosave_keep = e.autosave_keep;
+    s.edit.crash_dialog_real_only = e.crash_dialog_real_only;
     s.view.show_fps = ViewSettings::default().show_fps;
     s.workflow.open_in_new_tab = hp_app::settings::WorkflowSettings::default().open_in_new_tab;
 }
@@ -427,6 +434,16 @@ pub(crate) const TR: TrTable = &[
     ),
     ("shell.settings.autosave", "Autosave", "Sauvegarde automatique"),
     ("shell.settings.autosave_every", "Save every", "Enregistrer toutes les"),
+    (
+        "shell.settings.crash_dialog_real_only",
+        "Show the crash dialog only for real crashes",
+        "N'afficher le rapport de plantage que pour les vrais plantages",
+    ),
+    (
+        "shell.settings.crash_dialog_real_only_tip",
+        "When Hammer Pro is ended from outside (Task Manager, taskkill, a power cut) it does not say it crashed; a newer autosave is offered quietly instead",
+        "Quand Hammer Pro est arrêté de l'extérieur (Gestionnaire des tâches, taskkill, coupure de courant), il ne parle pas de plantage ; une sauvegarde automatique plus récente est proposée discrètement",
+    ),
     ("shell.settings.autosave_keep", "Copies kept per map", "Copies conservées par map"),
     ("shell.settings.autosave_folder", "Autosaves are stored in {0}", "Les sauvegardes automatiques sont dans {0}"),
     ("shell.settings.recent_count", "Maps in the list: {0}", "Maps dans la liste : {0}"),
