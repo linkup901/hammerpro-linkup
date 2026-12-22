@@ -259,7 +259,7 @@ fn normal_texel(uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> {
     }
     let cols = max(water.frames.x, 1.0);
     let rows = max(water.frames.y, 1.0);
-    let frame = floor(view.sky.z * water.frames.w) % count;
+    let frame = floor(bitcast<f32>(view.quality.w) * water.frames.w) % count;
     let cell = vec2<f32>(frame % cols, floor(frame / cols));
     let grid = vec2<f32>(cols, rows);
     let local = fract(uv);
@@ -316,7 +316,7 @@ fn editor_states(rgb_in: vec3<f32>, flags: u32) -> vec3<f32> {
 fn fs_water(in: WaterOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let flags = water.flags.x;
     let base_uv = in.uv * water.scroll.zw;
-    let time = view.sky.z;
+    let time = bitcast<f32>(view.quality.w);
     let bump = base_uv * water.bump_uv.xy + base_uv.yx * water.bump_cross.xy + water.bump_uv.zw + water.scroll.xy * time;
     let f45 = vec2<f32>(base_uv.x + base_uv.y, base_uv.y - base_uv.x);
     let extra1 = f45 * 0.1 + water.scroll12.xy * time;

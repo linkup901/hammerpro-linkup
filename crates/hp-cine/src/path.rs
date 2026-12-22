@@ -126,6 +126,9 @@ pub struct Keyframe {
     pub fov: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub roll: Option<f64>,
+    /// Focus distance in units (depth of field focus track).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focus: Option<f64>,
     /// Bezier handles, relative to the position (default: automatic, smooth).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub in_handle: Option<DVec3>,
@@ -287,6 +290,21 @@ pub struct Shot {
     pub lens: Lens,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub notes: String,
+    /// Depth of field (stage 8).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dof: Option<crate::dof::DofSettings>,
+    /// Motion blur (stage 8).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub motion_blur: Option<crate::motion::MotionBlur>,
+    /// Environment keys on the clock (stage 8).
+    #[serde(skip_serializing_if = "crate::env::EnvTrack::is_empty")]
+    pub env: crate::env::EnvTrack,
+    /// The take used in the sequence (a take id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selected_take: Option<String>,
+    /// The preset the shot was made from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
 }
 
 impl Shot {
@@ -324,6 +342,22 @@ impl Shot {
             out.push(format!("shot {}: orbit needs an orbit block (center, degrees)", self.id));
         }
         out
+    }
+
+    /// Focus distance at shot time `t`: autofocus on the look target (or the autofocus point), else the focus
+    /// track, else the depth of field default. None without depth of field.
+    pub fn focus_at(&self, t: f64) -> Option<f64> {
+        let dof = self.dof.as_ref().filter(|d| d.enabled)?;
+        let s = Sampler::new(self);
+        let pose = s.pose(t);
+        if dof.autofocus {
+            let target = dof.autofocus_point.or_else(|| s.look_point(s.eased(t)));
+            if let Some(p) = target {
+                // Distance along the view axis (what the depth buffer measures).
+                return Some((p - pose.pos).dot(pose.forward().normalize_or(DVec3::X)).max(1.0));
+            }
+        }
+        Some(s.scalar(|k| k.focus, s.eased(t), dof.focus_distance).max(1.0))
     }
 
     /// The camera at shot time `t` (seconds).
@@ -471,6 +505,10 @@ impl<'a> Sampler<'a> {
         let t0 = self.keys.first().map_or(0.0, |k| k.time);
         let t1 = self.keys.last().map_or(0.0, |k| k.time);
         (t0, t1)
+    }
+
+    pub fn eased(&self, t: f64) -> f64 {
+        self.eased_time(t)
     }
 
     /// Eased keyframe time for shot time `t`.

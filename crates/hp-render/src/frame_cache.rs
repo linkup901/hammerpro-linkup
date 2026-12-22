@@ -18,7 +18,17 @@ pub(crate) fn next_serial() -> u64 {
 }
 
 pub(crate) fn scene_options(o: ViewOptions) -> ViewOptions {
-    ViewOptions { time: 0.0, screen_fade: [0.0; 4], fade_modulate: false, light_cap: 0, ..o }
+    ViewOptions {
+        time: 0.0,
+        screen_fade: [0.0; 4],
+        fade_modulate: false,
+        light_cap: 0,
+        wind_time: None,
+        wind_strength: 1.0,
+        wind_dir_deg: None,
+        water_time: None,
+        ..o
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

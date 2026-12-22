@@ -73,9 +73,17 @@ fn vs_detail(
     }
     if sway > 0.0 && (corner == 0u || corner == 3u) {
         let phase = origin.x * 0.043 + origin.y * 0.061;
-        let t = view.sky.z;
-        let wave = sin(t * 1.9 + phase) * 0.7 + sin(t * 3.1 + phase * 1.7) * 0.3;
-        p += dx * (wave * sway * 0.3 * (ul.y - lr.y));
+        // Wind time and strength (quality.yz; the editor sends the scene time and 1). A wind direction
+        // (opts.w bit 0, proj.w radians) makes sprites sway and lean along it.
+        let t = bitcast<f32>(view.quality.y);
+        let strength = bitcast<f32>(view.quality.z);
+        var wave = sin(t * 1.9 + phase) * 0.7 + sin(t * 3.1 + phase * 1.7) * 0.3;
+        var sway_dir = dx;
+        if (view.opts.w & 1u) != 0u {
+            sway_dir = vec3<f32>(cos(view.proj.w), sin(view.proj.w), 0.0);
+            wave = wave * 0.6 + 0.4;
+        }
+        p += sway_dir * (wave * strength * sway * 0.3 * (ul.y - lr.y));
     }
     out.uv = uv;
     out.world = p;
