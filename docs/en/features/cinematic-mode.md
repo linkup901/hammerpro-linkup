@@ -262,8 +262,8 @@ run plan copies the cfgs in and deletes them afterwards.
 | `cfg\cine\<name>.cfg` + `<name>_c###.cfg` | Runtime method (default): `exec cine/<name>` in a loaded map. |
 | `<name>_camera.vmf` + `cfg\cine\<name>_instance.cfg` | Instance method: a func_instance for a map compile. |
 | `<name>_camera.csv` | Camera file: one row per output frame (eye, Source angles, Source fov). |
-| `export.json` | Frames, ticks, shot ranges and options; the importer reads it. |
-| `RUN-PLAN.md` | Exact game steps (engine lock, minimized launch, `-hijack` exec, where the frames land, import). |
+| `<name>_export.json` (+ `export.json`, the latest) | Frames, ticks, shot ranges and options; the importer reads it. |
+| `<name>_RUN-PLAN.md` (+ `RUN-PLAN.md`, the latest) | Exact game steps (engine lock, minimized launch, `-hijack` exec, where the frames land, import). |
 
 ### How the timing works
 

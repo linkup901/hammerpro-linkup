@@ -91,11 +91,15 @@ pub(crate) fn export(state: &AppState, ids: &[String], mut o: ExportOptions, out
         .filter(|p| !p.as_os_str().is_empty())
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| "<game exe>".into());
-    files.push(write(&out, "RUN-PLAN.md", &ingame::run_plan(&info, &out.display().to_string(), &game, &exe))?);
+    let plan = ingame::run_plan(&info, &out.display().to_string(), &game, &exe);
+    files.push(write(&out, &format!("{}_RUN-PLAN.md", o.name), &plan)?);
+    files.push(write(&out, "RUN-PLAN.md", &plan)?);
     info.files = files.iter().map(|f| f.strip_prefix(&out).unwrap_or(f).display().to_string()).collect();
+    info.files.push(format!("{}_export.json", o.name));
     info.files.push("export.json".into());
-    let info_path = out.join("export.json");
-    std::fs::write(&info_path, serde_json::to_string_pretty(&info).unwrap_or_default()).map_err(|e| format!("writing {}: {e}", info_path.display()))?;
+    let json_text = serde_json::to_string_pretty(&info).unwrap_or_default();
+    write(&out, &format!("{}_export.json", o.name), &json_text)?;
+    let info_path = write(&out, "export.json", &json_text)?;
     Ok(json!({
         "folder": out.display().to_string(),
         "export": info_path.display().to_string(),

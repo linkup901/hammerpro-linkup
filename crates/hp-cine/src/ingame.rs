@@ -688,7 +688,7 @@ pub fn run_plan(info: &ExportInfo, out_dir: &str, game_dir: &str, game_exe: &str
     let _ = writeln!(s, "```powershell\nStart-Process -WindowStyle Minimized -FilePath \"{game_exe}\" -ArgumentList '-hijack -game \"{game_dir}\" +exec cine/{n}'\n```\n");
     let _ = writeln!(s, "5. Wait for `CSEET_CINE_DONE {n}` in console.log (copy it right away), quit the game, release the lock.");
     let _ = writeln!(s, "6. Move `{game_dir}\\{}*.tga` and `{}.wav` to `{out_dir}\\recorded\\`; delete `{game_dir}\\cfg\\cine\\{n}*.cfg`.", info.movie_prefix, info.movie_prefix);
-    let _ = writeln!(s, "7. Import in CSEET: MCP `cinematic_import_ingame` with export `{out_dir}\\export.json` (or the workspace's Import game take). The offset is found from the cuts; compare frame 0 with the CSEET storyboard.\n");
+    let _ = writeln!(s, "7. Import in CSEET: MCP `cinematic_import_ingame` with export `{out_dir}\\{n}_export.json` (or the workspace's Import game take). The offset is found from the cuts; compare frame 0 with the CSEET storyboard.\n");
     let _ = writeln!(s, "Checks: console says `noclip ON` (if OFF, the player was already noclipping: run `noclip` once more); no `Unknown command`; at least {ticks} images.\n");
     let _ = writeln!(s, "## Method A, instance (fallback, needs a compile)\n");
     let _ = writeln!(s, "1. In a REVIEW COPY of the map, add a func_instance of `{out_dir}\\{n}_camera.vmf` at 0 0 0 with Fix Up Style = None.");

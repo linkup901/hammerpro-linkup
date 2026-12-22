@@ -1117,7 +1117,7 @@ mod tests {
         let e = call(&mut s, "cinematic_export_ingame", json!({ "fps": 24, "width": 640, "height": 360 }));
         let folder = PathBuf::from(e["folder"].as_str().unwrap());
         assert!(folder.ends_with("ingame"));
-        for f in ["cfg/cine/demo_5.cfg", "cfg/cine/demo_5_c000.cfg", "demo_5_camera.vmf", "demo_5_camera.csv", "RUN-PLAN.md", "export.json", "cfg/cine/demo_5_instance.cfg"] {
+        for f in ["cfg/cine/demo_5.cfg", "cfg/cine/demo_5_c000.cfg", "demo_5_camera.vmf", "demo_5_camera.csv", "RUN-PLAN.md", "export.json", "demo_5_export.json", "demo_5_RUN-PLAN.md", "cfg/cine/demo_5_instance.cfg"] {
             assert!(folder.join(f).is_file(), "{f}");
         }
         let vmf = hp_vmf::load(&folder.join("demo_5_camera.vmf")).expect("instance parses");
