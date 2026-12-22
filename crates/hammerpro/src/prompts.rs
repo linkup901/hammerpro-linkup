@@ -442,6 +442,37 @@ impl HammerProApp {
             CrashAnswer::Close => self.crash_prompt = None,
         }
     }
+
+    /// CSEET: after a kill from outside, offer newer autosaves without crash wording and without blocking.
+    pub(crate) fn quiet_recovery_notice(&mut self, ctx: &egui::Context) {
+        if self.crash_prompt.is_some() {
+            return;
+        }
+        let Some(prompt) = self.quiet_recovery.first().cloned() else { return };
+        let name = prompt.original.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut open = false;
+        let mut ignore = false;
+        egui::Window::new(t!("app.quiet_recover_title"))
+            .id(egui::Id::unique("hp_quiet_recover"))
+            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -48.0))
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.label(tf!("app.quiet_recover_body", name));
+                ui.horizontal(|ui| {
+                    open = ui.button(t!("app.quiet_recover_open")).clicked();
+                    ignore = ui.button(t!("app.quiet_recover_ignore")).clicked();
+                });
+            });
+        if open || ignore {
+            self.quiet_recovery.remove(0);
+        }
+        if open {
+            let kind = files::OpenKind::Recovered { original: Some(prompt.original.clone()) };
+            let target = self.recover_target(Some(&prompt.original));
+            self.start_open(ctx, &prompt.autosave, kind, target);
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -457,7 +488,8 @@ pub(crate) fn crash_modal(ctx: &egui::Context, crash: &crate::crash::PendingCras
     let copied_id = egui::Id::unique("hp_crash_report_copied");
     let modal = egui::Modal::new(egui::Id::unique("hp_crash")).show(ctx, |ui| {
         ui.set_width(520.0);
-        ui.heading(egui::RichText::new(t!("app.crash_title")).color(Severity::Error.color()));
+        let title = if crash.hang { t!("app.hang_title") } else { t!("app.crash_title") };
+        ui.heading(egui::RichText::new(title).color(Severity::Error.color()));
         ui.add_space(6.0);
         ui.label(t!("app.crash_body"));
         ui.add_space(4.0);
@@ -651,7 +683,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let _cleanup = Cleanup(dir.clone());
         let report = crate::crash::write_report(&dir, "Hammer Pro crash report\nmessage: boom\n").unwrap();
-        let crash = crate::crash::PendingCrash { report: report.clone(), emergency_save: None, original: None };
+        let crash =
+            crate::crash::PendingCrash { report: report.clone(), emergency_save: None, original: None, hang: false };
         let mut controls = Vec::new();
         for _ in 0..3 {
             let (answer, c, _) = crash_frame(&ctx, &crash, vec![]);
