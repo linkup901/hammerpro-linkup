@@ -7,7 +7,7 @@
 //!   the movie is tick N. Output frames at 24/30/60 fps are picked from that 66.67 Hz stream: each output frame
 //!   gets its own tick and the camera is placed there at the frame's exact (nominal) time, so the camera is
 //!   frame exact and only the world (NPCs, particles) is up to half a tick off.
-//! - Runtime (default, no compile): a generated cfg schedules one `ent_fire point_clientcommand command
+//! - Runtime (default, no compile): a generated cfg schedules one `ent_fire cseet_cine_cc command
 //!   "setpos_exact ..;setang_exact ..;fov .." <delay>` per output frame. All delays are counted from the one
 //!   host frame the cfg runs in (chunk cfgs are exec'd back to back in that frame), so `wait` is never used.
 //!   The camera is the player's own view: no entity interpolation lag. Needs sv_cheats.
@@ -42,16 +42,19 @@ pub enum Method {
     Runtime,
     Instance,
     CameraFile,
+    /// BS2 client.dll camera hook: `cine_play <csv>` plays the camera CSV in the rendered view (no cheats, roll, exact fov).
+    ClientHook,
 }
 
 impl Method {
-    pub const IDS: [&'static str; 3] = ["runtime", "instance", "camera_file"];
+    pub const IDS: [&'static str; 4] = ["runtime", "instance", "camera_file", "client_hook"];
 
     pub fn id(self) -> &'static str {
         match self {
             Method::Runtime => "runtime",
             Method::Instance => "instance",
             Method::CameraFile => "camera_file",
+            Method::ClientHook => "client_hook",
         }
     }
 
@@ -60,6 +63,7 @@ impl Method {
             "runtime" | "cfg" => Some(Method::Runtime),
             "instance" | "vmf" => Some(Method::Instance),
             "camera_file" | "csv" => Some(Method::CameraFile),
+            "client_hook" | "hook" | "cine_play" => Some(Method::ClientHook),
             _ => None,
         }
     }
@@ -95,7 +99,7 @@ pub struct ExportOptions {
 impl Default for ExportOptions {
     fn default() -> Self {
         Self {
-            methods: vec![Method::Runtime, Method::Instance, Method::CameraFile],
+            methods: vec![Method::Runtime, Method::Instance, Method::CameraFile, Method::ClientHook],
             fps: 24,
             width: 1920,
             height: 1080,
@@ -284,6 +288,9 @@ fn f3(v: f64) -> String {
     if s == "-0" { "0".into() } else { s }
 }
 
+/// Ticks recorded after the last output frame before endmovie.
+pub const END_TICKS: u64 = 45;
+
 /// Ticks of pre-roll before output frame 0.
 pub fn preroll_ticks(o: &ExportOptions) -> u64 {
     (o.start_delay / o.tick).round().max(1.0) as u64
@@ -306,7 +313,7 @@ pub fn runtime_cfgs(samples: &[FrameSample], o: &ExportOptions) -> Vec<Generated
     if let Some(s0) = samples.first() {
         let p = feet(s0);
         lines.push(format!(
-            "ent_fire point_clientcommand command \"setpos_exact {} {} {};setang_exact {} {} {};fov {}\" {}",
+            "ent_fire cseet_cine_cc command \"setpos_exact {} {} {};setang_exact {} {} {};fov {}\" {}",
             f3(p.x),
             f3(p.y),
             f3(p.z),
@@ -324,7 +331,7 @@ pub fn runtime_cfgs(samples: &[FrameSample], o: &ExportOptions) -> Vec<Generated
         let fov_cmd = if fov != last_fov { format!(";fov {fov}") } else { String::new() };
         last_fov = fov;
         lines.push(format!(
-            "ent_fire point_clientcommand command \"setpos_exact {} {} {};setang_exact {} {} {}{}\" {}",
+            "ent_fire cseet_cine_cc command \"setpos_exact {} {} {};setang_exact {} {} {}{}\" {}",
             f3(p.x),
             f3(p.y),
             f3(p.z),
@@ -335,9 +342,11 @@ pub fn runtime_cfgs(samples: &[FrameSample], o: &ExportOptions) -> Vec<Generated
             f3(delay_of(o, s.tick))
         ));
     }
-    let end = samples.last().map(|s| delay_of(o, s.tick + 3)).unwrap_or(1.0);
+    // endmovie well after the last frame: the movie can start ~12 ticks after the cfg runs (22 Dec 2026 game test),
+    // and a tight end cut the last frame off.
+    let end = samples.last().map(|s| delay_of(o, s.tick + END_TICKS)).unwrap_or(1.0);
     lines.push(format!(
-        "ent_fire point_clientcommand command \"endmovie;host_framerate 0;cl_drawhud 1;r_drawviewmodel 1;crosshair 1;echo CSEET_CINE_DONE {n}\" {}",
+        "ent_fire cseet_cine_cc command \"endmovie;host_framerate 0;cl_drawhud 1;r_drawviewmodel 1;crosshair 1;echo CSEET_CINE_DONE {n}\" {}",
         f3(end)
     ));
     let chunk = o.chunk_lines.max(1);
@@ -346,7 +355,7 @@ pub fn runtime_cfgs(samples: &[FrameSample], o: &ExportOptions) -> Vec<Generated
     let _ = writeln!(master, "// CSEET in-game camera export '{n}' (generated; do not edit). {} output frames at {} fps.", samples.len(), o.fps);
     let _ = writeln!(master, "// Run in a loaded map: exec cine/{n}. Records cine_{n}_####.tga + cine_{n}_.wav in the game folder.");
     master.push_str("sv_cheats 1\nhost_framerate 0\n");
-    master.push_str("ent_create point_clientcommand\n");
+    master.push_str("ent_create point_clientcommand targetname cseet_cine_cc\n");
     if o.disable_map_cameras {
         master.push_str("ent_fire point_viewcontrol disable\n");
     }
@@ -470,7 +479,9 @@ pub fn instance_vmf(samples: &[FrameSample], o: &ExportOptions) -> (String, Inst
             last_fov = fov;
         }
     }
-    let end = samples.last().map(|s| delay_of(o, s.tick + 3)).unwrap_or(1.0);
+    // endmovie well after the last frame: the movie can start ~12 ticks after the cfg runs (22 Dec 2026 game test),
+    // and a tight end cut the last frame off.
+    let end = samples.last().map(|s| delay_of(o, s.tick + END_TICKS)).unwrap_or(1.0);
     c(&mut conns, format!("{n}_cam"), "Disable", String::new(), end);
     c(&mut conns, format!("{n}_zoom"), "UnZoom", String::new(), end);
     rep.outputs = conns.len();
@@ -618,14 +629,22 @@ pub fn estimate_offset(diffs: &[f64], info: &ExportInfo, max: i64) -> Option<i64
     best.filter(|b| b.1 >= 3.0 * median).map(|b| b.0)
 }
 
-/// Recorded frame numbers for each shot range, given the recording's offset. Errors when the recording is
-/// too short.
+/// Frames at the very end of a recording that may be missing (held from the last recorded frame).
+pub const END_SLACK: usize = 3;
+
+/// Recorded frame numbers for each shot range, given the recording's offset. The last [`END_SLACK`] frames may be
+/// missing (endmovie can land early when the movie started late): they hold the last recorded frame. Errors when
+/// the recording is shorter than that.
 pub fn select_frames(info: &ExportInfo, recorded: usize, offset: i64) -> Result<Vec<(ShotRange, Vec<usize>)>, String> {
     let mut out = Vec::new();
     for r in &info.ranges {
         let mut v = Vec::with_capacity(r.frames as usize);
         for f in r.first..r.first + r.frames {
             let base = *info.recorded_index.get(f as usize).ok_or("export.json is inconsistent")? as i64 + offset;
+            if base >= 0 && recorded > 0 && (base as usize) >= recorded && (base as usize) < recorded + END_SLACK {
+                v.push(recorded - 1);
+                continue;
+            }
             if base < 0 || base as usize >= recorded {
                 return Err(format!("the recording has {recorded} frames but shot {} needs frame {base}", r.shot));
             }
@@ -705,6 +724,21 @@ pub fn run_plan(info: &ExportInfo, out_dir: &str, game_dir: &str, game_exe: &str
             r.entity_bytes / 1024
         );
     }
+    if info.methods.contains(&Method::ClientHook) {
+        let _ = writeln!(s, "\n## Method C, client hook (BS2 client.dll with `cine_play`, no cheats, no compile)\n");
+        let _ = writeln!(
+            s,
+            "1. Only with a client.dll that has `cine_play` (bs2_cinepath.cpp, branch `cinepath` in bs2-combined); otherwise the console says `Unknown command \"cine_play\"`."
+        );
+        let _ = writeln!(
+            s,
+            "2. Copy `{out_dir}\\cfg\\cine\\{n}_hook.cfg` and `{n}_camera.csv` to `{game_dir}\\cfg\\cine\\`, launch as in B, then `-hijack ... +exec cine/{n}_hook`."
+        );
+        let _ = writeln!(
+            s,
+            "3. Wait for `CSEET_CINE_DONE {n}`, then continue with B steps 5 to 7 (same movie prefix, same import). Roll and the exact fov are kept; the player is not moved, so far-away dynamic entities may not be networked."
+        );
+    }
     if !info.warnings.is_empty() {
         let _ = writeln!(s, "\n## Warnings\n");
         for w in &info.warnings {
@@ -712,6 +746,22 @@ pub fn run_plan(info: &ExportInfo, out_dir: &str, game_dir: &str, game_exe: &str
         }
     }
     s
+}
+
+/// The cfg that plays the camera CSV through the BS2 client.dll hook (`cine_play`, method C): no sv_cheats, roll and
+/// fractional fov kept, every tick interpolated. The CSV goes next to it as `cfg/cine/<name>_camera.csv`.
+pub fn hook_cfg(info: &ExportInfo) -> String {
+    let n = &info.name;
+    format!(
+        "// CSEET client-hook playback '{n}' (generated). Needs the BS2 client.dll with cine_play (bs2_cinepath.cpp).\n\
+         // Run in a loaded map: exec cine/{n}_hook. Records {p}####.tga + {p}.wav in the game folder.\n\
+         host_framerate 0\ncl_drawhud 0\nr_drawviewmodel 0\ncrosshair 0\ndeveloper 0\ncon_drawnotify 0\n\
+         cine_done_cmd \"endmovie;host_framerate 0;cl_drawhud 1;r_drawviewmodel 1;crosshair 1\"\n\
+         host_framerate {t}\nstartmovie {p}\ncine_play cfg/cine/{n}_camera.csv {d}\n",
+        p = info.movie_prefix,
+        t = f3(info.tick),
+        d = f3(info.start_delay),
+    )
 }
 
 /// The cfg that plays the instance (method A) once the map is loaded.
@@ -865,6 +915,40 @@ mod tests {
         assert!(rep2.outputs < rep.outputs / 3);
     }
 
+    #[test]
+    fn client_hook_cfg_plays_the_csv_without_cheats() {
+        let p = demo();
+        let o = ExportOptions { name: "majx".into(), ..ExportOptions::default() };
+        let (s, r) = sample_sequence(&p, &[], &o).unwrap();
+        let info = export_info(&p, &s, &r, &o);
+        assert_eq!(Method::from_id("hook"), Some(Method::ClientHook));
+        assert_eq!(Method::ClientHook.id(), "client_hook");
+        let c = hook_cfg(&info);
+        assert!(c.contains("cine_play cfg/cine/majx_camera.csv 2"), "{c}");
+        assert!(c.contains(&format!("startmovie {}", info.movie_prefix)));
+        assert!(c.contains("cine_done_cmd \"endmovie"));
+        assert!(!c.contains("sv_cheats") && !c.contains("setpos"), "the hook needs no cheats");
+        let csv = camera_csv(&s, o.fps);
+        assert!(csv.starts_with("frame,time,shot,shot_time,x,y,z,pitch,yaw,roll,fov"));
+        let plan = run_plan(&info, "C:\\out", "C:\\game", "hl2.exe");
+        assert!(plan.contains("Method C, client hook"));
+        // The runtime cfg fires only its own point_clientcommand (maps can have their own).
+        let cfgs = runtime_cfgs(&s, &o);
+        assert!(cfgs.iter().all(|f| !f.text.contains("ent_fire point_clientcommand")));
+        assert!(cfgs[0].text.contains("ent_create point_clientcommand targetname cseet_cine_cc"));
+    }
+
+    #[test]
+    fn short_recording_end_holds_the_last_frame() {
+        let p = demo();
+        let o = ExportOptions::default();
+        let (s, r) = sample_sequence(&p, &[], &o).unwrap();
+        let info = export_info(&p, &s, &r, &o);
+        let last = *info.recorded_index.last().unwrap() as usize;
+        let sel = select_frames(&info, last, 0).unwrap();
+        assert_eq!(*sel.last().unwrap().1.last().unwrap(), last - 1, "one frame short: held");
+        assert!(select_frames(&info, last + 1 - END_SLACK - 1, 0).is_err(), "too short: error");
+    }
     #[test]
     fn offset_from_cuts_and_frame_selection() {
         let p = demo();

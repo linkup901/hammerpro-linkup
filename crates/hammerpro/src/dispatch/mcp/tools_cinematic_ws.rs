@@ -172,12 +172,12 @@ domain! { "cinematic";
         particles, NPCs, lightmaps). Methods: runtime (cfg that drives the player view per frame with \
         setpos_exact/setang_exact/fov on a tick schedule; no compile, needs sv_cheats), instance (func_instance \
         VMF: point_viewcontrol + look target + env_zoom + a logic_relay timeline + path_track layout; needs a map \
-        compile), camera_file (CSV per frame). Also export.json and RUN-PLAN.md with the exact game steps. \
+        compile), camera_file (CSV per frame), client_hook (cfg/cine/<name>_hook.cfg + CSV for the BS2 client.dll cine_play hook: no cheats, roll, exact fov). Also export.json and RUN-PLAN.md with the exact game steps. \
         Never runs the game and never writes into the game's mod folder.",
         {
             "shots": strings("Shot ids in order (default: the sequence).", 256),
             "shot": string("One shot (instead of shots)."),
-            "method": choice("Which files (default all).", &["all", "runtime", "instance", "camera_file"]),
+            "method": choice("Which files (default all).", &["all", "runtime", "instance", "camera_file", "client_hook"]),
             "fps": integer("Output frame rate (default the project's; at most the tick rate).", 1, 66),
             "width": integer("Recording width (default the project's).", 320, 7680),
             "height": integer("Recording height (default the project's).", 240, 4320),
@@ -744,7 +744,7 @@ fn cinematic_export_ingame(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> 
         ids = vec![s.to_owned()];
     }
     let d = ExportOptions::default();
-    let methods = match a.opt_enum("method", &["all", "runtime", "instance", "camera_file"])?.as_deref() {
+    let methods = match a.opt_enum("method", &["all", "runtime", "instance", "camera_file", "client_hook"])?.as_deref() {
         None | Some("all") => d.methods.clone(),
         Some(m) => vec![Method::from_id(m).ok_or("bad method")?],
     };

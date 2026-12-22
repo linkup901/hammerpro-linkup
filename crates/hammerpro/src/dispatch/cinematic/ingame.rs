@@ -82,6 +82,10 @@ pub(crate) fn export(state: &AppState, ids: &[String], mut o: ExportOptions, out
     if o.methods.contains(&Method::CameraFile) {
         files.push(write(&out, &format!("{}_camera.csv", o.name), &ingame::camera_csv(&samples, o.fps))?);
     }
+    if o.methods.contains(&Method::ClientHook) {
+        files.push(write(&out, &format!("cfg/cine/{}_camera.csv", o.name), &ingame::camera_csv(&samples, o.fps))?);
+        files.push(write(&out, &format!("cfg/cine/{}_hook.cfg", o.name), &ingame::hook_cfg(&info))?);
+    }
     let game = game_dir(state).map(|g| g.display().to_string()).unwrap_or_else(|| "<mod folder>".into());
     let exe = state
         .settings
@@ -153,7 +157,7 @@ pub(crate) fn import(state: &mut AppState, export: &Path, recorded: Option<PathB
         None => {
             let upto = (info.recorded_index.last().copied().unwrap_or(0) as usize + 8).min(frames.len());
             let diffs = frame_diffs(&frames, upto)?;
-            match ingame::estimate_offset(&diffs, &info, 4) {
+            match ingame::estimate_offset(&diffs, &info, 40) {
                 Some(o) => o,
                 None => {
                     warnings.push("no cut found to align the recording: offset 0 used (check frame 0)".to_owned());
@@ -163,6 +167,10 @@ pub(crate) fn import(state: &mut AppState, export: &Path, recorded: Option<PathB
         }
     };
     let sel = ingame::select_frames(&info, frames.len(), off)?;
+    let need = info.recorded_index.last().copied().unwrap_or(0) as i64 + off;
+    if need >= frames.len() as i64 {
+        warnings.push(format!("the recording ends {} frame(s) early: the last shot holds its last recorded frame", need + 1 - frames.len() as i64));
+    }
     let proj_dir = jobs::project_dir(state).unwrap_or_else(|| base.to_path_buf());
     let ffmpeg = {
         let p = state.runtime.cine.project.as_ref().ok_or("no cinematic project is open")?;
@@ -266,7 +274,7 @@ pub(crate) fn methods_from(list: &[String]) -> R<Vec<Method>> {
     if list.is_empty() {
         return Ok(ExportOptions::default().methods);
     }
-    list.iter().map(|s| Method::from_id(s).ok_or(format!("unknown method {s} (runtime, instance, camera_file)"))).collect()
+    list.iter().map(|s| Method::from_id(s).ok_or(format!("unknown method {s} (runtime, instance, camera_file, client_hook)"))).collect()
 }
 
 #[cfg(test)]
