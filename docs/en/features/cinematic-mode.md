@@ -4,8 +4,8 @@ CSEET Cinematic Mode makes camera shots of a map in the editor and renders them 
 video, without launching the game and without changing the map. Open it with **View > Cinematic**.
 Everything in it can also be driven over MCP (the `cinematic_*` tools).
 
-This page covers stages 1 to 4: clean capture, scouting, camera paths and the offline render. The full
-cinematic workspace (timeline, music sync, in-game recording) comes later.
+This page covers stages 1 to 4 (clean capture, scouting, camera paths, the offline render) and 6 to 8 (the Cinematic
+workspace, music and production, the advanced camera). Recording in the game (stage 5) comes later.
 
 ## Projects
 
@@ -121,16 +121,109 @@ missing frame. Captures use full-detail models (LOD 0) and full-resolution textu
 
 | Follows the clock | Does not (wall time) |
 | --- | --- |
-| Animated materials and texture scroll | Particle previews: left out of takes unless `render.particles` is on, and then not repeatable |
+| Animated materials and texture scroll | Particle previews (wall-time simulation, no seek): left out of takes unless `render.particles` is on, and then not repeatable |
 | Water animation | Rope simulation (ropes render at rest) |
 | Detail sprite and foliage sway | Auto exposure (replaced by fixed exposure) |
 | Model animation (prop_dynamic idle and sway loops, every model posed every frame, starting at 0) | Screen fades and the player view (not used) |
 | Light styles (flickering and pulsing lights) | |
 | The sky time; camera paths, look targets, FOV, roll, handheld noise | |
+| Environment keys: wind strength, speed and direction, water speed, fog density and colour | |
+| Depth of field focus pulls and autofocus | |
+| Motion blur sub-frames | |
 
 Two renders of the same take give identical frames; compare the `frame_sha256` lists of their manifests.
 
-## MCP tools
+## The Cinematic workspace
+
+**View > Cinematic workspace** (Ctrl+Alt+K, or type "Cinematic workspace" in the command palette) replaces the
+editor views with a workspace made for shots. The dock layout, the console and the Hammer / Hammer++ layout
+presets are not changed: leave the workspace (the same command, or **Leave the workspace**) and the normal layout
+is back as it was.
+
+| Part | What it does |
+| --- | --- |
+| Shot library (left) | Shots in sequence order with a thumbnail, duration and take count. Move up/down, rename, duplicate, delete, new shot at the 3D camera or from a preset. The selected shot lists its takes: pick the one the sequence uses, rate it (0 to 5 stars), add notes. |
+| Cinematic viewport (centre) | Exactly the capture: the clean render policy, the letterbox of the shot's aspect and every effect (depth of field, environment keys; motion blur when **Motion blur in preview** is on). Safe-frame guides (action 93%, title 90%) and thirds are drawn over the picture, never into renders. The bottom line shows the FOV, the focal length and the focus. |
+| Path view (right of the viewport) | The shot's path from the top or the side. Drag a keyframe (white) to move it; with Bezier interpolation drag its tangent handle (blue). The red dot is the camera at the playhead. |
+| Camera inspector (right) | Motion (interpolation, timing, rotation, ease in/out, handheld), lens (FOV, focal length, aspect, near clip), depth of field (aperture, focus, autofocus, quality, largest blur, **Key focus here**), motion blur (shutter angle, sub-frames), the selected keyframe (time, position, pitch/yaw, roll, FOV, focus; set it to the editor camera or aim it at the editor camera), look targets, environment keys and path collisions (check, nudge). |
+| Timeline (bottom) | A sequence strip (click a shot to select it), a ruler, and tracks for position, rotation, FOV, focus, environment and music. Keyframe diamonds are dragged in time (several when selected with Shift or Ctrl), snapped to frames or to music markers; Add key puts a key on the path at the playhead, Delete removes the selected keys. Click or drag the ruler to scrub; the wheel pans, Ctrl + wheel zooms. Space plays and pauses. The top bar has Play/Pause, Loop, the timecode (HH:MM:SS:FF), the frame number and the frame rate. |
+| Music track | The waveform of the music, its markers (white: beats/onsets, yellow: cues and bars), drag a marker to move it, right-click to delete it, **Add marker** at the playhead, **Cuts to markers** retimes the shots so each cut lands on the nearest marker. |
+| Render queue (bottom right) | Render the shot or every shot (one take each), export the sequence, the storyboard and the manifest; each job's progress, Cancel, Resume and a button that opens its folder. |
+
+**Undo:** every cinematic edit (shots, keys, drags, markers, takes, effects) is a step in the cinematic undo history.
+While the workspace is open, Ctrl+Z / Ctrl+Y (and Edit > Undo / Redo) act on it, and Delete deletes the selected
+keyframes; the map's undo and selection are not touched. A drag is one step. The history starts again when a project
+is made or opened.
+
+## Music and production
+
+**Music:** `cinematic_import_audio` copies an MP3, WAV or OGG into `<project folder>/audio/`, decodes it (the
+editor's own decoder, symphonia through rodio) and stores its waveform peaks next to it (`<file>.peaks.json`, 200
+peaks per second, rebuilt when the audio file's size or date changes). The music has an **offset** (seconds into the
+audio where the sequence starts) and a volume. With **Play music** on, preview playback plays it in sync from the
+playhead (and again from the start when playback loops); renders are silent and the music is added by the sequence
+export.
+
+**Markers** are seconds of the audio. Import CSV (`time[,label[,kind]]`, a header row is skipped, `;` also works,
+timecodes like `01:02.5` too), JSON (numbers, objects with time/label/kind, or `{"markers": [...]}`) or an Audacity
+label file; add, move and delete them by hand. **Detect beats** (`cinematic_detect_beats`) is a simple energy-flux
+onset detector: it finds clicks, drums and strong attacks well and reports an approximate BPM, but it is not a tempo
+tracker. With snapping set to **markers**, dragged keyframes snap to the nearest marker within the tolerance (else to
+whole frames).
+
+**Takes:** every render is a take. A shot's first finished take is selected automatically; pick another, rate it and
+write notes in the shot library or with `cinematic_update_take`. Each take keeps its manifest (as before).
+
+**Project manifest:** `cinematic_export_project_manifest` writes `export_manifest.json`: the sequence with each
+shot's start, length, timecodes in and out and its selected take, the music and its markers, and warnings (shots
+without a take, music shorter than the picture).
+
+**Storyboard:** `cinematic_export_storyboard` (or **Storyboard** in the render queue) writes a self-contained
+`storyboard.html` plus a `storyboard/` folder in the project folder: every shot's first, middle and last frames
+(captured with their effects), the take video when rendered, the keyframe table with timecodes, the music markers,
+and validation warnings. Each shot's **Open in CSEET** button copies a `cinematic_select_shot` call to paste to an AI
+client connected over MCP.
+
+**Edit sequence:** `cinematic_export_sequence` concatenates the selected takes in sequence order (re-encoded, so every
+cut is frame exact) and muxes the music in from its offset, cut to the picture, into `final/sequence.mp4`. It needs
+ffmpeg (the project's `render.ffmpeg` or PATH); ffmpeg is never downloaded.
+
+## Advanced camera
+
+**Depth of field** (per shot): aperture as an f-number, focus distance in units, sensor height (24 mm, full frame);
+the focal length comes from the FOV (`f = sensor / 2 / tan(fov / 2)`), so zooming changes the depth of field like a
+lens. After a frame renders, its depth buffer is read back from the GPU, turned into distances, then into a thin-lens
+circle of confusion per pixel (`c = A |S2 - S1| / S2 * f / (S1 - f)`, `A = f / N`, 1 unit = 19.05 mm), and a
+gather blur (16, 32 or 64 samples per pixel, golden-angle pattern, so it is deterministic) blurs the image. Background
+never smears over sharp foreground; blurred foreground spreads over the background. **Focus pulls** are keys on the
+Focus track (Key focus here, or `cinematic_set_focus_key`), interpolated like FOV. **Autofocus** focuses every frame
+on the look target (or a point). The blur runs on the CPU on all cores (about 0.1 to 0.4 s per 1280 x 720 frame).
+
+**Motion blur** (per shot): a shutter angle (180 degrees is the film look) and N sub-frames. Each frame is rendered at
+N times spread over the open shutter, centred on the frame time, on the cinematic clock (the camera, animation, water,
+sway and light styles all move), and averaged with integer maths. Two renders give the same bytes.
+
+**Environment keys** (per shot, Environment track): wind strength, wind speed and wind direction (detail sprites
+sway, and with a direction they sway and lean along it), water animation speed, fog density (times the map's fog;
+denser fog also starts and ends closer) and fog colour. Speeds are integrated over time, so changing them never makes
+grass or water jump. They only change the capture, never the map. The editor has no time of day, so the sky only
+follows the clock with its own scroll.
+
+**Particles** stay off by default: the map's particle preview simulates on wall time on its own thread, with no way to
+seek or reset it to a time, so it cannot be stepped on the cinematic clock. (The particle simulator itself is seeded
+and steps by a given dt; stepping it from the clock would mean simulating each system from 0 for every take.)
+
+**Collisions:** `cinematic_check_path` can now test props by their real model triangles (`mesh`, default true when
+`props` is on), so a path can pass between branches; the inspector's **Check the path** does this. **Nudge out of
+collisions** (`cinematic_nudge_path`) samples the path and moves the keyframes around each spot that is closer than
+the clearance (16 units by default) along the surface normal, repeating up to 8 times, never more than `max_move` per
+key. It reports what moved and what is still close.
+
+**Presets:** Landscape (slow wide drift, motion blur), Exploration (walking-height move, light handheld), Discovery
+(push in with a tilt and a focus pull), Environmental detail (close slide, f/1.4), Aerial (high crane), Tension (slow
+creep, nervous handheld). A preset is a move relative to an anchor (forward, left, up offsets and yaw turns), a lens
+and effects. New from preset puts it at the 3D camera; `cinematic_apply_preset` takes any anchor. Presets are
+editable starting points: `cinematic_save_preset` stores edited ones in the project.
 
 | Tool | What it does |
 | --- | --- |
@@ -144,11 +237,25 @@ Two renders of the same take give identical frames; compare the `frame_sha256` l
 | Scouting tools | See above. |
 | `cinematic_set_render_settings`, `cinematic_render_shot`, `cinematic_render_queue`, `cinematic_get_progress`, `cinematic_cancel_render`, `cinematic_resume_render`, `cinematic_get_frame`, `cinematic_export_manifest` | Offline render. |
 
-The action `show_cinematic` also runs with `run_action`.
+| `cinematic_workspace`, `cinematic_select_shot`, `cinematic_reorder_shots`, `cinematic_duplicate_shot`, `cinematic_rename_shot` | The workspace and the shot library. |
+| `cinematic_set_timeline_view`, `cinematic_select_keyframes`, `cinematic_move_keyframes`, `cinematic_delete_keyframes`, `cinematic_retime_shot` | The timeline. |
+| `cinematic_undo`, `cinematic_redo`, `cinematic_history` | Cinematic undo (separate from the map's). |
+| `cinematic_import_audio`, `cinematic_set_music`, `cinematic_get_waveform`, `cinematic_import_markers`, `cinematic_set_markers`, `cinematic_detect_beats`, `cinematic_fit_cuts_to_markers` | Music and markers. |
+| `cinematic_list_takes`, `cinematic_update_take`, `cinematic_export_project_manifest`, `cinematic_export_storyboard`, `cinematic_export_sequence` | Takes and production. |
+| `cinematic_set_dof`, `cinematic_set_focus_key`, `cinematic_set_motion_blur`, `cinematic_set_environment`, `cinematic_list_presets`, `cinematic_apply_preset`, `cinematic_save_preset`, `cinematic_nudge_path` | The advanced camera. |
+
+Keyframes take a `focus` field (`cinematic_create_shot`, `cinematic_add_keyframe`, `cinematic_update_keyframe`), and `cinematic_render_preview` / `cinematic_capture` render a shot with its effects unless `effects` is false.
+The actions `show_cinematic` and `cinematic_workspace` also run with `run_action`.
 
 ## Limits
 
-- Particle previews are not on the cinematic clock (they are left out by default).
+- Particle previews are not on the cinematic clock (they are left out by default; see Advanced camera).
+- The depth of field blur runs on the CPU (the depth readback is on the GPU); motion blur multiplies the render time by its
+  sub-frames, and depth of field with motion blur blurs every sub-frame.
+- Renders are silent: the music is only in the edit sequence export and in preview playback.
+- Keyframes and tangents are dragged in the workspace's path view; the editor's 2D and 3D views draw the paths but do
+  not drag them.
+- Wind direction changes the sway of detail sprites (grass, foliage sprites); models sway with their own animation.
 - Settling renders each frame at least four times: takes render slower than real time (about 0.7 s per
   1280 x 720 frame on the demo map).
 - The editor camera has no roll: preview playback in the 3D view shows the path without roll; captures have it.

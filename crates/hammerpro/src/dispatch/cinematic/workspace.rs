@@ -22,6 +22,7 @@ use std::hash::{Hash, Hasher};
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, pos2, vec2};
 use glam::DVec3;
+use hp_app::data_colors as dc;
 use hp_app::{AppState, t, tf};
 use hp_cine::timeline::{SnapMode, Track};
 use hp_cine::{Interp, Keyframe, Shot};
@@ -518,7 +519,7 @@ fn viewport(ui: &mut egui::Ui, state: &mut AppState, rect: Rect) {
             painter.image(tex.id(), img_rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         }
         if let Some(e) = &w.preview_error {
-            painter.text(img_rect.left_top() + vec2(8.0, 8.0), Align2::LEFT_TOP, e, FontId::proportional(13.0), Color32::LIGHT_RED);
+            painter.text(img_rect.left_top() + vec2(8.0, 8.0), Align2::LEFT_TOP, e, FontId::proportional(13.0), dc::CINE_ERROR);
         }
     });
     if state.runtime.cine.guides {
@@ -527,7 +528,7 @@ fn viewport(ui: &mut egui::Ui, state: &mut AppState, rect: Rect) {
         let active = Rect::from_min_size(img_rect.min + vec2(ax as f32 * k, ay as f32 * k), vec2(aw as f32 * k, ah as f32 * k));
         let guide = Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 70));
         painter.rect_stroke(active.shrink2(active.size() * 0.035), 0.0, guide, egui::StrokeKind::Inside);
-        painter.rect_stroke(active.shrink2(active.size() * 0.05), 0.0, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 220, 120, 70)), egui::StrokeKind::Inside);
+        painter.rect_stroke(active.shrink2(active.size() * 0.05), 0.0, Stroke::new(1.0, dc::CINE_TITLE_SAFE), egui::StrokeKind::Inside);
         for i in 1..3 {
             let x = active.left() + active.width() * i as f32 / 3.0;
             let y = active.top() + active.height() * i as f32 / 3.0;
@@ -580,12 +581,12 @@ fn path_view(ui: &mut egui::Ui, state: &mut AppState, rect: Rect) {
     };
     let from_screen = |s: Pos2| -> (f64, f64) { (c.0 + f64::from(s.x - inner.center().x) / scale, c.1 - f64::from(s.y - inner.center().y) / scale) };
     let line: Vec<Pos2> = pts.iter().map(|p| to_screen(*p)).collect();
-    painter.add(egui::Shape::line(line, Stroke::new(2.0, Color32::from_rgb(255, 184, 51))));
+    painter.add(egui::Shape::line(line, Stroke::new(2.0, dc::CINE_PATH)));
     let pose = shot.sample(state.runtime.cine.playhead);
     let cam = to_screen(pose.pos);
     let fwd = to_screen(pose.pos + pose.forward() * (40.0 / scale));
-    painter.circle_filled(cam, 5.0, Color32::from_rgb(255, 77, 77));
-    painter.line_segment([cam, fwd], Stroke::new(2.0, Color32::from_rgb(255, 77, 77)));
+    painter.circle_filled(cam, 5.0, dc::CINE_CAMERA);
+    painter.line_segment([cam, fwd], Stroke::new(2.0, dc::CINE_CAMERA));
     let bezier = shot.interpolation == Interp::Bezier;
     let sel = state.runtime.cine.selected_keys.clone();
     let mut new_drag = None;
@@ -602,7 +603,7 @@ fn path_view(ui: &mut egui::Ui, state: &mut AppState, rect: Rect) {
         });
         let tp = to_screen(k.position + tangent);
         let tn = to_screen(k.position - k.in_handle.map_or(tangent, |h| -h));
-        let tc = if bezier { Color32::from_rgb(120, 200, 255) } else { Color32::from_gray(90) };
+        let tc = if bezier { dc::CINE_TANGENT } else { Color32::from_gray(90) };
         painter.line_segment([tn, tp], Stroke::new(1.0, tc));
         if bezier {
             painter.circle_stroke(tp, 4.0, Stroke::new(1.5, tc));
@@ -616,7 +617,7 @@ fn path_view(ui: &mut egui::Ui, state: &mut AppState, rect: Rect) {
                 moved = Some((i, true, from_screen(m)));
             }
         }
-        painter.circle_filled(p, if is_sel { 6.0 } else { 4.5 }, if is_sel { Color32::from_rgb(255, 230, 120) } else { Color32::WHITE });
+        painter.circle_filled(p, if is_sel { 6.0 } else { 4.5 }, if is_sel { dc::CINE_KEY_SELECTED } else { Color32::WHITE });
         painter.text(p + vec2(7.0, -7.0), Align2::LEFT_BOTTOM, format!("{i}"), FontId::proportional(11.0), Color32::from_gray(200));
         let r = ui.interact(Rect::from_center_size(p, vec2(12.0, 12.0)), ui.scope_id().with(("cine_key", i)), Sense::click_and_drag());
         if r.clicked() {
@@ -1081,7 +1082,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut AppState) {
         let x1 = strip.left() + LABEL_W + ((s + d) / total) as f32 * sw;
         let b = Rect::from_min_max(pos2(x0, strip.top() + 1.0), pos2(x1 - 1.0, strip.bottom() - 1.0));
         let sel = Some(id.as_str()) == state.runtime.cine.selected.as_deref();
-        painter.rect_filled(b, 2.0, if sel { Color32::from_rgb(200, 140, 40) } else if i % 2 == 0 { Color32::from_gray(60) } else { Color32::from_gray(75) });
+        painter.rect_filled(b, 2.0, if sel { dc::CINE_SHOT_SELECTED } else if i % 2 == 0 { Color32::from_gray(60) } else { Color32::from_gray(75) });
         painter.text(b.center(), Align2::CENTER_CENTER, id, FontId::proportional(10.0), Color32::WHITE);
         if ui.interact(b, ui.scope_id().with(("cine_strip", i)), Sense::click()).clicked() {
             select_shot(state, id);
@@ -1100,7 +1101,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut AppState) {
     }
     // Shot end.
     let xe = x_of(shot.duration(), r, &tv);
-    painter.line_segment([pos2(xe, ruler.bottom()), pos2(xe, r.bottom())], Stroke::new(1.0, Color32::from_rgb(90, 90, 140)));
+    painter.line_segment([pos2(xe, ruler.bottom()), pos2(xe, r.bottom())], Stroke::new(1.0, dc::CINE_SHOT_END));
     // Tracks.
     let tracks = Track::ALL;
     let mut drag_started: Option<(Vec<usize>, f64, bool)> = None;
@@ -1119,7 +1120,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut AppState) {
             Track::Environment => {
                 for (i, e) in shot.env.keys.iter().enumerate() {
                     let p = pos2(x_of(e.time, r, &tv), cy);
-                    diamond(&painter, p, Color32::from_rgb(120, 220, 140), false);
+                    diamond(&painter, p, dc::CINE_ENV, false);
                     let ir = ui.interact(Rect::from_center_size(p, vec2(12.0, 12.0)), ui.scope_id().with(("cine_env_key", i)), Sense::click_and_drag());
                     if ir.drag_started() {
                         drag_started = Some((vec![i], t_of(ir.interact_pointer_pos().map_or(p.x, |q| q.x), r, &tv), true));
@@ -1218,7 +1219,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut AppState) {
     }
     // Playhead.
     let xp = x_of(state.runtime.cine.playhead, r, &tv);
-    painter.line_segment([pos2(xp, ruler.top()), pos2(xp, r.bottom())], Stroke::new(2.0, Color32::from_rgb(255, 80, 80)));
+    painter.line_segment([pos2(xp, ruler.top()), pos2(xp, r.bottom())], Stroke::new(2.0, dc::CINE_CAMERA));
     // Keys: Delete removes the selected keys, Space plays, K adds a key at the playhead.
     let typing = ui.ctx().memory(|m| m.focused().is_some());
     if resp.hovered() && !typing {
@@ -1245,10 +1246,10 @@ fn track_label(t: Track) -> &'static str {
 
 fn track_color(t: Track) -> Color32 {
     match t {
-        Track::Position => Color32::from_rgb(255, 196, 64),
-        Track::Rotation => Color32::from_rgb(120, 180, 255),
-        Track::Fov => Color32::from_rgb(220, 120, 255),
-        Track::Focus => Color32::from_rgb(255, 120, 150),
+        Track::Position => dc::CINE_POSITION,
+        Track::Rotation => dc::CINE_ROTATION,
+        Track::Fov => dc::CINE_FOV,
+        Track::Focus => dc::CINE_FOCUS,
         _ => Color32::WHITE,
     }
 }
@@ -1273,7 +1274,7 @@ fn music_track(ui: &mut egui::Ui, painter: &egui::Painter, state: &mut AppState,
         let half = tr.height() * 0.45;
         for (i, (lo, hi)) in peaks.range(a, b, cols).into_iter().enumerate() {
             let x = x0 + i as f32;
-            painter.line_segment([pos2(x, mid - hi * half), pos2(x, mid - lo * half)], Stroke::new(1.0, Color32::from_rgb(70, 150, 190)));
+            painter.line_segment([pos2(x, mid - hi * half), pos2(x, mid - lo * half)], Stroke::new(1.0, dc::CINE_WAVE));
         }
     }
     let now_drag = WS.with(|w| w.borrow().marker_drag);
@@ -1283,7 +1284,7 @@ fn music_track(ui: &mut egui::Ui, painter: &egui::Painter, state: &mut AppState,
         if x < x0 || x > tr.right() {
             continue;
         }
-        let col = if mk.kind == "onset" || mk.kind == "beat" { Color32::from_rgb(255, 255, 255) } else { Color32::from_rgb(255, 200, 60) };
+        let col = if mk.kind == "onset" || mk.kind == "beat" { Color32::WHITE } else { dc::CINE_CUE };
         painter.line_segment([pos2(x, tr.top()), pos2(x, tr.bottom())], Stroke::new(1.0, col.gamma_multiply(0.7)));
         if !mk.label.is_empty() {
             painter.text(pos2(x + 2.0, tr.top() + 2.0), Align2::LEFT_TOP, &mk.label, FontId::proportional(10.0), col);
