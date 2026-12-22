@@ -13,6 +13,7 @@ use super::{DockTab, Package};
 use crate::app::HammerProApp;
 
 pub(crate) mod effects;
+pub(crate) mod ingame;
 pub(crate) mod jobs;
 pub(crate) mod produce;
 pub(crate) mod render;
@@ -551,6 +552,12 @@ const TR: TrTable = &[
     ("cine.storyboard", "Storyboard", "Storyboard"),
     ("cine.manifest", "Export manifest", "Exporter le manifeste"),
     ("cine.written", "Wrote {0}", "{0} \u{e9}crit"),
+    ("cine.export_ingame", "Export to game", "Exporter vers le jeu"),
+    ("cine.export_ingame_tip", "Writes a cfg, a map instance and a camera file so the real game records the shots (writes ingame/RUN-PLAN.md; never starts the game)", "\u{c9}crit un cfg, une instance de carte et un fichier cam\u{e9}ra pour que le vrai jeu enregistre les plans (\u{e9}crit ingame/RUN-PLAN.md ; ne lance jamais le jeu)"),
+    ("cine.import_ingame", "Import game take", "Importer la prise du jeu"),
+    ("cine.import_ingame_tip", "Adds the game's recording (ingame/recorded) as one take per shot", "Ajoute l'enregistrement du jeu (ingame/recorded) comme une prise par plan"),
+    ("cine.imported_ingame", "{0} in-game takes imported", "{0} prises du jeu import\u{e9}es"),
+    ("cine.save_first", "Save the project first", "Enregistrez d'abord le projet"),
     ("cine.resume", "Resume", "Reprendre"),
     ("cine.open_output", "Open the take folder", "Ouvrir le dossier de la prise"),
 ];

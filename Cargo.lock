@@ -2435,6 +2435,7 @@ name = "hp-cine"
 version = "2.5.2"
 dependencies = [
  "glam 0.34.1",
+ "hp-vmf",
  "rayon",
  "serde",
  "serde_json",
