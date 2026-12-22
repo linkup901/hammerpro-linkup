@@ -73,3 +73,20 @@ mod tests {
         assert!(channel(3).b() > channel(3).r());
     }
 }
+
+/// Cinematic workspace: picture and timeline content colours (paths, keys, tracks, music).
+pub const CINE_PATH: Color32 = Color32::from_rgb(255, 184, 51);
+pub const CINE_CAMERA: Color32 = Color32::from_rgb(255, 77, 77);
+pub const CINE_TANGENT: Color32 = Color32::from_rgb(120, 200, 255);
+pub const CINE_KEY_SELECTED: Color32 = Color32::from_rgb(255, 230, 120);
+pub const CINE_SHOT_SELECTED: Color32 = Color32::from_rgb(200, 140, 40);
+pub const CINE_SHOT_END: Color32 = Color32::from_rgb(90, 90, 140);
+pub const CINE_ENV: Color32 = Color32::from_rgb(120, 220, 140);
+pub const CINE_POSITION: Color32 = Color32::from_rgb(255, 196, 64);
+pub const CINE_ROTATION: Color32 = Color32::from_rgb(120, 180, 255);
+pub const CINE_FOV: Color32 = Color32::from_rgb(220, 120, 255);
+pub const CINE_FOCUS: Color32 = Color32::from_rgb(255, 120, 150);
+pub const CINE_WAVE: Color32 = Color32::from_rgb(70, 150, 190);
+pub const CINE_CUE: Color32 = Color32::from_rgb(255, 200, 60);
+pub const CINE_TITLE_SAFE: Color32 = Color32::from_rgba_unmultiplied_const(255, 220, 120, 70);
+pub const CINE_ERROR: Color32 = Color32::from_rgb(255, 128, 128);

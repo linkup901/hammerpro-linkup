@@ -22,9 +22,12 @@ pub(crate) const FOLLOWS_CLOCK: &[&str] = &[
     "model sequence animation (prop_dynamic idle and sway loops start at 0 and are posed at the frame's time, every model, every frame)",
     "light styles (flickering and pulsing lights in the lighting preview)",
     "camera paths, look targets, FOV and roll keys, handheld noise",
+    "environment keys: wind strength, speed and direction (sway), water animation speed, fog density and colour",
+    "depth of field focus pulls and autofocus (focus track per frame)",
+    "motion blur sub-frames (spread over the shutter angle on the cinematic clock, averaged)",
 ];
 pub(crate) const IGNORES_CLOCK: &[&str] = &[
-    "particle system previews (wall-time simulation on worker threads): left out of takes unless render.particles is on, and then not repeatable",
+    "particle system previews: the map's particles are simulated by the particle preview on wall time (its own thread, no seek or reset to a time), so they cannot be stepped on the cinematic clock; left out of takes unless render.particles is on, and then not repeatable",
     "rope simulation (off during capture: ropes render at rest)",
     "auto exposure (captures use a fixed exposure instead)",
     "screen fades and the player view (not used by captures)",
@@ -81,7 +84,11 @@ pub(crate) fn submit(state: &mut AppState, shots: &[String], take: &str, size: O
         return Err(format!("{fps} fps: use 24, 30 or 60 (25, 48 and 50 also work)"));
     }
     let root = out_dir.or_else(|| p.render.output_dir.clone()).unwrap_or_else(|| base.join("renders"));
-    let id = rt.queue.new_id();
+    // Job ids restart each session but takes persist in the project: never reuse a take's id.
+    let mut id = rt.queue.new_id();
+    while p.take(&id).is_some() || root.join(format!("{}_{id}", hp_cine::queue::safe_name(take))).exists() {
+        id = rt.queue.new_id();
+    }
     let take = hp_cine::queue::safe_name(take);
     let dir = root.join(format!("{take}_{id}"));
     std::fs::create_dir_all(&dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
@@ -150,10 +157,10 @@ fn render_next(state: &mut AppState, id: &str) -> R<()> {
     let shot = rt.project.as_ref().and_then(|p| p.shot(shot_id)).cloned().ok_or(format!("shot {shot_id} was deleted"))?;
     let path = job.frame_path(frame);
     let size = [job.width, job.height];
-    let pose = shot.sample(t);
     // The clock of the whole take (frame / fps) drives animation, so it runs on across shots.
     let clock = hp_cine::CinematicClock { fps: job.fps, frame };
-    let img = render::render_pose(state, CINE_VIEW, &pose, &shot.lens, size, clock.time())?;
+    // Environment keys, depth of field and motion blur (sub-frames on the cinematic clock).
+    let img = super::effects::render_shot_frame(state, CINE_VIEW, &shot, t, clock.time(), clock.fps, size, true)?;
     let pixels = sha256_hex(img.as_raw());
     let j = state.runtime.cine.queue.get_mut(id).ok_or("the job is gone")?;
     if waited {
@@ -344,6 +351,7 @@ pub(crate) fn write_manifest(state: &mut AppState, id: &str) -> Option<PathBuf> 
                 j.outputs.push(p);
             }
             state.runtime.cine.status = format!("{id} done");
+            record_take(state, id, &m, &path);
             Some(path)
         }
         Err(e) => {
@@ -355,6 +363,31 @@ pub(crate) fn write_manifest(state: &mut AppState, id: &str) -> Option<PathBuf> 
     }
 }
 
+/// Every render is a take: records the job in the project (a shot without a selected take selects it).
+fn record_take(state: &mut AppState, id: &str, m: &Manifest, manifest_path: &Path) {
+    let Some(job) = state.runtime.cine.queue.get(id) else { return };
+    let shot = if job.segments.len() == 1 { job.segments[0].shot.clone() } else { "sequence".to_owned() };
+    let video = job.outputs.iter().map(PathBuf::from).find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4")));
+    let take = hp_cine::production::Take {
+        id: job.id.clone(),
+        shot,
+        dir: job.out_dir.clone(),
+        video,
+        manifest: Some(manifest_path.to_path_buf()),
+        frames: job.next_frame,
+        fps: job.fps,
+        resolution: [job.width, job.height],
+        created_unix: m.created_unix,
+        digest: m.take_digest(),
+        status: job.status.id().to_owned(),
+        ..Default::default()
+    };
+    let rt = &mut state.runtime.cine;
+    if let Some(p) = rt.project.as_mut() {
+        p.add_take(take);
+        rt.dirty = true;
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -370,6 +403,22 @@ mod tests {
         assert_ne!(find_ffmpeg(Some(&missing)), Some(missing));
         let _ = std::fs::remove_dir_all(dir);
         assert!(!FOLLOWS_CLOCK.is_empty() && !IGNORES_CLOCK.is_empty());
+    }
+
+    #[test]
+    fn job_ids_never_reuse_a_take_id() {
+        let dir = std::env::temp_dir().join(format!("cine-jobid-{}", std::process::id()));
+        let mut s = hp_app::testing::test_state();
+        let mut p = hp_cine::CineProject::default();
+        let mut sh = hp_cine::Shot::new("a", "a");
+        sh.keyframes = vec![hp_cine::Keyframe::default(), hp_cine::Keyframe { time: 1.0, ..Default::default() }];
+        p.shots.push(sh);
+        p.add_take(hp_cine::production::Take { id: "job1".into(), shot: "a".into(), status: "done".into(), ..Default::default() });
+        s.runtime.cine.project = Some(p);
+        s.runtime.cine.path = Some(dir.join("p.cine.json"));
+        let id = submit(&mut s, &["a".into()], "t", Some([32, 18]), Some(24), false, None).unwrap();
+        assert_ne!(id, "job1");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

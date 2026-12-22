@@ -928,6 +928,8 @@ pub struct ViewParams {
     pub mode: RenderMode,
     pub grid: Option<GridParams>,
     pub background: [f32; 3],
+    /// Selection tint (alpha = tint strength). A negative alpha draws no selection at all (no outlines, no
+    /// boxes): clean captures such as cinematic takes.
     pub selection_color: [f32; 4],
     pub show_sprites: bool,
     pub show_models: bool,
@@ -1111,6 +1113,14 @@ pub struct ViewOptions {
     pub model_lods: bool,
     pub sun_glow: bool,
     pub light_cap: u32,
+    /// Time of the detail sprite sway (None: `time`). Cinematic wind keys integrate their speed into it.
+    pub wind_time: Option<f32>,
+    /// Sway strength (1: as authored).
+    pub wind_strength: f32,
+    /// Wind direction in degrees (yaw): sprites sway and lean along it. None: each sprite's own axis.
+    pub wind_dir_deg: Option<f32>,
+    /// Time of water animation (None: `time`).
+    pub water_time: Option<f32>,
 }
 
 impl Default for ViewOptions {
@@ -1158,6 +1168,10 @@ impl Default for ViewOptions {
             model_lods: true,
             sun_glow: true,
             light_cap: 0,
+            wind_time: None,
+            wind_strength: 1.0,
+            wind_dir_deg: None,
+            water_time: None,
         }
     }
 }

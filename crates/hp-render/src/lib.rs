@@ -2,6 +2,7 @@ mod adaptive;
 mod arena;
 mod bgimages;
 mod camera;
+mod depth_read;
 mod compiled_light;
 mod control_shadow;
 mod cubemaps;
@@ -292,6 +293,8 @@ impl FrameCounter {
 }
 
 pub struct Renderer {
+    /// Compute pipelines that copy a view's depth out (cinematic depth of field), made on first use.
+    depth_readers: std::sync::Mutex<[Option<depth_read::DepthReader>; 2]>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     supports_bc: bool,
@@ -800,6 +803,10 @@ struct OptionsUniform {
     sky_uv: [[f32; 4]; 6],
     sky_paint: [[f32; 4]; 6],
     far_z: f32,
+    /// Wind time, wind strength and water time (f32 bits; quality.yzw in the shaders).
+    env: [u32; 3],
+    /// Wind direction (radians) when opts.w bit 0 is set.
+    wind_dir: f32,
 }
 
 fn sky_paint_uniform(p: &SkyPaint, ldr: bool) -> [[f32; 4]; 6] {
@@ -952,7 +959,7 @@ fn options_uniform(cam: &Camera, o: &ViewOptions, env: &Environment, sky_pass: b
         })
     });
     OptionsUniform {
-        opts: [bits, sprite_px, VERTEX_DOT_PX, 0],
+        opts: [bits, sprite_px, VERTEX_DOT_PX, u32::from(o.wind_dir_deg.is_some_and(f32::is_finite))],
         grid3d,
         fog_a,
         fog_b,
@@ -962,6 +969,12 @@ fn options_uniform(cam: &Camera, o: &ViewOptions, env: &Environment, sky_pass: b
         sky_uv,
         sky_paint,
         far_z,
+        env: [
+            finite_or(o.wind_time.unwrap_or(o.time), 0.0).to_bits(),
+            finite_or(o.wind_strength, 1.0).clamp(0.0, 16.0).to_bits(),
+            finite_or(o.water_time.unwrap_or(o.time), 0.0).to_bits(),
+        ],
+        wind_dir: o.wind_dir_deg.map_or(0.0, |d| finite_or(d, 0.0).to_radians()),
     }
 }
 
@@ -1097,6 +1110,7 @@ impl Renderer {
             mapped_at_creation: false,
         });
         let mut r = Self {
+            depth_readers: std::sync::Mutex::new([None, None]),
             supports_bc,
             max_tex_dim: limits.max_texture_dimension_2d,
             max_buffer,
@@ -3040,7 +3054,10 @@ impl Renderer {
             up: cam.up.extend(0.0).to_array(),
             forward: cam.forward.extend(cam.near).to_array(),
             viewport: [cam.width, cam.height, 1.0 / cam.width, 1.0 / cam.height],
-            selection: srgba_to_linear(params.selection_color),
+            selection: srgba_to_linear({
+                let [r, g, b, a] = params.selection_color;
+                [r, g, b, a.max(0.0)]
+            }),
             grid_a,
             grid_b,
             ortho: [cam.ortho_center[0], cam.ortho_center[1], cam.half_px[0], cam.half_px[1]],
@@ -3072,7 +3089,7 @@ impl Renderer {
             sky: o.sky,
             sky3d: o.sky3d,
             sky_uv: o.sky_uv,
-            proj: [cam.tan_half_fov * cam.width / cam.height, cam.tan_half_fov, o.far_z, 0.0],
+            proj: [cam.tan_half_fov * cam.width / cam.height, cam.tan_half_fov, o.far_z, o.wind_dir],
             sky_vis_a: [0.0; 4],
             sky_vis_b: [0.0; 4],
             sun_soft: [0.0; 4],
@@ -3083,7 +3100,7 @@ impl Renderer {
             control_vp: Mat4::IDENTITY.to_cols_array_2d(),
             control_params: [0.0; 4],
             control_color: [0.0; 4],
-            quality: [u32::from(self.governor.level()), 0, 0, 0],
+            quality: [u32::from(self.governor.level()), o.env[0], o.env[1], o.env[2]],
         }
     }
 
@@ -5420,8 +5437,11 @@ impl<'a> DrawCtx<'a> {
         self.draw_collision(pass, n);
         self.draw_overlay(pass, false, n);
         self.draw_static_lines(pass, false, n);
-        self.draw_edges(pass, &ps.edge_selected, &self.selected_ranges(), n);
-        self.draw_boxes(pass, &ps.box_selected, BoxSet::All, n);
+        // A negative selection alpha means "draw no selection" (clean captures: cinematic takes).
+        if self.params.selection_color[3] >= 0.0 {
+            self.draw_edges(pass, &ps.edge_selected, &self.selected_ranges(), n);
+            self.draw_boxes(pass, &ps.box_selected, BoxSet::All, n);
+        }
         if self.r.scene.invalid > 0 {
             self.draw_edges(pass, &ps.edge_invalid, &self.edge_ranges(&mut FrameCounter::default()), n);
         }

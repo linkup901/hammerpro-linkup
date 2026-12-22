@@ -12,15 +12,18 @@ use hp_cine::{CineProject, Interp, Keyframe, Shot};
 use super::{DockTab, Package};
 use crate::app::HammerProApp;
 
+pub(crate) mod effects;
 pub(crate) mod jobs;
+pub(crate) mod produce;
 pub(crate) mod render;
 pub(crate) mod scout;
+pub(crate) mod workspace;
 
 pub(crate) const TAB: &str = "cinematic";
 
 pub(crate) struct Cinematic;
 
-const HANDLED: &[Action] = &[Action::ShowCinematic];
+const HANDLED: &[Action] = &[Action::ShowCinematic, Action::CinematicWorkspace];
 
 impl Package for Cinematic {
     fn handled(&self) -> &'static [Action] {
@@ -28,10 +31,13 @@ impl Package for Cinematic {
     }
 
     fn handle(&self, app: &mut HammerProApp, ctx: &egui::Context, action: Action) -> bool {
-        if action != Action::ShowCinematic {
-            return false;
+        match action {
+            Action::ShowCinematic => show_panel(&mut app.state, None),
+            Action::CinematicWorkspace => {
+                workspace::open(&mut app.state, None);
+            }
+            _ => return false,
         }
-        show_panel(&mut app.state, None);
         ctx.request_repaint();
         true
     }
@@ -40,7 +46,19 @@ impl Package for Cinematic {
         render::set_ctx(ctx);
         let state = &mut app.state;
         let now = state.frame.time;
+        // Cinematic undo: one step per finished edit (a drag is one step).
+        let busy = ctx.input(|i| i.pointer.any_down());
+        state.runtime.cine.commit_history(busy);
+        let before = (state.runtime.cine.playing.is_some(), state.runtime.cine.playhead);
         if state.runtime.cine.tick_playback(now) {
+            // Keep the music with the picture: restart it when playback loops, stop it at the end.
+            let rt = &state.runtime.cine;
+            if rt.playing.is_none() {
+                produce::music_sync(state, None);
+            } else if before.0 && rt.playhead + 1e-3 < before.1 {
+                let seq = rt.shot_start() + rt.playhead;
+                produce::music_sync(state, Some(seq));
+            }
             if state.runtime.cine.drive_camera
                 && let Some(p) = state.runtime.cine.pose()
             {
@@ -73,6 +91,28 @@ impl Package for Cinematic {
     }
 }
 
+/// Actions the Cinematic workspace takes over while it is open (true: handled here).
+pub(crate) fn workspace_action(state: &mut AppState, action: Action) -> bool {
+    match action {
+        Action::Undo => {
+            if let Some(l) = state.runtime.cine.undo() {
+                state.runtime.cine.status = tf!("cine.undone", l);
+            }
+            true
+        }
+        Action::Redo => {
+            if let Some(l) = state.runtime.cine.redo() {
+                state.runtime.cine.status = tf!("cine.redone", l);
+            }
+            true
+        }
+        Action::Delete => {
+            workspace::delete_selected(state);
+            true
+        }
+        _ => false,
+    }
+}
 /// Shows (true), hides (false) or toggles (None) the panel.
 pub(crate) fn show_panel(state: &mut AppState, show: Option<bool>) {
     let tab = RightTab::Package(TAB);
@@ -104,6 +144,7 @@ pub(crate) fn new_project(state: &mut AppState, name: Option<&str>) {
     rt.playhead = 0.0;
     rt.playing = None;
     rt.dirty = true;
+    rt.reset_history();
 }
 
 /// A keyframe at the editor's 3D camera.
@@ -413,7 +454,107 @@ const TR: TrTable = &[
     ("cine.render_shot", "Render shot", "Rendre le plan"),
     ("cine.render_all", "Render all shots", "Rendre tous les plans"),
     ("cine.cancel", "Cancel", "Annuler"),
+    ("cine.undone", "Undone: {0}", "Annul\u{e9} : {0}"),
+    ("cine.redone", "Redone: {0}", "R\u{e9}tabli : {0}"),
+    ("cine.ws_exit", "Leave the workspace", "Quitter l'espace de travail"),
+    ("cine.ws_exit_tip", "Back to the normal editor layout (Ctrl+Alt+K)", "Retour \u{e0} la disposition normale de l'\u{e9}diteur (Ctrl+Alt+K)"),
+    ("cine.ws_no_shot", "No shot selected: make one in the shot library", "Aucun plan s\u{e9}lectionn\u{e9} : cr\u{e9}ez-en un dans la biblioth\u{e8}que"),
+    ("cine.loop", "Loop", "Boucle"),
+    ("cine.undo", "Undo", "Annuler"),
+    ("cine.redo", "Redo", "R\u{e9}tablir"),
+    ("cine.snap", "Snap", "Magn\u{e9}tisme"),
+    ("cine.guides", "Safe frames", "Cadres de s\u{e9}curit\u{e9}"),
+    ("cine.preview_mb", "Motion blur in preview", "Flou de mouvement dans l'aper\u{e7}u"),
+    ("cine.music_on", "Play music", "Jouer la musique"),
+    ("cine.new_from_preset", "New from preset", "Nouveau depuis un pr\u{e9}r\u{e9}glage"),
+    ("cine.new_from_preset_tip", "A shot from the preset, placed at the editor's 3D camera", "Un plan du pr\u{e9}r\u{e9}glage, plac\u{e9} \u{e0} la cam\u{e9}ra 3D de l'\u{e9}diteur"),
+    ("cine.take_count", "{0} takes", "{0} prises"),
+    ("cine.move_up", "Earlier in the sequence", "Plus t\u{f4}t dans la s\u{e9}quence"),
+    ("cine.move_down", "Later in the sequence", "Plus tard dans la s\u{e9}quence"),
+    ("cine.rename", "Rename", "Renommer"),
+    ("cine.duplicate", "Duplicate", "Dupliquer"),
+    ("cine.delete_shot", "Delete the shot", "Supprimer le plan"),
+    ("cine.no_takes", "No takes yet: render the shot", "Pas encore de prise : rendez le plan"),
+    ("cine.select_take", "Use this take in the sequence", "Utiliser cette prise dans la s\u{e9}quence"),
+    ("cine.take_notes", "Notes", "Notes"),
+    ("cine.path_top", "Top view", "Vue de dessus"),
+    ("cine.path_side", "Side view", "Vue de c\u{f4}t\u{e9}"),
+    ("cine.path_hint", "Drag keys (white) and Bezier tangents (blue)", "Glissez les cl\u{e9}s (blanc) et les tangentes B\u{e9}zier (bleu)"),
+    ("cine.inspector", "Camera", "Cam\u{e9}ra"),
+    ("cine.motion", "Motion", "Mouvement"),
+    ("cine.timing", "Timing", "Minutage"),
+    ("cine.rotation_interp", "Rotation", "Rotation"),
+    ("cine.handheld", "Handheld", "Cam\u{e9}ra \u{e0} l'\u{e9}paule"),
+    ("cine.lens", "Lens", "Objectif"),
+    ("cine.focal", "Focal length", "Focale"),
+    ("cine.near", "Near clip", "Plan proche"),
+    ("cine.dof", "Depth of field", "Profondeur de champ"),
+    ("cine.dof_on", "Depth of field", "Profondeur de champ"),
+    ("cine.aperture", "Aperture", "Ouverture"),
+    ("cine.focus", "Focus", "Mise au point"),
+    ("cine.autofocus", "Autofocus on the target", "Autofocus sur la cible"),
+    ("cine.dof_quality", "Quality", "Qualit\u{e9}"),
+    ("cine.max_blur", "Largest blur", "Flou maximal"),
+    ("cine.focus_key", "Key focus here", "Cl\u{e9} de mise au point ici"),
+    ("cine.focus_key_tip", "Keys the focus distance at the playhead (focus pulls are keys on the Focus track)", "Pose la distance de mise au point \u{e0} la t\u{ea}te de lecture (les bascules de point sont des cl\u{e9}s de la piste Mise au point)"),
+    ("cine.motion_blur", "Motion blur", "Flou de mouvement"),
+    ("cine.motion_blur_on", "Motion blur", "Flou de mouvement"),
+    ("cine.shutter", "Shutter angle", "Angle d'obturation"),
+    ("cine.samples", "Sub-frames", "Sous-images"),
+    ("cine.keyframe", "Keyframe", "Image cl\u{e9}"),
+    ("cine.select_a_key", "Select a keyframe on the timeline or in the path view", "S\u{e9}lectionnez une image cl\u{e9} dans la chronologie ou la vue de trajectoire"),
+    ("cine.look_here", "Look at the editor camera", "Viser la cam\u{e9}ra de l'\u{e9}diteur"),
+    ("cine.look_here_tip", "This key aims at the 3D camera's position", "Cette cl\u{e9} vise la position de la cam\u{e9}ra 3D"),
+    ("cine.pitch_yaw", "Pitch, yaw", "Tangage, lacet"),
+    ("cine.roll", "Roll", "Roulis"),
+    ("cine.look_targets", "Look targets", "Cibles de vis\u{e9}e"),
+    ("cine.add_look", "Add a target at the editor camera", "Ajouter une cible \u{e0} la cam\u{e9}ra de l'\u{e9}diteur"),
+    ("cine.add_look_tip", "From the playhead the camera turns to the 3D camera's position", "Depuis la t\u{ea}te de lecture la cam\u{e9}ra se tourne vers la position de la cam\u{e9}ra 3D"),
+    ("cine.environment", "Environment", "Environnement"),
+    ("cine.env_intro", "Keys on the cinematic clock: wind, water and fog for this shot only (the map is not changed).", "Cl\u{e9}s sur l'horloge cin\u{e9}matique : vent, eau et brouillard pour ce plan seulement (la carte n'est pas modifi\u{e9}e)."),
+    ("cine.wind_strength", "Wind strength", "Force du vent"),
+    ("cine.wind_speed", "Wind speed", "Vitesse du vent"),
+    ("cine.wind_dir", "Wind direction", "Direction du vent"),
+    ("cine.water_speed", "Water speed", "Vitesse de l'eau"),
+    ("cine.fog_density", "Fog density", "Densit\u{e9} du brouillard"),
+    ("cine.fog_color", "Fog colour", "Couleur du brouillard"),
+    ("cine.add_env", "Add an environment key at the playhead", "Ajouter une cl\u{e9} d'environnement \u{e0} la t\u{ea}te de lecture"),
+    ("cine.collisions", "Path collisions", "Collisions de la trajectoire"),
+    ("cine.collisions_intro", "Props are tested by their model triangles, so paths can pass through gaps in foliage.", "Les props sont test\u{e9}s par leurs triangles, la trajectoire peut passer entre les feuillages."),
+    ("cine.check_path", "Check the path", "V\u{e9}rifier la trajectoire"),
+    ("cine.nudge", "Nudge out of collisions", "\u{c9}carter des collisions"),
+    ("cine.nudge_tip", "Moves keyframes until the path keeps 16 units from surfaces", "D\u{e9}place les cl\u{e9}s jusqu'\u{e0} ce que la trajectoire reste \u{e0} 16 unit\u{e9}s des surfaces"),
+    ("cine.nudged", "{0} keys moved, {1} spots still close", "{0} cl\u{e9}s d\u{e9}plac\u{e9}es, {1} points encore proches"),
+    ("cine.check_result", "{0} collisions, {1} spots too close", "{0} collisions, {1} points trop proches"),
+    ("cine.timeline", "Timeline", "Chronologie"),
+    ("cine.fit", "Fit", "Ajuster"),
+    ("cine.add_key_here", "Add key", "Ajouter une cl\u{e9}"),
+    ("cine.add_key_here_tip", "A keyframe on the path at the playhead (K)", "Une image cl\u{e9} sur la trajectoire \u{e0} la t\u{ea}te de lecture (K)"),
+    ("cine.delete_keys", "Delete keys", "Supprimer les cl\u{e9}s"),
+    ("cine.add_marker", "Add marker", "Ajouter un marqueur"),
+    ("cine.fit_cuts", "Cuts to markers", "Coupes sur les marqueurs"),
+    ("cine.fit_cuts_tip", "Retimes the shots so each cut lands on the nearest music marker", "Reminute les plans pour que chaque coupe tombe sur le marqueur le plus proche"),
+    ("cine.cuts_fitted", "{0} cuts moved to markers", "{0} coupes d\u{e9}plac\u{e9}es sur les marqueurs"),
+    ("cine.sequence", "Sequence", "S\u{e9}quence"),
+    ("cine.track_position", "Position", "Position"),
+    ("cine.track_rotation", "Rotation", "Rotation"),
+    ("cine.track_fov", "FOV", "Champ"),
+    ("cine.track_focus", "Focus", "Mise au point"),
+    ("cine.track_environment", "Environment", "Environnement"),
+    ("cine.track_music", "Music", "Musique"),
+    ("cine.no_music", "No music: import one (cinematic_import_audio)", "Pas de musique : importez-en une (cinematic_import_audio)"),
+    ("cine.render_queue", "Render queue", "File de rendu"),
+    ("cine.render_each", "Render every shot", "Rendre chaque plan"),
+    ("cine.render_each_tip", "One take per shot, in sequence order", "Une prise par plan, dans l'ordre de la s\u{e9}quence"),
+    ("cine.export_sequence", "Export sequence", "Exporter la s\u{e9}quence"),
+    ("cine.export_sequence_tip", "The selected takes in order with the music, to final/sequence.mp4 (needs ffmpeg)", "Les prises choisies dans l'ordre avec la musique, vers final/sequence.mp4 (ffmpeg requis)"),
+    ("cine.storyboard", "Storyboard", "Storyboard"),
+    ("cine.manifest", "Export manifest", "Exporter le manifeste"),
+    ("cine.written", "Wrote {0}", "{0} \u{e9}crit"),
+    ("cine.resume", "Resume", "Reprendre"),
+    ("cine.open_output", "Open the take folder", "Ouvrir le dossier de la prise"),
 ];
+
 
 #[cfg(test)]
 mod tests {

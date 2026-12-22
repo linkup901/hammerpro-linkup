@@ -37,6 +37,12 @@ fn solid_visible_class(state: &AppState, o: ObjRef) -> bool {
 
 /// First visible surface along a ray (tool faces and invisible brush entities skipped).
 pub(crate) fn raycast(state: &AppState, origin: DVec3, dir: DVec3, max: f64, props: bool) -> Option<RayHit> {
+    raycast_ex(state, origin, dir, max, props, false)
+}
+
+/// Like `raycast`; with `mesh` props block by their real model triangles (not their bounds), so paths can pass
+/// between branches and leaves.
+pub(crate) fn raycast_ex(state: &AppState, origin: DVec3, dir: DVec3, max: f64, props: bool, mesh: bool) -> Option<RayHit> {
     let d = dir.normalize_or(DVec3::ZERO);
     if d == DVec3::ZERO || !origin.is_finite() {
         return None;
@@ -51,6 +57,11 @@ pub(crate) fn raycast(state: &AppState, origin: DVec3, dir: DVec3, max: f64, pro
         filter: Some(&filter),
         face_hidden: Some(&hidden),
         entity_ray: None,
+    };
+    let mesh_ray = crate::dispatch::mcp::tools_place::exact_ray(state);
+    let opts = PickOptions {
+        entity_ray: (props && mesh).then_some(&mesh_ray as &dyn Fn(&hp_vmf::Entity, &Ray) -> hp_editor::EntityRay),
+        ..opts
     };
     let ray = Ray::new(origin, d);
     state
@@ -147,7 +158,7 @@ pub(crate) fn visibility(state: &AppState, eye: DVec3, subject: DVec3, extent: O
 
 /// Camera collisions along a list of timed positions: segments passing through surfaces, and positions
 /// closer than `radius` to a surface.
-pub(crate) fn check_path(state: &AppState, samples: &[(f64, DVec3)], radius: f64, props: bool) -> Value {
+pub(crate) fn check_path(state: &AppState, samples: &[(f64, DVec3)], radius: f64, props: bool, mesh: bool) -> Value {
     let mut hits = Vec::new();
     let mut close = Vec::new();
     let dirs = [DVec3::X, DVec3::NEG_X, DVec3::Y, DVec3::NEG_Y, DVec3::Z, DVec3::NEG_Z];
@@ -155,14 +166,14 @@ pub(crate) fn check_path(state: &AppState, samples: &[(f64, DVec3)], radius: f64
         let ((ta, a), (_, b)) = (w[0], w[1]);
         let d = b - a;
         if d.length() > 1e-6
-            && let Some(h) = raycast(state, a, d, d.length(), props)
+            && let Some(h) = raycast_ex(state, a, d, d.length(), props, mesh)
         {
             hits.push(json!({ "time": ta, "point": h.point.to_array(), "object": obj_json(h.obj), "material": hit_material(state, &h) }));
         }
     }
     if radius > 0.0 {
         for (t, p) in samples {
-            let near = dirs.iter().filter_map(|d| raycast(state, *p, *d, radius, props)).min_by(|x, y| x.t.total_cmp(&y.t));
+            let near = dirs.iter().filter_map(|d| raycast_ex(state, *p, *d, radius, props, mesh)).min_by(|x, y| x.t.total_cmp(&y.t));
             if let Some(h) = near {
                 close.push(json!({ "time": t, "position": p.to_array(), "clearance": h.t, "object": obj_json(h.obj) }));
             }
@@ -171,12 +182,43 @@ pub(crate) fn check_path(state: &AppState, samples: &[(f64, DVec3)], radius: f64
     json!({
         "samples": samples.len(),
         "radius": radius,
+        "props": if !props { "ignored" } else if mesh { "model triangles" } else { "bounds" },
         "collisions": hits.len(),
         "too_close": close.len(),
         "ok": hits.is_empty() && close.is_empty(),
         "collision_list": hits.into_iter().take(200).collect::<Vec<_>>(),
         "too_close_list": close.into_iter().take(200).collect::<Vec<_>>(),
     })
+}
+
+/// The nearest visible surface within `range` of `p` (26 rays: axes, edges and corners of a cube):
+/// its distance and the direction from it towards `p`.
+pub(crate) fn nearest_surface(state: &AppState, p: DVec3, range: f64, props: bool, mesh: bool) -> Option<(f64, DVec3)> {
+    let mut best: Option<(f64, DVec3)> = None;
+    for x in -1i32..=1 {
+        for y in -1i32..=1 {
+            for z in -1i32..=1 {
+                if x == 0 && y == 0 && z == 0 {
+                    continue;
+                }
+                let d = DVec3::new(f64::from(x), f64::from(y), f64::from(z)).normalize();
+                if let Some(h) = raycast_ex(state, p, d, range, props, mesh)
+                    && best.is_none_or(|b| h.t < b.0)
+                {
+                    let n = if h.normal.dot(-d) >= 0.0 { h.normal } else { -h.normal };
+                    best = Some((h.t, n.normalize_or(-d)));
+                }
+            }
+        }
+    }
+    best
+}
+
+/// Moves a shot's keyframes so its path keeps `clearance` units from surfaces (props by their bounds, or by
+/// their model triangles with `mesh`). Keys never move more than `max_move` units.
+pub(crate) fn nudge_shot(state: &AppState, shot: &mut hp_cine::Shot, clearance: f64, props: bool, mesh: bool, max_move: f64) -> hp_cine::collide::NudgeReport {
+    let near = |p: DVec3| nearest_surface(state, p, clearance * 2.0, props, mesh);
+    hp_cine::collide::nudge_path(shot, clearance, &near, 96, 8, max_move)
 }
 
 /// Large props, visible brush entities and named entities, biggest first.
@@ -349,9 +391,9 @@ mod tests {
         let v = visibility(&s, at(0.0, 0.0, 64.0), at(0.0, 300.0, 64.0), None, false);
         assert_eq!(v["occluded"], false, "{v}");
         let path = [(0.0, at(0.0, 0.0, 64.0)), (1.0, at(300.0, 0.0, 64.0))];
-        assert_eq!(check_path(&s, &path, 0.0, false)["collisions"], 1);
+        assert_eq!(check_path(&s, &path, 0.0, false, false)["collisions"], 1);
         let path = [(0.0, at(0.0, 0.0, 64.0)), (1.0, at(0.0, 300.0, 64.0))];
-        let c = check_path(&s, &path, 16.0, false);
+        let c = check_path(&s, &path, 16.0, false, false);
         assert_eq!((c["collisions"].as_u64(), c["ok"].as_bool()), (Some(0), Some(true)));
         let r = validate_scene(&s);
         assert!(r["materials_checked"].as_u64().unwrap() >= 1);

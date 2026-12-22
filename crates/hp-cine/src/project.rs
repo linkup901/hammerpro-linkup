@@ -66,6 +66,15 @@ pub struct CineProject {
     pub sequence: Vec<String>,
     /// The free cinematic camera (captures without a shot).
     pub camera: Camera,
+    /// Every render is a take (stage 7).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub takes: Vec<crate::production::Take>,
+    /// The music track and its markers (stage 7).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub music: Option<crate::music::MusicTrack>,
+    /// Edited shot presets (empty: the built-in ones).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub presets: Vec<crate::presets::ShotPreset>,
 }
 
 /// A free cinematic camera: position, pitch/yaw/roll (degrees, editor convention) and a lens.
@@ -105,6 +114,9 @@ impl Default for CineProject {
             shots: Vec::new(),
             sequence: Vec::new(),
             camera: Camera::default(),
+            takes: Vec::new(),
+            music: None,
+            presets: Vec::new(),
         }
     }
 }

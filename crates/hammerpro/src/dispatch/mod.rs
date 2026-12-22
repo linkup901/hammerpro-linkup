@@ -200,6 +200,11 @@ pub(crate) fn dock_ui(app: &mut HammerProApp, ui: &mut egui::Ui, id: &'static st
 
 impl HammerProApp {
     pub(crate) fn execute(&mut self, ctx: &egui::Context, action: Action) {
+        // While the Cinematic workspace is open, undo/redo and delete act on the cinematic project (its own
+        // history); the map's undo and selection are left alone.
+        if self.state.runtime.cine.workspace && cinematic::workspace_action(&mut self.state, action) {
+            return;
+        }
         if self.state.runtime.collaboration.active_map && self.collaboration.history(&mut self.state, action) {
             return;
         }

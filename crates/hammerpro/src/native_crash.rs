@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 const RESERVE: usize = 64 << 20;
 const RESERVE_ALIGN: usize = 4096;
-const SAVE_WAIT: Duration = Duration::from_secs(10);
+const SAVE_WAIT: Duration = Duration::from_millis(2500);
+/// After a native crash the process must be gone by this time, even if the minidump or the emergency save is stuck.
+const EXIT_GUARD: Duration = Duration::from_secs(4);
 const MAX_FRAMES: usize = 64;
 const BLACKBOX_PREFIX: &str = "blackbox-";
 const BLACKBOX_EVERY: Duration = Duration::from_secs(5);
@@ -773,6 +775,7 @@ mod windows {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, GetCurrentProcessId, GetCurrentThread, GetCurrentThreadId, GetCurrentThreadStackLimits,
+        TerminateProcess,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumThreadWindows, IsWindowVisible, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_NULL,
@@ -1184,15 +1187,36 @@ mod windows {
         super::fatal(&message, super::Native { frames: frames[..n].to_vec(), dump: Some(dump) });
     }
 
+    /// Ends the process at once: no Windows Error Reporting, no other thread keeps it alive, no UI.
+    fn terminate(info: *const EXCEPTION_POINTERS) -> ! {
+        let code = unsafe { info.as_ref().and_then(|i| i.ExceptionRecord.as_ref()).map(|r| r.ExceptionCode) };
+        unsafe { TerminateProcess(GetCurrentProcess(), code.unwrap_or(-1) as u32) };
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    }
+
+    /// A guard thread that ends the process if writing the record, the minidump or the save gets stuck.
+    fn start_exit_guard(code: u32) {
+        let _ = std::thread::Builder::new().name("hp-crash-exit".into()).stack_size(64 << 10).spawn(move || {
+            std::thread::sleep(super::EXIT_GUARD);
+            unsafe { TerminateProcess(GetCurrentProcess(), code) };
+        });
+    }
+
     unsafe extern "system" fn filter(info: *const EXCEPTION_POINTERS) -> i32 {
+        let code = unsafe { info.as_ref().and_then(|i| i.ExceptionRecord.as_ref()).map(|r| r.ExceptionCode) };
+        start_exit_guard(code.unwrap_or(-1) as u32);
         unsafe { report(info) };
-        EXCEPTION_CONTINUE_SEARCH
+        terminate(info)
     }
 
     unsafe extern "system" fn vectored(info: *mut EXCEPTION_POINTERS) -> i32 {
         let code = unsafe { info.as_ref().and_then(|i| i.ExceptionRecord.as_ref()).map(|r| r.ExceptionCode) };
         if code.is_some_and(is_fatal) {
+            start_exit_guard(code.unwrap_or(-1) as u32);
             unsafe { report(info) };
+            terminate(info);
         }
         EXCEPTION_CONTINUE_SEARCH
     }
@@ -1324,6 +1348,15 @@ mod tests {
             Ok("stack") => {
                 std::hint::black_box(recurse_forever(0));
             }
+            Ok("thread") => {
+                // A crash off the main thread with nobody to answer the emergency save: must still exit promptly.
+                let h = std::thread::spawn(|| unsafe {
+                    let p = std::hint::black_box(16usize) as *mut u32;
+                    std::ptr::write_volatile(p, 7);
+                });
+                let _ = h.join();
+                std::thread::sleep(Duration::from_secs(60));
+            }
             _ => unsafe {
                 let p = std::hint::black_box(16usize) as *mut u32;
                 std::ptr::write_volatile(p, 7);
@@ -1334,7 +1367,8 @@ mod tests {
     #[cfg(all(windows, target_arch = "x86_64"))]
     #[test]
     fn native_crashes_leave_a_full_report() {
-        for (kind, expected) in [("access", "access violation"), ("stack", "stack overflow")] {
+        for (kind, expected) in [("access", "access violation"), ("stack", "stack overflow"), ("thread", "access violation")] {
+            let started = Instant::now();
             let dir = std::env::temp_dir().join(format!("hammerpro_native_{kind}_{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             let out = std::process::Command::new(std::env::current_exe().unwrap())
@@ -1352,6 +1386,8 @@ mod tests {
                 .output()
                 .unwrap();
             assert!(!out.status.success(), "the child crashed");
+            let took = started.elapsed();
+            assert!(took < Duration::from_secs(5), "{kind}: the crashed child took {took:?} to exit");
             let files: Vec<PathBuf> =
                 std::fs::read_dir(&dir).unwrap().filter_map(Result::ok).map(|e| e.path()).collect();
             let report = files
@@ -1363,7 +1399,7 @@ mod tests {
             assert!(report.contains("hammerpro") && report.contains("+0x"), "{kind}: {report}");
             assert!(report.contains("map child.vmf") && report.contains("testing a native crash"), "{kind}: {report}");
             assert!(report.contains("memory: process"), "{kind}: {report}");
-            if kind == "access" {
+            if kind != "stack" {
                 assert!(report.contains("writing address 0x10"), "{report}");
                 assert!(
                     files.iter().any(|p| p.extension().is_some_and(|e| e == "dmp")),
