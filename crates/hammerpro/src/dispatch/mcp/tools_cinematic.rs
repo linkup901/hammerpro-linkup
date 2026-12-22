@@ -322,10 +322,12 @@ domain! { "cinematic";
             "height": integer("Height.", 16, 8192),
             "fps": integer("Frames per second (24, 30 or 60).", 1, 120),
             "lit": boolean("Render with the lighting preview (default true)."),
+            "particles": boolean("Draw particle previews (wall-time simulation: takes then do not repeat exactly; default false)."),
             "crf": integer("x264 quality (lower is better, default 18).", 0, 51),
             "ffmpeg": string("ffmpeg executable."),
             "output_dir": string("Folder for takes (default: renders next to the project)."),
             "asset_wait_seconds": number("Longest wait for models/materials before a frame.", 0.0, 600.0),
+            "settle_tries": integer("Renders of a frame at most until two match (1: no settling; default 8).", 1, 32),
             "delete_frames_after_encode": boolean("Delete the PNG frames after a successful encode."),
         }, [];
     cinematic_show: Editor, "Show Cinematic Mode",
@@ -337,8 +339,8 @@ domain! { "cinematic";
     cinematic_render_shot: Editor, "Render shots",
         "Queues an offline render: frame by frame on the cinematic clock (frame / fps), waiting for assets, \
         PNG sequence, then MP4 with ffmpeg when found, and a manifest. One shot, several (a sequence) or every \
-        shot. wait_seconds renders right away for that long (else frames render from the editor's frame loop; \
-        poll cinematic_get_progress).",
+        shot. Frames render from the editor's frame loop, each one rendered on successive editor frames until two \
+        renders match (settling), so the call returns at once: poll cinematic_get_progress.",
         {
             "shot": string("One shot id."),
             "shots": strings("Several shot ids in order (default: every shot in sequence order).", 256),
@@ -348,17 +350,13 @@ domain! { "cinematic";
             "fps": integer("24, 30 or 60 (default: the project's).", 1, 120),
             "encode": boolean("Encode an MP4 when ffmpeg is found (default true)."),
             "output_dir": string("Folder for this take (default: the project's)."),
-            "wait_seconds": number("Render now for up to this long (max 110).", 0.0, 110.0),
         }, [];
     cinematic_render_queue: Read, "Render queue",
         "Every render job: id, take, status, frames done and total, folder, outputs, warnings.",
         {}, [];
-    cinematic_get_progress: Editor, "Render progress",
-        "Progress of a job (default: the newest). pump_seconds renders frames now for that long first.",
-        {
-            "job": string("Job id."),
-            "pump_seconds": number("Render for up to this long first (max 110).", 0.0, 110.0),
-        }, [];
+    cinematic_get_progress: Read, "Render progress",
+        "Progress of a job (default: the newest): status, frames done, settling and asset waits, outputs.",
+        { "job": string("Job id.") }, [];
     cinematic_cancel_render: Editor, "Cancel a render", "Cancels a queued or running job (frames on disk are kept).",
         { "job": string("Job id.") }, ["job"];
     cinematic_resume_render: Editor, "Resume a render",
@@ -490,6 +488,8 @@ fn job_json(j: &hp_cine::queue::Job) -> Value {
         "outputs": j.outputs,
         "frames_waited_for_assets": j.frames_waited_for_assets,
         "frames_rendered_while_loading": j.frames_rendered_while_loading,
+        "frames_unsettled": j.frames_unsettled,
+        "settling": j.settle.as_ref().map(|(f, _)| json!({ "frame": f, "renders": j.settle_tries })),
         "warnings": j.warnings,
     })
 }
@@ -521,13 +521,13 @@ fn inline(img: &image::RgbaImage, max_w: u32) -> R<Vec<u8>> {
 }
 
 /// Runs renders with the capture policy on (and off again after, unless a render job runs).
-fn captured<T>(state: &mut AppState, f: impl FnOnce(&mut AppState) -> R<T>) -> R<T> {
+fn captured<T>(state: &mut AppState, time: f64, f: impl FnOnce(&mut AppState) -> R<T>) -> R<T> {
     if state.gfx.is_none() {
         return Err("the 3D renderer is not ready yet".into());
     }
     render::begin(state);
     let wait = state.runtime.cine.project.as_ref().map_or(30.0, |p| p.render.asset_wait_seconds).min(60.0);
-    render::wait_ready(state, wait);
+    render::wait_ready(state, wait, Some(time));
     let r = f(state);
     render::end(state);
     r
@@ -998,7 +998,7 @@ fn cinematic_render_preview(state: &mut AppState, a: &Args<'_>) -> R<ToolResult>
     let w = a.opt_u64("width", 64, 1920)?.unwrap_or(1280) as u32;
     let h = a.opt_u64("height", 64, 1920)?.unwrap_or(720) as u32;
     let (pose, lens, what) = subject(state, shot.as_deref(), time)?;
-    let img = captured(state, |s| render::render_pose(s, render::CINE_VIEW, &pose, &lens, [w, h], time.unwrap_or(0.0)))?;
+    let img = captured(state, time.unwrap_or(0.0), |s| render::render_pose(s, render::CINE_VIEW, &pose, &lens, [w, h], time.unwrap_or(0.0)))?;
     Ok(ToolResult::png(&render::png_bytes(&img)?, format!("{what}, {w}x{h}, clean capture")))
 }
 
@@ -1010,7 +1010,7 @@ fn cinematic_capture(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let w = a.opt_u64("width", 16, 8192)?.map_or(dw, |v| v as u32);
     let h = a.opt_u64("height", 16, 8192)?.map_or(dh, |v| v as u32);
     let (pose, lens, what) = subject(state, shot.as_deref(), time)?;
-    let img = captured(state, |s| render::render_pose(s, render::CINE_VIEW, &pose, &lens, [w, h], time.unwrap_or(0.0)))?;
+    let img = captured(state, time.unwrap_or(0.0), |s| render::render_pose(s, render::CINE_VIEW, &pose, &lens, [w, h], time.unwrap_or(0.0)))?;
     let sha = save_image(&img, &path)?;
     Ok(ToolResult::json(json!({
         "path": path.display().to_string(),
@@ -1040,7 +1040,7 @@ fn cinematic_render_contact_sheet(state: &mut AppState, a: &Args<'_>) -> R<ToolR
     let th = (f64::from(tw) * 9.0 / 16.0).round() as u32;
     let mut frames = Vec::new();
     let mut index = Vec::new();
-    let imgs = captured(state, |st| {
+    let imgs = captured(state, 0.0, |st| {
         let mut out = Vec::new();
         for s in &shots {
             let d = s.duration();
@@ -1101,17 +1101,26 @@ fn cinematic_map_overview(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         _ => return Err("give both min and max".into()),
     };
     let size = max - min;
-    let ppu = (f64::from(w) / size.x.max(1.0)).min(f64::from(h) / size.y.max(1.0)) * 0.98;
     let center = (min + max) * 0.5;
+    // A narrow perspective camera far above, looking straight down: a textured, lit view of the map.
+    let fov = 40.0f64;
+    let aspect = f64::from(w) / f64::from(h);
+    let half_y = (size.y * 0.5).max(size.x * 0.5 / aspect) * 1.02;
+    let dist = half_y / (fov.to_radians() * 0.5).tan();
+    let eye = DVec3::new(center.x, center.y, max.z + dist);
+    // Yaw 90 puts world +y at the top of the image.
+    let pose = hp_cine::Pose { pos: eye, rot: hp_cine::pose::from_pyr(-90.0, 90.0, 0.0), fov };
+    let lens = hp_cine::Lens { fov, near: 16.0, aspect: Aspect::Custom, custom_aspect: aspect, exposure: None };
+    let ppu = f64::from(h) / (2.0 * half_y);
     let path = path_arg(a, "path")?;
-    let img = captured(state, |s| render::render_top(s, center, ppu, [w, h]))?;
+    let img = captured(state, 0.0, |s| render::render_pose_with(s, render::SCOUT_VIEW, &pose, &lens, [w, h], 0.0, true))?;
     let saved = match &path {
         Some(p) => Some(save_image(&img, p)?),
         None => None,
     };
     let mut r = ToolResult::png(&render::png_bytes(&img)?, format!("top-down overview, {w}x{h}"));
     r.content.push(hp_mcp::protocol::Content::Text(
-        json!({ "min": v3(min), "max": v3(max), "center": v3(center), "pixels_per_unit": ppu, "note": "image x = world x, image up = world +y", "saved": path.map(|p| p.display().to_string()), "sha256": saved }).to_string(),
+        json!({ "min": v3(min), "max": v3(max), "center": v3(center), "pixels_per_unit": ppu, "eye": v3(eye), "note": "a 40 degree perspective camera straight above the region; image right = world +x, image up = world +y; pixels_per_unit is at the top of the region", "saved": path.map(|p| p.display().to_string()), "sha256": saved }).to_string(),
     ));
     Ok(r)
 }
@@ -1181,7 +1190,7 @@ fn cinematic_capture_grid(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let h = a.opt_u64("height", 64, 960)?.unwrap_or(216) as u32;
     let path = path_arg(a, "path")?;
     let lens = hp_cine::Lens { fov, aspect: Aspect::Custom, custom_aspect: f64::from(w) / f64::from(h), ..hp_cine::Lens::default() };
-    let imgs = captured(state, |s| {
+    let imgs = captured(state, 0.0, |s| {
         (0..8)
             .map(|i| {
                 let pose = hp_cine::Pose { pos, rot: hp_cine::pose::from_pyr(pitch, f64::from(i) * 45.0, 0.0), fov };
@@ -1194,7 +1203,7 @@ fn cinematic_capture_grid(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         Some(p) => Some(save_image(&sheet, p)?),
         None => None,
     };
-    let mut r = ToolResult::png(&inline(&sheet, 1920)?, format!("8 directions from {:?}", v3(pos)));
+    let mut r = ToolResult::png(&inline(&sheet, 1920)?, format!("8 directions from {:.0}, {:.0}, {:.0}", pos.x, pos.y, pos.z));
     r.content.push(hp_mcp::protocol::Content::Text(
         json!({ "position": v3(pos), "yaws": [0, 45, 90, 135, 180, 225, 270, 315], "layout": "row 1: yaw 0-135, row 2: yaw 180-315", "saved": path.map(|p| p.display().to_string()), "sha256": saved }).to_string(),
     ));
@@ -1211,7 +1220,7 @@ fn cinematic_capture_panorama(state: &mut AppState, a: &Args<'_>) -> R<ToolResul
     let hfov = 45f64.to_radians();
     let vfov = (2.0 * ((hfov * 0.5).tan() * f64::from(h) / f64::from(w)).atan()).to_degrees();
     let lens = hp_cine::Lens { fov: vfov, aspect: Aspect::Custom, custom_aspect: f64::from(w) / f64::from(h), ..hp_cine::Lens::default() };
-    let imgs = captured(state, |s| {
+    let imgs = captured(state, 0.0, |s| {
         (0..8)
             .map(|i| {
                 // Left to right = turning clockwise (yaw decreasing), like turning right on the spot.
@@ -1225,7 +1234,7 @@ fn cinematic_capture_panorama(state: &mut AppState, a: &Args<'_>) -> R<ToolResul
         Some(p) => Some(save_image(&strip, p)?),
         None => None,
     };
-    let mut r = ToolResult::png(&inline(&strip, 1920)?, format!("panorama from {:?}", v3(pos)));
+    let mut r = ToolResult::png(&inline(&strip, 1920)?, format!("panorama from {:.0}, {:.0}, {:.0}", pos.x, pos.y, pos.z));
     r.content.push(hp_mcp::protocol::Content::Text(
         json!({ "position": v3(pos), "segments": 8, "segment_hfov": 45, "left_to_right_yaw": [0, -45, -90, -135, -180, -225, -270, -315], "saved": path.map(|p| p.display().to_string()), "sha256": saved }).to_string(),
     ));
@@ -1259,11 +1268,13 @@ fn cinematic_set_render_settings(state: &mut AppState, a: &Args<'_>) -> R<ToolRe
         return Err(format!("{f} fps: use 24, 30 or 60 (25, 48 and 50 also work)"));
     }
     let lit = a.opt_bool("lit")?;
+    let particles = a.opt_bool("particles")?;
     let crf = a.opt_u64("crf", 0, 51)?;
     let ff = path_arg(a, "ffmpeg")?;
     let out = path_arg(a, "output_dir")?;
     let wait = a.opt_f64("asset_wait_seconds", 0.0, 600.0)?;
     let del = a.opt_bool("delete_frames_after_encode")?;
+    let settle = a.opt_u64("settle_tries", 1, 32)?;
     let p = proj_mut(state)?;
     let r = &mut p.render;
     if let Some(v) = w {
@@ -1277,6 +1288,9 @@ fn cinematic_set_render_settings(state: &mut AppState, a: &Args<'_>) -> R<ToolRe
     }
     if let Some(v) = lit {
         r.lit = v;
+    }
+    if let Some(v) = particles {
+        r.particles = v;
     }
     if let Some(v) = crf {
         r.crf = v as u32;
@@ -1292,6 +1306,9 @@ fn cinematic_set_render_settings(state: &mut AppState, a: &Args<'_>) -> R<ToolRe
     }
     if let Some(v) = del {
         r.delete_frames_after_encode = v;
+    }
+    if let Some(v) = settle {
+        r.settle_tries = v as u32;
     }
     let settings = r.clone();
     state.runtime.cine.dirty = true;
@@ -1312,22 +1329,6 @@ fn cinematic_show(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
 
 // ---- render queue ----
 
-fn pump_for(state: &mut AppState, seconds: f64) {
-    if seconds <= 0.0 {
-        return;
-    }
-    let end = std::time::Instant::now() + std::time::Duration::from_secs_f64(seconds.min(110.0));
-    while std::time::Instant::now() < end {
-        let left = end.saturating_duration_since(std::time::Instant::now());
-        if !jobs::pump(state, left.min(std::time::Duration::from_secs(5))) {
-            break;
-        }
-        if state.runtime.cine.queue.jobs.iter().any(|j| j.status == hp_cine::queue::JobStatus::Encoding) {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-    }
-}
-
 fn cinematic_render_shot(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let mut shots = a.strings("shots", 256)?;
     if let Some(s) = a.opt_str("shot", 128)? {
@@ -1344,9 +1345,7 @@ fn cinematic_render_shot(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let fps = a.opt_u64("fps", 1, 120)?.map(|f| f as u32);
     let encode = a.opt_bool("encode")?.unwrap_or(true);
     let out = path_arg(a, "output_dir")?;
-    let wait = a.opt_f64("wait_seconds", 0.0, 110.0)?.unwrap_or(0.0);
     let id = jobs::submit(state, &shots, &take, size, fps, encode, out)?;
-    pump_for(state, wait);
     let j = state.runtime.cine.queue.get(&id).ok_or("the job is gone")?;
     Ok(ToolResult::json(job_json(j)))
 }
@@ -1365,8 +1364,6 @@ fn job_id(state: &AppState, a: &Args<'_>) -> R<String> {
 
 fn cinematic_get_progress(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let id = job_id(state, a)?;
-    let pump = a.opt_f64("pump_seconds", 0.0, 110.0)?.unwrap_or(0.0);
-    pump_for(state, pump);
     let j = state.runtime.cine.queue.get(&id).ok_or(format!("no render job {id}"))?;
     Ok(ToolResult::json(job_json(j)))
 }

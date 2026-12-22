@@ -60,6 +60,21 @@ pub struct Job {
     pub encode: bool,
     pub frames_waited_for_assets: u64,
     pub frames_rendered_while_loading: u64,
+    /// Frames written after the most renders without two identical ones in a row.
+    pub frames_unsettled: u64,
+    /// The last render of the frame being settled: (frame, SHA-256 of its pixels), and how many renders.
+    #[serde(skip)]
+    pub settle: Option<(u64, String)>,
+    #[serde(skip)]
+    pub settle_tries: u32,
+    /// Warm-up done for this run (the first frame must stay identical for a quiet spell first).
+    #[serde(skip)]
+    pub warmed: bool,
+    /// Editor time when the settling render last changed.
+    #[serde(skip)]
+    pub settle_since: f64,
+    #[serde(skip)]
+    pub warm_started: Option<f64>,
     pub frame_sha256: Vec<String>,
     pub outputs: Vec<String>,
     pub warnings: Vec<String>,
@@ -95,6 +110,12 @@ impl Job {
             encode: true,
             frames_waited_for_assets: 0,
             frames_rendered_while_loading: 0,
+            frames_unsettled: 0,
+            settle: None,
+            settle_tries: 0,
+            warmed: false,
+            settle_since: 0.0,
+            warm_started: None,
             frame_sha256: Vec::new(),
             outputs: Vec::new(),
             warnings: Vec::new(),
@@ -187,6 +208,10 @@ impl RenderQueue {
         let from = j.first_missing();
         j.next_frame = from;
         j.frame_sha256.truncate(from as usize);
+        j.settle = None;
+        j.settle_tries = 0;
+        j.warmed = false;
+        j.warm_started = None;
         j.status = JobStatus::Queued;
         Ok(from)
     }

@@ -22,9 +22,6 @@ pub(crate) struct Cinematic;
 
 const HANDLED: &[Action] = &[Action::ShowCinematic];
 
-/// Per UI frame, renders for at most this long while a job runs (the editor stays responsive).
-const FRAME_BUDGET: std::time::Duration = std::time::Duration::from_millis(120);
-
 impl Package for Cinematic {
     fn handled(&self) -> &'static [Action] {
         HANDLED
@@ -40,6 +37,7 @@ impl Package for Cinematic {
     }
 
     fn tick(&self, app: &mut HammerProApp, ctx: &egui::Context) {
+        render::set_ctx(ctx);
         let state = &mut app.state;
         let now = state.frame.time;
         if state.runtime.cine.tick_playback(now) {
@@ -51,8 +49,8 @@ impl Package for Cinematic {
             ctx.request_repaint();
         }
         if state.runtime.cine.queue.busy() {
-            jobs::pump(state, FRAME_BUDGET);
-            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+            jobs::pump(state);
+            ctx.request_repaint();
         }
     }
 

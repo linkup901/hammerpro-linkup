@@ -33,6 +33,8 @@ pub struct Manifest {
     pub outputs: Vec<String>,
     pub frames_waited_for_assets: u64,
     pub frames_rendered_while_loading: u64,
+    /// Frames whose renders never matched twice in a row within the settle limit.
+    pub frames_unsettled: u64,
     pub follows_clock: Vec<String>,
     pub ignores_clock: Vec<String>,
     pub warnings: Vec<String>,

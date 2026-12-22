@@ -99,27 +99,34 @@ targets and the camera frustum at the playhead are drawn in the 2D and 3D views 
 `cinematic_render_shot` (or **Render shot** / **Render all shots** in the panel) queues a take:
 
 1. Each frame's time comes from the **cinematic clock** (frame / fps), never from wall time.
-2. Before each frame the scene is synced and the render waits until models and materials are loaded (up to
-   `asset_wait_seconds`; frames rendered while something was still loading are counted in the manifest).
-3. Frames are written as `frame_00000.png`, `frame_00001.png`... in `<project folder>/renders/<take>_<job>`.
-4. When ffmpeg is found (the project's `ffmpeg` path, or PATH) the frames are encoded to `<take>.mp4`
+2. Before each frame the render waits until the scene is complete: models, materials and model animations
+   loaded, texture streaming back at full resolution, editor cubemaps drawn, the lit preview's indirect light
+   baked (up to `asset_wait_seconds`; frames rendered while something was still loading are counted in the
+   manifest).
+3. Each frame is rendered on successive editor frames until two renders match (**settling**, up to
+   `settle_tries` renders, 8 by default), and each render is two passes, so nothing the editor is still
+   finishing leaks into a frame. The first frame of a take must also stay unchanged for 3 seconds.
+4. Frames are written as `frame_00000.png`, `frame_00001.png`... in `<project folder>/renders/<take>_<job>`.
+5. When ffmpeg is found (the project's `ffmpeg` path, or PATH) the frames are encoded to `<take>.mp4`
    (x264, yuv420p). ffmpeg is never downloaded; without it the take stays a PNG sequence and the manifest says so.
-5. A `manifest.json` is written: map path and SHA-256, CSEET version, the shots with every keyframe, the
+6. A `manifest.json` is written: map path and SHA-256, CSEET version, the shots with every keyframe, the
    settings, resolution, frame count, the SHA-256 of every frame, the output files, and what follows the clock.
 
-The queue renders in the background from the editor's frame loop (a slice of each frame), so the editor stays
-usable. `cinematic_get_progress` reports progress (`pump_seconds` renders right away), `cinematic_cancel_render`
-stops a job (frames stay on disk) and `cinematic_resume_render` restarts it from the first missing frame.
+The queue renders from the editor's frame loop (one render per editor frame), so the editor stays usable and
+keeps loading in between; it also runs while the window is minimized. `cinematic_get_progress` reports progress,
+`cinematic_cancel_render` stops a job (frames stay on disk) and `cinematic_resume_render` restarts it from the first
+missing frame. Captures use full-detail models (LOD 0) and full-resolution textures.
 
 ### What follows the cinematic clock
 
 | Follows the clock | Does not (wall time) |
 | --- | --- |
-| Animated materials and texture scroll | Model sequence animation (props show their current pose) |
-| Water animation | Particle previews (keep them off for repeatable takes) |
-| Detail sprite and foliage sway | Light styles (flickering lights) |
-| The sky time | Rope simulation (ropes render at rest) |
-| Camera paths, look targets, FOV, roll, handheld noise | Auto exposure (replaced by fixed exposure) |
+| Animated materials and texture scroll | Particle previews: left out of takes unless `render.particles` is on, and then not repeatable |
+| Water animation | Rope simulation (ropes render at rest) |
+| Detail sprite and foliage sway | Auto exposure (replaced by fixed exposure) |
+| Model animation (prop_dynamic idle and sway loops, every model posed every frame, starting at 0) | Screen fades and the player view (not used) |
+| Light styles (flickering and pulsing lights) | |
+| The sky time; camera paths, look targets, FOV, roll, handheld noise | |
 
 Two renders of the same take give identical frames; compare the `frame_sha256` lists of their manifests.
 
@@ -141,7 +148,9 @@ The action `show_cinematic` also runs with `run_action`.
 
 ## Limits
 
-- Model animations, particles and light styles are not on the cinematic clock yet (see the table above).
+- Particle previews are not on the cinematic clock (they are left out by default).
+- Settling renders each frame at least four times: takes render slower than real time (about 0.7 s per
+  1280 x 720 frame on the demo map).
 - The editor camera has no roll: preview playback in the 3D view shows the path without roll; captures have it.
 - Props block rays by their bounds, not their shape.
 - Captures use the editor's lighting preview, not compiled lightmaps.

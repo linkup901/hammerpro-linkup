@@ -13,7 +13,7 @@ use hp_ui_viewports::params::{RenderConfig, quality_for, tone_for};
 
 /// The persistent offscreen cinematic view.
 pub(crate) const CINE_VIEW: u32 = 0x4349_4E45;
-/// Views used by scouting captures (grid, panorama, overview) so they never resize the main one.
+/// Views used by scouting captures (grid, panorama, overview, contact sheets) so they never resize the main one.
 pub(crate) const SCOUT_VIEW: u32 = 0x4349_4E46;
 
 pub(crate) type R<T> = Result<T, String>;
@@ -44,6 +44,10 @@ fn lit(state: &AppState) -> bool {
 pub(crate) fn begin(state: &mut AppState) {
     state.runtime.cine.capturing = true;
     publish_scene_display(capture_display());
+    // Full-resolution textures: what texture streaming holds back depends on the views drawn before.
+    let mut d = hp_app::runtime::render::render_display();
+    d.texture_streaming = false;
+    hp_app::runtime::render::publish_render_display(d);
 }
 
 /// Ends clean capture unless a render job still runs: the next frame publishes the editor's display again.
@@ -56,22 +60,65 @@ pub(crate) fn end(state: &mut AppState) {
     publish_scene_display(SceneDisplay { game_look, ..SceneDisplay::from_settings(&state.settings) });
 }
 
+static CTX: std::sync::Mutex<Option<egui::Context>> = std::sync::Mutex::new(None);
+
+/// The UI context (set every frame by the package tick): waits for assets run the asset frame step with it,
+/// like the editor's frame loop, so loads, uploads and texture streaming progress during a long render call.
+pub(crate) fn set_ctx(ctx: &egui::Context) {
+    if let Ok(mut c) = CTX.lock()
+        && c.is_none()
+    {
+        *c = Some(ctx.clone());
+    }
+}
+
+fn ctx() -> Option<egui::Context> {
+    CTX.lock().ok().and_then(|c| c.clone())
+}
+
 /// Syncs the scene for capture and says whether every model and material it needs is loaded.
-pub(crate) fn sync_ready(state: &mut AppState) -> bool {
+pub(crate) fn sync_ready(state: &mut AppState, time: Option<f64>) -> bool {
     let opts = capture_scene_options(state);
+    let ctx = ctx();
+    // The lit preview's indirect light is baked in the background after a map opens (or an edit): shading
+    // changes when it lands, so captures wait for it.
+    let indirect_busy =
+        state.runtime.lighting.indirect.phase == hp_app::runtime::IndirectPhase::Baking && opts.lighting_preview;
     let AppState { assets, doc, gfx, .. } = state;
     let Some(gfx) = gfx.as_mut() else { return false };
+    if let Some(ctx) = &ctx {
+        assets.begin_frame(ctx, Some(gfx));
+    }
+    // On the cinematic clock when a frame time is known: what this sync poses is what the next render shows.
+    hp_app::cinematic::set_clock_override(time);
     assets.sync_scene(doc, gfx, &opts);
+    hp_app::cinematic::set_clock_override(None);
     let mounting = assets.status() == AssetStatus::Mounting;
-    !mounting && !assets.busy() && assets.scene_prepared()
+    let streaming = assets.texture_streaming();
+    // Editor cubemaps bake a few faces per frame (and pause while a camera moves): reflections change until
+    // every face is drawn, so captures wait for them.
+    let mut cubes = gfx.renderer.cubemaps_waiting();
+    if cubes {
+        // Step them here too: a minimized editor draws no views, and views drive the cubemap steps.
+        gfx.renderer.step_cubemaps(std::time::Duration::from_millis(40));
+        cubes = gfx.renderer.cubemaps_waiting();
+    }
+    !mounting
+        && !assets.busy()
+        && assets.scene_prepared()
+        && streaming.reduced == 0
+        && streaming.pending == 0
+        && !cubes
+        && !indirect_busy
+        && assets.models_waiting() == 0
 }
 
 /// Syncs until the scene is ready or `max_seconds` passed. Returns (ready, waited).
-pub(crate) fn wait_ready(state: &mut AppState, max_seconds: f64) -> (bool, bool) {
+pub(crate) fn wait_ready(state: &mut AppState, max_seconds: f64, time: Option<f64>) -> (bool, bool) {
     let start = std::time::Instant::now();
     let mut waited = false;
     loop {
-        if sync_ready(state) {
+        if sync_ready(state, time) {
             return (true, waited);
         }
         if start.elapsed().as_secs_f64() >= max_seconds {
@@ -103,6 +150,7 @@ fn view_options(cfg: &RenderConfig, time: f64) -> ViewOptions {
     o.compiled_lighting = false;
     o.occlusion_culling = false;
     o.light_cap = 0;
+    o.model_lods = false;
     o.fog_volume_inside = o.fog_volumes;
     o.fog_volumes = false;
     o.time = (time.rem_euclid(3600.0)) as f32;
@@ -116,6 +164,11 @@ fn render_mode(state: &AppState) -> hp_render::RenderMode {
 /// Renders a camera into an image of exactly `size`, letterboxed to the lens aspect. `time` is the
 /// cinematic clock (animated materials, water, sway and the sky read it).
 pub(crate) fn render_pose(state: &mut AppState, view: u32, pose: &Pose, lens: &Lens, size: [u32; 2], time: f64) -> R<image::RgbaImage> {
+    render_pose_with(state, view, pose, lens, size, time, false)
+}
+
+/// `overview`: no sky, no 3D skybox and no fog (a view of the map from far above).
+pub(crate) fn render_pose_with(state: &mut AppState, view: u32, pose: &Pose, lens: &Lens, size: [u32; 2], time: f64, overview: bool) -> R<image::RgbaImage> {
     let [w, h] = size;
     if !(16..=8192).contains(&w) || !(16..=8192).contains(&h) {
         return Err(format!("{w}x{h}: width and height must be 16 to 8192"));
@@ -135,7 +188,8 @@ pub(crate) fn render_pose(state: &mut AppState, view: u32, pose: &Pose, lens: &L
             up: up_of(pose).as_vec3().to_array(),
             fov_y_deg: pose.fov.clamp(1.0, 170.0) as f32,
             near: near as f32,
-            far: cfg.far.max(near * 2.0) as f32,
+            // Cinematic shots see the whole map (the editor's far plane is a viewing comfort setting).
+            far: cfg.far.max(65536.0) as f32,
         },
         mode: render_mode(state),
         grid: None,
@@ -146,43 +200,7 @@ pub(crate) fn render_pose(state: &mut AppState, view: u32, pose: &Pose, lens: &L
         msaa: cfg.msaa,
         game_pixel_grid: false,
     };
-    render_params(state, view, &params, &cfg, lens, time, [w, h], [ax, ay])
-}
-
-/// Top-down orthographic capture centred on `center` (map overview).
-pub(crate) fn render_top(state: &mut AppState, center: DVec3, pixels_per_unit: f64, size: [u32; 2]) -> R<image::RgbaImage> {
-    let cfg = RenderConfig::from_state(state);
-    let params = ViewParams {
-        size,
-        kind: hp_render::ViewKind::Ortho {
-            axis: hp_render::OrthoAxis::Top,
-            center: center.as_vec3().to_array(),
-            pixels_per_unit: pixels_per_unit as f32,
-        },
-        mode: hp_render::RenderMode::Textured,
-        grid: None,
-        background: [0.0, 0.0, 0.0],
-        selection_color: [cfg.selection[0], cfg.selection[1], cfg.selection[2], 0.0],
-        show_sprites: false,
-        show_models: true,
-        msaa: cfg.msaa,
-        game_pixel_grid: false,
-    };
-    let mut opts = cfg.options_2d;
-    opts.grid_dotted = false;
-    opts.sprites_2d_px = 0.0;
-    opts.fill_selected_2d = 0.0;
-    opts.vertex_dots_min_zoom = 0.0;
-    opts.models_2d = hp_render::Models2d::Wireframe;
-    let AppState { gfx, .. } = state;
-    let gfx = gfx.as_mut().ok_or("the 3D renderer is not ready yet")?;
-    gfx.renderer.set_view_options(SCOUT_VIEW, opts);
-    gfx.renderer.render_view(SCOUT_VIEW, &params, &Overlay::default());
-    let (pw, ph, px) = gfx.renderer.read_view_rgba8(SCOUT_VIEW).map_err(|e| format!("reading the image back failed: {e}"))?;
-    gfx.renderer.remove_view(SCOUT_VIEW);
-    let mut img = image::RgbaImage::from_raw(pw, ph, px).ok_or("bad image size")?;
-    img.pixels_mut().for_each(|p| p.0[3] = 255);
-    Ok(img)
+    render_params(state, view, &params, &cfg, lens, time, [w, h], [ax, ay], overview)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -195,19 +213,45 @@ fn render_params(
     time: f64,
     frame: [u32; 2],
     at: [u32; 2],
+    overview: bool,
 ) -> R<image::RgbaImage> {
-    let options = view_options(cfg, time);
+    let mut options = view_options(cfg, time);
+    if overview {
+        options.show_sky = false;
+        options.show_sky_3d = false;
+        options.show_fog = false;
+        options.sun_glow = false;
+    }
     let mut tone = tone_for(&state.settings.render, &cfg.plan);
     tone.mode = hp_render::ToneMode::Fixed;
     tone.exposure = lens.exposure.filter(|e| e.is_finite()).unwrap_or(1.0).clamp(0.01, 64.0) as f32;
-    let AppState { assets, gfx, .. } = state;
+    let particles = state.runtime.cine.project.as_ref().is_some_and(|p| p.render.particles);
+    let opts = capture_scene_options(state);
+    let AppState { assets, doc, gfx, .. } = state;
     let gfx = gfx.as_mut().ok_or("the 3D renderer is not ready yet")?;
-    assets.note_view(view, params);
-    gfx.renderer.set_tone_settings(tone);
-    gfx.renderer.set_quality(quality_for(&cfg.plan, false));
-    gfx.renderer.set_lazy_exposure(false);
-    gfx.renderer.set_view_options(view, options);
-    gfx.renderer.render_view(view, params, &Overlay::default());
+    // Two passes of sync + render: the first brings what trails by one render (shadows of models posed
+    // this frame, deferred uploads) up to date; the second is the frame. Measured: a single render after a
+    // time change differs from the next one, which is stable whatever was rendered before.
+    for _ in 0..2 {
+        assets.note_view(view, params);
+        // Sync on the cinematic clock: animated models and light styles are posed at `time`.
+        hp_app::cinematic::set_clock_override(Some(time));
+        assets.sync_scene(doc, gfx, &opts);
+        hp_app::cinematic::set_clock_override(None);
+        if !particles {
+            // Particle previews simulate on wall time: left out unless the project asks for them.
+            gfx.renderer.set_particles(&[]);
+            gfx.renderer.set_particle_models(&[]);
+        }
+        gfx.renderer.set_tone_settings(tone);
+        gfx.renderer.set_quality(quality_for(&cfg.plan, false));
+        gfx.renderer.set_lazy_exposure(false);
+        gfx.renderer.set_view_options(view, options);
+        // Every local light shadow drawn this frame, from a fresh light choice: no state from earlier frames.
+        gfx.renderer.set_complete_shadows(true);
+        gfx.renderer.render_view(view, params, &Overlay::default());
+        gfx.renderer.set_complete_shadows(false);
+    }
     let (pw, ph, px) = gfx.renderer.read_view_rgba8(view).map_err(|e| format!("reading the image back failed: {e}"))?;
     let inner = image::RgbaImage::from_raw(pw, ph, px).ok_or("bad image size")?;
     let mut out = image::RgbaImage::from_pixel(frame[0], frame[1], image::Rgba([0, 0, 0, 255]));

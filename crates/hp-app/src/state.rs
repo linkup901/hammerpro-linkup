@@ -319,6 +319,11 @@ pub trait AssetsApi {
     fn scene_prepared(&self) -> bool {
         true
     }
+    /// Entities still shown with a stand-in (their model or its animation is loading, or realizing later).
+    /// CSEET Cinematic Mode waits for 0 before a frame.
+    fn models_waiting(&self) -> usize {
+        0
+    }
     fn resource_memory_generation(&self) -> u64 {
         self.generation()
     }

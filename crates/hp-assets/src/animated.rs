@@ -77,9 +77,15 @@ struct Group {
 }
 
 impl Group {
+    /// Seconds this model has played: from its first appearance, or the cinematic clock during a
+    /// CSEET cinematic render (every model starts at 0, so takes repeat exactly).
+    fn age(&self, now: f64) -> f64 {
+        hp_app::cinematic::clock_override().unwrap_or((now - self.born).max(0.0))
+    }
+
     fn target(&self, now: f64) -> (usize, f32) {
         let clip = self.anim.clip;
-        let elapsed = ((now - self.born).max(0.0) as f32) * self.rate;
+        let elapsed = (self.age(now) as f32) * self.rate;
         clip.frame_at(elapsed + self.cycle * clip.duration())
     }
 
@@ -91,7 +97,7 @@ impl Group {
         if clip.looping {
             return false;
         }
-        let elapsed = ((now - self.born).max(0.0) as f32) * self.rate + self.cycle * clip.duration();
+        let elapsed = (self.age(now) as f32) * self.rate + self.cycle * clip.duration();
         elapsed >= clip.duration() || elapsed <= 0.0 && self.rate < 0.0
     }
 }
@@ -438,13 +444,16 @@ impl AssetManager {
         let shown = self.scene.opts.is_some_and(|o| o.show_models);
         let frame = self.shared.current_frame();
         let a = &mut self.anim_models;
-        if !display.animate_models || !shown || a.groups.is_empty() {
+        // CSEET Cinematic Mode: during a render every visible model is posed at the clock's time, this frame,
+        // even when the editor does not animate models (background window, setting off).
+        let cine = hp_app::cinematic::clock_override().is_some();
+        if (!display.animate_models && !cine) || !shown || a.groups.is_empty() {
             a.animating = false;
             a.next_due = None;
             return;
         }
         let now = a.now();
-        if now - a.last_step < MIN_STEP && !a.fresh {
+        if now - a.last_step < MIN_STEP && !a.fresh && !cine {
             return;
         }
         a.last_step = now;
@@ -469,7 +478,9 @@ impl AssetManager {
                 }
                 (best, best.is_finite())
             };
-            if !visible {
+            // In a cinematic render every model is posed, seen or not, so a frame never depends on
+            // which views were drawn before it.
+            if !visible && !cine {
                 continue;
             }
             let target = g.target(now);
@@ -483,7 +494,7 @@ impl AssetManager {
                 }
                 continue;
             }
-            if next <= now + MIN_STEP * 0.5 {
+            if cine || next <= now + MIN_STEP * 0.5 {
                 due.push((distance, key.clone(), target));
             } else {
                 next_due = next_due.min(next);
@@ -499,17 +510,19 @@ impl AssetManager {
         let mut chosen: Vec<(&Group, (usize, f32))> = Vec::new();
         for (_, key, target) in &due {
             let Some(g) = a.groups.get(key) else { continue };
-            if !chosen.is_empty() && budget + g.vertices > VERTEX_BUDGET {
+            if !cine && !chosen.is_empty() && budget + g.vertices > VERTEX_BUDGET {
                 next_due = now;
                 break;
             }
             budget += g.vertices;
             chosen.push((g, *target));
         }
+        // Ages are read here: the cinematic clock is per thread, and skinning runs on worker threads.
+        let chosen: Vec<(&Group, (usize, f32), f32)> = chosen.into_iter().map(|(g, t)| (g, t, g.age(now) as f32)).collect();
         let skinned: Vec<SkinnedGroup> = hp_sched::ui(|| {
             chosen
                 .par_iter()
-                .map(|(g, target)| (g.id, *target, skin_group(g, target.0, target.1, (now - g.born).max(0.0) as f32)))
+                .map(|(g, target, age)| (g.id, *target, skin_group(g, target.0, target.1, *age)))
                 .collect()
         });
         let mut updated = 0;
@@ -527,7 +540,7 @@ impl AssetManager {
         }
         if updated > 0 {
             a.updated += updated;
-            let shadows = now - a.last_shadow >= SHADOW_INTERVAL;
+            let shadows = cine || now - a.last_shadow >= SHADOW_INTERVAL;
             if shadows {
                 a.last_shadow = now;
             }

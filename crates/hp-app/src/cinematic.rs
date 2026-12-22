@@ -76,6 +76,20 @@ impl CineRuntime {
     }
 }
 
+thread_local! {
+    static CLOCK: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+}
+
+/// The cinematic clock while a cinematic frame is synced and rendered (seconds of the take), else None.
+/// Animated models and light styles read it instead of wall time, so takes repeat exactly.
+pub fn clock_override() -> Option<f64> {
+    CLOCK.with(std::cell::Cell::get)
+}
+
+pub fn set_clock_override(t: Option<f64>) {
+    CLOCK.with(|c| c.set(t.filter(|x| x.is_finite())));
+}
+
 /// Scene options while capturing: models and game sprites on, tool textures off, lighting preview when the
 /// project renders lit (default).
 pub fn capture_scene_options(state: &crate::AppState) -> crate::state::SceneOptions {
@@ -84,7 +98,8 @@ pub fn capture_scene_options(state: &crate::AppState) -> crate::state::SceneOpti
         show_helpers: true,
         show_tool_textures: false,
         lighting_preview: state.runtime.cine.project.as_ref().is_none_or(|p| p.render.lit),
-        model_lods: state.settings.render.model_lods,
+        // Full-detail models: LOD switches keep the previous LOD near a threshold (history), and films want LOD 0.
+        model_lods: false,
     }
 }
 

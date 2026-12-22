@@ -390,6 +390,25 @@ impl hp_app::AssetsApi for AssetManager {
     ) -> hp_app::runtime::PreloadResult {
         self.preload_resource_impl(resource, gfx)
     }
+    fn models_waiting(&self) -> usize {
+        // Only entities whose model or animation data is really still loading (a missing file never loads).
+        let loading = |key: &str| matches!(self.models.map.get(key), Some(crate::models::ModelEntry::Loading));
+        let anim_key = |p: &str| models::model_data_key(p, Some(crate::particle_model_draw::ANIMATION_KEY));
+        let failed = |key: &str| matches!(self.models.map.get(key), Some(crate::models::ModelEntry::Failed(_)));
+        self.scene
+            .ents
+            .values()
+            .filter(|s| {
+                let Some((p, _)) = s.desc.model.as_ref() else { return false };
+                let still = models::model_data_key(p, s.desc.anim.as_deref());
+                // An animation not asked for yet (or let go) counts too: it is requested on the next sync.
+                let anim = s.anim_wait && !failed(&anim_key(p)) && !failed(&still) && !failed(p);
+                let model = (s.stand_in || s.model.is_none()) && (loading(p) || loading(&still));
+                anim || model
+            })
+            .count()
+    }
+
     fn scene_prepared(&self) -> bool {
         if !self.scene.initialized
             || self.scene.prep.is_some()

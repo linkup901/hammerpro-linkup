@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
-use std::time::{Duration, Instant};
 
 use hp_app::AppState;
 use hp_cine::manifest::{Manifest, sha256_file, sha256_hex};
@@ -20,15 +19,26 @@ pub(crate) const FOLLOWS_CLOCK: &[&str] = &[
     "water surfaces (flow and ripples use the renderer frame time)",
     "detail sprite and foliage sway",
     "the sky time uniform",
+    "model sequence animation (prop_dynamic idle and sway loops start at 0 and are posed at the frame's time, every model, every frame)",
+    "light styles (flickering and pulsing lights in the lighting preview)",
     "camera paths, look targets, FOV and roll keys, handheld noise",
 ];
 pub(crate) const IGNORES_CLOCK: &[&str] = &[
-    "model sequence animation (animated props play on wall time in the editor; captures show their current pose)",
-    "particle system previews (wall-time simulation; leave them off for deterministic takes)",
-    "light styles (flickering or pulsing lights follow wall time)",
+    "particle system previews (wall-time simulation on worker threads): left out of takes unless render.particles is on, and then not repeatable",
     "rope simulation (off during capture: ropes render at rest)",
     "auto exposure (captures use a fixed exposure instead)",
+    "screen fades and the player view (not used by captures)",
 ];
+
+/// Renders of one frame at most, looking for two identical ones in a row.
+pub(crate) const SETTLE_TRIES: u32 = 8;
+/// Before the first frame of a run, its render must stay identical this long.
+pub(crate) const WARM_QUIET_SECONDS: f64 = 3.0;
+
+/// Editor time the warm-up of a job run started.
+fn since_start(j: &mut Job, now: f64) -> f64 {
+    *j.warm_started.get_or_insert(now)
+}
 
 static ENCODES: Mutex<Option<HashMap<String, Receiver<Result<PathBuf, String>>>>> = Mutex::new(None);
 
@@ -83,60 +93,55 @@ pub(crate) fn submit(state: &mut AppState, shots: &[String], take: &str, size: O
     Ok(id)
 }
 
-/// Renders queued frames for up to `budget`. Returns true while a job is active.
-pub(crate) fn pump(state: &mut AppState, budget: Duration) -> bool {
-    let start = Instant::now();
-    loop {
-        let Some(job) = state.runtime.cine.queue.current() else {
-            render::end(state);
-            return false;
-        };
-        let id = job.id.clone();
-        match job.status.clone() {
-            JobStatus::Encoding => {
-                poll_encode(state, &id);
-                return state.runtime.cine.queue.busy();
+/// One step of the render queue, called once per editor frame (the package tick): polls an encode, or makes
+/// one render attempt of the next frame. Rendering one attempt per editor frame lets every other part of
+/// the editor (asset loads, texture uploads, the lighting preview) run between attempts, so a frame is only
+/// written once two renders on successive editor frames match. Returns true while a job is active.
+pub(crate) fn pump(state: &mut AppState) -> bool {
+    let Some(job) = state.runtime.cine.queue.current() else {
+        render::end(state);
+        return false;
+    };
+    let id = job.id.clone();
+    match job.status.clone() {
+        JobStatus::Encoding => poll_encode(state, &id),
+        JobStatus::Running if job.next_frame >= job.total_frames => finish_frames(state, &id),
+        JobStatus::Running => {
+            render::begin(state);
+            if let Err(e) = render_next(state, &id) {
+                if let Some(j) = state.runtime.cine.queue.get_mut(&id) {
+                    j.status = JobStatus::Failed(e.clone());
+                }
+                state.runtime.cine.status = format!("{id} failed: {e}");
             }
-            JobStatus::Running => {}
-            _ => return state.runtime.cine.queue.busy(),
         }
-        if job.next_frame >= job.total_frames {
-            finish_frames(state, &id);
-            continue;
-        }
-        render::begin(state);
-        if let Err(e) = render_next(state, &id, start, budget) {
-            if let Some(j) = state.runtime.cine.queue.get_mut(&id) {
-                j.status = JobStatus::Failed(e.clone());
-            }
-            state.runtime.cine.status = format!("{id} failed: {e}");
-            continue;
-        }
-        if start.elapsed() >= budget {
-            return true;
-        }
+        _ => {}
     }
+    if !state.runtime.cine.queue.busy() {
+        render::end(state);
+    }
+    state.runtime.cine.queue.busy()
 }
 
-fn render_next(state: &mut AppState, id: &str, start: Instant, budget: Duration) -> R<()> {
-    let wait_max = state.runtime.cine.project.as_ref().map_or(30.0, |p| p.render.asset_wait_seconds).clamp(0.0, 600.0);
-    // Wait for assets (within this call's budget; the wait continues on the next call).
-    let since = *state.runtime.cine.wait_since.get_or_insert(state.frame.time);
-    let mut waited = false;
-    let ready = loop {
-        if render::sync_ready(state) {
-            break true;
-        }
-        waited = true;
-        let elapsed_total = (state.frame.time - since).max(0.0) + start.elapsed().as_secs_f64();
-        if elapsed_total >= wait_max {
-            break false;
-        }
-        if start.elapsed() >= budget {
-            return Ok(());
-        }
-        std::thread::sleep(Duration::from_millis(20));
+fn render_next(state: &mut AppState, id: &str) -> R<()> {
+    let (wait_max, max_tries) = state
+        .runtime
+        .cine
+        .project
+        .as_ref()
+        .map_or((30.0, SETTLE_TRIES), |p| (p.render.asset_wait_seconds.clamp(0.0, 600.0), p.render.settle_tries.clamp(1, 32)));
+    // Wait for assets across editor frames (never longer than asset_wait_seconds per frame).
+    let now = state.frame.time;
+    let since = *state.runtime.cine.wait_since.get_or_insert(now);
+    let take_time = {
+        let j = state.runtime.cine.queue.get(id).ok_or("the job is gone")?;
+        hp_cine::CinematicClock { fps: j.fps, frame: j.next_frame }.time()
     };
+    let ready = render::sync_ready(state, Some(take_time));
+    if !ready && now - since < wait_max {
+        return Ok(());
+    }
+    let waited = now > since;
     state.runtime.cine.wait_since = None;
     let rt = &state.runtime.cine;
     let job = rt.queue.get(id).ok_or("the job is gone")?;
@@ -146,21 +151,53 @@ fn render_next(state: &mut AppState, id: &str, start: Instant, budget: Duration)
     let path = job.frame_path(frame);
     let size = [job.width, job.height];
     let pose = shot.sample(t);
-    // The clock of the whole take (frame / fps) drives material animation, so it runs on across shots.
+    // The clock of the whole take (frame / fps) drives animation, so it runs on across shots.
     let clock = hp_cine::CinematicClock { fps: job.fps, frame };
     let img = render::render_pose(state, CINE_VIEW, &pose, &shot.lens, size, clock.time())?;
+    let pixels = sha256_hex(img.as_raw());
+    let j = state.runtime.cine.queue.get_mut(id).ok_or("the job is gone")?;
+    if waited {
+        j.frames_waited_for_assets += 1;
+    }
+    let same = j.settle.as_ref().is_some_and(|(f, h)| *f == frame && *h == pixels);
+    if !same {
+        j.settle_since = now;
+    }
+    if !j.warmed && max_tries > 1 {
+        // Warm-up: the first frame of a run is rendered every editor frame until it stayed identical for a
+        // quiet spell (the editor finishes uploads and texture restores in steps further apart than a frame).
+        let quiet = now - j.settle_since;
+        if !(same && quiet >= WARM_QUIET_SECONDS) && now - since_start(j, now) < wait_max.max(WARM_QUIET_SECONDS * 2.0) {
+            j.settle = Some((frame, pixels));
+            return Ok(());
+        }
+        if !(same && quiet >= WARM_QUIET_SECONDS) {
+            j.warnings.push(format!("frame {frame}: the scene did not stay still for {WARM_QUIET_SECONDS} s before the take"));
+        }
+        j.warmed = true;
+        j.warm_started = None;
+    } else {
+        j.settle_tries = if j.settle.as_ref().is_some_and(|(f, _)| *f == frame) { j.settle_tries + 1 } else { 1 };
+        if max_tries > 1 && !same && j.settle_tries < max_tries {
+            // Render it again next editor frame.
+            j.settle = Some((frame, pixels));
+            return Ok(());
+        }
+        if max_tries > 1 && !same {
+            j.frames_unsettled += 1;
+        }
+    }
+    if !ready {
+        j.frames_rendered_while_loading += 1;
+    }
+    j.settle = None;
+    j.settle_tries = 0;
     let png = render::png_bytes(&img)?;
     std::fs::write(&path, &png).map_err(|e| format!("writing {}: {e}", path.display()))?;
     let j = state.runtime.cine.queue.get_mut(id).ok_or("the job is gone")?;
     j.frame_sha256.truncate(frame as usize);
     j.frame_sha256.push(sha256_hex(&png));
     j.next_frame = frame + 1;
-    if waited {
-        j.frames_waited_for_assets += 1;
-    }
-    if !ready {
-        j.frames_rendered_while_loading += 1;
-    }
     Ok(())
 }
 
@@ -287,6 +324,7 @@ pub(crate) fn manifest(state: &AppState, id: &str) -> Option<Manifest> {
         outputs,
         frames_waited_for_assets: job.frames_waited_for_assets,
         frames_rendered_while_loading: job.frames_rendered_while_loading,
+        frames_unsettled: job.frames_unsettled,
         follows_clock: FOLLOWS_CLOCK.iter().map(|s| (*s).to_owned()).collect(),
         ignores_clock: IGNORES_CLOCK.iter().map(|s| (*s).to_owned()).collect(),
         warnings,

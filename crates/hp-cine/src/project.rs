@@ -27,6 +27,11 @@ pub struct RenderSettings {
     pub asset_wait_seconds: f64,
     /// Lit (lighting preview, default) or textured.
     pub lit: bool,
+    /// Draw particle previews (they simulate on wall time, so takes with them do not repeat exactly).
+    pub particles: bool,
+    /// Each frame is rendered on successive editor frames until two renders match (up to this many renders;
+    /// 1 turns settling off). Settled frames do not depend on what the editor was still finishing.
+    pub settle_tries: u32,
 }
 
 impl Default for RenderSettings {
@@ -41,6 +46,8 @@ impl Default for RenderSettings {
             delete_frames_after_encode: false,
             asset_wait_seconds: 30.0,
             lit: true,
+            particles: false,
+            settle_tries: 8,
         }
     }
 }
