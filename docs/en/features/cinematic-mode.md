@@ -272,7 +272,7 @@ each host frame runs one tick and `startmovie` writes one TGA per tick, so movie
 (24, 30 or 60 fps, at most the tick rate) is given its own tick, and the camera is placed there at the frame's exact time:
 the camera is frame exact and only the world is up to half a tick early or late. The importer keeps only those ticks.
 
-The runtime cfg queues one `ent_fire point_clientcommand command "setpos_exact x y z;setang_exact p y r;fov n" <delay>`
+The runtime cfg queues one `ent_fire cseet_cine_cc command "setpos_exact x y z;setang_exact p y r;fov n" <delay>`
 per output frame. All delays count from the single host frame in which the cfg (and its chunk cfgs, exec'd back to back)
 runs, half a tick early so rounding never slips a tick; `wait` is never used (it is skipped when run from the menu or a
 map's point_clientcommand). The movie starts in that same frame, after a pre-roll (`start_delay`, default 2 s) with the
@@ -311,18 +311,35 @@ itself (`CTriggerCamera::FollowTarget`). Per frame the relay moves the look targ
 are decimated so linear motion between them stays within `node_tolerance` units and 1 degree; they show the path in
 CSEET and Hammer and can drive a func_tracktrain if wanted. Place the instance with Fix Up Style None.
 
-### Proposal: client-DLL camera hook (not built)
+### Client hook (`cine_play`, method C)
 
-A small client change would make in-game recording exact without cheats, whole-degree FOV or entities, and would also
-re-film demos:
+Built 22 Dec 2026 on branch `cinepath` of the BS2 engine source (`game/client/bs2_cinepath.cpp/.h`, hooked at the end of
+`ClientModeShared::OverrideView`). Not installed in the mod: the test client.dll is only in the test game folder.
 
-- New `game/client/bs2_cinepath.cpp/.h`: `cine_play <file.csv>` loads the camera CSV, `cine_stop`, cvar `cine_frame_offset`.
-- `ClientModeShared::OverrideView(CViewSetup*)` (`game/client/clientmode_shared.cpp`): when a path is playing, set
-  `pSetup->origin`, `pSetup->angles` (roll included) and `pSetup->fov` (the 4:3 value; `view.cpp` widens it after this
-  call) from the row for the current frame (`gpGlobals->tickcount` since `cine_play`, or the demo tick during `playdemo`).
-- Hide the viewmodel and HUD while playing (`ShouldDrawViewModel`, `ShouldDrawLocalPlayer`).
-- Add the file to `client_hl2.vpc` (BS2 client project). The export's CSV is already in the needed format.
+- `cine_play <file.csv> [pre-roll s]` plays the export's camera CSV (path relative to the game search paths), `cine_stop`,
+  `cine_status`, cvars `cine_time_offset` and `cine_done_cmd` (run at the end, e.g. `endmovie`). Prints
+  `CSEET_CINE_START` / `CSEET_CINE_DONE <name>`.
+- Sets the rendered view only (origin, angles with roll, the 4:3 fov, fractional): no sv_cheats, no setpos, no entities.
+  The player is not moved, so entities are still networked from the player's position.
+- Clock: rendered frames x `host_framerate` while it is set (startmovie), else `curtime`. The client's `curtime` ran about
+  1.8x ahead of the written frames in the first game test, so it is not used while recording. Rows are interpolated
+  every tick; a cut lands on the frame nearest its time (as the export schedules it).
+- Export method `client_hook` writes `cfg\cine\<name>_hook.cfg` + `cfg\cine\<name>_camera.csv`; run plan section "Method C".
 
+Game test 22 Dec 2026 (bs2_majestic_forest, 1280x720, test game folder, live mod read-only):
+
+| | Runtime cfg | Client hook |
+|---|---|---|
+| Frames written / needed | 1867 / 1881 (movie started 12 ticks late, ended 1 early: fixed, see below) | 1885 / 1881 |
+| Import offset (auto) | -12 (needed the wider search) | 0 to +1 (cuts snapped in the rebuilt DLL; retest pending) |
+| Roll | `setang_exact` roll: probe failed (command line split), not yet verified | 30 deg probe kept (screenshot) |
+| sv_cheats | needed | not needed |
+| Distinct frames | camera moves only on output ticks (by design) | every tick moves (0 duplicate frames) |
+| Framing vs CSEET render | matches; lighting and shaders differ | matches; lighting and shaders differ |
+
+Fixes from the test: the runtime cfg now creates its own `point_clientcommand` named `cseet_cine_cc` (maps can have their
+own: bs2_majestic_forest ran every command 4 times), `endmovie` comes 45 ticks after the last frame, the importer searches
+offsets up to +-40 and holds up to 3 missing end frames (with a warning).
 ### MCP
 
 `cinematic_export_ingame`: `shots` / `shot`, `method` (all, runtime, instance, camera_file), `fps`, `width`, `height`,
@@ -343,4 +360,4 @@ re-film demos:
 - The editor camera has no roll: preview playback in the 3D view shows the path without roll; captures have it.
 - Props block rays by their bounds, not their shape.
 - Captures use the editor's lighting preview, not compiled lightmaps (Export to game records the real game).
-- In-game recording is built and unit tested; it has not been run in the game yet (see each export's RUN-PLAN.md).
+- In-game recording was game tested once per method on 22 Dec 2026 (see In-game recording); the second test pass is pending.
