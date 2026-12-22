@@ -99,6 +99,15 @@ Exit codes: `0` normal end, `2` the script file cannot be read or a line cannot 
 
 ## Environment variables
 
+Automated lighting captures accept four optional environment variables without loading your saved profile.
+
+- `HP_CAPTURE_GAME` mounts the absolute mod directory containing `gameinfo.txt`.
+- `HP_CAPTURE_SOURCE_FOV` takes the Source horizontal FOV at 4:3 (20 through 150 degrees) and converts it to vertical FOV. Match the viewport aspect ratio separately.
+- `HP_CAPTURE_FULL_QUALITY=1` prevents automatic performance reductions during capture. This can increase frame time and GPU memory use.
+- `HP_BS2_SSAO=1` enables experimental BS2 contact shadows in scripted captures.
+
+Use eye coordinates for the script's `camera` command, with the Source yaw and negated Source pitch. Wait for assets and indirect light to finish loading before judging the result.
+
 | Variable | What it does |
 |---|---|
 | `WGPU_BACKEND` | Forces the graphics API, for example `dx12`, `vulkan` or `gl`. Useful when the default one fails on your GPU. |

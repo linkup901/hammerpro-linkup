@@ -1575,6 +1575,10 @@ fn get_lighting_status(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
             "lights": r.lights, "suns": r.directional, "left_out": r.left_out,
             "crowded_clusters": r.crowded_clusters, "max_lights_per_cluster": r.max_per_cluster,
             "hdr_values": r.hdr, "sky_occlusion": r.sky_occlusion,
+            "bs2_ssao": state.settings.render.bs2_ssao,
+            "performance_level": state.runtime.render.perf.level(state.settings.render.performance_mode).id(),
+            "indirect_enabled_in_view": state.settings.render.lit_indirect
+                && state.runtime.render.perf.plan(state.settings.render.performance_mode).indirect,
             "projectors": state.gfx.as_ref().map_or(0, |g| g.renderer.projector_count()),
             "dynamic_lights": state.gfx.as_ref().map_or(0, |g| g.renderer.dynamic_light_count()),
             "sky_layers": { "sun": r.sky_layers[0], "sky_light": r.sky_layers[1] },

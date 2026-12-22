@@ -633,7 +633,17 @@ pub(crate) fn material_job(fs: &hp_fs::GameFs, name: &str, fresh: bool, hdr: boo
         None => MaterialData { analysis: None, info: Arc::new(make_info(name, None, None, (0, 0), 0)) },
         Some(m) => {
             let m = m.resolve_fallbacks(hp_vmt::DEFAULT_DX_LEVEL, hdr);
-            let mut analysis = analyze_resolved(name, &m, &|t| fs.texture_flags(t).unwrap_or(0));
+            // BS2_GlassBrush samples the framebuffer without a base texture. Use the
+            // mod's own stock glass for display only. Preserve the authored shader in
+            // MaterialInfo, and never replace explicit artist preview textures.
+            let glass = if m.shader.eq_ignore_ascii_case("BS2_GlassBrush") && m.preview_texture().is_none() {
+                fs.material("bs2_glass/stockfallback")
+                    .filter(|fallback| fallback.translucent() && fallback.base_texture().is_some())
+                    .map(|fallback| fallback.resolve_fallbacks(hp_vmt::DEFAULT_DX_LEVEL, hdr))
+            } else {
+                None
+            };
+            let mut analysis = analyze_resolved(name, glass.as_ref().unwrap_or(&m), &|t| fs.texture_flags(t).unwrap_or(0));
             if let Some(w) = analysis.water.as_mut() {
                 crate::water::finish(fs, w, hdr);
             }
@@ -648,6 +658,41 @@ pub(crate) fn material_job(fs: &hp_fs::GameFs, name: &str, fresh: bool, hdr: boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bs2_glass_uses_mounted_preview_only_for_textureless_brushes() {
+        let dir = std::env::temp_dir().join(format!("hp-bs2-glass-{}", std::process::id()));
+        let materials = dir.join("materials/bs2_glass");
+        std::fs::create_dir_all(&materials).unwrap();
+        let glass = dir.join("materials/glass");
+        std::fs::create_dir_all(&glass).unwrap();
+        let image = hp_vtf::RgbaImage::new(8, 8, [200u8, 200, 200, 72].repeat(64)).unwrap();
+        let vtf = hp_vtf::encode(&image, &hp_vtf::EncodeOptions { mipmaps: false, ..Default::default() }).unwrap();
+        std::fs::write(glass.join("glasswindow001b.vtf"), vtf).unwrap();
+        for (file, src) in [
+            ("stockfallback", "LightmappedGeneric { $basetexture glass/glasswindow001b $translucent 1 }"),
+            ("glossy", "BS2_GlassBrush { $envmap env_cubemap $translucent 1 }"),
+            ("explicit", "BS2_GlassBrush { %tooltexture glass/art $translucent 1 }"),
+            ("unrelated", "LightmappedGeneric { $translucent 1 }"),
+        ] {
+            std::fs::write(materials.join(format!("{file}.vmt")), src).unwrap();
+        }
+        let fs = hp_fs::GameFs::empty();
+        fs.add_game_dir(&dir).unwrap();
+        for hdr in [false, true] {
+            let job = material_job(&fs, "bs2_glass/glossy", false, hdr);
+            assert!(job.info.shader.eq_ignore_ascii_case("BS2_GlassBrush"));
+            assert!(job.info.base_texture.is_none());
+            let preview = job.analysis.as_ref().unwrap();
+            assert_eq!(preview.texture.as_deref(), Some("glass/glasswindow001b"));
+            assert!(preview.flags.contains(MaterialFlags::TRANSLUCENT));
+            let explicit = material_job(&fs, "bs2_glass/explicit", false, hdr);
+            assert_eq!(explicit.analysis.as_ref().unwrap().texture.as_deref(), Some("glass/art"));
+            let other = material_job(&fs, "bs2_glass/unrelated", false, hdr);
+            assert!(other.analysis.as_ref().unwrap().texture.is_none());
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn water_jobs_follow_the_native_hdr_and_ldr_parameter_sections() {

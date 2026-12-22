@@ -49,11 +49,48 @@ fn safe_inv(v: f32) -> f32 {
     return 1.0 / v;
 }
 
+// BS2 contact preview. Opposing depths use a harmonic mean so a tilted
+// plane (affine reciprocal depth) does not produce a dark gradient.
+fn bs2_eye_z(pixel: vec2<f32>) -> f32 {
+    let edge = vec2<i32>(textureDimensions(scene_depth)) - vec2<i32>(1);
+    let at = clamp(vec2<i32>(pixel), vec2<i32>(0), edge);
+    let raw = textureLoad(scene_depth, at, 0);
+    return max(1.0, vol.depth.y / (raw + vol.depth.x));
+}
+
+fn bs2_contact(pixel: vec2<f32>, raw: f32) -> f32 {
+    let z = max(1.0, vol.depth.y / (raw + vol.depth.x));
+    if raw <= 1e-7 || z >= 2500.0 { return 0.0; }
+    // Reference capture settings: radius 48, strength 1, falloff 6.
+    // Use fixed angular supersampling instead of a separate half-size blur target.
+    let radius = min(vec2<f32>(0.08), vec2<f32>(24.0 / z) / view.proj.xy) * view.viewport.xy;
+    let taps = array<vec2<f32>, 6>(
+        vec2<f32>(0.30, 0.0), vec2<f32>(0.225, 0.3897),
+        vec2<f32>(-0.30, 0.5196), vec2<f32>(0.6495, 0.375),
+        vec2<f32>(0.0, 0.9), vec2<f32>(-0.866, 0.50));
+    var sum = 0.0;
+    for (var i = 0; i < 12; i++) {
+        let v = taps[i % 6];
+        let rotated = vec2<f32>(v.x - v.y, v.x + v.y) * 0.70710678;
+        let delta = round(select(v, rotated, i >= 6) * radius);
+        let a = bs2_eye_z(pixel + delta);
+        let b = bs2_eye_z(pixel - delta);
+        if max(abs(z - a), abs(z - b)) <= 144.0 {
+            let mean = 2.0 * a * b / (a + b);
+            sum += clamp((0.99 * z - mean) / 6.0, 0.0, 1.0);
+        }
+    }
+    return (sum / 12.0) * (1.0 - z / 2500.0);
+}
+
 @fragment
 fn fs_fog_volume(in: FogOut) -> @location(0) vec4<f32> {
     let size = view.viewport.xy;
     let px = vec2<i32>(clamp(in.clip.xy, vec2<f32>(0.0), size - vec2<f32>(1.0)));
     let raw = textureLoad(scene_depth, px, 0);
+    if vol.depth.w > 0.5 {
+        return vec4<f32>(0.0, 0.0, 0.0, bs2_contact(in.clip.xy, raw));
+    }
     let dir = view.forward.xyz + view.right.xyz * (in.ndc.x * view.proj.x) + view.up.xyz * (in.ndc.y * view.proj.y);
     let len = length(dir);
     let ray = dir / len;

@@ -318,6 +318,27 @@ impl HammerProApp {
             hp_net::set_offline(true);
         }
         if automated {
+            // Match a Source capture without loading personal profiles or enabling game writes.
+            if let Some(dir) = std::env::var_os("HP_CAPTURE_GAME").map(std::path::PathBuf::from) {
+                if dir.is_absolute() && dir.join("gameinfo.txt").is_file() {
+                    settings.game.game = format!("dir:{}", dir.display());
+                    settings.game.game_dirs.insert(settings.game.game.clone(), dir);
+                } else {
+                    log::warn!("HP_CAPTURE_GAME requires an absolute mod directory with gameinfo.txt");
+                }
+            }
+            if let Ok(value) = std::env::var("HP_CAPTURE_SOURCE_FOV")
+                && let Ok(fov) = value.parse::<f32>()
+                && (20.0..=150.0).contains(&fov)
+            {
+                // Source specifies horizontal degrees at 4:3. The viewport uses vertical degrees.
+                settings.view.fov_deg = 2.0 * ((0.5 * fov.to_radians()).tan() * 0.75).atan().to_degrees();
+            }
+            // Avoid a load-dependent drop of indirect light during reference captures.
+            if std::env::var("HP_CAPTURE_FULL_QUALITY").as_deref() == Ok("1") {
+                settings.render.performance_mode = hp_app::settings::PerformanceMode::Off;
+            }
+            settings.render.bs2_ssao = std::env::var("HP_BS2_SSAO").as_deref() == Ok("1");
             settings.edit.autosave_minutes = 0;
             settings.compile.copy_to_maps = false;
             settings.compile.launch_game = false;

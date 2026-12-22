@@ -188,3 +188,45 @@ fn the_player_view_takes_the_fog_of_the_volume_it_is_in() {
     let c = pixel(&grab(&r, 1, "player_outside"), 160, 140);
     assert!(c[1] - c[0] > 50, "outside the volume the map fog stays: {c:?}");
 }
+
+#[test]
+fn bs2_contact_pass_preserves_a_flat_floor_and_darkens_a_crease() {
+    let (device, queue) = gpu_or_skip!();
+    for msaa in [false, true] {
+        let mut r = Renderer::new(&device, &queue);
+        floor(&mut r);
+        // Vertical wall facing the camera, meeting the horizontal floor at y = 100.
+        let corners = [[-256., 100., 0.], [256., 100., 0.], [256., 100., 200.], [-256., 100., 200.]];
+        r.upsert_object(
+            2,
+            ObjectMesh {
+                batches: vec![MeshBatch {
+                    material: 1,
+                    vertices: corners.iter().map(|pos| Vertex {
+                        pos: *pos, normal: [0., -1., 0.], uv: [0.; 2], alpha: 1.,
+                    }).collect(),
+                    indices: vec![0, 1, 2, 0, 2, 3],
+                    blend: Vec::new(),
+                    cubemaps: Vec::new(),
+                }],
+                aabb_min: [-256., 99., 0.],
+                aabb_max: [256., 101., 200.],
+                wire_color: [255; 3],
+                ..Default::default()
+            },
+        );
+        let p = persp([0., 0., 64.], [0., 100., 0.], msaa);
+        let mut opts = ViewOptions { compiled_lighting: true, ..Default::default() };
+        assert!(!opts.bs2_ssao);
+        r.set_view_options(1, opts);
+        r.render_view(1, &p, &Overlay::default());
+        let before = grab(&r, 1, &format!("contact_off_{msaa}"));
+        opts.bs2_ssao = true;
+        r.set_view_options(1, opts);
+        r.render_view(1, &p, &Overlay::default());
+        let after = grab(&r, 1, &format!("contact_on_{msaa}"));
+        let drop = |y| pixel(&before, 160, y)[0] - pixel(&after, 160, y)[0];
+        assert!(drop(210).abs() <= 1, "flat floor changed");
+        assert!((116..125).any(|y| drop(y) > 2), "missing contact shadow, msaa={msaa}");
+    }
+}

@@ -90,6 +90,7 @@ impl RenderConfig {
             indirect_light: r.lit_indirect && plan.indirect,
             model_lods: r.model_lods,
             sun_glow: r.sun_glow && plan.sun_glow,
+            bs2_ssao: r.bs2_ssao,
             show_fog: r.fog_preview,
             fog_volumes: r.fog_volume_preview && plan.fog_volumes,
             occlusion_culling: r.occlusion_culling,

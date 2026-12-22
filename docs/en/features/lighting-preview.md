@@ -31,7 +31,37 @@ A bake retains its separate light style layers, including bumped lightmaps. Thos
 | **Cubemap reflections** | **View > Display options** | none |
 | Lighting tab | **View > Panels > Lighting** | none |
 
+### BS2 brush glass
+
+When a BS2_GlassBrush material has no preview texture, the viewport uses the mod's translucent
+`bs2_glass/stockfallback` if it is mounted. This approximates the glass without changing the VMT,
+the VMF or the compiled game. The custom shader's refraction and glossy highlights can still differ.
+
+## BS2 camera checks over MCP
+
+First record the current values with `get_settings` and the current camera and mode with `get_views`. The settings below persist. Restore them after comparison. Use the same game content, map revision and display aspect as the reference.
+
+| Tool | Example arguments |
+|---|---|
+| `set_setting` | `{"path":"render.performance_mode","value":"Off"}` |
+| `set_setting` | `{"path":"render.bs2_ssao","value":true}` |
+| `set_setting` | `{"path":"view.fov_deg","value":59.840444}` |
+| `set_setting` | `{"path":"view.show_helpers","value":false}` |
+| `set_setting` | `{"path":"helpers.show_editor_objects","value":false}` |
+| `set_setting` | `{"path":"view.show_tool_textures","value":false}` |
+| `set_setting` | `{"path":"helpers.show_entity_icons","value":false}` |
+| `set_camera` | `{"position":[-860,352,296],"yaw":22,"pitch":-6}` |
+| `set_render_mode` | `{"mode":"lit"}` |
+| `get_lighting_status` | `{}` |
+| `screenshot_view` | `{"view":"3d","width":1600,"height":900}` |
+
+Turning off both Show helpers and sprites and Show editor objects suppresses editor-only models such as the camera inside a point_viewcontrol. Real prop models remain visible.
+
+The example uses a standing eye in the Estate test map and Source FOV 75. For another FOV use twice the arctangent of 0.75 times the tangent of half the Source FOV, expressed in degrees. Use the real eye height for crouching, vehicles or scripted cameras. Negate Source pitch. Confirm `realtime.performance_level` is `full` and `realtime.indirect_enabled_in_view` is true. Wait for `realtime.indirect.state` to be `ready` before comparing settled Lit views. Capture again with `render.bs2_ssao` false for the control. Use `set_render_mode` with `{"mode":"baked"}` to check the bake separately.
+
 ## Lit mode (Alt+5)
+
+**BS2 contact shadows (experimental)** in Rendering settings adds screen-space ambient occlusion to lit views. It defaults to off and leaves compiled lightmaps unchanged. This first version uses the BS2 capture preset (radius 48, strength 1, falloff 6, fade to 2500 units). It samples visible depth along twelve axes at full resolution, approximating the game's rotated half-resolution samples and depth-aware blur. Fine foliage and silhouettes can differ. The setting applies to all maps while enabled.
 
 The `light`, `light_spot`, `light_environment` and `light_dynamic` entities light the 3D view in real time, with their colors, brightness and falloff. It updates as you move a light. `point_spotlight` entities are previewed too (see [Spotlights and dynamic lights](#spotlights-and-dynamic-lights)).
 

@@ -423,6 +423,7 @@ impl Renderer {
         let mut opts = self.view_options(view_id);
         opts.show_fog = false;
         opts.fog_volume_inside = false;
+        opts.bs2_ssao = false;
         opts.show_sky = false;
         opts.show_sky_3d = false;
         opts.compiled_lighting = false;

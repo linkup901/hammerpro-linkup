@@ -782,6 +782,14 @@ mod tests {
         let mut state = hp_app::testing::test_state();
         let v = ok(&mut state, "get_settings", json!({ "path": "render" }));
         assert_eq!(v["value"]["lit_indirect"], true, "the bounced light of the Lit mode is on by default");
+        assert_eq!(v["value"]["bs2_ssao"], false);
+        set(&mut state, "render.bs2_ssao", json!(true));
+        let current = ok(&mut state, "get_settings", json!({ "path": "render.bs2_ssao" }));
+        assert_eq!(current["value"], true);
+        let cfg = hp_ui_viewports::params::RenderConfig::from_state(&state);
+        assert!(cfg.options_3d.bs2_ssao && !cfg.options_2d.bs2_ssao);
+        set(&mut state, "render.bs2_ssao", json!(false));
+        assert!(!state.settings.render.bs2_ssao);
         assert_eq!(v["value"]["light_shadows"], 16);
         set(&mut state, "render.lit_indirect", json!(false));
         set(&mut state, "render.light_shadows", json!(64));

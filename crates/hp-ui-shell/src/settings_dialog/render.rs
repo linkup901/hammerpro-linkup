@@ -216,6 +216,7 @@ impl SettingsPage for RenderPage {
             changed |=
                 check(ui, &mut r.cubemaps_auto, t!("shell.render.cubemaps_auto"), t!("shell.render.cubemaps_auto_tip"));
         });
+        changed |= check(ui, &mut r.bs2_ssao, t!("shell.render.bs2_ao"), t!("shell.render.bs2_ao_tip"));
         subheading(ui, t!("shell.render.group_fog"));
         changed |= check(ui, &mut r.fog_preview, t!("shell.render.fog"), t!("shell.render.fog_tip"));
         changed |=
@@ -934,6 +935,8 @@ pub(crate) const TR: TrTable = &[
          clés (couleurs, mélange, début, fin, densité max, Fog Enable, Far Z Clip). Choisissez le contrôleur dans \
          Affichage > Aperçu du brouillard ; avec Fog Enable à No il n'y a pas de brouillard, comme en jeu.",
     ),
+    ("shell.render.bs2_ao", "BS2 contact shadows (experimental)", "Ombres de contact BS2 (expérimental)"),
+    ("shell.render.bs2_ao_tip", "Approximate BS2 ambient occlusion in lit views. Preview only.", "Occlusion ambiante BS2 approximative dans les vues éclairées. Aperçu uniquement."),
     ("shell.render.fog_volumes", "Fog volume preview", "Aperçu des fog_volume"),
     (
         "shell.render.fog_volumes_tip",
