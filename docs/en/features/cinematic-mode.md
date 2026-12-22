@@ -326,17 +326,20 @@ Built 22 Dec 2026 on branch `cinepath` of the BS2 engine source (`game/client/bs
   every tick; a cut lands on the frame nearest its time (as the export schedules it).
 - Export method `client_hook` writes `cfg\cine\<name>_hook.cfg` + `cfg\cine\<name>_camera.csv`; run plan section "Method C".
 
-Game test 22 Dec 2026 (bs2_majestic_forest, 1280x720, test game folder, live mod read-only):
+Game tests 22 Dec 2026 (bs2_majestic_forest, 1280x720, test game folder, live mod read-only; 2 runs per method plus a
+failed first hook run that showed the curtime problem):
 
-| | Runtime cfg | Client hook |
+| | Runtime cfg (2nd run) | Client hook (3rd run, final build) |
 |---|---|---|
-| Frames written / needed | 1867 / 1881 (movie started 12 ticks late, ended 1 early: fixed, see below) | 1885 / 1881 |
-| Import offset (auto) | -12 (needed the wider search) | 0 to +1 (cuts snapped in the rebuilt DLL; retest pending) |
-| Roll | `setang_exact` roll: probe failed (command line split), not yet verified | 30 deg probe kept (screenshot) |
+| Frames written / needed | 1866 / 1867 after the offset: the movie starts ~14 ticks late and still stops at about the last needed frame although `endmovie` now comes 45 ticks later (cause not found; the importer holds the 1 missing end frame) | 1884 / 1881 |
+| Import offset (auto) | -14 (-12 in the 1st run) | 0, cuts on the exact scheduled frames, no warnings |
+| Roll | `setang_exact 2 -145 30` keeps the roll (getpos and screenshot) | 30 deg probe kept (screenshot) |
 | sv_cheats | needed | not needed |
-| Distinct frames | camera moves only on output ticks (by design) | every tick moves (0 duplicate frames) |
+| Frames per output frame | camera moves only on output ticks (by design) | every tick moves (0 duplicate frames) |
 | Framing vs CSEET render | matches; lighting and shaders differ | matches; lighting and shaders differ |
 
+The hook cfg passes the pre-roll in whole ticks (133 ticks = 1.995 s for 2 s), so its cuts land on `recorded_index`.
+Results: `cseet-tests\cinematic\cine-ingame-test-20261222.jpg` (CSEET | cfg | hook), `ingame-cfg.mp4`, `ingame-hook.mp4`.
 Fixes from the test: the runtime cfg now creates its own `point_clientcommand` named `cseet_cine_cc` (maps can have their
 own: bs2_majestic_forest ran every command 4 times), `endmovie` comes 45 ticks after the last frame, the importer searches
 offsets up to +-40 and holds up to 3 missing end frames (with a warning).
@@ -360,4 +363,4 @@ offsets up to +-40 and holds up to 3 missing end frames (with a warning).
 - The editor camera has no roll: preview playback in the 3D view shows the path without roll; captures have it.
 - Props block rays by their bounds, not their shape.
 - Captures use the editor's lighting preview, not compiled lightmaps (Export to game records the real game).
-- In-game recording was game tested once per method on 22 Dec 2026 (see In-game recording); the second test pass is pending.
+- In-game recording was game tested on 22 Dec 2026 (see In-game recording). The runtime cfg's recording can end one frame short (held on import).

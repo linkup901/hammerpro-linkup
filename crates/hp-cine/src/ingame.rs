@@ -760,7 +760,9 @@ pub fn hook_cfg(info: &ExportInfo) -> String {
          host_framerate {t}\nstartmovie {p}\ncine_play cfg/cine/{n}_camera.csv {d}\n",
         p = info.movie_prefix,
         t = f3(info.tick),
-        d = f3(info.start_delay),
+        // The pre-roll in whole ticks, as the export schedules frame 0 (2 s is 133 ticks = 1.995 s), so the hook's cuts land
+        // on the same movie frames as recorded_index.
+        d = f3(info.preroll_ticks as f64 * info.tick),
     )
 }
 
@@ -924,7 +926,7 @@ mod tests {
         assert_eq!(Method::from_id("hook"), Some(Method::ClientHook));
         assert_eq!(Method::ClientHook.id(), "client_hook");
         let c = hook_cfg(&info);
-        assert!(c.contains("cine_play cfg/cine/majx_camera.csv 2"), "{c}");
+        assert!(c.contains(&format!("cine_play cfg/cine/majx_camera.csv {}", f3(info.preroll_ticks as f64 * info.tick))), "{c}");
         assert!(c.contains(&format!("startmovie {}", info.movie_prefix)));
         assert!(c.contains("cine_done_cmd \"endmovie"));
         assert!(!c.contains("sv_cheats") && !c.contains("setpos"), "the hook needs no cheats");
