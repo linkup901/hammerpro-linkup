@@ -42,6 +42,14 @@ fn lit(state: &AppState) -> bool {
 
 /// Starts clean capture (idempotent).
 pub(crate) fn begin(state: &mut AppState) {
+    if !state.runtime.cine.capturing {
+        // Hold the editor at the full performance plan: an Auto drop (after slow frames) would change texture
+        // limits and shadows in the middle of a take.
+        let perf = &mut state.runtime.render.perf;
+        state.runtime.cine.saved_perf = Some((perf.auto_level, perf.auto_locked));
+        perf.auto_level = hp_app::runtime::PerfLevel::Full;
+        perf.auto_locked = true;
+    }
     state.runtime.cine.capturing = true;
     publish_scene_display(capture_display());
     // Full-resolution textures: what texture streaming holds back depends on the views drawn before.
@@ -56,6 +64,11 @@ pub(crate) fn end(state: &mut AppState) {
         return;
     }
     state.runtime.cine.capturing = false;
+    if let Some((level, locked)) = state.runtime.cine.saved_perf.take() {
+        let perf = &mut state.runtime.render.perf;
+        perf.auto_level = level;
+        perf.auto_locked = locked;
+    }
     let game_look = state.runtime.lab.player.active;
     publish_scene_display(SceneDisplay { game_look, ..SceneDisplay::from_settings(&state.settings) });
 }
@@ -129,6 +142,16 @@ pub(crate) fn wait_ready(state: &mut AppState, max_seconds: f64, time: Option<f6
     }
 }
 
+/// The render configuration of captures: always the full-quality plan. In Auto performance mode the editor
+/// lowers its plan (sun shadows, shadow sizes...) after slow frames, which depends on what happened before.
+fn capture_config(state: &mut AppState) -> RenderConfig {
+    let saved = state.settings.render.performance_mode;
+    state.settings.render.performance_mode = hp_app::settings::PerformanceMode::Off;
+    let cfg = RenderConfig::from_state(state);
+    state.settings.render.performance_mode = saved;
+    cfg
+}
+
 /// Up vector of a pose (roll included), for the renderer.
 fn up_of(p: &Pose) -> DVec3 {
     p.up().normalize_or(DVec3::Z)
@@ -177,7 +200,7 @@ pub(crate) fn render_pose_with(state: &mut AppState, view: u32, pose: &Pose, len
         return Err("the camera is not finite".into());
     }
     let [ax, ay, aw, ah] = hp_cine::path::active_area(w, h, lens.ratio());
-    let cfg = RenderConfig::from_state(state);
+    let cfg = capture_config(state);
     let near = if lens.near.is_finite() { lens.near.clamp(0.1, 1024.0) } else { 4.0 };
     let forward = pose.forward().normalize_or(DVec3::X);
     let params = ViewParams {

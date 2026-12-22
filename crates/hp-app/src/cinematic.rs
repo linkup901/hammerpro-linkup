@@ -38,6 +38,8 @@ pub struct CineRuntime {
     pub selected_key: Option<usize>,
     /// `frame.time` when the current frame started waiting for assets.
     pub wait_since: Option<f64>,
+    /// The Auto performance level and lock before capture started (captures hold the full plan).
+    pub saved_perf: Option<(crate::runtime::PerfLevel, bool)>,
 }
 
 impl CineRuntime {
