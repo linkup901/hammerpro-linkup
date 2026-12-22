@@ -20,7 +20,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
-use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
+use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, pos2, vec2};
 use glam::DVec3;
 use hp_app::{AppState, t, tf};
 use hp_cine::timeline::{SnapMode, Track};
@@ -551,7 +551,7 @@ fn path_view(ui: &mut egui::Ui, state: &mut AppState, rect: Rect) {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, Color32::from_gray(22));
     let toggle = Rect::from_min_size(rect.min + vec2(6.0, 6.0), vec2(110.0, 20.0));
-    let tr = ui.interact(toggle, ui.id().with("cine_path_toggle"), Sense::click());
+    let tr = ui.interact(toggle, ui.scope_id().with("cine_path_toggle"), Sense::click());
     painter.rect_filled(toggle, 3.0, Color32::from_gray(45));
     painter.text(toggle.center(), Align2::CENTER_CENTER, if side { t!("cine.path_side") } else { t!("cine.path_top") }, FontId::proportional(12.0), Color32::WHITE);
     if tr.clicked() {
@@ -606,7 +606,7 @@ fn path_view(ui: &mut egui::Ui, state: &mut AppState, rect: Rect) {
         painter.line_segment([tn, tp], Stroke::new(1.0, tc));
         if bezier {
             painter.circle_stroke(tp, 4.0, Stroke::new(1.5, tc));
-            let tr = ui.interact(Rect::from_center_size(tp, vec2(10.0, 10.0)), ui.id().with(("cine_tan", i)), Sense::drag());
+            let tr = ui.interact(Rect::from_center_size(tp, vec2(10.0, 10.0)), ui.scope_id().with(("cine_tan", i)), Sense::drag());
             if tr.drag_started() {
                 new_drag = Some((i, true));
             }
@@ -618,7 +618,7 @@ fn path_view(ui: &mut egui::Ui, state: &mut AppState, rect: Rect) {
         }
         painter.circle_filled(p, if is_sel { 6.0 } else { 4.5 }, if is_sel { Color32::from_rgb(255, 230, 120) } else { Color32::WHITE });
         painter.text(p + vec2(7.0, -7.0), Align2::LEFT_BOTTOM, format!("{i}"), FontId::proportional(11.0), Color32::from_gray(200));
-        let r = ui.interact(Rect::from_center_size(p, vec2(12.0, 12.0)), ui.id().with(("cine_key", i)), Sense::click_and_drag());
+        let r = ui.interact(Rect::from_center_size(p, vec2(12.0, 12.0)), ui.scope_id().with(("cine_key", i)), Sense::click_and_drag());
         if r.clicked() {
             clicked = Some(i);
         }
@@ -1083,7 +1083,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut AppState) {
         let sel = Some(id.as_str()) == state.runtime.cine.selected.as_deref();
         painter.rect_filled(b, 2.0, if sel { Color32::from_rgb(200, 140, 40) } else if i % 2 == 0 { Color32::from_gray(60) } else { Color32::from_gray(75) });
         painter.text(b.center(), Align2::CENTER_CENTER, id, FontId::proportional(10.0), Color32::WHITE);
-        if ui.interact(b, ui.id().with(("cine_strip", i)), Sense::click()).clicked() {
+        if ui.interact(b, ui.scope_id().with(("cine_strip", i)), Sense::click()).clicked() {
             select_shot(state, id);
         }
     }
@@ -1120,7 +1120,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut AppState) {
                 for (i, e) in shot.env.keys.iter().enumerate() {
                     let p = pos2(x_of(e.time, r, &tv), cy);
                     diamond(&painter, p, Color32::from_rgb(120, 220, 140), false);
-                    let ir = ui.interact(Rect::from_center_size(p, vec2(12.0, 12.0)), ui.id().with(("cine_env_key", i)), Sense::click_and_drag());
+                    let ir = ui.interact(Rect::from_center_size(p, vec2(12.0, 12.0)), ui.scope_id().with(("cine_env_key", i)), Sense::click_and_drag());
                     if ir.drag_started() {
                         drag_started = Some((vec![i], t_of(ir.interact_pointer_pos().map_or(p.x, |q| q.x), r, &tv), true));
                     }
@@ -1134,7 +1134,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut AppState) {
                     let p = pos2(x_of(k.time, r, &tv), cy);
                     let is_sel = sel.contains(&i);
                     diamond(&painter, p, track_color(*track), is_sel);
-                    let ir = ui.interact(Rect::from_center_size(p, vec2(12.0, 12.0)), ui.id().with(("cine_tl_key", row, i)), Sense::click_and_drag());
+                    let ir = ui.interact(Rect::from_center_size(p, vec2(12.0, 12.0)), ui.scope_id().with(("cine_tl_key", row, i)), Sense::click_and_drag());
                     if ir.clicked() {
                         clicked_key = Some((i, ui.ctx().input(|x| x.modifiers.shift || x.modifiers.ctrl), false));
                     }
@@ -1288,7 +1288,7 @@ fn music_track(ui: &mut egui::Ui, painter: &egui::Painter, state: &mut AppState,
         if !mk.label.is_empty() {
             painter.text(pos2(x + 2.0, tr.top() + 2.0), Align2::LEFT_TOP, &mk.label, FontId::proportional(10.0), col);
         }
-        let ir = ui.interact(Rect::from_min_max(pos2(x - 3.0, tr.top()), pos2(x + 3.0, tr.bottom())), ui.id().with(("cine_marker", i)), Sense::click_and_drag());
+        let ir = ui.interact(Rect::from_min_max(pos2(x - 3.0, tr.top()), pos2(x + 3.0, tr.bottom())), ui.scope_id().with(("cine_marker", i)), Sense::click_and_drag());
         if ir.drag_started() {
             WS.with(|w| w.borrow_mut().marker_drag = Some((i, mk.time, t_of(ir.interact_pointer_pos().map_or(x, |p| p.x), tr, tv))));
         }
