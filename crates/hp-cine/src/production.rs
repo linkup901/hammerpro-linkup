@@ -191,16 +191,41 @@ pub fn concat_list(p: &CineProject) -> Result<(String, Vec<PathBuf>), String> {
     Ok((list, files))
 }
 
-/// ffmpeg arguments for the sequence: concat of the takes (re-encoded so every cut is frame exact), the music
-/// from its offset, cut to the picture length.
-pub fn sequence_args(list_file: &Path, music: Option<(&Path, f64, f64)>, out: &Path, fps: u32, crf: u32) -> Vec<String> {
-    let mut a: Vec<String> = ["-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i"].iter().map(|s| (*s).to_owned()).collect();
-    a.push(list_file.display().to_string());
+/// The selected takes in sequence order with the frames each one gives the sequence: every frame but its end
+/// frame (the next shot starts there). Call after [`concat_list`] (which reports missing takes).
+pub fn sequence_inputs(p: &CineProject) -> Vec<(PathBuf, u64)> {
+    p.ordered()
+        .iter()
+        .filter_map(|s| p.selected_take(&s.id))
+        .filter_map(|t| t.video.clone().map(|v| (v, if t.frames > 1 { u64::from(t.frames) - 1 } else { 0 })))
+        .collect()
+}
+
+/// ffmpeg arguments for the sequence: the takes cut with the concat filter (each trimmed to an exact frame
+/// count, so every cut lands on its shot time and the length is the sum of the shots; the concat demuxer's
+/// out points let a frame through at each cut), the music from its offset, cut to the picture length.
+pub fn sequence_args(inputs: &[(PathBuf, u64)], music: Option<(&Path, f64, f64)>, out: &Path, fps: u32, crf: u32) -> Vec<String> {
+    let mut a: Vec<String> = ["-y", "-hide_banner", "-loglevel", "error"].iter().map(|s| (*s).to_owned()).collect();
+    let mut filter = String::new();
+    let mut joined = String::new();
+    for (i, (file, frames)) in inputs.iter().enumerate() {
+        a.extend(["-i".to_owned(), file.display().to_string()]);
+        let trim = if *frames > 0 { format!("trim=end_frame={frames},") } else { String::new() };
+        let _ = write!(filter, "[{i}:v]{trim}setpts=PTS-STARTPTS[v{i}];");
+        let _ = write!(joined, "[v{i}]");
+    }
+    let _ = write!(filter, "{joined}concat=n={}:v=1:a=0[v]", inputs.len());
+    let total: u64 = inputs.iter().map(|(_, n)| *n).sum();
     if let Some((file, offset, volume)) = music {
         a.extend(["-ss".to_owned(), format!("{:.3}", offset.max(0.0)), "-i".to_owned(), file.display().to_string()]);
-        a.extend(["-map".into(), "0:v:0".into(), "-map".into(), "1:a:0".into()]);
+        a.extend(["-filter_complex".into(), filter, "-map".into(), "[v]".into(), "-map".into(), format!("{}:a:0", inputs.len())]);
         a.extend(["-af".into(), format!("volume={:.3}", volume.clamp(0.0, 4.0))]);
         a.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "192k".into(), "-shortest".into()]);
+    } else {
+        a.extend(["-filter_complex".into(), filter, "-map".into(), "[v]".into()]);
+    }
+    if total > 0 && inputs.iter().all(|(_, n)| *n > 0) {
+        a.extend(["-frames:v".into(), total.to_string()]);
     }
     a.extend(["-r".into(), fps.max(1).to_string(), "-c:v".into(), "libx264".into(), "-pix_fmt".into(), "yuv420p".into()]);
     a.extend(["-crf".into(), crf.min(51).to_string(), "-movflags".into(), "+faststart".into()]);
@@ -393,6 +418,7 @@ mod tests {
         let (list, files) = concat_list(&p).unwrap();
         assert_eq!(files.len(), 2);
         assert_eq!(list.matches("outpoint 2.000000").count(), 2, "{list}");
+        assert_eq!(sequence_inputs(&p).iter().map(|(_, n)| n).sum::<u64>(), 96);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -403,10 +429,13 @@ mod tests {
         assert!(html.starts_with("<!DOCTYPE html>") && html.contains("demo &lt;1&gt;"));
         assert!(html.contains("a/0.jpg") && html.contains("cinematic_select_shot"));
         assert!(!html.contains("http"), "self-contained: no external links");
-        let a = sequence_args(Path::new("l.txt"), Some((Path::new("m.wav"), 1.5, 1.0)), Path::new("o.mp4"), 24, 18);
+        let inputs = [(PathBuf::from("a.mp4"), 48), (PathBuf::from("b.mp4"), 120)];
+        let a = sequence_args(&inputs, Some((Path::new("m.wav"), 1.5, 1.0)), Path::new("o.mp4"), 24, 18);
         let s = a.join(" ");
-        assert!(s.contains("-f concat -safe 0 -i l.txt -ss 1.500 -i m.wav") && s.contains("-shortest") && s.ends_with("o.mp4"));
-        let silent = sequence_args(Path::new("l.txt"), None, Path::new("o.mp4"), 24, 18).join(" ");
-        assert!(!silent.contains("aac"));
+        assert!(s.contains("-i a.mp4 -i b.mp4 -ss 1.500 -i m.wav") && s.contains("-shortest") && s.ends_with("o.mp4"), "{s}");
+        assert!(s.contains("[0:v]trim=end_frame=48,setpts=PTS-STARTPTS[v0];[1:v]trim=end_frame=120,"), "{s}");
+        assert!(s.contains("[v0][v1]concat=n=2:v=1:a=0[v]") && s.contains("-map 2:a:0") && s.contains("-frames:v 168"), "{s}");
+        let silent = sequence_args(&inputs, None, Path::new("o.mp4"), 24, 18).join(" ");
+        assert!(!silent.contains("aac") && silent.contains("-map [v]"), "{silent}");
     }
 }

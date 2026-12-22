@@ -928,6 +928,8 @@ pub struct ViewParams {
     pub mode: RenderMode,
     pub grid: Option<GridParams>,
     pub background: [f32; 3],
+    /// Selection tint (alpha = tint strength). A negative alpha draws no selection at all (no outlines, no
+    /// boxes): clean captures such as cinematic takes.
     pub selection_color: [f32; 4],
     pub show_sprites: bool,
     pub show_models: bool,

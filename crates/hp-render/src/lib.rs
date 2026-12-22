@@ -3054,7 +3054,10 @@ impl Renderer {
             up: cam.up.extend(0.0).to_array(),
             forward: cam.forward.extend(cam.near).to_array(),
             viewport: [cam.width, cam.height, 1.0 / cam.width, 1.0 / cam.height],
-            selection: srgba_to_linear(params.selection_color),
+            selection: srgba_to_linear({
+                let [r, g, b, a] = params.selection_color;
+                [r, g, b, a.max(0.0)]
+            }),
             grid_a,
             grid_b,
             ortho: [cam.ortho_center[0], cam.ortho_center[1], cam.half_px[0], cam.half_px[1]],
@@ -5434,8 +5437,11 @@ impl<'a> DrawCtx<'a> {
         self.draw_collision(pass, n);
         self.draw_overlay(pass, false, n);
         self.draw_static_lines(pass, false, n);
-        self.draw_edges(pass, &ps.edge_selected, &self.selected_ranges(), n);
-        self.draw_boxes(pass, &ps.box_selected, BoxSet::All, n);
+        // A negative selection alpha means "draw no selection" (clean captures: cinematic takes).
+        if self.params.selection_color[3] >= 0.0 {
+            self.draw_edges(pass, &ps.edge_selected, &self.selected_ranges(), n);
+            self.draw_boxes(pass, &ps.box_selected, BoxSet::All, n);
+        }
         if self.r.scene.invalid > 0 {
             self.draw_edges(pass, &ps.edge_invalid, &self.edge_ranges(&mut FrameCounter::default()), n);
         }
