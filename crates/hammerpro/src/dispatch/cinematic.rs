@@ -12,15 +12,18 @@ use hp_cine::{CineProject, Interp, Keyframe, Shot};
 use super::{DockTab, Package};
 use crate::app::HammerProApp;
 
+pub(crate) mod effects;
 pub(crate) mod jobs;
+pub(crate) mod produce;
 pub(crate) mod render;
 pub(crate) mod scout;
+pub(crate) mod workspace;
 
 pub(crate) const TAB: &str = "cinematic";
 
 pub(crate) struct Cinematic;
 
-const HANDLED: &[Action] = &[Action::ShowCinematic];
+const HANDLED: &[Action] = &[Action::ShowCinematic, Action::CinematicWorkspace];
 
 impl Package for Cinematic {
     fn handled(&self) -> &'static [Action] {
@@ -28,10 +31,13 @@ impl Package for Cinematic {
     }
 
     fn handle(&self, app: &mut HammerProApp, ctx: &egui::Context, action: Action) -> bool {
-        if action != Action::ShowCinematic {
-            return false;
+        match action {
+            Action::ShowCinematic => show_panel(&mut app.state, None),
+            Action::CinematicWorkspace => {
+                workspace::open(&mut app.state, None);
+            }
+            _ => return false,
         }
-        show_panel(&mut app.state, None);
         ctx.request_repaint();
         true
     }
@@ -40,7 +46,19 @@ impl Package for Cinematic {
         render::set_ctx(ctx);
         let state = &mut app.state;
         let now = state.frame.time;
+        // Cinematic undo: one step per finished edit (a drag is one step).
+        let busy = ctx.input(|i| i.pointer.any_down());
+        state.runtime.cine.commit_history(busy);
+        let before = (state.runtime.cine.playing.is_some(), state.runtime.cine.playhead);
         if state.runtime.cine.tick_playback(now) {
+            // Keep the music with the picture: restart it when playback loops, stop it at the end.
+            let rt = &state.runtime.cine;
+            if rt.playing.is_none() {
+                produce::music_sync(state, None);
+            } else if before.0 && rt.playhead + 1e-3 < before.1 {
+                let seq = rt.shot_start() + rt.playhead;
+                produce::music_sync(state, Some(seq));
+            }
             if state.runtime.cine.drive_camera
                 && let Some(p) = state.runtime.cine.pose()
             {
@@ -73,6 +91,28 @@ impl Package for Cinematic {
     }
 }
 
+/// Actions the Cinematic workspace takes over while it is open (true: handled here).
+pub(crate) fn workspace_action(state: &mut AppState, action: Action) -> bool {
+    match action {
+        Action::Undo => {
+            if let Some(l) = state.runtime.cine.undo() {
+                state.runtime.cine.status = tf!("cine.undone", l);
+            }
+            true
+        }
+        Action::Redo => {
+            if let Some(l) = state.runtime.cine.redo() {
+                state.runtime.cine.status = tf!("cine.redone", l);
+            }
+            true
+        }
+        Action::Delete => {
+            workspace::delete_selected(state);
+            true
+        }
+        _ => false,
+    }
+}
 /// Shows (true), hides (false) or toggles (None) the panel.
 pub(crate) fn show_panel(state: &mut AppState, show: Option<bool>) {
     let tab = RightTab::Package(TAB);
@@ -104,6 +144,7 @@ pub(crate) fn new_project(state: &mut AppState, name: Option<&str>) {
     rt.playhead = 0.0;
     rt.playing = None;
     rt.dirty = true;
+    rt.reset_history();
 }
 
 /// A keyframe at the editor's 3D camera.
@@ -413,7 +454,7 @@ const TR: TrTable = &[
     ("cine.render_shot", "Render shot", "Rendre le plan"),
     ("cine.render_all", "Render all shots", "Rendre tous les plans"),
     ("cine.cancel", "Cancel", "Annuler"),
-];
+
 
 #[cfg(test)]
 mod tests {

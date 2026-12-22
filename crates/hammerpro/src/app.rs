@@ -869,9 +869,13 @@ impl HammerProApp {
 
         self.shell.tool_strip(ui, &mut self.state);
 
-        self.dock(ui);
+        // The Cinematic workspace takes the whole editor area while open; the dock layout is left as it is.
+        let cine_workspace = self.state.runtime.cine.workspace;
+        if !cine_workspace {
+            self.dock(ui);
+        }
 
-        if self.state.settings.ui.show_console {
+        if self.state.settings.ui.show_console && !cine_workspace {
             use crate::panel_layout as pl;
             let max = pl::console_max(ui.available_height());
             let wanted = self.state.settings.ui.console_height;
@@ -932,6 +936,10 @@ impl HammerProApp {
             hp_app::anchors::record(ui.ctx(), hp_app::anchors::VIEWPORTS, ui.max_rect());
             if self.state.runtime.startup.resources.as_ref().is_some_and(|progress| !progress.installing) {
                 ui.painter().rect_filled(ui.max_rect(), 0.0, ui.visuals().panel_fill);
+                return;
+            }
+            if cine_workspace {
+                crate::dispatch::cinematic::workspace::ui(ui, &mut self.state);
                 return;
             }
             let i = tool_index(self.state.tool);

@@ -1432,7 +1432,7 @@ fn fmt_v(v: DVec3) -> String {
     format!("{} {} {}", fmt_n(v.x), fmt_n(v.y), fmt_n(v.z))
 }
 
-pub(super) fn exact_ray(state: &AppState) -> impl Fn(&hp_vmf::Entity, &hp_geom::Ray) -> hp_editor::EntityRay + '_ {
+pub(crate) fn exact_ray(state: &AppState) -> impl Fn(&hp_vmf::Entity, &hp_geom::Ray) -> hp_editor::EntityRay + '_ {
     move |e, ray| {
         let Some(path) = pw::model_of(state, e) else { return hp_editor::EntityRay::Bounds };
         let key = hp_shape::shape_key(&path, pw::entity_pose(e, &path).as_deref());

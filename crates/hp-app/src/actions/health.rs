@@ -24,6 +24,7 @@ action_list! { health_actions {
     TogglePerfOverlay => "toggle_perf_overlay", View, ViewDiagnostics, None, Ready;
     SampleBudgetHeatmap => "sample_budget_heatmap", Map, MapOptimize, None, Ready;
     ShowCinematic => "show_cinematic", View, ViewPanels, None, Ready;
+    CinematicWorkspace => "cinematic_workspace", View, ViewPanels, sc(CTRL_ALT, Key::K), Ready;
 }}
 
 pub(super) const REPEATS: &[Action] = &[];
@@ -56,6 +57,7 @@ pub(super) fn check(state: &AppState, action: Action) -> Option<Check> {
         Action::TogglePvs => Some(Check::Toggle(state.runtime.health.pvs)),
         Action::ShowBudget => Some(Check::Toggle(state.settings.budget.show_panel)),
         Action::ShowCinematic => Some(Check::Toggle(state.runtime.cine.show_panel)),
+        Action::CinematicWorkspace => Some(Check::Toggle(state.runtime.cine.workspace)),
         Action::TogglePerfOverlay => Some(Check::Toggle(state.settings.budget.perf_overlay)),
         Action::ShowReview => Some(Check::Toggle(state.runtime.review.show_panel)),
         Action::ToggleVisleaves => Some(Check::Toggle(state.runtime.optimize.view)),
@@ -78,6 +80,7 @@ pub(super) fn icon(action: Action) -> Option<&'static str> {
 pub(super) const TR: TrTable = &[
     ("action.show_budget", "Budget", "Budget"),
     ("action.show_cinematic", "Cinematic", "Cin\u{e9}matique"),
+    ("action.cinematic_workspace", "Cinematic workspace", "Espace de travail cin\u{e9}matique"),
     ("action.toggle_perf_overlay", "Performance budget overlay", "Superposition du budget de performance"),
     ("action.sample_budget_heatmap", "Performance heatmap", "Carte de chaleur des performances"),
     ("action.check_leaks", "Check for leaks", "Vérifier les fuites"),

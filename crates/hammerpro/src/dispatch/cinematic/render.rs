@@ -11,6 +11,8 @@ use hp_cine::{Lens, Pose};
 use hp_render::{Overlay, ViewOptions, ViewParams};
 use hp_ui_viewports::params::{RenderConfig, quality_for, tone_for};
 
+use super::effects::{self, FrameFx};
+
 /// The persistent offscreen cinematic view.
 pub(crate) const CINE_VIEW: u32 = 0x4349_4E45;
 /// Views used by scouting captures (grid, panorama, overview, contact sheets) so they never resize the main one.
@@ -60,7 +62,8 @@ pub(crate) fn begin(state: &mut AppState) {
 
 /// Ends clean capture unless a render job still runs: the next frame publishes the editor's display again.
 pub(crate) fn end(state: &mut AppState) {
-    if state.runtime.cine.queue.busy() {
+    // The workspace keeps capturing while it is open (its viewport is the capture).
+    if state.runtime.cine.queue.busy() || state.runtime.cine.workspace {
         return;
     }
     state.runtime.cine.capturing = false;
@@ -195,11 +198,18 @@ fn render_mode(state: &AppState) -> hp_render::RenderMode {
 /// Renders a camera into an image of exactly `size`, letterboxed to the lens aspect. `time` is the
 /// cinematic clock (animated materials, water, sway and the sky read it).
 pub(crate) fn render_pose(state: &mut AppState, view: u32, pose: &Pose, lens: &Lens, size: [u32; 2], time: f64) -> R<image::RgbaImage> {
-    render_pose_with(state, view, pose, lens, size, time, false)
+    render_pose_with(state, view, pose, lens, size, time, false, &FrameFx::default())
 }
 
+/// Like `render_pose`, with frame effects (environment keys, depth of field).
+pub(crate) fn render_pose_fx(state: &mut AppState, view: u32, pose: &Pose, lens: &Lens, size: [u32; 2], time: f64, fx: &FrameFx) -> R<image::RgbaImage> {
+    render_pose_with(state, view, pose, lens, size, time, false, fx)
+}
+
+#[allow(clippy::too_many_arguments)]
 /// `overview`: no sky, no 3D skybox and no fog (a view of the map from far above).
-pub(crate) fn render_pose_with(state: &mut AppState, view: u32, pose: &Pose, lens: &Lens, size: [u32; 2], time: f64, overview: bool) -> R<image::RgbaImage> {
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_pose_with(state: &mut AppState, view: u32, pose: &Pose, lens: &Lens, size: [u32; 2], time: f64, overview: bool, fx: &FrameFx) -> R<image::RgbaImage> {
     let [w, h] = size;
     if !(16..=8192).contains(&w) || !(16..=8192).contains(&h) {
         return Err(format!("{w}x{h}: width and height must be 16 to 8192"));
@@ -231,7 +241,7 @@ pub(crate) fn render_pose_with(state: &mut AppState, view: u32, pose: &Pose, len
         msaa: cfg.msaa,
         game_pixel_grid: false,
     };
-    render_params(state, view, &params, &cfg, lens, time, [w, h], [ax, ay], overview)
+    render_params(state, view, &params, &cfg, lens, time, [w, h], [ax, ay], overview, fx)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -245,8 +255,10 @@ fn render_params(
     frame: [u32; 2],
     at: [u32; 2],
     overview: bool,
+    fx: &FrameFx,
 ) -> R<image::RgbaImage> {
     let mut options = view_options(cfg, time);
+    effects::apply_env_options(&mut options, fx);
     if overview {
         options.show_sky = false;
         options.show_sky_3d = false;
@@ -280,11 +292,17 @@ fn render_params(
         gfx.renderer.set_view_options(view, options);
         // Every local light shadow drawn this frame, from a fresh light choice: no state from earlier frames.
         gfx.renderer.set_complete_shadows(true);
+        let saved_env = effects::apply_env_fog(&mut gfx.renderer, fx);
         gfx.renderer.render_view(view, params, &Overlay::default());
+        if let Some(e) = saved_env {
+            gfx.renderer.set_environment(e);
+        }
         gfx.renderer.set_complete_shadows(false);
     }
+    let depth = effects::read_depth(&gfx.renderer, view, fx);
     let (pw, ph, px) = gfx.renderer.read_view_rgba8(view).map_err(|e| format!("reading the image back failed: {e}"))?;
     let inner = image::RgbaImage::from_raw(pw, ph, px).ok_or("bad image size")?;
+    let inner = effects::apply_dof(inner, depth, params, fx);
     let mut out = image::RgbaImage::from_pixel(frame[0], frame[1], image::Rgba([0, 0, 0, 255]));
     image::imageops::replace(&mut out, &inner, i64::from(at[0]), i64::from(at[1]));
     out.pixels_mut().for_each(|p| p.0[3] = 255);

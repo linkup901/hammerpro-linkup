@@ -28,6 +28,7 @@ fn keyframes_schema(description: &str) -> Value {
                 "look_at": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
                 "fov": { "type": "number" },
                 "roll": { "type": "number" },
+                "focus": { "type": "number", "description": "Focus distance (units, depth of field)" },
             },
             "required": ["time", "position"],
         },
@@ -132,7 +133,8 @@ domain! { "cinematic";
             "look_at": vec3("Aim at this point."),
             "fov": number("FOV.", 5.0, 150.0),
             "roll": number("Roll.", -180.0, 180.0),
-            "clear": strings("Fields to remove: rotation, look_at, fov, roll.", 4),
+            "focus": number("Focus distance (units, depth of field).", 1.0, 65536.0),
+            "clear": strings("Fields to remove: rotation, look_at, fov, roll, focus.", 5),
         }, ["index"];
     cinematic_remove_keyframe: Editor, "Remove a keyframe",
         "Removes a keyframe (index in time order).",
@@ -204,6 +206,7 @@ domain! { "cinematic";
             "width": integer("Width in pixels (default 1280).", 64, 1920),
             "height": integer("Height in pixels (default 720).", 64, 1920),
             "free_camera": boolean("Use the free cinematic camera even if a shot is selected."),
+            "effects": boolean("Shot effects: depth of field, motion blur, environment keys (default true)."),
         }, [];
     cinematic_capture: Editor, "Capture a PNG",
         "Exact clean capture to a PNG file at any resolution (up to 8192), from a shot at a time or from the \
@@ -214,6 +217,7 @@ domain! { "cinematic";
             "time": number("Seconds.", 0.0, 3600.0),
             "width": integer("Width (default: the project's).", 16, 8192),
             "height": integer("Height (default: the project's).", 16, 8192),
+            "effects": boolean("Shot effects: depth of field, motion blur, environment keys (default true)."),
         }, ["path"];
     cinematic_render_contact_sheet: Editor, "Contact sheet",
         "Frames spread evenly over one shot or every shot in sequence, tiled into one sheet; saved to path \
@@ -312,7 +316,8 @@ domain! { "cinematic";
             "points": json!({ "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }, "maxItems": 4096, "description": "Points instead of a shot." }),
             "radius": number("Clearance radius (default 8).", 0.0, 256.0),
             "fps": integer("Samples per second of the shot (default 24).", 1, 120),
-            "props": boolean("Props collide by their bounds (default false)."),
+            "props": boolean("Props collide (default false)."),
+            "mesh": boolean("With props: test their real model triangles instead of their bounds, so paths can pass through gaps in foliage (default true)."),
         }, [];
     cinematic_set_render_settings: Editor, "Render settings",
         "Project render settings: resolution, fps (24, 30, 60), lit or textured, x264 crf, ffmpeg path (default: \
@@ -380,15 +385,15 @@ domain! { "cinematic";
         }, ["job"];
 }
 
-fn proj(state: &AppState) -> R<&CineProject> {
+pub(super) fn proj(state: &AppState) -> R<&CineProject> {
     state.runtime.cine.project.as_ref().ok_or_else(|| "no cinematic project is open (cinematic_create_project)".to_owned())
 }
 
-fn proj_mut(state: &mut AppState) -> R<&mut CineProject> {
+pub(super) fn proj_mut(state: &mut AppState) -> R<&mut CineProject> {
     state.runtime.cine.project.as_mut().ok_or_else(|| "no cinematic project is open (cinematic_create_project)".to_owned())
 }
 
-fn shot_id(state: &AppState, a: &Args<'_>) -> R<String> {
+pub(super) fn shot_id(state: &AppState, a: &Args<'_>) -> R<String> {
     if let Some(s) = a.opt_str("shot", 128)? {
         proj(state)?.shot(s).ok_or(format!("no shot {s}"))?;
         return Ok(s.to_owned());
@@ -398,7 +403,7 @@ fn shot_id(state: &AppState, a: &Args<'_>) -> R<String> {
     Ok(sel)
 }
 
-fn shot_mut<'a>(state: &'a mut AppState, id: &str) -> R<&'a mut Shot> {
+pub(super) fn shot_mut<'a>(state: &'a mut AppState, id: &str) -> R<&'a mut Shot> {
     state.runtime.cine.dirty = true;
     proj_mut(state)?.shot_mut(id).ok_or(format!("no shot {id}"))
 }
@@ -407,7 +412,7 @@ fn v3(v: DVec3) -> Value {
     json!([(v.x * 100.0).round() / 100.0, (v.y * 100.0).round() / 100.0, (v.z * 100.0).round() / 100.0])
 }
 
-fn vec_of(v: &Value) -> Option<DVec3> {
+pub(super) fn vec_of(v: &Value) -> Option<DVec3> {
     let a = v.as_array().filter(|a| a.len() == 3)?;
     let x = [a[0].as_f64()?, a[1].as_f64()?, a[2].as_f64()?];
     x.iter().all(|c| c.is_finite() && c.abs() <= 131_072.0).then(|| DVec3::from_array(x))
@@ -438,18 +443,18 @@ fn parse_key(v: &Value) -> R<Keyframe> {
     };
     let num = |k: &str| o.get(k).and_then(Value::as_f64).filter(|f| f.is_finite());
     for k in o.keys() {
-        if !["time", "position", "rotation", "look_at", "fov", "roll"].contains(&k.as_str()) {
+        if !["time", "position", "rotation", "look_at", "fov", "roll", "focus"].contains(&k.as_str()) {
             return Err(format!("unknown keyframe field \"{k}\""));
         }
     }
-    Ok(Keyframe { time, position, rotation, look_at, fov: num("fov").map(|f| f.clamp(5.0, 150.0)), roll: num("roll"), ..Keyframe::default() })
+    Ok(Keyframe { time, position, rotation, look_at, fov: num("fov").map(|f| f.clamp(5.0, 150.0)), roll: num("roll"), focus: num("focus").map(|f| f.clamp(1.0, 65536.0)), ..Keyframe::default() })
 }
 
 fn key_json(k: &Keyframe) -> Value {
-    json!({ "time": k.time, "position": v3(k.position), "rotation": k.rotation, "look_at": k.look_at.map(v3), "fov": k.fov, "roll": k.roll })
+    json!({ "time": k.time, "position": v3(k.position), "rotation": k.rotation, "look_at": k.look_at.map(v3), "fov": k.fov, "roll": k.roll, "focus": k.focus })
 }
 
-fn shot_json(s: &Shot) -> Value {
+pub(super) fn shot_json(s: &Shot) -> Value {
     json!({
         "id": s.id,
         "name": s.name,
@@ -463,6 +468,12 @@ fn shot_json(s: &Shot) -> Value {
         "orbit": s.orbit,
         "handheld": s.handheld,
         "lens": s.lens,
+        "dof": s.dof,
+        "motion_blur": s.motion_blur,
+        "env": s.env,
+        "selected_take": s.selected_take,
+        "preset": s.preset,
+        "notes": s.notes,
         "problems": s.problems(),
     })
 }
@@ -494,7 +505,7 @@ fn job_json(j: &hp_cine::queue::Job) -> Value {
     })
 }
 
-fn path_arg(a: &Args<'_>, key: &str) -> R<Option<PathBuf>> {
+pub(super) fn path_arg(a: &Args<'_>, key: &str) -> R<Option<PathBuf>> {
     Ok(a.opt_str(key, 1024)?.map(PathBuf::from))
 }
 
@@ -521,7 +532,7 @@ fn inline(img: &image::RgbaImage, max_w: u32) -> R<Vec<u8>> {
 }
 
 /// Runs renders with the capture policy on (and off again after, unless a render job runs).
-fn captured<T>(state: &mut AppState, time: f64, f: impl FnOnce(&mut AppState) -> R<T>) -> R<T> {
+pub(super) fn captured<T>(state: &mut AppState, time: f64, f: impl FnOnce(&mut AppState) -> R<T>) -> R<T> {
     if state.gfx.is_none() {
         return Err("the 3D renderer is not ready yet".into());
     }
@@ -571,6 +582,7 @@ fn cinematic_open_project(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     rt.dirty = false;
     rt.playhead = 0.0;
     rt.playing = None;
+    rt.reset_history();
     cinematic::show_panel(state, Some(true));
     Ok(ToolResult::json(project_json(state)))
 }
@@ -779,13 +791,15 @@ fn cinematic_update_keyframe(state: &mut AppState, a: &Args<'_>) -> R<ToolResult
     let look = a.opt_vec3("look_at")?;
     let fov = a.opt_f64("fov", 5.0, 150.0)?;
     let roll = a.opt_f64("roll", -180.0, 180.0)?;
-    let clear = a.strings("clear", 4)?;
+    let focus = a.opt_f64("focus", 1.0, 65536.0)?;
+    let clear = a.strings("clear", 5)?;
     let s = shot_mut(state, &id)?;
     let n = s.keyframes.len();
     let k = s.keyframes.get_mut(i).ok_or(format!("shot {id} has {n} keyframes"))?;
     for c in &clear {
         match c.as_str() {
             "rotation" => k.rotation = None,
+            "focus" => k.focus = None,
             "look_at" => k.look_at = None,
             "fov" => k.fov = None,
             "roll" => k.roll = None,
@@ -809,6 +823,9 @@ fn cinematic_update_keyframe(state: &mut AppState, a: &Args<'_>) -> R<ToolResult
     }
     if roll.is_some() {
         k.roll = roll;
+    }
+    if focus.is_some() {
+        k.focus = focus;
     }
     s.sort();
     Ok(ToolResult::json(shot_json(s)))
@@ -991,6 +1008,20 @@ fn subject(state: &AppState, shot: Option<&str>, time: Option<f64>) -> R<(hp_cin
     }
 }
 
+/// A capture of a shot with its effects (depth of field, motion blur, environment keys), or a plain capture.
+#[allow(clippy::too_many_arguments)]
+fn render_subject(state: &mut AppState, shot: Option<&str>, time: Option<f64>, pose: &hp_cine::Pose, lens: &hp_cine::Lens, size: [u32; 2], effects: bool) -> R<image::RgbaImage> {
+    let t = time.unwrap_or(0.0);
+    let s = shot.filter(|_| effects).and_then(|id| state.runtime.cine.project.as_ref().and_then(|p| p.shot(id)).cloned());
+    match s {
+        Some(s) => {
+            let fps = state.runtime.cine.project.as_ref().map_or(24, |p| p.render.fps);
+            let t = time.unwrap_or(state.runtime.cine.playhead).min(s.duration());
+            crate::dispatch::cinematic::effects::render_shot_frame(state, render::CINE_VIEW, &s, t, t, fps, size, true)
+        }
+        None => render::render_pose(state, render::CINE_VIEW, pose, lens, size, t),
+    }
+}
 fn cinematic_render_preview(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let free = a.opt_bool("free_camera")?.unwrap_or(false);
     let shot = if free { None } else { a.opt_str("shot", 128)?.map(str::to_owned).or_else(|| state.runtime.cine.selected.clone()) };
@@ -998,7 +1029,7 @@ fn cinematic_render_preview(state: &mut AppState, a: &Args<'_>) -> R<ToolResult>
     let w = a.opt_u64("width", 64, 1920)?.unwrap_or(1280) as u32;
     let h = a.opt_u64("height", 64, 1920)?.unwrap_or(720) as u32;
     let (pose, lens, what) = subject(state, shot.as_deref(), time)?;
-    let img = captured(state, time.unwrap_or(0.0), |s| render::render_pose(s, render::CINE_VIEW, &pose, &lens, [w, h], time.unwrap_or(0.0)))?;
+    let img = captured(state, time.unwrap_or(0.0), |s| render_subject(s, shot.as_deref(), time, &pose, &lens, [w, h], a.opt_bool("effects")?.unwrap_or(true)))?;
     Ok(ToolResult::png(&render::png_bytes(&img)?, format!("{what}, {w}x{h}, clean capture")))
 }
 
@@ -1010,7 +1041,7 @@ fn cinematic_capture(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let w = a.opt_u64("width", 16, 8192)?.map_or(dw, |v| v as u32);
     let h = a.opt_u64("height", 16, 8192)?.map_or(dh, |v| v as u32);
     let (pose, lens, what) = subject(state, shot.as_deref(), time)?;
-    let img = captured(state, time.unwrap_or(0.0), |s| render::render_pose(s, render::CINE_VIEW, &pose, &lens, [w, h], time.unwrap_or(0.0)))?;
+    let img = captured(state, time.unwrap_or(0.0), |s| render_subject(s, shot.as_deref(), time, &pose, &lens, [w, h], a.opt_bool("effects")?.unwrap_or(true)))?;
     let sha = save_image(&img, &path)?;
     Ok(ToolResult::json(json!({
         "path": path.display().to_string(),
@@ -1074,7 +1105,7 @@ fn cinematic_validate_shot(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> 
     let id = shot_id(state, a)?;
     let radius = a.opt_f64("radius", 0.0, 256.0)?.unwrap_or(8.0);
     let s = proj(state)?.shot(&id).cloned().ok_or("no shot")?;
-    let path = if s.keyframes.is_empty() { Value::Null } else { scout::check_path(state, &shot_samples(&s, 24), radius, false) };
+    let path = if s.keyframes.is_empty() { Value::Null } else { scout::check_path(state, &shot_samples(&s, 24), radius, false, false) };
     let scene = scout::validate_scene(state);
     let problems = s.problems();
     Ok(ToolResult::json(json!({
@@ -1113,7 +1144,7 @@ fn cinematic_map_overview(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let lens = hp_cine::Lens { fov, near: 16.0, aspect: Aspect::Custom, custom_aspect: aspect, exposure: None };
     let ppu = f64::from(h) / (2.0 * half_y);
     let path = path_arg(a, "path")?;
-    let img = captured(state, 0.0, |s| render::render_pose_with(s, render::SCOUT_VIEW, &pose, &lens, [w, h], 0.0, true))?;
+    let img = captured(state, 0.0, |s| render::render_pose_with(s, render::SCOUT_VIEW, &pose, &lens, [w, h], 0.0, true, &crate::dispatch::cinematic::effects::FrameFx::default()))?;
     let saved = match &path {
         Some(p) => Some(save_image(&img, p)?),
         None => None,
@@ -1253,7 +1284,8 @@ fn cinematic_check_path(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         let s = proj(state)?.shot(&id).cloned().ok_or("no shot")?;
         shot_samples(&s, fps)
     };
-    Ok(ToolResult::json(scout::check_path(state, &samples, radius, props)))
+    let mesh = a.opt_bool("mesh")?.unwrap_or(true);
+    Ok(ToolResult::json(scout::check_path(state, &samples, radius, props, mesh)))
 }
 
 // ---- settings and panel ----
