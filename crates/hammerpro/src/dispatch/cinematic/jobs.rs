@@ -84,7 +84,11 @@ pub(crate) fn submit(state: &mut AppState, shots: &[String], take: &str, size: O
         return Err(format!("{fps} fps: use 24, 30 or 60 (25, 48 and 50 also work)"));
     }
     let root = out_dir.or_else(|| p.render.output_dir.clone()).unwrap_or_else(|| base.join("renders"));
-    let id = rt.queue.new_id();
+    // Job ids restart each session but takes persist in the project: never reuse a take's id.
+    let mut id = rt.queue.new_id();
+    while p.take(&id).is_some() || root.join(format!("{}_{id}", hp_cine::queue::safe_name(take))).exists() {
+        id = rt.queue.new_id();
+    }
     let take = hp_cine::queue::safe_name(take);
     let dir = root.join(format!("{take}_{id}"));
     std::fs::create_dir_all(&dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
@@ -399,6 +403,22 @@ mod tests {
         assert_ne!(find_ffmpeg(Some(&missing)), Some(missing));
         let _ = std::fs::remove_dir_all(dir);
         assert!(!FOLLOWS_CLOCK.is_empty() && !IGNORES_CLOCK.is_empty());
+    }
+
+    #[test]
+    fn job_ids_never_reuse_a_take_id() {
+        let dir = std::env::temp_dir().join(format!("cine-jobid-{}", std::process::id()));
+        let mut s = hp_app::testing::test_state();
+        let mut p = hp_cine::CineProject::default();
+        let mut sh = hp_cine::Shot::new("a", "a");
+        sh.keyframes = vec![hp_cine::Keyframe::default(), hp_cine::Keyframe { time: 1.0, ..Default::default() }];
+        p.shots.push(sh);
+        p.add_take(hp_cine::production::Take { id: "job1".into(), shot: "a".into(), status: "done".into(), ..Default::default() });
+        s.runtime.cine.project = Some(p);
+        s.runtime.cine.path = Some(dir.join("p.cine.json"));
+        let id = submit(&mut s, &["a".into()], "t", Some([32, 18]), Some(24), false, None).unwrap();
+        assert_ne!(id, "job1");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
