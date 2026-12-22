@@ -36,10 +36,20 @@ struct ScreenshotJob {
     done: Arc<std::sync::atomic::AtomicBool>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RecoverPrompt {
     pub autosave: PathBuf,
     pub original: PathBuf,
+}
+
+/// The maps a killed run had open whose newest autosave is newer than the saved file.
+pub(crate) fn quiet_recovery_offers(autosave_dir: &Path, maps: &[PathBuf]) -> Vec<RecoverPrompt> {
+    maps.iter()
+        .filter_map(|m| {
+            autosave::recovery_candidate(autosave_dir, m)
+                .map(|autosave| RecoverPrompt { autosave, original: m.clone() })
+        })
+        .collect()
 }
 
 const OPTIONS_ROW_HEIGHT: f32 = 30.0;
@@ -78,6 +88,8 @@ pub struct HammerProApp {
     pub(crate) trim_prompt: Option<crate::prompts::TrimPrompt>,
     pub(crate) recover_prompt: Option<RecoverPrompt>,
     pub(crate) crash_prompt: Option<PendingCrash>,
+    /// CSEET: autosaves newer than their maps, left by a run that was killed from outside (non-blocking notice).
+    pub(crate) quiet_recovery: Vec<RecoverPrompt>,
     pub(crate) compile_exit_prompt: bool,
     pub(crate) particle_exit: crate::particle_exit::Controller,
     background: hp_ui_shell::background::BackgroundImage,
@@ -363,16 +375,25 @@ impl HammerProApp {
             requested: false,
             done: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         });
-        let crash_prompt = if automated {
-            None
+        let (crash_prompt, quiet_recovery) = if automated {
+            (None, Vec::new())
         } else {
             let previous_log = Settings::log_dir().join("hammerpro.old.log");
-            crash::begin_session(
+            let startup = crash::begin_session_classified(
                 &Settings::crash_dir(),
                 std::process::id(),
                 Some(&previous_log),
-                &hp_mcp::registry::pid_alive,
-            )
+                &crash::same_app_alive,
+                state.settings.edit.crash_dialog_real_only,
+            );
+            log::info!("previous run ended: {:?}", startup.end);
+            // CSEET: a kill from outside shows no crash dialog, only a quiet offer of newer autosaves.
+            let quiet = if startup.crash.is_none() && startup.end == crash::PreviousEnd::Killed {
+                quiet_recovery_offers(&Settings::autosave_dir(), &startup.maps)
+            } else {
+                Vec::new()
+            };
+            (startup.crash, quiet)
         };
 
         // CSEET: the mod finder runs in the background after start-up (Checks and automation: mod_scan).
@@ -413,6 +434,7 @@ impl HammerProApp {
             trim_prompt: None,
             recover_prompt: None,
             crash_prompt,
+            quiet_recovery,
             compile_exit_prompt: false,
             particle_exit: crate::particle_exit::Controller::default(),
             background: hp_ui_shell::background::BackgroundImage::default(),
@@ -1131,6 +1153,7 @@ impl HammerProApp {
         self.compile_exit_dialog(ctx);
         self.recover_dialog(ctx);
         self.crash_dialog(ctx);
+        self.quiet_recovery_notice(ctx);
         self.update.dialog(ctx, &mut self.state);
         self.shell.toasts(ctx, &mut self.state);
     }
@@ -1420,6 +1443,15 @@ impl HammerProApp {
             if compiling { ", compiling" } else { "" }
         );
         crate::native_crash::set_context(&text);
+        if self.persist_settings {
+            let maps: Vec<PathBuf> = self
+                .tabs
+                .ids()
+                .into_iter()
+                .filter_map(|id| self.tabs.doc(&self.state, id).and_then(|d| d.path().map(Path::to_path_buf)))
+                .collect();
+            crate::shutdown::note_open_maps(maps);
+        }
         match self.opener.loading() {
             Some((path, since)) => {
                 crate::native_crash::set_activity(&format!("opening {} for {} ms", path.display(), since.as_millis()))
@@ -2004,6 +2036,14 @@ impl eframe::App for HammerProApp {
             }
             crate::perf_report::note_present_mode(present_mode);
         }
+        if self.persist_settings {
+            crate::shutdown::ensure_started(ui.ctx(), &Settings::crash_dir());
+        }
+        if crate::shutdown::take_wanted() {
+            self.emergency_saved = false;
+            self.emergency_save();
+            crate::shutdown::save_done();
+        }
         self.watch_native_failures();
         self.update_crash_context();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.frame(ui, frame)));
@@ -2162,6 +2202,15 @@ pub const TR: hp_app::i18n::TrTable = &[
     ("app.recover_detail", "Autosave: {0}", "Sauvegarde automatique : {0}"),
     ("app.autosave_folder", "Open the autosave folder", "Ouvrir le dossier des sauvegardes automatiques"),
     ("app.crash_title", "Hammer Pro closed unexpectedly", "Hammer Pro s'est fermé de façon inattendue"),
+    ("app.hang_title", "Hammer Pro stopped responding", "Hammer Pro a cessé de répondre"),
+    ("app.quiet_recover_title", "Autosave found", "Sauvegarde automatique trouvée"),
+    (
+        "app.quiet_recover_body",
+        "An autosave of {0} is newer than the saved file.",
+        "Une sauvegarde automatique de {0} est plus récente que le fichier enregistré.",
+    ),
+    ("app.quiet_recover_open", "Open autosave", "Ouvrir la sauvegarde"),
+    ("app.quiet_recover_ignore", "Ignore", "Ignorer"),
     (
         "app.crash_body",
         "A crash report was saved. To report the problem, send this file (or copy its text into your message).",

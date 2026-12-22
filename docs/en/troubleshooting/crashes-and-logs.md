@@ -18,6 +18,18 @@ Hammer Pro protects your work in several ways:
 - **Freezes.** A watchdog thread checks that the window answers. When it stops answering for 2 seconds (then 10 and 30), the stack of the main thread is written to the log with the freeze duration; a frame that takes more than 250 ms writes its main thread stack to the log too (one every 2 seconds at most). Even if you end a frozen editor from the Task Manager, the next report shows where it was stuck.
 - **Runs that end without a word.** A killed process, or a crash so deep that even the report cannot be written (a fast fail of the C runtime), leaves nothing at that moment. Each run leaves a marker in the crash folder that a normal close removes, and the watchdog saves the state above every 5 seconds while the window draws next to it (an idle window has nothing new to save, so the disk stays quiet) (`blackbox-<process id>.txt`). On the next start, a marker left by a dead process becomes a report with the end of the previous run's log, its last saved state, whether the window was frozen when it ended, and what Windows recorded for that process: the exception code and faulting module of a crash, a hang Windows closed, or nothing (the process was ended from outside: Task Manager, a script, a shutdown).
 
+**Real crash or just closed? (CSEET)** With **Settings > General > Autosave > Show the crash dialog only for real crashes** on (the default; `edit.crash_dialog_real_only`, also through the MCP `get_settings` / `set_setting` tools), the next start tells these apart:
+
+| How the run ended | What the next start shows |
+|---|---|
+| Rust panic, native exception (access violation, stack overflow), abort / fast fail that Windows logged, lost graphics device | **Hammer Pro closed unexpectedly** with the report (written before the process died; a minidump path when there is one) |
+| Window frozen (the hang watchdog recorded it, or Windows logged a hang) and then ended | **Hammer Pro stopped responding** with the report |
+| Ended from outside: Task Manager, `taskkill /F`, `Stop-Process`, a power cut | No crash dialog. If an autosave of a map that run had open is newer than the saved file, a small non-blocking notice offers **Open autosave / Ignore**; otherwise nothing at all |
+| Windows shutdown, logoff or restart | Nothing: dirty maps are autosaved and the run counts as a normal exit |
+| Normal close | Nothing |
+
+Each instance has its own marker (`running-<process id>.txt`, which also lists its open maps), so one Hammer Pro never reports another one's exit, and a marker whose process is still running (checked by process id and program name) is left alone. Turn the setting off to get the old behaviour back (every unclean end shows the dialog).
+
 On the next start, the window **Hammer Pro closed unexpectedly** shows the **Report file:** path and these buttons:
 
 | Button | What it does |

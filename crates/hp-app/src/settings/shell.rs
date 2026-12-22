@@ -155,6 +155,9 @@ pub struct EditSettings {
     pub keep_displacements_on_cut: bool,
     pub rename_updates_references: bool,
     pub clean_keys_on_class_change: bool,
+    /// CSEET: show "Hammer Pro closed unexpectedly" only for real crashes (panic, native fault, lost GPU, recorded
+    /// hang), not when the process was killed from outside or Windows shut down.
+    pub crash_dialog_real_only: bool,
 }
 
 impl Default for EditSettings {
@@ -181,6 +184,7 @@ impl Default for EditSettings {
             keep_displacements_on_cut: true,
             rename_updates_references: true,
             clean_keys_on_class_change: true,
+            crash_dialog_real_only: true,
         }
     }
 }

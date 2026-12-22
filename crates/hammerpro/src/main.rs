@@ -42,6 +42,7 @@ macro_rules! eprint {
 mod app;
 mod autosave;
 mod batch;
+mod shutdown;
 mod batch_compile_cli;
 mod worker_cli;
 mod blender;

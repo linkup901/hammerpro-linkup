@@ -533,7 +533,24 @@ fn watchdog() {
     }
 }
 
+#[cfg(test)]
 pub fn previous_run_text(dir: &Path, pid: u32) -> String {
+    previous_run(dir, pid).text
+}
+
+/// What an earlier run that ended without closing left behind: its black box and the Windows error log.
+pub struct PreviousRun {
+    pub text: String,
+    /// The hang watchdog had recorded the window as not answering at its last black box save.
+    pub frozen: bool,
+    /// Windows Error Reporting logged a crash (event 1000) for that process.
+    pub windows_crash: bool,
+    /// Windows Error Reporting logged a hang (event 1002) for that process.
+    pub windows_hang: bool,
+}
+
+pub fn previous_run(dir: &Path, pid: u32) -> PreviousRun {
+    let mut frozen_seen = false;
     let mut out = String::new();
     let path = blackbox_path(dir, pid);
     match std::fs::read_to_string(&path) {
@@ -550,6 +567,7 @@ pub fn previous_run_text(dir: &Path, pid: u32) -> String {
             out.push_str("):\n");
             out.push_str(&text);
             let frozen = text.lines().any(|l| l.starts_with("window not answering for:"));
+            frozen_seen = frozen;
             out.push_str(&format!(
                 "verdict: {}\n",
                 if frozen {
@@ -562,14 +580,17 @@ pub fn previous_run_text(dir: &Path, pid: u32) -> String {
         Err(_) => out.push_str("\nstate of that run: (not recorded)\n"),
     }
     let _ = std::fs::remove_file(&path);
-    match windows_error_event(pid) {
+    let event = windows_error_event(pid);
+    match &event {
         Some(event) => out.push_str(&format!("\nWindows error log: {event}\n")),
         None => out.push_str(
             "\nWindows error log: no crash or hang recorded for this process: the process was most likely \
              ended from outside (Task Manager, a script, a shutdown or a power loss)\n",
         ),
     }
-    out
+    let windows_hang = event.as_deref().is_some_and(|e| e.contains("application hang"));
+    let windows_crash = event.as_deref().is_some_and(|e| e.starts_with("native crash"));
+    PreviousRun { text: out, frozen: frozen_seen, windows_crash, windows_hang }
 }
 
 pub fn prune_blackboxes(dir: &Path, alive: &dyn Fn(u32) -> bool) {
