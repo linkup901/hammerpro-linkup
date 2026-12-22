@@ -339,6 +339,10 @@ impl HammerProApp {
                 settings.render.performance_mode = hp_app::settings::PerformanceMode::Off;
             }
             settings.render.bs2_ssao = std::env::var("HP_BS2_SSAO").as_deref() == Ok("1");
+            settings.render.lit_surface_refine = std::env::var("HP_LIT_SURFACE").as_deref() == Ok("1");
+            settings.render.lit_sky_floor = std::env::var("HP_LIT_SKY").as_deref() == Ok("1");
+            settings.render.lit_exposure_ev = std::env::var("HP_LIT_EV").ok()
+                .and_then(|s| s.parse::<f32>().ok()).filter(|v| v.is_finite()).unwrap_or(0.0).clamp(-3.0, 3.0);
             settings.edit.autosave_minutes = 0;
             settings.compile.copy_to_maps = false;
             settings.compile.launch_game = false;

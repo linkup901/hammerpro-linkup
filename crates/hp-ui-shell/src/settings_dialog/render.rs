@@ -136,6 +136,10 @@ impl SettingsPage for RenderPage {
         changed |=
             check(ui, &mut r.sky_occlusion, t!("shell.render.sky_occlusion"), t!("shell.render.sky_occlusion_tip"));
         changed |= check(ui, &mut r.lit_indirect, t!("shell.render.lit_indirect"), t!("shell.render.lit_indirect_tip"));
+        changed |= check(ui, &mut r.lit_sky_floor, t!("shell.render.sky_floor"), t!("shell.render.sky_floor_tip"));
+        changed |= check(ui, &mut r.lit_surface_refine, t!("shell.render.lit_refine"), t!("shell.render.lit_refine_tip"));
+        changed |= ui.add(egui::Slider::new(&mut r.lit_exposure_ev, -3.0..=3.0)
+            .text(t!("shell.render.lit_ev")).fixed_decimals(2)).changed();
         changed |= check(ui, &mut r.model_lods, t!("shell.render.model_lods"), t!("shell.render.model_lods_tip"));
         changed |= check(ui, &mut r.sun_glow, t!("shell.render.sun_glow"), t!("shell.render.sun_glow_tip"));
         changed |= check(
@@ -935,6 +939,11 @@ pub(crate) const TR: TrTable = &[
          clés (couleurs, mélange, début, fin, densité max, Fog Enable, Far Z Clip). Choisissez le contrôleur dans \
          Affichage > Aperçu du brouillard ; avec Fog Enable à No il n'y a pas de brouillard, comme en jeu.",
     ),
+    ("shell.render.lit_ev", "Lit auto exposure (EV)", "Exposition automatique en mode éclairé (EV)"),
+    ("shell.render.sky_floor", "Preserve visible sky light", "Préserver la lumière du ciel visible"),
+    ("shell.render.sky_floor_tip", "Keep occlusion-tested sky light when a probe is too dark.", "Préserver la lumière du ciel visible si une sonde est trop sombre."),
+    ("shell.render.lit_refine", "Refine Lit surfaces in the background", "Affiner les surfaces en arrière-plan"),
+    ("shell.render.lit_refine_tip", "With bounced light enabled, use incremental editor lightmaps and live local light changes. Uses more memory.", "Avec les rebonds activés, utiliser les lightmaps incrémentales et les changements locaux en direct. Consomme plus de mémoire."),
     ("shell.render.bs2_ao", "BS2 contact shadows (experimental)", "Ombres de contact BS2 (expérimental)"),
     ("shell.render.bs2_ao_tip", "Approximate BS2 ambient occlusion in lit views. Preview only.", "Occlusion ambiante BS2 approximative dans les vues éclairées. Aperçu uniquement."),
     ("shell.render.fog_volumes", "Fog volume preview", "Aperçu des fog_volume"),

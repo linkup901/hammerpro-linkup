@@ -392,8 +392,14 @@ fn lighting_world(world: vec3<f32>, n: vec3<f32>, ln: vec3<f32>, frag: vec2<f32>
         indirect = ind.rgb;
         cover = smoothstep(0.02, 0.5, ind.a);
     }
-    if cover < 0.999 && (view.ambient.r + view.ambient.g + view.ambient.b) > 0.0 {
+    // A probe across a wall can miss open sky. Only use the horizon-tested
+    // sky as a lower bound, never add a second copy of sky irradiance.
+    let sky_floor = view.indirect_b.z > 0.5 && view.sky_vis_a.w > 0.5 && cover > 0.0;
+    if (cover < 0.999 || sky_floor) && (view.ambient.r + view.ambient.g + view.ambient.b) > 0.0 {
         sum = view.ambient.rgb * ambient_term(world, ln, sky3d);
+    }
+    if sky_floor {
+        indirect = max(indirect, sum);
     }
     sum = mix(sum, indirect, cover);
     return sum + direct_lighting(world, n, ln, frag, flags, model, false);

@@ -666,7 +666,9 @@ impl Preview {
                 super::bounces(false)
             },
             prop_shadows: state.settings.compile.static_prop_shadows,
-            prop_lighting: state.settings.compile.static_prop_lighting,
+            // Probe-only jobs discard prop vertex colors. Keep prop occluders
+            // in the scene, but publish probes without waiting for vertex lighting.
+            prop_lighting: !lit && state.settings.compile.static_prop_lighting,
             threads: super::bake_threads(s.threads),
             layer_size,
             max_layers,
@@ -1233,17 +1235,16 @@ impl Preview {
         });
         rt.relight.turnaround_seconds = (frame.time - up.submitted).max(0.0) as f32;
         let previous = rt.stats;
+        // Streamed patches may contain no rectangles after the initial upload.
+        // Count the resident faces rather than the last transfer.
+        let resident = r.lightmap_stats();
         rt.stats = PreviewStats {
             faces: total_faces,
-            baked_faces: if b.patch {
-                previous.baked_faces
-            } else {
-                b.faces.iter().filter(|f| f.rect.is_some()).count()
-            },
+            baked_faces: resident.baked_faces as usize,
             luxels: b.luxels,
             triangles: self.triangles,
             layers: if b.patch { previous.layers } else { b.layers },
-            gpu_bytes: r.lightmap_stats().bytes,
+            gpu_bytes: resident.bytes,
             world_lights: previous.world_lights,
             static_props: previous.static_props,
             vertex_lit_props: previous.vertex_lit_props,

@@ -59,6 +59,24 @@ Turning off both Show helpers and sprites and Show editor objects suppresses edi
 
 The example uses a standing eye in the Estate test map and Source FOV 75. For another FOV use twice the arctangent of 0.75 times the tangent of half the Source FOV, expressed in degrees. Use the real eye height for crouching, vehicles or scripted cameras. Negate Source pitch. Confirm `realtime.performance_level` is `full` and `realtime.indirect_enabled_in_view` is true. Wait for `realtime.indirect.state` to be `ready` before comparing settled Lit views. Capture again with `render.bs2_ssao` false for the control. Use `set_render_mode` with `{"mode":"baked"}` to check the bake separately.
 
+## Lit refinement and HDR compensation
+
+Read original values with `get_settings` and restore them after comparison. These settings apply across maps. For HDR surface comparisons use an HDR compile profile. On an isolated test window set `compile.lighting` to `Hdr` and `render.light_preview_match_compile` to true. This affects subsequent compiles in that window. In a working LDR project use probe mode with `render.light_preview_match_compile` false and `render.light_preview_hdr` true to preview HDR independently.
+
+| MCP tool | Example arguments |
+|---|---|
+| `set_setting` | `{"path":"render.lit_indirect","value":true}` |
+| `set_setting` | `{"path":"render.lit_sky_floor","value":true}` |
+| `set_setting` | `{"path":"render.lit_surface_refine","value":true}` |
+| `set_setting` | `{"path":"render.tone_mapping","value":"Auto"}` |
+| `set_setting` | `{"path":"render.lit_exposure_ev","value":0.5}` |
+
+With refinement off, Lit uses real-time direct lights and probes. Probe updates keep prop shadows and skip unused prop vertex colors. Sky protection uses the horizon visibility test as a lower bound for indirect light. It requires active probes and sky occlusion.
+
+With refinement on and bounced lighting enabled, Lit calculates incremental editor lightmaps and uses them as a baseline for live local-light changes. Geometry and sun changes require a surface update. This costs extra memory and CPU time. Keep incremental updates enabled in the map. Before measuring, check `get_lighting_status` for `realtime.surface_in_view` true, `preview.baked_faces` positive, `baking` null and `stale` false. The probe status tracks a separate calculation.
+
+In Auto HDR, Lit exposure compensation shifts the target and map exposure limits together. Each stop doubles or halves them. The renderer limits compensation to ±3 EV. Fixed exposure and LDR are unaffected. Check `tone.hdr`, `tone.effective_exposure_range` and `tone.scale` after moving the camera. The unadjusted limits are in `tone.exposure_range`. The MCP 3D screenshot inherits the perspective viewport exposure. Both new switches default to off and the bias defaults to zero.
+
 ## Lit mode (Alt+5)
 
 **BS2 contact shadows (experimental)** in Rendering settings adds screen-space ambient occlusion to lit views. It defaults to off and leaves compiled lightmaps unchanged. This first version uses the BS2 capture preset (radius 48, strength 1, falloff 6, fade to 2500 units). It samples visible depth along twelve axes at full resolution, approximating the game's rotated half-resolution samples and depth-aware blur. Fine foliage and silhouettes can differ. The setting applies to all maps while enabled.

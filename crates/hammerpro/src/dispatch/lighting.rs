@@ -64,6 +64,7 @@ pub(crate) struct State {
     prepare_changed: f64,
     prepare_started: Option<f64>,
     rebake_after_reset: bool,
+    lit_surface_started: bool,
     last_cam: Option<(DVec3, f64, f64)>,
     cam_moved_at: f64,
 }
@@ -546,7 +547,10 @@ impl Lighting {
     }
 
     fn start_bake(app: &mut HammerProApp, ctx: &egui::Context, around: bool, automatic: bool) {
-        if !app.state.settings.view.render_mode.shows_bake() {
+        let settings = &app.state.settings;
+        let surface = settings.view.render_mode == RenderModeSetting::Lit
+            && settings.render.lit_indirect && settings.render.lit_surface_refine;
+        if !surface && !settings.view.render_mode.shows_bake() {
             Self::set_mode(app, RenderModeSetting::Baked);
         }
         let radius = f64::from(app.state.doc.light_plus().bake_dist);
@@ -740,7 +744,11 @@ impl Lighting {
 }
 
 pub(crate) fn release_hidden(app: &mut HammerProApp) -> bool {
-    if display_of(app.state.settings.view.render_mode) != LightmapDisplay::Off {
+    let settings = &app.state.settings;
+    if display_of(settings.view.render_mode) != LightmapDisplay::Off
+        || (settings.view.render_mode == RenderModeSetting::Lit
+            && settings.render.lit_indirect && settings.render.lit_surface_refine)
+    {
         return false;
     }
     let shown = app.state.gfx.as_ref().is_some_and(|g| g.renderer.lightmap_stats().bytes > 0);
@@ -778,6 +786,7 @@ pub(crate) fn forget_for_new_device(app: &mut HammerProApp) {
     app.pkg.lighting.rebake_after_reset |= had;
     forget(app);
     app.pkg.lighting.preview = None;
+    app.pkg.lighting.lit_surface_started = false;
     app.pkg.lighting.cc_applied = None;
     app.pkg.lighting.cc_job = None;
 }
@@ -885,7 +894,12 @@ impl Package for Lighting {
         let now = app.state.frame.time;
         hp_assets::set_designer_rad(rad_files(&app.state).lights.map(std::path::PathBuf::from));
         let mode = app.state.settings.view.render_mode;
-        let display = display_of(mode);
+        let render = &app.state.settings.render;
+        let surface = mode == RenderModeSetting::Lit && render.lit_indirect && render.lit_surface_refine;
+        let display = if surface { LightmapDisplay::Baked } else { display_of(mode) };
+        if !surface {
+            app.pkg.lighting.lit_surface_started = false;
+        }
         let options = app.state.doc.light_plus();
         let active = display != LightmapDisplay::Off;
         if let Some(gfx) = app.state.gfx.as_mut() {
@@ -982,6 +996,16 @@ impl Package for Lighting {
             && !p.busy()
         {
             p.request_costs(&app.state);
+        }
+        // Start once per activation. The regular incremental scheduler keeps the
+        // surface cache fresh and evaluates edited local lights against its baseline.
+        if surface && !paused && !app.pkg.lighting.lit_surface_started
+            && app.pkg.lighting.preview.as_ref().is_some_and(|p| !p.no_lights && p.running.is_none() && !p.busy())
+        {
+            app.pkg.lighting.lit_surface_started = true;
+            if !app.pkg.lighting.preview.as_ref().is_some_and(|p| p.has_bake) {
+                Self::start_bake(app, ctx, false, true);
+            }
         }
         if let Some(mut p) = app.pkg.lighting.preview.take() {
             if active && !paused {

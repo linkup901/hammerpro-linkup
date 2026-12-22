@@ -789,6 +789,20 @@ mod tests {
         let cfg = hp_ui_viewports::params::RenderConfig::from_state(&state);
         assert!(cfg.options_3d.bs2_ssao && !cfg.options_2d.bs2_ssao);
         set(&mut state, "render.bs2_ssao", json!(false));
+        for (path, value) in [
+            ("render.lit_surface_refine", json!(true)),
+            ("render.lit_sky_floor", json!(true)),
+            ("render.lit_exposure_ev", json!(0.5)),
+        ] {
+            set(&mut state, path, value.clone());
+            assert_eq!(ok(&mut state, "get_settings", json!({ "path": path }))["value"], value);
+        }
+        state.settings.view.render_mode = hp_app::settings::RenderModeSetting::Lit;
+        let cfg = hp_ui_viewports::params::RenderConfig::from_state(&state);
+        assert!(cfg.options_3d.lit_sky_floor);
+        assert_eq!(cfg.options_3d.lit_exposure_ev, 0.5);
+        state.settings.view.render_mode = hp_app::settings::RenderModeSetting::Baked;
+        assert_eq!(hp_ui_viewports::params::RenderConfig::from_state(&state).options_3d.lit_exposure_ev, 0.0);
         assert!(!state.settings.render.bs2_ssao);
         assert_eq!(v["value"]["light_shadows"], 16);
         set(&mut state, "render.lit_indirect", json!(false));

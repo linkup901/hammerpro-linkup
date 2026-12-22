@@ -139,6 +139,19 @@ pub(crate) fn location(bins: &[u32; BUCKETS], percent: f32, snap: Option<f32>) -
     None
 }
 
+fn lit_bias(ev: f32) -> f32 {
+    if ev.is_finite() { ev.clamp(-3.0, 3.0).exp2() } else { 1.0 }
+}
+
+#[test]
+fn exposure_bias_is_linear_in_stops_and_bounded() {
+    assert_eq!(lit_bias(0.0), 1.0);
+    assert_eq!(lit_bias(f32::NAN), 1.0);
+    assert_eq!(lit_bias(-1.0), 0.5);
+    assert_eq!(lit_bias(1.0), 2.0);
+    assert_eq!(lit_bias(20.0), 8.0);
+}
+
 pub(crate) fn target_scale(bins: &[u32; BUCKETS], current: f32) -> f32 {
     let target = TARGET_PERCENT / 100.0;
     let at = location(bins, BRIGHT_PERCENT, Some(TARGET_PERCENT)).unwrap_or(target).max(1e-4);
@@ -751,6 +764,14 @@ impl Renderer {
         let auto = self.tone.settings.mode == ToneMode::Auto;
         let mode = self.tone.views.get(&view_id).map(|v| v.mode);
         let active = mode.is_some_and(|m| self.tone_chain(&self.view_options(view_id), m, false));
+        // The histogram measures exposed pixels. Bias its target and the
+        // controller bounds together, without accumulating EV each frame.
+        let bias = if mode == Some(crate::RenderMode::Lit) {
+            lit_bias(self.view_options(view_id).lit_exposure_ev)
+        } else {
+            1.0
+        };
+        let (min, max) = ((min * bias).clamp(0.001, 64.0), (max * bias).clamp(0.001, 64.0));
         let Some(v) = self.tone.views.get_mut(&view_id) else { return self.tone_scale(view_id) };
         if !active {
             v.scale = 1.0;
@@ -803,7 +824,7 @@ impl Renderer {
         }
         h.readback.unmap();
         v.bins = Some(bins);
-        let target = target_scale(&bins, v.scale);
+        let target = target_scale(&bins, v.scale) * bias;
         let next = adapt(v.scale, target, dt, min, max);
         let changed = (next / v.scale).ln().abs() > 1e-4;
         let moving = (clamp_range(target, min, max) / next).ln().abs() > 0.004;

@@ -3319,6 +3319,7 @@ impl Renderer {
             }
         }
         (uniform.indirect_a, uniform.indirect_b) = self.indirect_uniform(lit && opts.indirect_light);
+        uniform.indirect_b[2] = if opts.lit_sky_floor { 1.0 } else { 0.0 };
         let shaded_3d = !cam.is_ortho && params.mode != RenderMode::Wireframe;
         let env = self.environment;
         let sky_cam = match env.sky_3d {

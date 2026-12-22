@@ -1509,13 +1509,17 @@ fn get_lighting_status(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         state.request(Action::MeasureLightCosts);
     }
     let l = &state.runtime.lighting;
+    let lit = state.settings.view.render_mode == hp_app::settings::RenderModeSetting::Lit;
+    let surface_in_view = lit && state.settings.render.lit_surface_refine && state.settings.render.lit_indirect
+        && state.gfx.as_ref().is_some_and(|g| g.renderer.has_baked_lightmaps());
     let r = &l.relight;
     let lower = |v: String| v.to_ascii_lowercase();
     Ok(ToolResult::json(json!({
         "options": lighting_options(&state.doc.light_plus()),
         "quality": quality_name(state.settings.lighting.quality),
-        "shown": state.settings.view.render_mode.shows_bake(),
+        "shown": state.settings.view.render_mode.shows_bake() || surface_in_view,
         "render_mode": match state.settings.view.render_mode {
+            hp_app::settings::RenderModeSetting::Lit => Some("lit"),
             hp_app::settings::RenderModeSetting::RayTraced => Some("ray_traced"),
             hp_app::settings::RenderModeSetting::Baked => Some("baked"),
             _ => None,
@@ -1576,6 +1580,10 @@ fn get_lighting_status(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
             "crowded_clusters": r.crowded_clusters, "max_lights_per_cluster": r.max_per_cluster,
             "hdr_values": r.hdr, "sky_occlusion": r.sky_occlusion,
             "bs2_ssao": state.settings.render.bs2_ssao,
+            "lit_sky_floor": state.settings.render.lit_sky_floor,
+            "lit_surface_refine": state.settings.render.lit_surface_refine,
+            "lit_exposure_ev": state.settings.render.lit_exposure_ev,
+            "surface_in_view": surface_in_view,
             "performance_level": state.runtime.render.perf.level(state.settings.render.performance_mode).id(),
             "indirect_enabled_in_view": state.settings.render.lit_indirect
                 && state.runtime.render.perf.plan(state.settings.render.performance_mode).indirect,
@@ -1596,10 +1604,18 @@ fn get_lighting_status(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         })),
         "tone": state.gfx.as_ref().map(|g| {
             let r = &g.renderer;
-            let view = state.ui.focused_view.unwrap_or(0) as u32;
+            let view = super::tools::perspective_tone_view(state).unwrap_or(0);
             let (settings, env) = (r.tone_settings(), r.tone_env());
             let (min, max) = settings.range(&env);
+            let hdr = state.settings.render.lighting_hdr(state.settings.view.render_mode, state.settings.compile.lighting);
+            let bias = if lit && hdr && settings.mode == hp_render::ToneMode::Auto {
+                state.settings.render.lit_exposure_ev.clamp(-3.0, 3.0).exp2()
+            } else {
+                1.0
+            };
             json!({
+                "hdr": hdr,
+                "effective_exposure_range": [(min * bias).clamp(0.001, 64.0), (max * bias).clamp(0.001, 64.0)],
                 "mode": lower(format!("{:?}", settings.mode)),
                 "scale": r.tone_scale(view),
                 "exposure_range": [min, max],

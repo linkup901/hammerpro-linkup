@@ -1392,6 +1392,15 @@ fn set_camera(state: &mut AppState, v: &Value) -> R<ToolResult> {
     })))
 }
 
+pub(super) fn perspective_tone_view(state: &AppState) -> Option<u32> {
+    state.ui.maximized_view.into_iter().chain(state.ui.focused_view).chain(0..4)
+        .find(|&i| i < 4 && matches!(
+            hp_ui_viewports::layout::quadrant_view(&state.settings.ui.quadrants, i),
+            hp_app::QuadrantView::View(ViewKind::Perspective)
+        ))
+        .map(|i| i as u32)
+}
+
 fn screenshot_view(state: &mut AppState, v: &Value) -> R<ToolResult> {
     use hp_ui_viewports::params::{RenderConfig, view_info, view_options, view_params};
     let a = args(v, &["view", "width", "height"])?;
@@ -1407,6 +1416,7 @@ fn screenshot_view(state: &mut AppState, v: &Value) -> R<ToolResult> {
     let cfg = RenderConfig::from_state(state);
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32));
     let view = view_info(0, kind, rect, &state.cameras, &cfg, 1.0);
+    let tone_from = perspective_tone_view(state);
     let mut overlay = hp_ui_viewports::layers::optimize::screenshot_overlay(state);
     hp_ui_viewports::layers::cubemaps::screenshot_overlay(state, kind != ViewKind::Perspective, &mut overlay);
     let AppState { assets, doc, gfx, .. } = state;
@@ -1419,11 +1429,12 @@ fn screenshot_view(state: &mut AppState, v: &Value) -> R<ToolResult> {
             state.settings.render.player_compiled_lighting && state.runtime.health.world.is_some();
         options.fog_volume_inside = options.fog_volumes;
         options.fog_volumes = false;
-        if let Some(from) = state.ui.focused_view {
-            gfx.renderer.inherit_tone(from as u32, SCREENSHOT_VIEW);
-        }
     }
     gfx.renderer.set_tone_settings(state.settings.render.tone());
+    // A one-frame screenshot cannot adapt its own exposure.
+    if kind == ViewKind::Perspective && let Some(from) = tone_from {
+        gfx.renderer.inherit_tone(from, SCREENSHOT_VIEW);
+    }
     gfx.renderer.set_view_options(SCREENSHOT_VIEW, options);
     gfx.renderer.render_view(SCREENSHOT_VIEW, &params, &overlay);
     let pixels = gfx.renderer.read_view_rgba8(SCREENSHOT_VIEW);
