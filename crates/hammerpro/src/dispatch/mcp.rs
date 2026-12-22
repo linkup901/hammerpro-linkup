@@ -111,6 +111,7 @@ mod tools_repeat;
 pub(crate) use tools_spline::install as install_spline_finisher;
 mod tools_review;
 mod tools_budget;
+mod tools_cinematic;
 mod tools_roadside;
 mod tools_settings;
 mod tools_shader;

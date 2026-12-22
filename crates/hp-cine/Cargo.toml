@@ -1,0 +1,13 @@
+[package]
+name = "hp-cine"
+description = "CSEET Cinematic Mode core: camera shots, keyframe paths (arc length, quaternion squad, look targets, handheld noise), the cinematic clock, projects, render queue state and take manifests. No GPU, no UI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+glam = { workspace = true, features = ["serde"] }
+serde.workspace = true
+serde_json = "1"
+sha2 = "0.11"

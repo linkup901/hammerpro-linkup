@@ -20,6 +20,7 @@ anyhow.workspace = true
 chrono = "0.4"
 zeroize = "1"
 hp-app = { path = "../hp-app" }
+hp-cine = { path = "../hp-cine" }
 hp-assets = { path = "../hp-assets" }
 hp-nav = { path = "../hp-nav" }
 hp-ui-shell = { path = "../hp-ui-shell" }

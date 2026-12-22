@@ -319,6 +319,11 @@ pub trait AssetsApi {
     fn scene_prepared(&self) -> bool {
         true
     }
+    /// Entities still shown with a stand-in (their model or its animation is loading, or realizing later).
+    /// CSEET Cinematic Mode waits for 0 before a frame.
+    fn models_waiting(&self) -> usize {
+        0
+    }
     fn resource_memory_generation(&self) -> u64 {
         self.generation()
     }
@@ -859,6 +864,10 @@ impl AppState {
     }
 
     pub fn scene_options(&self) -> SceneOptions {
+        if self.runtime.cine.capturing {
+            // CSEET Cinematic Mode: keep the clean-capture scene while a render job runs.
+            return crate::cinematic::capture_scene_options(self);
+        }
         SceneOptions {
             show_models: self.settings.view.show_models,
             show_helpers: self.settings.view.show_helpers,
