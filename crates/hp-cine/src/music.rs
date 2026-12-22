@@ -154,9 +154,9 @@ pub fn markers_csv(markers: &[Marker]) -> String {
 }
 
 /// A simple, approximate beat/onset detector (energy flux, no spectrum). The signal is cut into 1024-sample
-/// windows (hop 512); an onset is a window whose energy rise over the previous one exceeds `sensitivity`
-/// times the mean rise in about one second around it, is a local maximum, and comes at least `min_gap`
-/// seconds after the previous onset. Works well on clicks, drums and strong attacks; it is not a tempo tracker.
+/// windows (hop 512); an onset is a window whose energy rise over the previous one is a local maximum, stands
+/// `sensitivity` standard deviations above the mean rise in about one second around it, reaches `0.1 x sensitivity`
+/// of the strongest rise in the file, and comes at least `min_gap` seconds after the previous onset. Works well on clicks, drums and strong attacks; it is not a tempo tracker.
 pub fn detect_onsets(samples: &[f32], rate: u32, sensitivity: f64, min_gap: f64) -> Vec<f64> {
     const WIN: usize = 1024;
     const HOP: usize = 512;
@@ -170,14 +170,17 @@ pub fn detect_onsets(samples: &[f32], rate: u32, sensitivity: f64, min_gap: f64)
     let flux: Vec<f64> = (0..energy.len()).map(|i| if i == 0 { 0.0 } else { (energy[i] - energy[i - 1]).max(0.0) }).collect();
     let around = ((f64::from(rate) / HOP as f64) * 0.5).ceil() as usize;
     let sens = if sensitivity.is_finite() { sensitivity.clamp(0.5, 20.0) } else { 1.5 };
-    let peak_floor = flux.iter().copied().fold(0.0, f64::max) * 0.05;
+    // A global floor (a share of the strongest rise) drops slow swells and beating between sustained notes.
+    let peak_floor = flux.iter().copied().fold(0.0, f64::max) * (0.1 * sens).min(0.9);
     let mut out: Vec<f64> = Vec::new();
     for i in 1..flux.len() {
         let lo = i.saturating_sub(around);
         let hi = (i + around + 1).min(flux.len());
-        let mean = flux[lo..hi].iter().sum::<f64>() / (hi - lo) as f64;
+        let n = (hi - lo) as f64;
+        let mean = flux[lo..hi].iter().sum::<f64>() / n;
+        let sd = (flux[lo..hi].iter().map(|f| (f - mean) * (f - mean)).sum::<f64>() / n).sqrt();
         let is_max = flux[i] >= flux[i - 1] && (i + 1 >= flux.len() || flux[i] > flux[i + 1]);
-        if is_max && flux[i] > mean * sens && flux[i] > peak_floor && flux[i] > 1e-9 {
+        if is_max && flux[i] > mean + sens * sd && flux[i] > peak_floor && flux[i] > 1e-9 {
             // Window i covers [i*HOP, i*HOP+WIN): the new energy arrived in its last hop.
             let t = (i * HOP + HOP) as f64 / f64::from(rate);
             if out.last().is_none_or(|p| t - p >= min_gap) {
@@ -365,6 +368,16 @@ mod tests {
             assert!((o - nearest).abs() < 0.03, "onset {o} is not on a beat");
         }
         assert!(detect_onsets(&vec![0.0; 44100], rate, 1.5, 0.2).is_empty(), "silence has no beats");
+        // Clicks over a sustained chord (its notes beat against each other): still only the clicks.
+        let mut mix = click_track(120.0, 8.0, rate, 4);
+        for (i, s) in mix.iter_mut().enumerate() {
+            let t = i as f64 / f64::from(rate);
+            let pad: f64 = [110.0, 130.81, 164.81].iter().map(|f| (std::f64::consts::TAU * f * t).sin() * 0.07).sum();
+            *s += pad as f32;
+        }
+        let onsets = detect_onsets(&mix, rate, 1.5, 0.2);
+        assert!((14..=16).contains(&onsets.len()), "{} onsets over a pad: {onsets:?}", onsets.len());
+        assert!(onsets.iter().all(|o| (o - (o / 0.5).round() * 0.5).abs() < 0.03), "{onsets:?}");
     }
 
     #[test]
