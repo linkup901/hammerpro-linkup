@@ -93,6 +93,10 @@ impl Package for Helpers {
     }
 
     fn tick(&self, app: &mut HammerProApp, _ctx: &egui::Context) {
+        if app.state.runtime.cine.capturing {
+            // CSEET Cinematic Mode: a render job sets its own clean-capture display (see dispatch::cinematic).
+            return;
+        }
         let game_look = app.state.runtime.lab.player.active;
         publish_scene_display(SceneDisplay { game_look, ..SceneDisplay::from_settings(&app.state.settings) });
     }

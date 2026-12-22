@@ -224,7 +224,12 @@ impl Package for Render {
 
     fn tick(&self, app: &mut HammerProApp, ctx: &egui::Context) {
         advance_time_of_day(&mut app.state, ctx);
-        publish_render_display(RenderDisplay::from_settings(&app.state.settings, &app.state.runtime.render));
+        let mut display = RenderDisplay::from_settings(&app.state.settings, &app.state.runtime.render);
+        if app.state.runtime.cine.capturing {
+            // CSEET Cinematic Mode: full-resolution textures while capturing (streaming depends on past views).
+            display.texture_streaming = false;
+        }
+        publish_render_display(display);
         app.pkg.render.bg.tick(&mut app.state);
         let focused = ctx.input(|i| {
             i.viewport().focused.unwrap_or(true) || i.raw.viewports.values().any(|v| v.focused == Some(true))

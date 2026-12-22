@@ -1920,9 +1920,12 @@ impl AssetManager {
             self.scene.lights_dirty = true;
         }
         let tick = std::mem::take(&mut self.scene.light_tick);
+        // CSEET Cinematic Mode: light styles follow the cinematic clock during renders.
+        let cine = hp_app::cinematic::clock_override();
+        let light_time = cine.unwrap_or(self.scene.light_time);
         if !self.scene.lights_dirty {
-            if tick && opts.lighting_preview && self.scene.animated_lights {
-                renderer.animate_lights(self.scene.light_time);
+            if (tick || cine.is_some()) && opts.lighting_preview && self.scene.animated_lights {
+                renderer.animate_lights(light_time);
             }
             let r = &self.scene.light_report;
             self.scene.light_report = light_report(renderer.light_stats(), r.hdr, r.sun);
@@ -2017,7 +2020,7 @@ impl AssetManager {
         }
         let spread = sun.and_then(|s| s.sun).map_or(0.0, |s| s.spread_deg);
         let none = if lights.is_empty() { DEFAULT_AMBIENT } else { [0.0; 3] };
-        renderer.set_animated_lights(&lights, &patterns, ambient.unwrap_or(none), self.scene.light_time);
+        renderer.set_animated_lights(&lights, &patterns, ambient.unwrap_or(none), light_time);
         renderer.set_sun(SunParams { spread_deg: spread, sky_ambient: d.sky_occlusion && ambient.is_some() });
         self.scene.light_targets = targets;
         let report = sun.map(|s| SunReport {

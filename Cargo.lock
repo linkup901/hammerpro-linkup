@@ -2175,6 +2175,7 @@ dependencies = [
  "hp-audio",
  "hp-bsp",
  "hp-bspc",
+ "hp-cine",
  "hp-collab",
  "hp-colorgrade",
  "hp-compile",
@@ -2315,6 +2316,7 @@ dependencies = [
  "egui-wgpu",
  "glam 0.34.1",
  "hp-audio",
+ "hp-cine",
  "hp-colorgrade",
  "hp-deform",
  "hp-editor",
@@ -2426,6 +2428,16 @@ dependencies = [
  "texpresso",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "hp-cine"
+version = "2.5.2"
+dependencies = [
+ "glam 0.34.1",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -3026,6 +3038,7 @@ dependencies = [
  "egui",
  "glam 0.34.1",
  "hp-app",
+ "hp-cine",
  "hp-editor",
  "hp-fgd",
  "hp-fs",

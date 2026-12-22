@@ -75,6 +75,7 @@ Mostly on **Settings > Viewports**; the `show_*` toggles are also in the **View*
 | `undo_levels` | `500` | How many undo steps are kept. |
 | `autosave_minutes` | `5` | Autosave interval in minutes (**Settings > General > Autosave**; 0 turns autosave off). |
 | `autosave_keep` | `10` | Autosave copies kept per map. |
+| `crash_dialog_real_only` | `true` | CSEET: show **Hammer Pro closed unexpectedly** only for real crashes and recorded hangs, not when the process was ended from outside or Windows shut down (**Settings > General > Autosave**). |
 | `arrow_key_nudge` | `true` | The arrow keys nudge the selection in 2D views. |
 | `paste_offset` | `true` | Pasted objects are offset so they do not sit on the originals. |
 | `new_brush_color` | none | Display color `[r, g, b]` given to new brushes; none: Hammer's random default color. |

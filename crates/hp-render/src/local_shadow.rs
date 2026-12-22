@@ -74,6 +74,9 @@ pub(crate) struct LocalShadows {
     baked: bool,
     size: u32,
     pub pending: bool,
+    /// CSEET Cinematic Mode: choose the lights again and draw every shadow face this frame (no hysteresis,
+    /// no frame budget), so a cinematic frame never depends on the frames before it.
+    pub complete: bool,
 }
 
 impl LocalShadows {
@@ -109,6 +112,7 @@ impl LocalShadows {
             written: Vec::new(),
             dirty: false,
             pending: false,
+            complete: false,
             baked: false,
             size: LOCAL_SHADOW_SIZE,
         }
@@ -264,6 +268,10 @@ impl Renderer {
                 }
             }
         }
+        if ls.complete && !self.probing {
+            ls.owner = Some(view_id);
+            ls.others = 0;
+        }
         let owner = ls.owner == Some(view_id) && !self.probing;
         if owner && ls.baked != delta_only {
             ls.baked = delta_only;
@@ -297,6 +305,10 @@ impl Renderer {
                 ls.layers.clear();
                 ls.dirty = true;
                 self.scene_gen += 1;
+            }
+            if ls.complete {
+                ls.slots.iter_mut().for_each(|s| *s = None);
+                ls.dirty = true;
             }
             let kept: Vec<usize> = ls.slots.iter().flatten().map(|s| s.index).collect();
             let chosen = choose(&self.lights_cpu, self.dir_lights as usize, cam, count, &kept, delta_only);
@@ -363,7 +375,7 @@ impl Renderer {
         }
         todo.sort_by_key(|t| t.0);
         let moving = self.last_motion.is_some_and(|t| t.elapsed() < MOTION_WINDOW);
-        let per_frame = layers_per_frame(self.governor.level(), moving);
+        let per_frame = if self.local_shadows.complete { usize::MAX } else { layers_per_frame(self.governor.level(), moving) };
         let pending = todo.len() > per_frame;
         let layers: Vec<usize> = todo.into_iter().take(per_frame).map(|t| t.1).collect();
         self.write_local_shadow_lights(&layers);
@@ -514,6 +526,14 @@ impl Renderer {
             }
         }
         (draws, tris)
+    }
+}
+
+impl Renderer {
+    /// CSEET Cinematic Mode: draw every local light shadow of the next views completely, with a fresh light
+    /// choice (deterministic frames). Off: the normal amortized, sticky shadows.
+    pub fn set_complete_shadows(&mut self, on: bool) {
+        self.local_shadows.complete = on;
     }
 }
 

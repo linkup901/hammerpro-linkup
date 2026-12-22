@@ -5,6 +5,7 @@ pub mod audio_content;
 pub mod anchors;
 pub mod checks;
 pub mod chrome;
+pub mod cinematic;
 pub mod console;
 pub mod data_colors;
 pub mod deform;

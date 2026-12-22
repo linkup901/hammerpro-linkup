@@ -8,6 +8,7 @@ authors.workspace = true
 
 [dependencies]
 hp-app = { path = "../hp-app" }
+hp-cine = { path = "../hp-cine" }
 hp-editor.workspace = true
 hp-geom.workspace = true
 hp-render.workspace = true
