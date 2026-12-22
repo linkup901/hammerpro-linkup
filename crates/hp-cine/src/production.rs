@@ -168,9 +168,15 @@ pub fn concat_list(p: &CineProject) -> Result<(String, Vec<PathBuf>), String> {
     let mut files = Vec::new();
     let mut missing = Vec::new();
     for s in p.ordered() {
-        match p.selected_take(&s.id).and_then(|t| t.video.clone()).filter(|v| v.is_file()) {
+        let take = p.selected_take(&s.id);
+        match take.and_then(|t| t.video.clone()).filter(|v| v.is_file()) {
             Some(v) => {
                 let _ = writeln!(list, "file '{}'", v.display().to_string().replace('\\', "/").replace('\'', "'\\''"));
+                // A take has a frame at 0 and one at its end; the next shot starts on that end frame, so each
+                // take stops before its last frame and cuts stay on the shot times (and the music).
+                if let Some(t) = take.filter(|t| t.frames > 1 && t.fps > 0) {
+                    let _ = writeln!(list, "outpoint {:.6}", (t.frames - 1) as f64 / f64::from(t.fps));
+                }
                 files.push(v);
             }
             None => missing.push(s.id.clone()),
@@ -376,6 +382,18 @@ mod tests {
         assert!(m.warnings.iter().any(|w| w.contains("shot b: no rendered take")));
         assert_eq!(m.duration, 4.0);
         assert!(concat_list(&p).is_err(), "no videos yet");
+        let dir = std::env::temp_dir().join(format!("hp-cine-concat-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (i, id) in ["a", "b"].into_iter().enumerate() {
+            let v = dir.join(format!("{id}.mp4"));
+            std::fs::write(&v, b"x").unwrap();
+            p.add_take(Take { id: format!("v{i}"), shot: id.into(), status: "done".into(), video: Some(v), frames: 49, fps: 24, ..Take::default() });
+            p.shot_mut(id).unwrap().selected_take = Some(format!("v{i}"));
+        }
+        let (list, files) = concat_list(&p).unwrap();
+        assert_eq!(files.len(), 2);
+        assert_eq!(list.matches("outpoint 2.000000").count(), 2, "{list}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
