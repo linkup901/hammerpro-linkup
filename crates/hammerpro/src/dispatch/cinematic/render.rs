@@ -235,7 +235,8 @@ pub(crate) fn render_pose_with(state: &mut AppState, view: u32, pose: &Pose, len
         mode: render_mode(state),
         grid: None,
         background: cfg.background_3d,
-        selection_color: [cfg.selection[0], cfg.selection[1], cfg.selection[2], 0.0],
+        // Negative alpha: no selection outlines or boxes in takes (whatever is selected in the editor).
+        selection_color: [cfg.selection[0], cfg.selection[1], cfg.selection[2], -1.0],
         show_sprites: true,
         show_models: true,
         msaa: cfg.msaa,

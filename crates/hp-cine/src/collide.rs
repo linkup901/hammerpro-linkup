@@ -91,6 +91,7 @@ pub fn nudge_path(shot: &mut Shot, clearance: f64, nearest: Nearest<'_>, samples
         if !any {
             break;
         }
+        let mut shifted = 0.0;
         for i in 0..n {
             if weight[i] <= 1e-9 {
                 continue;
@@ -101,7 +102,13 @@ pub fn nudge_path(shot: &mut Shot, clearance: f64, nearest: Nearest<'_>, samples
             if total.length() > max_move {
                 total = total.normalize_or_zero() * max_move;
             }
+            let before = k.position;
             k.position = origin[i] + total;
+            shifted += (k.position - before).length();
+        }
+        // Keys held at max_move (or pushed back and forth by the same spots) no longer change anything.
+        if shifted < 0.25 {
+            break;
         }
     }
     let dur = shot.duration();
