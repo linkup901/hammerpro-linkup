@@ -214,7 +214,7 @@ fn fs_compiled(in: ClOut) -> @location(0) vec4<f32> {
             albedo = fw.color;
             cover = fw.cover;
         } else {
-            albedo = vec4<f32>(mix(albedo.rgb, b.rgb, in.alpha), albedo.a);
+            albedo = vec4<f32>(mix(albedo.rgb, b.rgb, terrain_weight(in.alpha)), albedo.a);
         }
     }
     let detail = detail_sample(uv);

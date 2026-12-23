@@ -91,6 +91,10 @@ impl RenderConfig {
             model_lods: r.model_lods,
             sun_glow: r.sun_glow && plan.sun_glow,
             bs2_ssao: r.bs2_ssao,
+            bs2_range_fog: r.bs2_range_fog,
+            bs2_prop_diffuse: r.bs2_prop_diffuse,
+            bs2_alpha_coverage: r.bs2_alpha_coverage,
+            bs2_terrain_blend: r.bs2_terrain_blend,
             lit_sky_floor: r.lit_sky_floor,
             lit_exposure_ev: if v.render_mode == hp_app::settings::RenderModeSetting::Lit {
                 finite(r.lit_exposure_ev, 0.0).clamp(-3.0, 3.0)

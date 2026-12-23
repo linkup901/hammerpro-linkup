@@ -221,6 +221,10 @@ impl SettingsPage for RenderPage {
                 check(ui, &mut r.cubemaps_auto, t!("shell.render.cubemaps_auto"), t!("shell.render.cubemaps_auto_tip"));
         });
         changed |= check(ui, &mut r.bs2_ssao, t!("shell.render.bs2_ao"), t!("shell.render.bs2_ao_tip"));
+        changed |= check(ui, &mut r.bs2_range_fog, t!("shell.render.bs2_fog"), t!("shell.render.bs2_fog_tip"));
+        changed |= check(ui, &mut r.bs2_prop_diffuse, t!("shell.render.bs2_props"), t!("shell.render.bs2_props_tip"));
+        changed |= check(ui, &mut r.bs2_alpha_coverage, t!("shell.render.bs2_alpha"), t!("shell.render.bs2_alpha_tip"));
+        changed |= check(ui, &mut r.bs2_terrain_blend, t!("shell.render.bs2_terrain"), t!("shell.render.bs2_terrain_tip"));
         subheading(ui, t!("shell.render.group_fog"));
         changed |= check(ui, &mut r.fog_preview, t!("shell.render.fog"), t!("shell.render.fog_tip"));
         changed |=
@@ -944,6 +948,14 @@ pub(crate) const TR: TrTable = &[
     ("shell.render.sky_floor_tip", "Keep occlusion-tested sky light when a probe is too dark.", "Préserver la lumière du ciel visible si une sonde est trop sombre."),
     ("shell.render.lit_refine", "Refine Lit surfaces in the background", "Affiner les surfaces en arrière-plan"),
     ("shell.render.lit_refine_tip", "With bounced light enabled, use incremental editor lightmaps and live local light changes. Uses more memory.", "Avec les rebonds activés, utiliser les lightmaps incrémentales et les changements locaux en direct. Consomme plus de mémoire."),
+    ("shell.render.bs2_fog", "BS2 range fog", "Brouillard de distance BS2"),
+    ("shell.render.bs2_fog_tip", "Use squared range fog in linear light in Lit views.", "Utiliser le brouillard quadratique en lumière linéaire."),
+    ("shell.render.bs2_props", "BS2 prop diffuse lighting", "Éclairage diffus des modèles BS2"),
+    ("shell.render.bs2_props_tip", "Use half-Lambert lighting on models that request it.", "Respecter les matériaux de modèle demi-Lambert."),
+    ("shell.render.bs2_terrain", "BS2 painted terrain", "Terrain peint BS2"),
+    ("shell.render.bs2_terrain_tip", "Blend both base textures of BS2_SSTTerrain using displacement alpha.", "Mélanger les deux textures BS2_SSTTerrain selon les poids peints."),
+    ("shell.render.bs2_alpha", "BS2 alpha coverage", "Couverture alpha BS2"),
+    ("shell.render.bs2_alpha_tip", "Smooth cutout edges at 4× MSAA when requested by the material.", "Lisser les contours en MSAA 4× selon le matériau."),
     ("shell.render.bs2_ao", "BS2 contact shadows (experimental)", "Ombres de contact BS2 (expérimental)"),
     ("shell.render.bs2_ao_tip", "Approximate BS2 ambient occlusion in lit views. Preview only.", "Occlusion ambiante BS2 approximative dans les vues éclairées. Aperçu uniquement."),
     ("shell.render.fog_volumes", "Fog volume preview", "Aperçu des fog_volume"),

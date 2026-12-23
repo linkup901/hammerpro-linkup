@@ -190,6 +190,9 @@ bitflags_u32! {
         PARTICLE_TINT_GAMMA22 = 1 << 15;
         PARTICLE_CLAMP_U = 1 << 16;
         PARTICLE_CLAMP_V = 1 << 17;
+        HALF_LAMBERT = 1 << 18;
+        ALPHA_COVERAGE = 1 << 19;
+        SST_TERRAIN = 1 << 20;
     }
 }
 
@@ -1088,6 +1091,10 @@ pub struct ViewOptions {
     pub show_fog: bool,
     pub fog_volumes: bool,
     pub bs2_ssao: bool,
+    pub bs2_range_fog: bool,
+    pub bs2_prop_diffuse: bool,
+    pub bs2_alpha_coverage: bool,
+    pub bs2_terrain_blend: bool,
     pub lit_exposure_ev: f32,
     pub lit_sky_floor: bool,
     pub fog_volume_inside: bool,
@@ -1146,6 +1153,10 @@ impl Default for ViewOptions {
             show_fog: false,
             fog_volumes: false,
             bs2_ssao: false,
+            bs2_range_fog: false,
+            bs2_prop_diffuse: false,
+            bs2_alpha_coverage: false,
+            bs2_terrain_blend: false,
             lit_exposure_ev: 0.0,
             lit_sky_floor: false,
             fog_volume_inside: false,

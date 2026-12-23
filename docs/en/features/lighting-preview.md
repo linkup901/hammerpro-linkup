@@ -77,6 +77,23 @@ With refinement on and bounced lighting enabled, Lit calculates incremental edit
 
 In Auto HDR, Lit exposure compensation shifts the target and map exposure limits together. Each stop doubles or halves them. The renderer limits compensation to ±3 EV. Fixed exposure and LDR are unaffected. Check `tone.hdr`, `tone.effective_exposure_range` and `tone.scale` after moving the camera. The unadjusted limits are in `tone.exposure_range`. The MCP 3D screenshot inherits the perspective viewport exposure. Both new switches default to off and the bias defaults to zero.
 
+## BS2 material and atmosphere controls
+
+The Rendering panel and MCP expose four independent preview switches. They default to off. Use the same camera and HDR exposure when testing each change.
+
+| MCP tool | Arguments | Effect in Lit views |
+|---|---|---|
+| `set_setting` | `{"path":"render.bs2_terrain_blend","value":true}` | Use painted displacement weights for both base textures on BS2_SSTTerrain. This preview omits stochastic sampling, blend modulation, distance blending and macro tint. |
+| `set_setting` | `{"path":"lab.color_correction_preview","value":true}` | Preview the map's authored grading. Inspect the active zones, file and weight with `color_correction_zones`. |
+| `set_setting` | `{"path":"render.bs2_prop_diffuse","value":true}` | Respect `$halflambert` on models. Use the authored normals on reverse faces and the squared half-Lambert term for direct lighting. Keep baked vertex colors intact. |
+| `set_setting` | `{"path":"render.bs2_alpha_coverage","value":true}` | Approximate alpha-to-coverage for opaque cutouts with `$alphatest` and `$allowalphatocoverage`. The 4× sample mask uses the authored alpha threshold. Single-sample views retain hard cutouts. |
+| `set_setting` | `{"path":"view.msaa","value":true}` | Enable multisampling. Use full performance quality to avoid adaptive reductions. |
+| `set_setting` | `{"path":"render.bs2_range_fog","value":true}` | Square the capped distance factor and blend in linear light, following BS2 range fog. The global fog preview must also be on. |
+| `list_fog` | `{}` | Inspect controller IDs, chosen fog and `preview.bs2_range_fog`. |
+| `preview_fog` | `{"id":13945,"show":true}` | Example for the Factory comparison VMF only. Select the indoor controller used by the hall trigger. Use the actual controller ID from your map. |
+
+Check these settings with `get_settings` and the four BS2 switches under `get_lighting_status.realtime`. A clean 3D view with `view.show_helpers` and `helpers.show_editor_objects` both false hides magenta nodraw sliver diagnostics and their focus markers. To hide just these warnings set `overlays.problem_faces` false. The issue list remains available. No solid or texture is changed.
+
 ## Lit mode (Alt+5)
 
 **BS2 contact shadows (experimental)** in Rendering settings adds screen-space ambient occlusion to lit views. It defaults to off and leaves compiled lightmaps unchanged. This first version uses the BS2 capture preset (radius 48, strength 1, falloff 6, fade to 2500 units). It samples visible depth along twelve axes at full resolution, approximating the game's rotated half-resolution samples and depth-aware blur. Fine foliage and silhouettes can differ. The setting applies to all maps while enabled.

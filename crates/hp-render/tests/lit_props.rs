@@ -1064,3 +1064,34 @@ fn lit_ldr_light_values_shade_like_the_game_ldr_lightmaps() {
         }
     }
 }
+
+#[test]
+fn bs2_prop_material_and_range_fog_are_independent() {
+    let (device, queue) = gpu_or_skip!();
+    let mut r = Renderer::new(&device, &queue);
+    mat(&mut r, PROP, [200, 200, 200, 255], MaterialFlags::HALF_LAMBERT);
+    let model = square_model(&mut r);
+    r.set_model_instances(&[facing_eye(model, MODEL_OBJ)]);
+    let mut view = front_view();
+    r.set_lights(&[point([50.5, 100.0, -0.5], 2500.0, Some(quadratic()))], [0.0; 3]);
+    let sample = |r: &mut Renderer, v: &ViewParams, name| px(&shot(r, 1, v, name), 100, 100)[0];
+    assert!(sample(&mut r, &view, "bs2_plain") < 3);
+    r.set_view_options(1, ViewOptions { bs2_prop_diffuse: true, ..Default::default() });
+    close(sample(&mut r, &view, "bs2_wrap"), srgb(linear(200) * 0.25), 4.0, "half Lambert grazing");
+    r.set_lights(&[], [0.0; 3]);
+    let fog = Fog {
+        color: [0.6; 3], color2: [0.6; 3], dir: [1.0, 0.0, 0.0], blend: false,
+        start: 0.0, end: 200.0, max_density: 1.0, far_z: 0.0,
+    };
+    r.set_environment(Environment { fog: Some(fog), ..Default::default() });
+    r.set_view_options(1, ViewOptions { show_fog: true, bs2_range_fog: true, ..Default::default() });
+    close(sample(&mut r, &view, "bs2_fog"), srgb(linear(153) * 0.25), 3.0, "linear fog at half range");
+    r.set_environment(Environment::default());
+    mat(&mut r, PROP, [200, 200, 200, 128], MaterialFlags::ALPHA_TEST | MaterialFlags::ALPHA_COVERAGE);
+    r.set_lights(&[], [1.0; 3]);
+    r.set_view_options(1, ViewOptions { bs2_alpha_coverage: true, ..Default::default() });
+    close(sample(&mut r, &view, "bs2_single"), 200.0, 3.0, "single sample cutout");
+    view.msaa = true;
+    let edge = sample(&mut r, &view, "bs2_coverage");
+    assert!((85..170).contains(&edge), "partial 4x coverage: {edge}");
+}

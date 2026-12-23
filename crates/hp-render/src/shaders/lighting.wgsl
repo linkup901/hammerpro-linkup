@@ -378,11 +378,16 @@ fn indirect_light(world: vec3<f32>, ln: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(sum / max(weight, 1e-4) * min(len, 1.0), weight);
 }
 
-fn lighting(world: vec3<f32>, n: vec3<f32>, ln: vec3<f32>, frag: vec2<f32>, flags: u32, model: bool) -> vec3<f32> {
-    return lighting_world(world, n, ln, frag, flags, model) + projector_light(world, ln);
+fn prop_diffuse(cosine: f32, wrap: bool) -> f32 {
+    let h = clamp(0.5 * cosine + 0.5, 0.0, 1.0);
+    return select(max(cosine, 0.0), h * h, wrap);
 }
 
-fn lighting_world(world: vec3<f32>, n: vec3<f32>, ln: vec3<f32>, frag: vec2<f32>, flags: u32, model: bool) -> vec3<f32> {
+fn lighting(world: vec3<f32>, n: vec3<f32>, ln: vec3<f32>, frag: vec2<f32>, flags: u32, model: bool) -> vec3<f32> {
+    return lighting_world(world, n, ln, frag, flags, model, false) + projector_light(world, ln);
+}
+
+fn lighting_world(world: vec3<f32>, n: vec3<f32>, ln: vec3<f32>, frag: vec2<f32>, flags: u32, model: bool, wrap: bool) -> vec3<f32> {
     let sky3d = (flags & F_SKY_3D) != 0u;
     var sum = vec3<f32>(0.0);
     var cover = 0.0;
@@ -402,20 +407,20 @@ fn lighting_world(world: vec3<f32>, n: vec3<f32>, ln: vec3<f32>, frag: vec2<f32>
         indirect = max(indirect, sum);
     }
     sum = mix(sum, indirect, cover);
-    return sum + direct_lighting(world, n, ln, frag, flags, model, false);
+    return sum + direct_lighting_from(world, n, ln, frag, flags, model, false, world, wrap);
 }
 
 fn direct_lighting(world: vec3<f32>, n: vec3<f32>, ln: vec3<f32>, frag: vec2<f32>, flags: u32, model: bool, delta: bool) -> vec3<f32> {
-    return direct_lighting_from(world, n, ln, frag, flags, model, delta, world);
+    return direct_lighting_from(world, n, ln, frag, flags, model, delta, world, false);
 }
 
-fn direct_lighting_from(world: vec3<f32>, n: vec3<f32>, ln: vec3<f32>, frag: vec2<f32>, flags: u32, model: bool, delta: bool, shadow_world: vec3<f32>) -> vec3<f32> {
+fn direct_lighting_from(world: vec3<f32>, n: vec3<f32>, ln: vec3<f32>, frag: vec2<f32>, flags: u32, model: bool, delta: bool, shadow_world: vec3<f32>, wrap: bool) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
     let sky3d = (flags & F_SKY_3D) != 0u;
     let n_dir = select(min(view.misc.y, arrayLength(&lights)), 0u, delta);
     for (var i = 0u; i < n_dir; i++) {
         let l = lights[i];
-        let ndl = max(dot(ln, -l.dir.xyz), 0.0);
+        let ndl = prop_diffuse(dot(ln, -l.dir.xyz), wrap);
         var vis = 1.0;
         if i == 0u && ndl > 0.0 {
             vis = sun_visibility(world, n, frag, sky3d);
@@ -466,7 +471,7 @@ fn direct_lighting_from(world: vec3<f32>, n: vec3<f32>, ln: vec3<f32>, frag: vec
         let dist2 = max(dot(d, d), 1e-4);
         let dist = sqrt(dist2);
         let to_light = d / dist;
-        let ndl = max(dot(ln, to_light), 0.0);
+        let ndl = prop_diffuse(dot(ln, to_light), wrap);
         let x = dist / max(l.pos_range.w, 1e-3);
         let x2 = x * x;
         var win = 1.0;

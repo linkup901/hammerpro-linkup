@@ -792,6 +792,10 @@ mod tests {
         for (path, value) in [
             ("render.lit_surface_refine", json!(true)),
             ("render.lit_sky_floor", json!(true)),
+            ("render.bs2_range_fog", json!(true)),
+            ("render.bs2_prop_diffuse", json!(true)),
+            ("render.bs2_alpha_coverage", json!(true)),
+            ("render.bs2_terrain_blend", json!(true)),
             ("render.lit_exposure_ev", json!(0.5)),
         ] {
             set(&mut state, path, value.clone());
@@ -800,6 +804,9 @@ mod tests {
         state.settings.view.render_mode = hp_app::settings::RenderModeSetting::Lit;
         let cfg = hp_ui_viewports::params::RenderConfig::from_state(&state);
         assert!(cfg.options_3d.lit_sky_floor);
+        assert!(cfg.options_3d.bs2_terrain_blend && !cfg.options_2d.bs2_terrain_blend);
+        assert!(cfg.options_3d.bs2_range_fog && cfg.options_3d.bs2_prop_diffuse && cfg.options_3d.bs2_alpha_coverage);
+        assert!(!cfg.options_2d.bs2_range_fog && !cfg.options_2d.bs2_prop_diffuse && !cfg.options_2d.bs2_alpha_coverage);
         assert_eq!(cfg.options_3d.lit_exposure_ev, 0.5);
         state.settings.view.render_mode = hp_app::settings::RenderModeSetting::Baked;
         assert_eq!(hp_ui_viewports::params::RenderConfig::from_state(&state).options_3d.lit_exposure_ev, 0.0);

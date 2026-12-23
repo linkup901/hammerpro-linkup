@@ -1580,6 +1580,12 @@ fn get_lighting_status(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
             "crowded_clusters": r.crowded_clusters, "max_lights_per_cluster": r.max_per_cluster,
             "hdr_values": r.hdr, "sky_occlusion": r.sky_occlusion,
             "bs2_ssao": state.settings.render.bs2_ssao,
+            "bs2_range_fog": state.settings.render.bs2_range_fog,
+            "bs2_prop_diffuse": state.settings.render.bs2_prop_diffuse,
+            "bs2_alpha_coverage": state.settings.render.bs2_alpha_coverage,
+            "bs2_terrain_blend": state.settings.render.bs2_terrain_blend,
+            "problem_faces_visible": state.settings.overlays.problem_faces
+                && (state.settings.view.show_helpers || state.settings.helpers.show_editor_objects),
             "lit_sky_floor": state.settings.render.lit_sky_floor,
             "lit_surface_refine": state.settings.render.lit_surface_refine,
             "lit_exposure_ev": state.settings.render.lit_exposure_ev,
