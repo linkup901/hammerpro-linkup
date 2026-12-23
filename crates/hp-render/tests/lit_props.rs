@@ -1097,4 +1097,13 @@ fn bs2_prop_material_and_range_fog_are_independent() {
     view.msaa = true;
     let edge = sample(&mut r, &view, "bs2_coverage");
     assert!((85..170).contains(&edge), "partial 4x coverage: {edge}");
+    view.msaa = false;
+    mat(&mut r, PROP, [200, 80, 20, 255], MaterialFlags::ALPHA_TEST);
+    r.set_view_options(1, ViewOptions { lit_cutout_saturation: 0.0, ..Default::default() });
+    let grey = px(&shot(&mut r, 1, &view, "cutout_grey"), 100, 100);
+    assert!(grey[0] > 50 && grey[0].abs_diff(grey[1]) <= 1 && grey[1].abs_diff(grey[2]) <= 1);
+    mat(&mut r, PROP, [200, 80, 20, 255], MaterialFlags::SST_TERRAIN);
+    r.set_view_options(1, ViewOptions { lit_sst_light: 0.25, ..Default::default() });
+    close(sample(&mut r, &view, "sst_light"), srgb(linear(200) * 0.25), 3.0, "SST light");
+
 }

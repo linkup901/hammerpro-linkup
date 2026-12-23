@@ -796,6 +796,9 @@ mod tests {
             ("render.bs2_prop_diffuse", json!(true)),
             ("render.bs2_alpha_coverage", json!(true)),
             ("render.bs2_terrain_blend", json!(true)),
+            ("render.lit_sst_light", json!(0.25)),
+            ("render.lit_cutout_saturation", json!(0.5)),
+            ("render.lit_jeep_drop", json!(18)),
             ("render.lit_cutout_light", json!(0.375)),
             ("render.lit_haze_density", json!(2.25)),
             ("render.lit_exposure_ev", json!(0.5)),
@@ -809,6 +812,9 @@ mod tests {
         assert!(cfg.options_3d.bs2_terrain_blend && !cfg.options_2d.bs2_terrain_blend);
         assert!(cfg.options_3d.bs2_range_fog && cfg.options_3d.bs2_prop_diffuse && cfg.options_3d.bs2_alpha_coverage);
         assert!(!cfg.options_2d.bs2_range_fog && !cfg.options_2d.bs2_prop_diffuse && !cfg.options_2d.bs2_alpha_coverage);
+        assert_eq!(cfg.options_3d.lit_sst_light, 0.25);
+        assert_eq!(cfg.options_3d.lit_cutout_saturation, 0.5);
+        assert_eq!(hp_app::runtime::helpers::SceneDisplay::from_settings(&state.settings).lit_jeep_drop, 18);
         assert_eq!(cfg.options_3d.lit_cutout_light, 0.375);
         assert_eq!(cfg.options_3d.lit_haze_density, 2.25);
         assert_eq!(cfg.options_3d.lit_exposure_ev, 0.5);

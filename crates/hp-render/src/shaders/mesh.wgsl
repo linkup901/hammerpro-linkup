@@ -488,7 +488,14 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
     }
     // Attenuate thin model cutouts before reflections and atmospheric scattering.
     if ALPHA_TEST && in.state.z != 0u && !unlit && all(glow == vec3<f32>(0.0)) {
+        if view.lit_material.w != 1.0 {
+            let luma = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+            rgb = max(mix(vec3<f32>(luma), rgb, view.lit_material.w), vec3<f32>(0.0));
+        }
         rgb *= view.lit_material.x;
+    }
+    if (material.flags & M_SST_TERRAIN) != 0u && !unlit {
+        rgb *= view.lit_material.z;
     }
     if reflects {
         let scale = env_light_scale(in.cube, lit_by);

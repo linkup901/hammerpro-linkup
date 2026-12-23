@@ -79,14 +79,17 @@ In Auto HDR, Lit exposure compensation shifts the target and map exposure limits
 
 ## BS2 material and atmosphere controls
 
-Two sliders in Rendering adjust the 3D Lit preview. Both default to 1.0. Use MCP `get_settings` and `set_setting` with the paths below. Check `get_lighting_status.realtime` for the stored values. The renderer clamps values to the indicated ranges.
+Five sliders in Rendering adjust the Lit preview. The jeep drop defaults to zero. The other four default to 1.0. Use MCP `get_settings` and `set_setting` with the paths below. Check `get_lighting_status.realtime` for the stored values. The renderer clamps values to the indicated ranges.
 
 | Setting | Range | Purpose |
 |---|---|---|
+| `render.lit_sst_light` | 0–2 | Scale linear illumination on lit BS2_SSTTerrain surfaces before reflections and fog. Affects both layers regardless of the blend switch. |
+| `render.lit_cutout_saturation` | 0–2 | Scale color around linear Rec. 709 luminance on lit, non-glowing cutout models. Zero gives grayscale. |
+| `render.lit_jeep_drop` | −64–64 integer | Move displayed prop_vehicle_jeep models down by this many Source units while Lit is active. Negative values raise them. A live play or physics transform takes precedence. |
 | `render.lit_cutout_light` | 0–2 | Multiply linear lighting on alpha-tested models before reflections and fog. Affects foliage and other cutout props, excluding unlit and glowing pixels. |
 | `render.lit_haze_density` | 0–4 | Scale optical depth on large alpha-blended particles. The effect fades in from 48 to 128 world units. It also affects large smoke or dust sprites. Additive particles, trails and ropes are excluded. |
 
-For example, send `set_setting` with `{"path":"render.lit_haze_density","value":2.0}` to double optical depth. Restore 1.0 before switching maps. The sliders are editor settings shared across documents. Neither changes VMF entities or the compiled game.
+For example, send `set_setting` with `{"path":"render.lit_haze_density","value":2.0}` to double optical depth. Restore 1.0 before switching maps. The sliders are editor settings shared across documents. The controls leave VMF entities and the compiled game unchanged. Jeep drop is a visual approximation of settled ride height. It does not solve suspension, update collision or move selection handles. Reset it to zero before editing. The cinematic capture display keeps its original transforms.
 
 The Rendering panel and MCP expose four independent preview switches. They default to off. Use the same camera and HDR exposure when testing each change.
 

@@ -3326,7 +3326,8 @@ impl Renderer {
             uniform.lit_material = [
                 finite_or(opts.lit_cutout_light, 1.0).clamp(0.0, 2.0),
                 finite_or(opts.lit_haze_density, 1.0).clamp(0.0, 4.0),
-                0.0, 0.0,
+                finite_or(opts.lit_sst_light, 1.0).clamp(0.0, 2.0),
+                finite_or(opts.lit_cutout_saturation, 1.0).clamp(0.0, 2.0),
             ];
             uniform.bs2 = [
                 u32::from(opts.bs2_range_fog),

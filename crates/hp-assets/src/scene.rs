@@ -86,6 +86,7 @@ pub(crate) struct SceneSync {
     pub display: Option<RenderDisplay>,
     pub entity_icons: Option<bool>,
     pub game_look: bool,
+    pub lit_jeep_drop: i32,
     pub upload_queue: VecDeque<Id>,
     pub upload_pending: AHashSet<Id>,
     pub entity_queue: VecDeque<Id>,
@@ -520,6 +521,10 @@ impl AssetManager {
         let entity_icons = scene_display.entity_icons && !scene_display.game_look;
         if self.scene.entity_icons.replace(entity_icons).is_some_and(|e| e != entity_icons) {
             self.scene.force_entities = true;
+        }
+        if self.scene.lit_jeep_drop != scene_display.lit_jeep_drop {
+            self.scene.lit_jeep_drop = scene_display.lit_jeep_drop;
+            self.scene.instances_dirty = true;
         }
         if std::mem::replace(&mut self.scene.game_look, scene_display.game_look) != scene_display.game_look {
             self.scene.force_entities = true;
@@ -1723,6 +1728,14 @@ impl AssetManager {
                     return None;
                 }
                 let mut m = entity_matrix(s.desc.origin, s.desc.angles, s.desc.scale);
+                // Keep the map transform intact. Live simulations own their poses.
+                if self.scene.lit_jeep_drop != 0
+                    && !self.play_transforms.contains_key(id)
+                    && !self.physics_transforms.contains_key(&hp_editor::ObjRef::Entity(*id))
+                    && doc.scene().entity(*id).is_some_and(|n| n.entity.classname.eq_ignore_ascii_case("prop_vehicle_jeep"))
+                {
+                    m.w_axis.z -= f64::from(self.scene.lit_jeep_drop);
+                }
                 if let Some(t) = self.play_transforms.get(id) {
                     m = *t * m;
                 }
