@@ -392,7 +392,8 @@ mod tests {
         editor.draft = Some(draft.clone());
         let ctx = egui::Context::default();
         for _ in 0..2 {
-            let _ = ctx.run_ui(egui::RawInput::default(), |ui| editor.ui(ui, &mut state));
+            // CSEET: debug builds of epaint panic on a dropped TexturesDelta that was not cleared.
+            ctx.run_ui(egui::RawInput::default(), |ui| editor.ui(ui, &mut state)).textures_delta.clear();
         }
         assert_eq!(editor.draft, Some(draft));
     }

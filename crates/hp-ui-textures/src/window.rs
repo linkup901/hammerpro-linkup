@@ -199,7 +199,8 @@ mod tests {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 800.0))),
                 ..Default::default()
             };
-            let _ = ctx.run_ui(input, |ui| window.show(ui.ctx(), &mut state));
+            // CSEET: debug builds of epaint panic on a dropped TexturesDelta that was not cleared.
+            ctx.run_ui(input, |ui| window.show(ui.ctx(), &mut state)).textures_delta.clear();
         }
         assert!(state.ui.show_texture_window, "it stays open until closed");
     }
