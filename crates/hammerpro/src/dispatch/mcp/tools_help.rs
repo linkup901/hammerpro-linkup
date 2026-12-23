@@ -92,6 +92,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("set_render_mode", r#"{"mode":"wireframe"}"#),
     ("zoom_2d", r#"{"view":"top","factor":2}"#),
     ("pan_2d", r#"{"view":"top","center":[0,0,0]}"#),
+    ("play_replay", r#"{"steps":[{"feet":[0,0,0]},{"feet":[192,0,0],"travel_ticks":20,"hold_ticks":10}]}"#),
     ("player_view", r#"{"active":true,"wireframe":1}"#),
     ("screenshot_window", r#"{"max_size":1280}"#),
     ("describe_ui", r#"{"console_lines":10}"#),

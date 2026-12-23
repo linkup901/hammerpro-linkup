@@ -9,6 +9,9 @@ use hp_app::runtime::helpers::fire;
 
 use crate::player::{self, Doors};
 
+mod replay;
+pub use replay::{Replay, ReplayEvent, ReplayStep, replay};
+
 const MAX_PER_FRAME: usize = 256;
 const LOG_LINES: usize = 6;
 const MAX_QUEUE: usize = 4096;
@@ -34,6 +37,7 @@ pub struct IoSim {
     locked: HashSet<Id>,
     inside: HashMap<Id, f64>,
     timers: HashMap<Id, f64>,
+    timer_intervals: HashMap<Id, f64>,
     counters: HashMap<Id, f64>,
     pub portals: HashMap<String, bool>,
     pub teleport: Option<(DVec3, Option<f64>)>,
@@ -48,6 +52,8 @@ pub struct IoSim {
     projectors: HashMap<Id, hp_app::state::ProjectorOverride>,
     fires: HashMap<Id, (bool, f64)>,
     triggers: Option<TriggerList>,
+    branches: HashMap<Id, bool>,
+    trace: Option<replay::Trace>,
 }
 
 fn flag(e: &Entity, bit: i64) -> bool {
@@ -109,7 +115,11 @@ fn names(e: &Entity, target: &str) -> bool {
 
 impl IoSim {
     pub fn new(state: &AppState) -> IoSim {
-        let mut sim = IoSim::default();
+        Self::start(state, None, "OnNewGame")
+    }
+
+    fn start(state: &AppState, trace: Option<replay::Trace>, startup: &str) -> IoSim {
+        let mut sim = IoSim { trace, ..Default::default() };
         let scene = state.doc.scene();
         let mut autos = Vec::new();
         for n in scene.entities().values() {
@@ -136,13 +146,17 @@ impl IoSim {
             if starts_open {
                 sim.start_open.push(e.id);
             }
-            if c == "logic_timer" && !key_true(e, "StartDisabled") {
-                sim.timers.insert(e.id, float(e, "RefireTime", 1.0).max(0.01));
+            if c == "logic_timer" {
+                sim.timer_intervals.insert(e.id, float(e, "RefireTime", 1.0).max(0.01));
+                sim.reset_timer(e.id);
             }
             if c == "math_counter" {
                 sim.counters.insert(e.id, float(e, "startvalue", 0.0));
             }
-            if c == "logic_auto" {
+            if c == "logic_branch" {
+                sim.branches.insert(e.id, key_true(e, "InitialValue"));
+            }
+            if c == "logic_auto" && !startup.is_empty() {
                 autos.push(e.id);
             }
             if let Some(f) = fire::fire(e) {
@@ -152,9 +166,12 @@ impl IoSim {
                 sim.hidden.insert(e.id);
             }
         }
+        autos.sort_unstable();
+        sim.touch_doors.sort_unstable();
+        sim.start_open.sort_unstable();
         for id in autos {
             sim.fire(state, id, "OnMapSpawn");
-            sim.fire(state, id, "OnNewGame");
+            sim.fire(state, id, startup);
         }
         sim
     }
@@ -182,8 +199,18 @@ impl IoSim {
     }
 
     pub fn fire(&mut self, state: &AppState, id: Id, output: &str) {
+        self.fire_value(state, id, output, "");
+    }
+
+    fn fire_value(&mut self, state: &AppState, id: Id, output: &str, value: &str) {
         let Some(node) = state.doc.scene().entity(id) else { return };
         let e = &node.entity;
+        if let Some(trace) = &mut self.trace {
+            trace.record(self.time, "output", Some(id), None, output, value, "");
+            if trace.limited {
+                return;
+            }
+        }
         let mut fired = false;
         for (k, c) in e.connections.iter().enumerate() {
             if !c.output.eq_ignore_ascii_case(output) {
@@ -197,6 +224,9 @@ impl IoSim {
                 *left -= 1;
             }
             if self.queue.len() >= MAX_QUEUE {
+                if let Some(trace) = &mut self.trace {
+                    trace.limited = true;
+                }
                 break;
             }
             let delay = if c.delay.is_finite() { f64::from(c.delay.max(0.0)) } else { 0.0 };
@@ -204,7 +234,7 @@ impl IoSim {
                 at: self.time + delay,
                 target: c.target.clone(),
                 input: c.input.clone(),
-                param: c.param.clone(),
+                param: if c.param.is_empty() { value.to_owned() } else { c.param.clone() },
                 caller: Some(id),
             });
             fired = true;
@@ -241,6 +271,19 @@ impl IoSim {
         self.fire(state, id, "OnPlayerUse");
     }
 
+    fn reset_timer(&mut self, id: Id) {
+        if self.disabled.contains(&id) {
+            self.timers.remove(&id);
+        } else if let Some(interval) = self.timer_intervals.get(&id) {
+            self.timers.insert(id, self.time + interval);
+        }
+    }
+
+    fn due(&self, at: f64) -> bool {
+        // VMF delays are f32. For example, an authored 0.1 must be due on replay tick 2.
+        at <= self.time + if self.trace.is_some() { 1e-6 } else { 0.0 }
+    }
+
     pub fn step(&mut self, state: &AppState, doors: &mut Doors, feet: DVec3, height: f64, dt: f64) {
         let dt = if dt.is_finite() { dt.clamp(0.0, 0.1) } else { 0.0 };
         self.time += dt;
@@ -249,22 +292,31 @@ impl IoSim {
         }
         self.touch_doors(state, doors, feet, height);
         self.touch(state, feet, height);
-        for (id, open) in doors.take_events() {
+        let mut events = doors.take_events();
+        events.sort_by_key(|event| event.0);
+        for (id, open) in events {
             self.fire(state, id, if open { "OnFullyOpen" } else { "OnFullyClosed" });
         }
-        let due: Vec<Id> = self.timers.iter().filter(|(_, at)| **at <= self.time).map(|(id, _)| *id).collect();
+        let mut due: Vec<Id> = self.timers.iter().filter(|(_, at)| self.due(**at)).map(|(id, _)| *id).collect();
+        due.sort_unstable();
         for id in due {
-            let refire = state.doc.scene().entity(id).map_or(1.0, |n| float(&n.entity, "RefireTime", 1.0)).max(0.01);
-            self.timers.insert(id, self.time + refire);
+            self.reset_timer(id);
             self.fire(state, id, "OnTimer");
         }
         self.burn_out(state);
+        self.dispatch_due(state, doors, feet);
+    }
+
+    fn dispatch_due(&mut self, state: &AppState, doors: &mut Doors, feet: DVec3) {
         for _ in 0..MAX_PER_FRAME {
+            if self.trace.as_ref().is_some_and(|t| t.limited) {
+                break;
+            }
             let Some(i) = self
                 .queue
                 .iter()
                 .enumerate()
-                .filter(|(_, p)| p.at <= self.time)
+                .filter(|(_, p)| self.due(p.at))
                 .min_by(|a, b| a.1.at.total_cmp(&b.1.at))
                 .map(|(i, _)| i)
             else {
@@ -300,12 +352,13 @@ impl IoSim {
         let scene = state.doc.scene();
         let key = (state.doc.scene_revision(), scene.entities().len());
         if self.triggers.as_ref().is_none_or(|(k, _)| *k != key) {
-            let list = scene
+            let mut list: Vec<_> = scene
                 .entities()
                 .values()
                 .map(|n| (n.entity.id, class(&n.entity)))
                 .filter(|(_, c)| c.starts_with("trigger_"))
                 .collect();
+            list.sort_by_key(|item| item.0);
             self.triggers = Some((key, list));
         }
         let hull = hp_geom::Aabb::new(
@@ -326,7 +379,8 @@ impl IoSim {
                 now.push((*id, c.clone()));
             }
         }
-        let left: Vec<Id> = self.inside.keys().filter(|id| !now.iter().any(|(n, _)| n == *id)).copied().collect();
+        let mut left: Vec<Id> = self.inside.keys().filter(|id| !now.iter().any(|(n, _)| n == *id)).copied().collect();
+        left.sort_unstable();
         for id in left {
             self.inside.remove(&id);
             self.fire(state, id, "OnEndTouch");
@@ -348,7 +402,7 @@ impl IoSim {
                         if c == "trigger_multiple" && wait >= 0.0 { self.time + wait.max(0.05) } else { f64::MAX };
                     self.inside.insert(id, again);
                 }
-                Some(at) if at <= self.time => {
+                Some(at) if self.due(at) => {
                     self.fire(state, id, "OnTrigger");
                     let wait = scene.entity(id).map_or(1.0, |n| float(&n.entity, "wait", 1.0)).max(0.05);
                     self.inside.insert(id, self.time + wait);
@@ -361,13 +415,17 @@ impl IoSim {
     fn input(&mut self, state: &AppState, doors: &mut Doors, p: &Pending, feet: DVec3) {
         let scene = state.doc.scene();
         let target = p.target.trim();
-        let targets: Vec<Id> = match target.to_ascii_lowercase().as_str() {
+        let mut targets: Vec<Id> = match target.to_ascii_lowercase().as_str() {
             "!self" | "!caller" => p.caller.into_iter().collect(),
             "!player" | "!activator" | "!pvsplayer" => Vec::new(),
             _ => scene.entities().values().filter(|n| names(&n.entity, target)).map(|n| n.entity.id).collect(),
         };
         let input = p.input.trim();
+        targets.sort_unstable();
         if targets.is_empty() {
+            if let Some(trace) = &mut self.trace {
+                trace.record(self.time, "unresolved", None, p.caller, input, &p.param, target);
+            }
             self.note(tf!("viewport.io.no_target", target, input));
             return;
         }
@@ -375,7 +433,21 @@ impl IoSim {
         for id in targets {
             let Some(node) = scene.entity(id) else { continue };
             let e = &node.entity;
-            known |= self.apply(state, doors, id, e, input, &p.param, feet);
+            let index = if let Some(trace) = &mut self.trace {
+                let index = trace.events.len();
+                trace.record(self.time, "input", Some(id), p.caller, input, &p.param, target);
+                if trace.limited {
+                    break;
+                }
+                index
+            } else {
+                0
+            };
+            let handled = self.apply(state, doors, id, e, input, &p.param, feet);
+            known |= handled;
+            if !handled && let Some(trace) = &mut self.trace {
+                trace.events[index].kind = "unsupported";
+            }
         }
         let line = if p.param.trim().is_empty() {
             format!("-> {target}.{input}")
@@ -573,6 +645,31 @@ impl IoSim {
                 };
                 self.portals.insert(name, open);
             }
+            "cancelpending" if c == "logic_relay" => {
+                self.queue.retain(|pending| pending.caller != Some(id));
+            }
+            "setvalue" | "setvaluetest" | "toggle" | "toggletest" | "test" if c == "logic_branch" => {
+                let old = self.branches.get(&id).copied().unwrap_or(false);
+                let value = match input.as_str() {
+                    "toggle" | "toggletest" => !old,
+                    "test" => old,
+                    _ => param.trim().parse::<i32>().map_or_else(|_| param.eq_ignore_ascii_case("true"), |v| v != 0),
+                };
+                self.branches.insert(id, value);
+                if input.ends_with("test") {
+                    self.fire(state, id, if value { "OnTrue" } else { "OnFalse" });
+                }
+            }
+            "invalue" if c == "logic_case" => {
+                let hit = (1..=16).find(|i| {
+                    e.get(&format!("Case{i:02}")).is_some_and(|v| !v.is_empty() && v.eq_ignore_ascii_case(param))
+                });
+                if let Some(i) = hit {
+                    self.fire(state, id, &format!("OnCase{i:02}"));
+                } else {
+                    self.fire_value(state, id, "OnDefault", param);
+                }
+            }
             "trigger" if c == "logic_relay" => {
                 if !self.disabled.contains(&id) {
                     self.fire(state, id, "OnTrigger");
@@ -590,7 +687,7 @@ impl IoSim {
                     self.hidden.remove(&id);
                 }
                 if c == "logic_timer" {
-                    self.timers.insert(id, self.time + float(e, "RefireTime", 1.0).max(0.01));
+                    self.reset_timer(id);
                 }
             }
             "disable" => {
@@ -604,6 +701,9 @@ impl IoSim {
             "toggle" => {
                 if !self.disabled.remove(&id) {
                     self.disabled.insert(id);
+                }
+                if c == "logic_timer" {
+                    self.reset_timer(id);
                 }
                 if toggles_visibility(&c) && !self.hidden.remove(&id) {
                     self.hidden.insert(id);
@@ -620,15 +720,19 @@ impl IoSim {
             "firetimer" if c == "logic_timer" => {
                 self.fire(state, id, "OnTimer");
             }
+            "resettimer" if c == "logic_timer" => self.reset_timer(id),
             "refiretime" if c == "logic_timer" => {
-                if let Ok(v) = param.trim().parse::<f64>()
-                    && self.timers.contains_key(&id)
-                {
-                    self.timers.insert(id, self.time + v.max(0.01));
+                let Some(v) = param.trim().parse::<f64>().ok().filter(|v| v.is_finite()) else { return false };
+                let interval = v.max(0.01);
+                if self.timer_intervals.insert(id, interval) != Some(interval) {
+                    self.reset_timer(id);
                 }
             }
-            "add" | "subtract" | "setvalue" if c == "math_counter" => {
-                let v: f64 = param.trim().parse().unwrap_or(0.0);
+            "add" | "subtract" | "setvalue" | "setvaluenofire" if c == "math_counter" => {
+                if self.disabled.contains(&id) {
+                    return true;
+                }
+                let Some(v) = param.trim().parse::<f64>().ok().filter(|v| v.is_finite()) else { return false };
                 let old = self.counters.get(&id).copied().unwrap_or(0.0);
                 let new = match input.as_str() {
                     "add" => old + v,
@@ -638,7 +742,10 @@ impl IoSim {
                 let (min, max) = (float(e, "min", 0.0), float(e, "max", 0.0));
                 let new = if max > min { new.clamp(min, max) } else { new };
                 self.counters.insert(id, new);
-                self.fire(state, id, "OutValue");
+                if input == "setvaluenofire" {
+                    return true;
+                }
+                self.fire_value(state, id, "OutValue", &new.to_string());
                 if max > min && new >= max && old < max {
                     self.fire(state, id, "OnHitMax");
                 }
