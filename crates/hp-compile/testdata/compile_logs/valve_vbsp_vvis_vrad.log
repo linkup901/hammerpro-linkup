@@ -1,0 +1,35 @@
+Valve Software - vbsp.exe (Nov  1 2013)
+4 threads
+materialPath: c:\game\mod\materials
+Loading c:\maps\sample.vmf
+Error loading studio model "models/props/missing_crate.mdl"!
+WARNING: material not found: "custom/missing_wall"
+Error! prop_static using model "models/props/barrel.mdl", which must be used on a dynamic entity (i.e. prop_physics). Deleted.
+Overlay touching too many faces (touching 70, max 64)
+**** leaked ****
+Entity light (-12.00 34.00 56.00) leaked!
+ProcessBlock_Thread: 0...1...2...3...4...5...6...7...8...9...10 (0)
+1 second elapsed
+Valve Software - vvis.exe (Nov  1 2013)
+4 threads
+reading c:\maps\sample.bsp
+reading c:\maps\sample.prt
+ 391 portalclusters
+1118 numportals
+BasePortalVis:       0...1...2...3...4...5...6...7...8...9...10 (0)
+Optimized: 5500 visible clusters (4.59%)
+Average clusters visible: 306
+2 seconds elapsed
+Valve Software - vrad.exe SSE (Nov  1 2013)
+Loading c:\maps\sample.bsp
+Loaded alpha texture tools/toolsblack
+33 degenerate faces
+Too many light styles on a face at (1.000000, 2.000000, 3.000000)
+MAX_MAP_LIGHTING exceeded
+
+Object names       Objects/Maxobjs  Fullness
+------------       ---------------  --------
+brushes               2575/8192     (31.4%)
+entdata             376152/393216   (95.7%) CLOSE TO FULL!
+LDR lightdata        [variable]  31000000/33554432  ( 92.4%)
+3 minutes, 4 seconds elapsed

@@ -338,7 +338,7 @@
 | Прижать к стене | `place_against_wall` | `Alt+L` |  |  |
 | Прижать к стене, спиной к стене | `place_against_wall_away` | `Alt+Shift+L` |  |  |
 | Поставить рядом с целью | `place_next_to` | `Alt+X` |  |  |
-| Опустить висящие объекты | `settle_floating` | `Alt+Shift+N` |  |  |
+| Опустить на землю | `settle_floating` | `Alt+Shift+N` |  |  |
 | Подогнать к земле (опоры) | `fit_to_ground` | `Alt+G` |  |  |
 | Предпросмотр формы | `show_shape_preview` | `Alt+Shift+M` |  |  |
 | Создать префаб... | `create_prefab` | `Ctrl+R` |  |  |

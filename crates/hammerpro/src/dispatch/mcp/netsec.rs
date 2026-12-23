@@ -133,6 +133,7 @@ pub(crate) const NETWORK_TOOLS: &[&str] = &[
     "team_mapping_reconnect",
 ];
 pub(crate) fn level_of(tool: &str) -> AiLevel {
+    let tool = super::aliases::canonical(tool); // CSEET: a retired name has the level of the tool it runs
     if COMPILE.contains(&tool) {
         return AiLevel::Compile;
     }
@@ -503,6 +504,7 @@ pub(crate) fn gate(state: &AppState, tool: &str, args: &Value) -> (AiLevel, Gate
 /// The gate, with folders the user allowed once for this call (`granted`).
 /// Only the dialog's answer fills `granted`, never the AI.
 pub(crate) fn gate_with(state: &AppState, tool: &str, args: &Value, granted: &[PathBuf]) -> (AiLevel, Gate) {
+    let tool = super::aliases::canonical(tool); // CSEET: a retired name is gated as the tool it runs
     let level = level_of(tool);
     if hp_net::is_offline() {
         let what = if NETWORK_TOOLS.contains(&tool) { "this tool uses the network and " } else { "AI tools are off: " };

@@ -381,6 +381,7 @@ struct RowsKey {
     infos: bool,
     ignored: bool,
     visible_only: bool,
+    code: u64,
 }
 
 pub(crate) struct ProblemsDialog {
@@ -396,6 +397,8 @@ pub(crate) struct ProblemsDialog {
     detail: detail::DetailWindow,
     /// CSEET: visgroup name typed in a row's menu for "Put in review visgroup" (empty: the check's default).
     pub(crate) review_name: String,
+    /// CSEET: only the problems of some checks are listed (asked by a link from another window).
+    pub(crate) code_filter: code_filter::CodeFilter,
 }
 
 impl Default for ProblemsDialog {
@@ -412,6 +415,7 @@ impl Default for ProblemsDialog {
             selected: None,
             detail: detail::DetailWindow::default(),
             review_name: String::new(),
+            code_filter: code_filter::CodeFilter::default(),
         }
     }
 }
@@ -427,6 +431,7 @@ impl ProblemsDialog {
             infos: self.show_info,
             ignored: self.show_ignored,
             visible_only,
+            code: self.code_filter.key(),
         };
         if self.rows_key == Some(key) {
             return;
@@ -444,6 +449,7 @@ impl ProblemsDialog {
             })
             .filter(|(_, p)| self.show_ignored || !rt.is_ignored(p))
             .filter(|(_, p)| !visible_only || HealthRuntime::on_visible(&state.doc, p))
+            .filter(|(_, p)| self.code_filter.matches(p.code))
             .map(|(i, _)| i)
             .collect();
     }
@@ -525,6 +531,9 @@ impl ProblemsDialog {
 
     pub(crate) fn show(&mut self, ctx: &egui::Context, state: &mut AppState) {
         self.detail.show(ctx, state);
+        if self.code_filter.take(state) {
+            (self.show_errors, self.show_warnings, self.show_info) = (true, true, true);
+        }
         if !state.ui.show_problems {
             self.was_open = false;
             return;
@@ -600,6 +609,7 @@ impl ProblemsDialog {
                 state.settings.health.fixed_visgroup = mark;
                 state.settings_dirty = true;
             }
+            self.code_filter.ui(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .add_enabled(fixable > 0, egui::Button::new(tf!("problems.fix_all", fixable)))
@@ -909,6 +919,7 @@ fn row_ui(
     action
 }
 
+mod code_filter;
 mod detail;
 #[cfg(test)]
 mod tests;

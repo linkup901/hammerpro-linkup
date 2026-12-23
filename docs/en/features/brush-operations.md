@@ -104,13 +104,23 @@ Brushes taken from other brush entities move to the entity, and brush entities l
 
 ## Nodraw on hidden faces
 
-**Tools > Brush operations > Nodraw on hidden faces...** searches the whole map for brush faces entirely covered by other brushes, which can never be seen.
+**Tools > Brush operations > Nodraw on hidden faces...** searches the whole map for brush faces that can never be seen and gives them `tools/toolsnodraw`.
+
+There is one nodraw tool, with three levels (CSEET **Auto nodraw**). The command first opens the level chooser:
+
+| Level | Finds | Applying |
+|---|---|---|
+| **Safe** | Only faces entirely covered by other brushes. This is the original Hammer Pro search, unchanged. | Plain nodraw. No visgroup, and the `auto_nodraw_visible` check does not watch these faces. |
+| **Smart** (recommended) | Everything Safe finds, plus faces no player can see from any floor, player start or camera. Faces near a walkable place are kept. | Nodraw, the brushes go in the visgroup **Auto nodraw (smart)**, and the check `auto_nodraw_visible` warns if one becomes visible later. |
+| **Aggressive** | Like Smart with fewer viewpoints and a smaller safety margin: more faces, more risk. Check the result in game. | Like Smart, visgroup **Auto nodraw (aggressive)**. |
+
+The level preselected is the one set in [Checks and automation](checks-automation.md#default-levels-of-tools). Then:
 
 1. The search runs in the background (**Searching for hidden faces...** in the console).
 2. The faces found are selected and the [texture application tool](texture-tool.md) becomes active so you can check them in the views.
 3. A window says how many faces were found. **Apply nodraw** gives them `tools/toolsnodraw`, **Cancel** closes it.
 
-Rules used by the search:
+Rules used by the Safe search (Smart and Aggressive start from the same faces):
 
 - Candidates are faces of visible world and `func_detail` brushes that are not displacements and do not already have a tool texture.
 - Covering brushes are visible world brushes without displacements and without see-through materials. Tool textures other than nodraw, black and skybox count as see-through, as do material names containing glass, water, window, fence, grate, chainlink, translucent or alpha.
@@ -133,7 +143,9 @@ Both are in the **Tools** menu, in **Settings > Editing > Behavior**, and the Tr
 
 ## MCP
 
-For AI assistants: `carve`, `hollow`, `merge_brushes` (`convex_hull` true for Merge into convex solid), `intersect_brushes`, `union_brushes`, `tie_to_entity`, `move_to_world`, `make_func_detail`, `select_detail_candidates`, `make_hint_brushes`, `find_hidden_faces`, `apply_nodraw` and `run_action` for the other commands. See the [MCP tool reference](../../MCP.md).
+For AI assistants: `carve`, `hollow`, `merge_brushes` (`convex_hull` true for Merge into convex solid), `intersect_brushes`, `union_brushes`, `tie_to_entity`, `move_to_world`, `make_func_detail`, `select_detail_candidates`, `make_hint_brushes`, `find_hidden_faces`, `apply_nodraw`, `auto_nodraw` and `run_action` for the other commands. See the [MCP tool reference](../../MCP.md).
+
+The three nodraw tools are the same engine, not three features: `auto_nodraw` with `mode` `safe` and `dry_run` true returns exactly the faces of `find_hidden_faces`, and with `dry_run` false it does what `find_hidden_faces` followed by `apply_nodraw` does. Use `auto_nodraw` when you want the levels (`smart`, `aggressive`); `find_hidden_faces` and `apply_nodraw` stay for the plain covered-face case and for giving nodraw to faces you chose yourself.
 
 ## Fill with water
 

@@ -226,6 +226,9 @@ pub struct Settings {
     /// CSEET: mod profiles (one per mod; the live game / compile / automation settings are the active one).
     #[serde(skip_serializing_if = "is_default")]
     pub mod_profiles: crate::mod_profiles::ModProfilesSettings,
+    /// CSEET: finding mods (never at start-up unless asked), test copies, the new maps indicator.
+    #[serde(skip_serializing_if = "is_default")]
+    pub mods: crate::mod_profiles::mods::ModsSettings,
 }
 
 impl Default for Settings {
@@ -279,6 +282,7 @@ impl Default for Settings {
             seamless: SeamlessSettings::default(),
             budget: budget::BudgetSettings::default(),
             mod_profiles: crate::mod_profiles::ModProfilesSettings::default(),
+            mods: crate::mod_profiles::mods::ModsSettings::default(),
         }
     }
 }
@@ -287,6 +291,7 @@ pub const SETTINGS_REVISION: u32 = 4;
 
 impl Settings {
     pub fn migrate(&mut self) {
+        crate::actions::retired::migrate_keybindings(&mut self.keybindings); // CSEET
         if self.revision < 1 {
             self.selection.box_confirm = false;
         }

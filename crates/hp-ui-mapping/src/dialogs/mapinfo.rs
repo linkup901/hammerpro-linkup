@@ -150,6 +150,7 @@ impl MapInfoDialog {
         if std::mem::take(&mut state.ui.map_info_audio) {
             self.tab = InfoTab::Audio;
         }
+        super::cseet_links::take_map_info(self, state);
         self.refresh(state);
         self.poll_textures();
         if self.texture_job.is_some() || state.runtime.health.checking {
@@ -370,6 +371,7 @@ impl MapInfoDialog {
             if state.runtime.health.checking {
                 hp_app::widgets::spinner(ui);
             }
+            super::cseet_links::budget_button(ui, state);
         });
         let rt = &state.runtime.health;
         let estimates: &[LimitUse] = rt.checks.as_ref().map_or(&[], |c| c.limits.as_slice());
@@ -414,7 +416,7 @@ impl MapInfoDialog {
         }
     }
 
-    fn edicts_ui(ui: &mut Ui, state: &AppState) {
+    fn edicts_ui(ui: &mut Ui, state: &mut AppState) {
         let Some(c) = &state.runtime.health.checks else {
             ui.label(RichText::new(t!("mapinfo.limits_waiting")).weak());
             return;
@@ -437,6 +439,8 @@ impl MapInfoDialog {
             };
             ui.label(RichText::new(format!("💡 {text}")).small());
         }
+        let advice = !e.hints.is_empty();
+        super::cseet_links::edict_fixes_button(ui, state, advice);
     }
 
     fn textures_ui(&mut self, ui: &mut Ui, state: &AppState) {

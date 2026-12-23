@@ -20,7 +20,8 @@ changed in the profile you leave.
 
 The dropdown at the right of the menus in the title bar shows the active profile (`◆ Black Stasis 2`). Pick another
 profile: the content, the entity definitions (FGDs) and the compile settings reload at once, without a restart.
-The same menu has **Add mod...**, **Import from Hammer++ / Hammer** and **Mod health...**.
+The same menu has **Add mod...**, **Import from Hammer++ / Hammer**, **Find mods on this PC...** and
+**Mod health...**. A `+3` after the name is the [new maps](#new-maps) count.
 
 ## Your first profile
 
@@ -32,9 +33,49 @@ settings file is copied first, next to itself, as `settings.toml.pre-modprofiles
 | Way | What happens |
 |---|---|
 | **Import from Hammer++ / Hammer** | Reads `bin\hammerplusplus\hammerplusplus_gameconfig.txt` and `bin\GameConfig.txt` of every installed Source game. Each configuration becomes a profile: game folder, GameData FGDs in order, BSP / Vis / Light compilers, map and BSP folders, game exe. Folders that already have a profile are skipped. These files are only read, never written. |
-| **New mod found** | At start-up a background scan looks for `gameinfo.txt` in `steamapps\sourcemods`, the game folders of your Steam libraries, folders you used before and the Hammer configurations. A mod without a profile shows a small prompt in the corner: **Set up**, **Not now** (asked again at the next start) or **Ignore** (never asked again). Turn it off in **Settings > Checks and automation** ("Look for new mods at start-up"). |
 | Drag and drop | Drop a mod folder or its `gameinfo.txt` on the window. |
 | **File > Add mod...** | Pick the mod folder. |
+| **Find mods on this PC...** | In the mod switcher and in **Settings > Game > Mods**. A background scan looks for `gameinfo.txt` in `steamapps\sourcemods`, the game folders of your Steam libraries, folders you used before and the Hammer configurations, and lists the mods without a profile with **Set up** and **Never for this folder**. It only runs when you ask. |
+| Opening a map | A map that lies in a game folder without a profile (a `gameinfo.txt` is found walking up from the map, so also `mapsrc` and `maps`) shows a small prompt in the corner, once per session: **This map is in mod My Mod. Set it up?** with **Set up**, **Not now** and **Never for this folder** (saved). |
+
+Mods are only added by you: nothing is looked for at start-up. The old start-up prompt (**New mod found**) comes
+back when you turn on **Settings > Game > Mods > Look for mods at start-up and offer them**
+(`mods.auto_find_at_startup`, off by default, also for a settings file made by an older version); the Checks and
+automation task `mod_scan` must not be off either.
+
+### Test copies are never offered
+
+A game folder is hidden from **Find mods on this PC**, the start-up prompt and the map prompt when:
+
+- its `gameinfo.txt` has the same game name and `SteamAppId` as a mod that has a profile **and** its search paths
+  (`Game`, `GameBin`...) point into that profile's folder (a derived copy), or
+- its `gameinfo.txt` has the same content as a profiled mod's (line endings aside), or
+- it lies under one of the ignore patterns of **Settings > Game > Mods** (`mods.ignore_paths`). The patterns use
+  `*` and `?`, ignore case and accept either slash; a plain folder also works. Defaults: `*\testgame\*`,
+  `*-staging\*`, `*\review*\*`, `*\compile-*\*`, `*\AppData\Local\Temp\*`, `*\Temp\*`, `*\tmp\*`.
+
+The find window says **Test copies hidden: N** with **Show them**; a hidden folder can still be set up from
+there, and **Add mod...**, a drop and MCP `add_mod_profile` always work on any folder. Turn the copy detection off
+with `mods.hide_test_copies`. New FGDs found in a test copy or an ignored folder are not offered by the
+[new FGD detection](../features/fgd-detection.md) either.
+
+## New maps
+
+Each profile watches its map source folders (its map folders and `<game folder>\mapsrc`) for VMFs it has not seen
+before. It is quiet: a count after the mod's name in the title bar (`+3`), **New maps in My Mod: 3** in the mod
+switcher and at the top of **File > Recent maps**. Clicking it lists the maps with **Open** and **Mark all seen**.
+There is no dialog, and a notification only if you turn on `mods.new_maps_toast`.
+
+- What was seen is kept per profile in `%APPDATA%\HammerPro\mod_profiles\<profile>\seen_maps.json`, never in the
+  mod folder.
+- The first look at a folder counts everything in it as seen: after the update, or when you add a map folder,
+  nothing floods. Maps you open, and the recent maps, are seen.
+- Left out by default (`mods.new_maps_ignore`): `*_review*`, `*_ws_review*`, `compile-*\`, `autosave*`,
+  `*.before-*`, `*.bak*`, `*_backup*`. A pattern is tried on the file name and on every folder of the path; one
+  ending with `\` names folders only. A mod can have its own list (the list window, or MCP `update_mod_profile`
+  `new_maps_ignore`).
+- A background thread at idle priority does the reading and sleeps on the folders' change notifications; the
+  editor's start-up does not wait for it. Turn the indicator off with `mods.new_maps`.
 
 **Set up**, a drop and **Add mod...** read the mod and show one confirmation screen: game folder, base game, BSP
 format and static prop lump, the FGDs in load order, compilers, exe, map folders and any warning (missing VPKs or
@@ -90,5 +131,15 @@ other PC. Paths that are not found there are listed on the health page.
 Everything here can be done through MCP: `list_mod_profiles`, `get_mod_profile`, `switch_mod_profile`,
 `read_gameinfo`, `analyse_mod`, `add_mod_profile`, `confirm_add_mod`, `update_mod_profile`, `remove_mod_profile`,
 `import_hammer_configs`, `build_mod_fgds`, `mod_health`, `fix_mod_problem`, `find_mods`, `answer_mod_prompt`,
-`pick_mod_for_map`, `choose_mod_for_map`, `export_mod_profile` and `import_mod_profile`. The start-up scan is the
-Checks and automation task `mod_scan` (`get_automation` / `set_automation`).
+`pick_mod_for_map`, `choose_mod_for_map`, `export_mod_profile`, `import_mod_profile`, `list_new_maps` and
+`mark_maps_seen`.
+
+- `find_mods` (`rescan: true`, `wait_secs`) is **Find mods on this PC**: it lists and never prompts. It returns
+  `hidden_count`, and the hidden test copies with their reason with `include_test_copies: true`; `map_prompt` is
+  the mod of the map just opened.
+- `answer_mod_prompt` answers the map prompt, the start-up prompt or a mod `find_mods` listed: `set_up`,
+  `not_now`, `ignore` (Never for this folder).
+- The `[mods]` settings are read and changed with `get_settings` / `set_setting` (`mods.auto_find_at_startup`,
+  `mods.ask_on_map_open`, `mods.hide_test_copies`, `mods.ignore_paths`, `mods.new_maps`, `mods.new_maps_toast`,
+  `mods.new_maps_ignore`). The start-up scan also needs the Checks and automation task `mod_scan`
+  (`get_automation` / `set_automation`).
