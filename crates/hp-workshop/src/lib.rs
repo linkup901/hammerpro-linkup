@@ -5,6 +5,7 @@
 pub mod audit;
 pub mod bsp;
 pub mod checklist;
+pub mod closure;
 pub mod fix;
 pub mod rules;
 pub mod scan;
@@ -12,7 +13,7 @@ pub mod scan;
 #[cfg(test)]
 mod tests;
 
-pub use audit::{Action, AuditOptions, Item, Report, Severity, Shape, run_audit};
+pub use audit::{Action, AuditOptions, Item, Report, Severity, Shape, Tick, run_audit, run_audit_with};
 pub use checklist::Checklist;
 pub use fix::{FixOptions, FixResult, apply_fixes};
 pub use rules::{Target, rules, target};
