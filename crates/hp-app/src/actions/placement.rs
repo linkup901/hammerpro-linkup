@@ -15,7 +15,6 @@ action_list! { placement_actions {
     PlaceNextTo => "place_next_to", Tools, ToolsPlaceObjects, sc(ALT, Key::X), Ready;
     SettleFloating => "settle_floating", Tools, ToolsPlaceObjects, sc(ALT_SHIFT, Key::N), Ready;
     FitToGround => "fit_to_ground", Tools, ToolsPlaceObjects, sc(ALT, Key::G), Ready;
-    DropToGround => "drop_to_ground", Tools, ToolsPlaceObjects, None, Ready;
     ShowShapePreview => "show_shape_preview", Tools, ToolsPlaceObjects, sc(ALT_SHIFT, Key::M), Ready;
     ToggleRealDimensions => "toggle_real_dimensions", View, ViewDisplayInfo, sc(ALT, Key::M), Ready;
     ToolFoliage => "tool_foliage", Tools, ToolsScatter, None, Ready;
@@ -28,8 +27,7 @@ pub(super) fn enabled(state: &AppState, action: Action) -> Option<bool> {
         Action::CreatePrefab
         | Action::PlaceAgainstWall
         | Action::PlaceAgainstWallAway
-        | Action::FitToGround
-        | Action::DropToGround => Some(!state.doc.selection().objects.is_empty()),
+        | Action::FitToGround => Some(!state.doc.selection().objects.is_empty()),
         Action::PlaceOnTop | Action::PlaceNextTo => Some(state.doc.selection().objects.len() >= 2),
         Action::InsertOriginalPrefab => {
             let rt = &state.runtime.placement;
@@ -59,7 +57,6 @@ pub(super) fn icon(action: Action) -> Option<&'static str> {
         Action::PlaceNextTo => Some("🔀"),
         Action::SettleFloating => Some("⬇"),
         Action::FitToGround => Some("⚖"),
-        Action::DropToGround => Some("⬇"),
         Action::ShowShapePreview => Some("▣"),
         Action::ToggleRealDimensions => Some("📏"),
         _ => None,

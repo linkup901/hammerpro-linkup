@@ -400,22 +400,19 @@ fn review_visgroup(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     })))
 }
 
+/// Retired name: the same call as `smart_ground {"mode": "flat", "visgroup": false}` (one flat drop, the Smart
+/// ground engine's). A thin wrapper until the MCP alias layer (`aliases.rs`, RETIRED) takes it over; the old
+/// result keys `lowered`, `lifted` and `tolerance` are kept beside smart_ground's.
 fn drop_to_ground(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
-    let objs = targets(state, a)?;
     let tol = a.opt_f64("tolerance", 0.0, 64.0)?.unwrap_or_else(|| state.settings.placement.ground_tolerance());
-    if super::tools::busy(state) {
-        return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
+    let mut r = smart_ground_in(state, a, Some(hp_editor::smart_ground::SmartMode::Flat))?;
+    if let Value::Object(m) = &mut r {
+        m.insert("lowered".into(), m.get("flat_lowered").cloned().unwrap_or(Value::Null));
+        m.insert("lifted".into(), m.get("flat_lifted").cloned().unwrap_or(Value::Null));
+        m.insert("tolerance".into(), json!(tol));
+        m.insert("renamed_to".into(), json!("smart_ground"));
     }
-    let label = super::tools::undo_label("drop_to_ground");
-    let r = super::place_ui::drop_to_ground(state, &objs, tol, &label)?;
-    state.runtime.health.recheck = true;
-    Ok(ToolResult::json(json!({
-        "props": r.checked,
-        "lowered": r.floating,
-        "lifted": r.sunk,
-        "tolerance": tol,
-        "note": if r.checked == 0 { "no prop entity among the targets" } else { "" },
-    })))
+    Ok(ToolResult::json(r))
 }
 
 fn smart_ground_prompt(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
@@ -457,14 +454,20 @@ fn smart_ground_prompt(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
 }
 
 fn smart_ground(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    smart_ground_in(state, a, None).map(ToolResult::json)
+}
+
+/// `forced`: the mode of a retired alias (drop_to_ground: flat, and no visgroup unless asked).
+fn smart_ground_in(state: &mut AppState, a: &Args<'_>, forced: Option<hp_editor::smart_ground::SmartMode>) -> R<Value> {
     use hp_editor::smart_ground::SmartMode;
     let objs = targets(state, a)?;
-    let mode = match a.opt_str("mode", 16)? {
-        Some(m) => SmartMode::parse(m).ok_or_else(|| format!("unknown mode '{m}' (flat, upright, lean)"))?,
-        None => state.settings.placement.drop_mode(),
+    let mode = match (forced, a.opt_str("mode", 16)?) {
+        (Some(m), _) => m,
+        (None, Some(m)) => SmartMode::parse(m).ok_or_else(|| format!("unknown mode '{m}' (flat, upright, lean)"))?,
+        (None, None) => state.settings.placement.drop_mode(),
     };
     let dry_run = a.opt_bool("dry_run")?.unwrap_or(false);
-    let vg = a.opt_bool("visgroup")?.unwrap_or(state.settings.placement.smart_ground_visgroup);
+    let vg = a.opt_bool("visgroup")?.unwrap_or(forced.is_none() && state.settings.placement.smart_ground_visgroup);
     let tol = a.opt_f64("tolerance", 0.0, 64.0)?.unwrap_or_else(|| state.settings.placement.ground_tolerance());
     let limit = a.opt_u64("limit", 1, MAX_LIST)?.unwrap_or(1000) as usize;
     if !dry_run && super::tools::busy(state) {
@@ -497,7 +500,7 @@ fn smart_ground(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
             })
         })
         .collect();
-    Ok(ToolResult::json(json!({
+    Ok(json!({
         "mode": mode.name(),
         "dry_run": dry_run,
         "props": r.checked,
@@ -510,7 +513,7 @@ fn smart_ground(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         "visgroup": if vg && !dry_run && !r.moves.is_empty() { json!(super::place_smart::SMART_VISGROUP) } else { Value::Null },
         "moves": moves,
         "note": if r.checked == 0 { "no prop entity among the targets" } else { "" },
-    })))
+    }))
 }
 
 const DUPLICATE_KINDS: [(&str, &str); 3] = [

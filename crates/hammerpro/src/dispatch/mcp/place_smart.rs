@@ -278,6 +278,65 @@ pub(crate) fn smart_ground(
     Ok(rep)
 }
 
+/// What "Drop to ground" did on a selection: the props (Smart ground or flat) and the other objects.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DropReport {
+    pub props: SmartReport,
+    pub others: SettleReport,
+}
+
+impl DropReport {
+    pub(crate) fn moved(&self) -> usize {
+        self.props.moves.len() + self.others.moved()
+    }
+}
+
+/// The one "Drop to ground" on a selection, in one undo step `label`: the prop entities among `objs` go
+/// through [`smart_ground`] in `mode` (Flat: the plain drop with the tolerance), every other object (brushes,
+/// brush entities, groups) through the upstream settle (`place_ui::settle`). Nothing moves on an error.
+pub(crate) fn drop_selection(
+    state: &mut AppState,
+    objs: &[ObjRef],
+    mode: SmartMode,
+    tol: f64,
+    visgroup: Option<&str>,
+    label: &str,
+) -> Result<DropReport, String> {
+    let others: Vec<ObjRef> = objs
+        .iter()
+        .copied()
+        .filter(|o| !matches!(o, ObjRef::Entity(id) if place_scan::prop_entity(state, *id)))
+        .collect();
+    let open = !state.doc.in_transaction();
+    if open {
+        state.doc.begin(label.to_owned());
+    }
+    let run = drop_both(state, objs, &others, mode, tol, visgroup, label);
+    if open {
+        match &run {
+            Ok(_) => {
+                state.doc.commit();
+            }
+            Err(_) => state.doc.cancel(),
+        }
+    }
+    run
+}
+
+fn drop_both(
+    state: &mut AppState,
+    objs: &[ObjRef],
+    others: &[ObjRef],
+    mode: SmartMode,
+    tol: f64,
+    visgroup: Option<&str>,
+    label: &str,
+) -> Result<DropReport, String> {
+    let props = smart_ground(state, objs, mode, tol, false, visgroup, label)?;
+    let others = if others.is_empty() { SettleReport::default() } else { place_ui::settle(state, Some(others), label)? };
+    Ok(DropReport { props, others })
+}
+
 /// The whole-map analysis of the background suggestion, on a worker: only the tall and wide-based props
 /// that the slope rule would move (small props are the floating check's business).
 pub(crate) fn run_smart_scan(

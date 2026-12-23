@@ -158,6 +158,35 @@ impl BudgetRuntime {
     }
 }
 
+// The displacement maximum of a hand-picked limit profile (0: the Automatic profile), as last seen by
+// `displacement_max`. Lets the places that only know the game id (the Mesh to displacement dialog and
+// its MCP tools, upstream code) show the same number as the Budget panel: see `displacement_max_for`.
+// Per thread: the editor reads and writes it on the main thread only (and tests stay independent).
+thread_local! {
+    static HAND_PICKED_DISPLACEMENTS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The one displacement maximum: from the active limit profile (`health.limit_profile`), which on Automatic
+/// follows the active game (`hp_fs::games::displacement_limit`). See `hp_editor::limits::budget::displacement_max`.
+pub fn displacement_max(state: &AppState) -> u64 {
+    use hp_editor::limits::budget::displacement_max as one;
+    let hand = state.settings.health.profile();
+    let profile = crate::runtime::HealthRuntime::profile_for(state);
+    let own = hand.map_or(0, |p| p.max(Limit::Displacements));
+    HAND_PICKED_DISPLACEMENTS.with(|c| c.set(own));
+    one(profile, hand.is_some(), hp_fs::games::displacement_limit(state.settings.game.active_game()) as u64)
+}
+
+/// [`displacement_max`] for callers that only hold the game id: the game's number, capped by the hand-picked
+/// profile the health pass saw last (it runs every frame and before every check).
+pub fn displacement_max_for(game: &str) -> usize {
+    let game_max = hp_fs::games::displacement_limit(game);
+    match HAND_PICKED_DISPLACEMENTS.with(std::cell::Cell::get) {
+        0 => game_max,
+        own => game_max.min(own as usize),
+    }
+}
+
 /// Every limit of the active profile (those with a maximum), with its estimate, exact count and history.
 /// `all` ignores the panel's threshold filter. Pinned rows come first, then by percent (or engine order).
 pub fn rows(state: &AppState, all: bool) -> Vec<BudgetRow> {

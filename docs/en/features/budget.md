@@ -46,6 +46,16 @@ entity lumps of `bs2_power_station` and `bs2_majestic_forest`: the editor estima
 the BSP's entity lump (no class is compiled away that the estimator keeps). The edicts held for a moment while the
 map loads are higher by the unnamed lights and infodecals (removed in the first frame).
 
+**Displacements.** There is one displacement maximum, and it comes from the limit profile (**Map information >
+Engine limits**, `health.limit_profile`). On **Automatic** it follows the game: 2048 for Source SDK 2013 and the other
+games, 16384 for Garry's Mod, 32768 for Counter-Strike: Source, Day of Defeat: Source and Half-Life 2: Deathmatch. A
+profile picked by hand keeps its own number (2048 for Valve's limits, 16384 for the Garry's Mod and VBSP++ profiles)
+but never more than the game loads, so VBSP++ on an SDK 2013 game still shows 2048. This panel, the status bar gauge,
+**Map information**, `get_map_limits`, `get_budget_panel`, the near-limit popup and the warning of **Mesh to
+displacement** (its dialog line, its toast and the `warnings` of `mesh_to_displacement`) all show that number.
+The warning is given once: after **Mesh to displacement** or **Tile displacements from selection** the dialog's own
+toast speaks, and the near-limit popup stays closed for the displacements of that step (it still opens for another
+limit the same step raised, and for every other edit that adds displacements).
 ## Performance budget (estimates)
 
 The lower part of the panel, and the overlay in the 3D views (**View > Diagnostics > Performance budget overlay**),
