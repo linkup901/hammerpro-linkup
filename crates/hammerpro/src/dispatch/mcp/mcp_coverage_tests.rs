@@ -32,6 +32,8 @@ const ACTION_TOOLS: &[(&str, &[&str])] = &[
         "cinematic_move_keyframes", "cinematic_undo", "cinematic_redo"]),
     ("show_review", &["list_proposals", "get_proposal", "preview_proposal", "set_proposal_items", "approve_proposal",
         "reject_proposal", "review_history", "stage_tool_call", "set_review_settings"]),
+    ("sprinkle_types", &["list_sprinkle_types", "edit_sprinkle_type"]),
+    ("browse_textures", &["search_materials", "set_current_material", "describe_ui"]),
 ];
 
 /// The CSEET features and the MCP tools that cover them (read, change, act, answer prompts, results).
