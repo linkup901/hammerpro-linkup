@@ -35,6 +35,7 @@ pub mod target;
 pub mod transform;
 pub mod transitions;
 pub mod seamless;
+pub mod lighting_audit;
 pub mod valve_flags;
 pub mod visgroups;
 pub mod workshop;
@@ -75,6 +76,7 @@ pub const TABLES: &[(&str, TrTable)] = &[
     ("raytrace", raytrace::TR),
     ("transitions", transitions::TR),
     ("seamless", seamless::TR),
+    ("lightaudit", lighting_audit::TR),
     ("audio", audio::TR),
     ("review", review::TR),
     ("cpresets", cpresets::TR),
