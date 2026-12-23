@@ -1,0 +1,123 @@
+COMBINE-DONE: pair 7 (lighting audit), branch combine-light, from cseet 0644263d
+Worktree C:\CSEET-wt-cl. Build dir C:\CSEET-target-cl (deleted after the tests).
+
+COMMITS (newest first; this file is one commit on top)
+75e5076c Lighting audit merge: docs, MCP coverage rows (appended), actions list
+0246d8b7 Lighting audit window wired: dialogs, translations (en, fr, ru), Optimize window link
+1042def7 Lighting audit window (WIP: not wired yet)
+9f376d64 Lighting audit merge: shared summary (hp-app), lighting_audit and show_lighting_audit tools, -rtglow double glow warning, Lighting audit action
+9ab5e191 Lighting audit merge (pair 7): one mergeable-lights implementation, one lamp word list, one switchable counter
+
+WHAT WAS MERGED
+1. Mergeable lights: one implementation. Upstream's light_redundant pairing is now the function
+   optimize::lights::redundant_pairs (crates\hp-editor\src\optimize\lights.rs); audit_lights and light_usage both
+   read it. CSEET's own 40-unit copy in light_audit.rs is deleted. light_usage keeps the key "mergeable".
+2. Lamp word list: one list, upstream's LAMP_WORDS (made pub). GLOW_MODEL_WORDS and model_looks_lit are deleted;
+   LightAuditSettings::emits falls back to optimize::lights::lamp_model. Per-map model_words still win.
+3. Switchable light count: one counter, light_audit::switchable_names. Readers: the live check
+   too_many_named_lights (limits\checks.rs), light_usage, and upstream's lights_switchable finding (one hook
+   line). Thresholds documented on that function and in lighting-audit.md.
+4. Double glow: glow_sprites returns rt_glow and a "warnings" entry when ray tracing and -rtglow are on and the
+   tool works with sprites. The window shows the same warning.
+5. One Lighting audit window (Map > Lighting > Lighting audit..., action lighting_audit) with sections: Lamps and
+   wasted lights, Switch groups, Light usage, Lightmaps, Glow sprites, Tonemap. Select buttons per line; fixes
+   Merge them, Harmonize switch groups, Write falloff, Add glow sprites, Remove them (one undo step each, staged
+   for review when staging is on). The Lights topic of Optimize the map has one line that opens it.
+6. New MCP tools: lighting_audit (the window's numbers as one report, by section) and show_lighting_audit
+   (open/close). Every existing tool name and argument still works; nothing retired, no alias needed.
+
+UPSTREAM FILES TOUCHED (thin)
+- crates\hp-editor\src\optimize\lights.rs: LAMP_WORDS pub; pairing loop moved into redundant_pairs (+ the helper
+  redundant_merges); the switchable set is one call. Behaviour of audit_lights unchanged.
+- crates\hp-editor\src\limits\checks.rs: the CSEET name-count block is now one call.
+- crates\hp-ui-mapping\src\optimize.rs: 4 lines (the link under the Lights topic).
+- crates\hp-ui-mapping\src\dialogs\mod.rs, tr\mod.rs, tr\problems.rs (one English string), hp-ui-shell\src\menu.rs
+  (1 line, Map > Lighting), hp-app: state.rs (1 field), lib.rs, actions\shell.rs, strings.rs,
+  hammerpro\dispatch\health.rs (2 lines).
+- New CSEET files: crates\hp-app\src\lighting_audit.rs, crates\hp-ui-mapping\src\dialogs\lighting_audit.rs,
+  crates\hp-ui-mapping\src\tr\lighting_audit.rs.
+
+TESTS (crate-scoped, --test-threads=4, target C:\CSEET-target-cl)
+- cargo check --workspace --all-targets: finished, no errors. It ran before the last two commits (docs and the
+  two appended coverage rows); the hammerpro test build afterwards compiled those rows.
+- hp-editor: 616 passed, 0 failed.
+- hp-app: 412 passed, 0 failed.
+- hp-ui-shell: 197 passed, 0 failed (menu size test included).
+- hp-ui-mapping: 301 passed, 1 failed: prefabs::thumbs::thumbnails_are_cached_on_disk_and_in_memory (20 s
+  deadline, machine under load from parallel builds). Passed when rerun alone. Not touched by this branch.
+- hammerpro: 714 passed, 2 failed:
+  - dispatch::mcp::tools_help::docs_list_every_tool: EXPECTED. docs\MCP.md was not regenerated (rule); it lacks
+    lighting_audit and show_lighting_audit. Integrator: HP_UPDATE_MCP_DOCS=1 cargo test -p hammerpro
+    docs_list_every_tool.
+  - native_crash::native_crashes_leave_a_full_report: timing (child took 10.9 s under load). Passed when rerun
+    alone. Not touched by this branch.
+- New tests: light_audit.rs (usage_mergeable_is_the_optimize_light_redundant_finding,
+  switchable_names_has_one_counter_for_every_reader, emits_follows_the_one_lamp_word_list_unless_the_map_has_words,
+  blocks_saved_before_the_merge_read_the_same), hp-app lighting_audit.rs (2), dialogs\lighting_audit.rs (2),
+  tools_lightaudit.rs (merged_doubles_...). Existing consistency_* and glow_* tests unchanged apart from the
+  mergeable asserts that moved.
+- Not done: no full workspace test run, no Hammer Pro launch, no engine run, no BS2 map. The window was only
+  drawn headless in tests (English and French); nobody has looked at it on screen.
+
+SETTINGS
+- No settings.toml key added or changed. The VMF block lightaudit_plus is unchanged; a test proves a block saved
+  before the merge reads and writes back the same, so there is nothing to migrate.
+
+BEHAVIOUR CHANGES ISA WILL NOTICE
+- New menu entry Map > Lighting > Lighting audit... and a new window.
+- light_usage "mergeable" now lists pairs [keep, remove] within 24 units (was groups within 40 units), only
+  visible lights, and no longer requires equal falloff. It adds merge_fix, mergeable_source, switchable_level,
+  switchable_warn_above.
+- glow_sprites default lamp words changed. No longer lamps by default: monitor, screen, sign_lit, emergency
+  (unless the name also has a lamp word), lighthouse, lightswitch. New: sconce, spotlight, flare, fixture, fluor.
+  To get the old extras back on a map: lighting_audit_settings model_words. Words now match the file name only,
+  also for backslash paths.
+- light_usage switchable_names / named_lights now also count a named light or light_spot that has no _light
+  value or origin (same as the live check and audit_lights).
+- Problems window: the fix text for "mismatched switch group" starts with "Harmonize switch group:" (English;
+  French and Russian texts unchanged).
+- glow_sprites results carry rt_glow, and warnings when -rtglow is on.
+
+LINES FOR hammer-editors.md (CSEET section; not edited here)
+- Lighting audit is one window: Map > Lighting > Lighting audit... (action lighting_audit, MCP
+  show_lighting_audit). MCP lighting_audit returns every section's counts in one call.
+- Lights on top of each other have ONE implementation: Optimize the map's light_redundant (24 units, unnamed,
+  unstyled, visible, same colour; falloff is not compared). light_usage.mergeable lists the same [keep, remove]
+  pairs; merge with audit_lights {"fix":true,"kinds":["merge"]} or the window's "Merge them".
+- ONE lamp word list (upstream LAMP_WORDS): light, lamp, lantern, bulb, fluor, chandelier, candle, torch, sconce,
+  spotlight, neon, flare, beacon, fixture; never lighthouse or lightswitch. glow_sprites uses it unless the map
+  has model_words (lighting_audit_settings). Monitors/screens/lit signs need model_words.
+- ONE switchable-light counter (different targetnames on light and light_spot). Check for problems: error above
+  the limit. audit_lights lights_switchable: warns above 75%, high above the limit. light_usage
+  switchable_level: near above 75%, over above the limit. Limit 32 stock, 96 extended.
+- "harmonize" has two meanings: audit_lights harmonize = lights of the same lamp model; light_consistency
+  harmonize = "harmonize switch group" (same targetname or style). MCP values unchanged.
+- Do not use glow_sprites (sprites) together with the ray tracer's -rtglow (rt_glow): double glow. glow_sprites
+  and the window warn.
+- docs\MCP.md must be regenerated after merging this branch.
+
+OVERLAP CHECK AGAINST THE LIGHTING PREVIEW (read-only)
+- git diff --name-only cseet...bs2-lighting-preview (head c0978f19) and
+  git -C C:\CSEET-wt-bs2-lighting status --porcelain, compared with this branch's 22 changed files + this file:
+  NO file in common.
+- Not touched: hp-render, hp-light, crates\hammerpro\src\dispatch\lighting.rs and lighting\*, tools_compile.rs,
+  tools_settings.rs, settings\render.rs, mcp\tools.rs, docs\MCP.md, limits\world_light.rs.
+- Read-only uses of their area: the new lighting_audit tool calls crate::dispatch::lighting::material_kinds
+  (as lightmap_cost already does) and reads settings.compile.raytracing.on / .glow. If the preview branch renames
+  either, tools_lightaudit.rs or hp-app\src\lighting_audit.rs needs a one-line follow-up.
+
+EXPECTED MERGE CONFLICTS (keep both sides)
+- mcp_coverage_tests.rs: one row appended at the end of ACTION_TOOLS and one at the end of CSEET_COVERAGE.
+- ru.json: 44 keys inserted after "action.smart_seamless" (keys only added).
+- hp-ui-shell\src\menu.rs (MapLights list), hp-app\src\lib.rs, actions\shell.rs, strings.rs, state.rs: one line each.
+
+OPEN POINTS
+1. Upstream's merge does not compare falloff: two stacked lights with different falloff are offered for merging
+   (the old CSEET copy required equal falloff). Left as upstream has it; say if the check should be added.
+2. Per-map model_words only steer glow_sprites. Upstream's fixtures (lamp with no light) still use the built-in
+   words only; feeding them the map's words needs a new field in upstream's LightKnowledge.
+3. The Lightmaps section only links out (Map information, tiny-scale faces). lightmap_cost calibration,
+   suggest_lightmap_scales and lightmap_topdown stay MCP-only, as before.
+4. The window has never been seen on screen; layout and wording need one look in a running Hammer Pro.
+5. Docs updated in English only (docs\en\features\lighting-audit.md, compiler\compile-options.md,
+   reference\actions-shortcuts.md); there is no fr/ru copy of lighting-audit.md.
