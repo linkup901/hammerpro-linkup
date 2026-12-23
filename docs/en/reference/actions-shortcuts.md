@@ -332,9 +332,8 @@ Keys that are not actions (flying the 3D camera with `W A S D`, mouse gestures, 
 | Place against wall | `place_against_wall` | `Alt+L` |  |  |
 | Place against wall, facing away | `place_against_wall_away` | `Alt+Shift+L` |  |  |
 | Place next to target | `place_next_to` | `Alt+X` |  |  |
-| Settle floating objects | `settle_floating` | `Alt+Shift+N` |  |  |
+| Drop to ground | `settle_floating` | `Alt+Shift+N` |  |  |
 | Fit to ground (supports) | `fit_to_ground` | `Alt+G` |  |  |
-| Drop to ground | `drop_to_ground` |  |  |  |
 | Shape preview | `show_shape_preview` | `Alt+Shift+M` |  |  |
 | Create prefab... | `create_prefab` | `Ctrl+R` |  |  |
 | Insert prefab at original size | `insert_original_prefab` | `Alt+Shift+C` |  |  |

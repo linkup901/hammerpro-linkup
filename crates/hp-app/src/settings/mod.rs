@@ -287,6 +287,7 @@ pub const SETTINGS_REVISION: u32 = 4;
 
 impl Settings {
     pub fn migrate(&mut self) {
+        crate::actions::retired::migrate_keybindings(&mut self.keybindings); // CSEET
         if self.revision < 1 {
             self.selection.box_confirm = false;
         }

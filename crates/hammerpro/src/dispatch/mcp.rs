@@ -95,12 +95,14 @@ pub(crate) use place_scan::{
 #[cfg(test)]
 pub(crate) use place_scan::{prepare_map_scan, run_map_scan};
 pub(crate) use place_ui::{
-    PlaceReport, Sheet, UiPlace, auto_settle_created, drop_to_ground, nearest_wall, place as place_objects, real_dims,
+    PlaceReport, Sheet, UiPlace, auto_settle_created, nearest_wall, place as place_objects, real_dims,
     settle as settle_objects, sheet_job_model, sheet_job_selection,
 };
 #[cfg(test)]
 pub(crate) use place_world::pin_shape;
-pub(crate) use place_smart::{SMART_VISGROUP, SmartMove, SmartReport, ghost_lines, run_smart_scan, smart_ground};
+pub(crate) use place_smart::{
+    DropReport, SMART_VISGROUP, SmartMove, SmartReport, drop_selection, ghost_lines, run_smart_scan, smart_ground,
+};
 pub(crate) use place_smart::params as smart_params;
 pub(crate) use place_smart::vec_text as smart_vec_text;
 pub(crate) use tools_place::mesh_drop;

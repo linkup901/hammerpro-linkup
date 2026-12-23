@@ -574,7 +574,8 @@ fn ground_on_vmf() {
     }
     let (_, added) = s.doc.review_visgroup(&floating, "MUST CHECK GROUND").expect("visgroup");
     let props: Vec<hp_editor::ObjRef> = floating.iter().flat_map(|p| p.objects.first().copied()).take(5).collect();
-    let r = super::drop_to_ground(&mut s, &props, 0.5, "Drop to ground").expect("drop");
+    let flat = hp_editor::smart_ground::SmartMode::Flat;
+    let r = super::smart_ground(&mut s, &props, flat, 0.5, false, None, "Drop to ground").expect("drop").flat;
     eprintln!(
         "review copy: {added} props in MUST CHECK GROUND; Drop to ground on {} of them: {} lowered, {} lifted",
         props.len(),

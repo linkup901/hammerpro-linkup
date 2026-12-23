@@ -206,6 +206,33 @@ pub(crate) fn run_on(state: &mut AppState, objs: &[ObjRef], label: &str) -> Resu
     .0
 }
 
+/// The one "Drop to ground" command on a selection: props in the mode of the settings (in the Smart ground
+/// visgroup unless the mode is Flat), other objects settled flat, all in one undo step `label`.
+pub(crate) fn drop_selection(state: &mut AppState, objs: &[ObjRef], label: &str) -> Result<mcp::DropReport, String> {
+    // As before the fold: Flat when the Drop to ground mode says so, else the Smart ground level.
+    let flat = state.settings.placement.drop_mode() == SmartMode::Flat;
+    let m = if flat { SmartMode::Flat } else { mode(state) };
+    let tol = state.settings.placement.ground_tolerance();
+    let vg = if m == SmartMode::Flat { None } else { visgroup(state) };
+    // CSEET Review and approvals: staged when "Stage automatic fixes for review" is on.
+    hp_app::review::run_fix(state, hp_app::review::Source::SmartGround, "smart_ground", label, |s| {
+        mcp::drop_selection(s, objs, m, tol, vg, label)
+    })
+    .0
+}
+
+/// The toast of [`drop_selection`]: the Smart ground summary when props were seated on a slope, else the
+/// plain lowered / lifted counts.
+pub(crate) fn drop_text(r: &mcp::DropReport) -> String {
+    if r.props.smart_moves() == 0 {
+        return tf!("placeops.dropped", r.props.flat.floating + r.others.floating, r.props.flat.sunk + r.others.sunk);
+    }
+    let mut all = r.props.clone();
+    all.flat.floating += r.others.floating;
+    all.flat.sunk += r.others.sunk;
+    report_text(&all)
+}
+
 pub(crate) fn report_text(r: &mcp::SmartReport) -> String {
     let smart = r.smart_moves();
     let mut text = tf!("smartground.done", smart, r.leaned(), r.flat.floating, r.flat.sunk);
