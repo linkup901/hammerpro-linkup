@@ -10,6 +10,11 @@ the costs from the map and the mounted content. Nothing is specific to one game.
 Open it with **View > Budget** or the command palette (`Budget`). It is a dock tab like the texture browser: drag
 it out with the float button to make it a window. Whether it is shown, docked or floating is kept in the settings.
 
+The panel, the status bar gauge and **Map information > Limits** are three sizes of the same numbers (one limit
+estimator). **Map information: Limits** at the top of the panel opens that tab, which adds the full list with the
+compiled counts, the edict advice, the lightmaps and the texture memory; its **Open the Budget panel** button
+comes back here.
+
 Each row is one engine limit of the active limit profile (limits with no maximum in that profile, such as the
 hunk in Garry's Mod, are left out), plus the edicts, the hunk and the lightmap bytes:
 
@@ -106,7 +111,7 @@ numbers to compare spots and versions of a map, not as a frame-rate prediction.
 | Tool | What it does |
 | --- | --- |
 | `get_budget_panel` | The panel's rows (estimate, exact, max, share, colour, pin, change since open, history, biggest users) and state. |
-| `set_budget_panel` | Show or hide the panel, pin or unpin limits, the only-above percent, the sort, expand rows, select a limit's biggest users. |
+| `set_budget_panel` | Show or hide the panel, pin or unpin limits, the only-above percent, the sort, expand rows, select a limit's biggest users. `open_limits` opens Map information on its Limits tab. |
 | `get_view_cost` | The estimate from the 3D camera or a given point and direction (or all directions). |
 | `get_cost_heatmap` | Run the heatmap, list the worst spots or every sample, jump to a spot, show it in the top view. |
 | `set_perf_thresholds` | Change or reset the thresholds, switch the 3D overlay. |

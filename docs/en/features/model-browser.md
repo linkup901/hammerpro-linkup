@@ -147,7 +147,7 @@ Two toggles of **View > Display options** show the collisions of props:
 
 - Pick the skin in the preview before dragging: the placed prop gets it.
 - The **Inspector** tab is the fastest way to see why a model shows purple and black textures in game.
-- Through MCP, an AI assistant can use `search_models`, `get_model_info` and `list_used_models` (see the [MCP tool reference](../../MCP.md)).
+- Through MCP, an AI assistant can use `search_models`, `get_model_info` and `model_inventory` (the models the map uses, with counts and missing models; see the [MCP tool reference](../../MCP.md)).
 
 ## FAQ
 

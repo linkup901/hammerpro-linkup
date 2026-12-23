@@ -472,6 +472,43 @@ fn the_grounding_tolerance_setting_drives_the_live_check() {
     assert_eq!(count(&s), 0, "within 2 units");
 }
 
+/// CSEET: Settle floating objects, find_floating_objects and check_placement use the same grounding
+/// tolerance as the live check and Drop to ground (`placement.ground_tolerance`) unless one is passed.
+#[test]
+fn one_grounding_tolerance_for_settle_and_the_placement_tools() {
+    let m = "models/hp_test/one_tol_crate.mdl";
+    pin_shape(m, 0, crate_shape(m));
+    let mut s = hp_app::testing::test_state();
+    let p = prop(&mut s, m, [0.0, 0.0, 4.0]);
+    let me = [hp_editor::ObjRef::Entity(p as u32)];
+    // 1 unit above the floor, default tolerance 0.5: floating for every reader.
+    let r = ok(&mut s, "find_floating_objects", json!({ "ids": [p] }));
+    assert_eq!((r["floating_total"].as_u64(), r["tolerance"].as_f64()), (Some(1), Some(0.5)), "{r}");
+    let c = ok(&mut s, "check_placement", json!({ "ids": [p] }));
+    assert_eq!(c["objects"][0]["status"], "floating", "{c}");
+    // The setting moves all of them together.
+    s.settings.placement.ground_tolerance = 2.0;
+    let r = ok(&mut s, "find_floating_objects", json!({ "ids": [p] }));
+    assert_eq!((r["floating_total"].as_u64(), r["tolerance"].as_f64()), (Some(0), Some(2.0)), "{r}");
+    let c = ok(&mut s, "check_placement", json!({ "ids": [p] }));
+    assert_eq!(c["objects"][0]["status"], "resting", "{c}");
+    assert_eq!((c["tolerance"].as_f64(), c["ground_tolerance"].as_f64()), (Some(0.05), Some(2.0)), "{c}");
+    let rep = super::place_ui::settle(&mut s, Some(&me), "Settle floating objects").expect("settle");
+    assert_eq!(rep.moved(), 0, "within the tolerance: Settle leaves it");
+    assert!(near(origin(&s, p).z, 4.0));
+    // A tolerance passed to a tool still wins over the setting.
+    let r = ok(&mut s, "find_floating_objects", json!({ "ids": [p], "tolerance": 0.5 }));
+    assert_eq!(r["floating_total"], 1, "{r}");
+    let c = ok(&mut s, "check_placement", json!({ "ids": [p], "tolerance": 0.05 }));
+    assert_eq!(c["objects"][0]["status"], "floating", "{c}");
+    assert_eq!(c["ground_tolerance"].as_f64(), Some(0.05), "{c}");
+    // Back to the default: Settle moves it.
+    s.settings.placement.ground_tolerance = 0.5;
+    let rep = super::place_ui::settle(&mut s, Some(&me), "Settle floating objects").expect("settle");
+    assert_eq!((rep.floating, rep.sunk), (1, 0));
+    assert!(near(origin(&s, p).z, 3.0));
+}
+
 #[test]
 fn review_visgroup_and_model_inventory_tools() {
     let m = "models/hp_test/review_crate.mdl";
@@ -500,6 +537,26 @@ fn review_visgroup_and_model_inventory_tools() {
     assert_eq!(row["entities"].as_array().unwrap().len(), 2);
     let r = ok(&mut s, "model_inventory", json!({ "only": "missing" }));
     assert_eq!(r["total"], 0, "{r}");
+    assert!(r.get("shown").is_none(), "{r}");
+    // The links between the two model lists (Map information > Models and Map assets), over MCP.
+    let upper = m.to_ascii_uppercase().replace('/', "\\");
+    let r = ok(&mut s, "model_inventory", json!({ "show_in": "map_assets", "model": upper }));
+    assert_eq!(r["shown"], json!({ "model": m, "in": "map_assets" }), "{r}");
+    assert!(s.settings.content.show_map_assets);
+    assert_eq!(s.ui.right_tab, hp_app::state::RightTab::Package(hp_ui_mapping::mapassets::TAB));
+    assert_eq!(hp_app::links::MAP_ASSETS_TAB, hp_ui_mapping::mapassets::TAB);
+    assert_eq!(hp_app::links::BUDGET_TAB, crate::dispatch::budget::TAB);
+    assert_eq!(s.ui.links.map_assets_model.as_deref(), Some(m));
+    let r = ok(&mut s, "model_inventory", json!({ "show_in": "models", "model": m }));
+    assert_eq!(r["shown"]["in"], "models", "{r}");
+    assert!(s.ui.show_map_info);
+    assert_eq!(s.ui.links.map_info_model.as_deref(), Some(m));
+    err(&mut s, "model_inventory", json!({ "show_in": "models" }));
+    // Budget panel -> Map information > Limits.
+    s.ui.show_map_info = false;
+    let r = ok(&mut s, "set_budget_panel", json!({ "open_limits": true }));
+    assert_eq!(r["opened"], "map_info_limits", "{r}");
+    assert!(s.ui.show_map_info && s.ui.links.map_info_limits);
 }
 
 /// Grounding and model inventory on a real map with its game content mounted from the user's settings:

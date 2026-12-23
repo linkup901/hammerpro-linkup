@@ -20,9 +20,12 @@ domain! { "model fixer and edicts";
         optimizer suggestions (prop_dynamic or prop_physics to prop_static, func_brush/func_wall to func_detail, \
         unused light names, merged logic_auto) with the edicts each saves and the count before and after, and \
         the Hammer UV texture seams. Each has its index in get_problems (for model_fix_apply and fix_problems), \
-        its code, message, objects, whether it can be fixed and whether Fix all leaves it out.",
+        its code, message, objects, whether it can be fixed and whether Fix all leaves it out. show also opens \
+        Check for problems listing only these problems (with kind edicts: the Show fixes button next to the \
+        edict advice of Map information > Limits).",
         {
             "kind": choice("Which problems (default all).", &["all", "models", "edicts", "uv"]),
+            "show": boolean("Also open Check for problems on these problems only (default false)."),
             "limit": limit(), "offset": offset(),
         }, [];
     model_fix_apply: Edit, "Fix model, edict or Hammer UV problems",
@@ -70,6 +73,21 @@ fn kind_of(code: &str) -> Option<&'static str> {
     }
 }
 
+/// The code prefixes Check for problems lists for a kind (`hp_app::links::show_problems_with_code`).
+fn shown_codes(kind: &str) -> String {
+    let mut codes: Vec<&str> = Vec::new();
+    if matches!(kind, "all" | "models") {
+        codes.extend(MODEL_CODES);
+    }
+    if matches!(kind, "all" | "uv") {
+        codes.extend(UV_CODES);
+    }
+    if matches!(kind, "all" | "edicts") {
+        codes.push(hp_app::links::EDICT_CODES);
+    }
+    codes.join(",")
+}
+
 fn problem_json(i: usize, p: &Problem) -> Value {
     let mut v = json!({
         "index": i,
@@ -105,6 +123,9 @@ fn model_fix_problems(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let kind = a.opt_enum("kind", &["all", "models", "edicts", "uv"])?.unwrap_or_else(|| "all".to_owned());
     let limit = a.opt_u64("limit", 1, hp_mcp::tools::MAX_LIST as u64)?.unwrap_or(200) as usize;
     let offset = a.opt_u64("offset", 0, u64::from(u32::MAX))?.unwrap_or(0) as usize;
+    if a.opt_bool("show")?.unwrap_or(false) {
+        hp_app::links::show_problems_with_code(state, &shown_codes(&kind));
+    }
     let (problems, source) = super::tools_health::current_problems(state);
     let all: Vec<Value> = problems
         .iter()
@@ -343,6 +364,20 @@ mod tests {
         assert!(codes.contains(&"texture_seam") && codes.contains(&"edict_merge_logic_auto"), "{list}");
         let uv = ok(&mut s, "model_fix_problems", json!({ "kind": "uv" }));
         assert_eq!(uv["total"], 1);
+        assert!(!s.ui.show_problems && s.ui.links.problems_code.is_none(), "no show: no window");
+        // show: Check for problems opens on the edict optimizer's suggestions only (the Show fixes link).
+        let shown = ok(&mut s, "model_fix_problems", json!({ "kind": "edicts", "show": true }));
+        assert!(shown["total"].as_u64().unwrap() >= 1, "{shown}");
+        assert!(s.ui.show_problems);
+        assert_eq!(s.ui.links.problems_code.as_deref(), Some(hp_app::links::EDICT_CODES));
+        for code in ["edict_merge_logic_auto", "edict_brush_to_detail", "edict_light_name"] {
+            assert!(EdictConversion::from_code(code).is_some(), "{code}");
+            assert!(code.starts_with(hp_app::links::EDICT_CODES));
+        }
+        assert_eq!(shown_codes("uv"), "texture_seam");
+        assert!(shown_codes("all").contains("missing_model") && shown_codes("all").ends_with("edict_"));
+        s.ui.show_problems = false;
+        s.ui.links.problems_code = None;
         let before = hp_vmf::write(&s.doc.to_map());
         let dry = ok(&mut s, "model_fix_apply", json!({ "codes": ["edict_merge_logic_auto", "texture_seam"], "dry_run": true }));
         assert_eq!(hp_vmf::write(&s.doc.to_map()), before, "dry run changed the map");

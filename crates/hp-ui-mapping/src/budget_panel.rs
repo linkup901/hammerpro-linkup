@@ -202,12 +202,19 @@ fn perf_ui(ui: &mut Ui, state: &mut AppState) {
 pub fn panel_ui(ui: &mut Ui, state: &mut AppState) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let h = &state.runtime.health;
+        let mut open_limits = false;
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(tf!("budget.profile", h.profile.id())).small().weak());
             if h.checking {
                 ui.spinner();
             }
+            // The same limits as a list, with the compiled counts: Map information > Limits.
+            open_limits =
+                ui.small_button(t!("links.open_limits")).on_hover_text(t!("links.open_limits_tip")).clicked();
         });
+        if open_limits {
+            hp_app::links::open_limits(state);
+        }
         ui.horizontal(|ui| {
             let mut sort = state.settings.budget.sort_by_percent;
             if ui.checkbox(&mut sort, t!("budget.sort")).changed() {

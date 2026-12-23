@@ -57,10 +57,16 @@ domain! { "map health";
         "Every studio model the map's entities use, with its count, count per class, prop_static count and share \
         of the static prop limit of the active limit profile, whether the mounted content has it (found in a loose \
         folder or a VPK/GMA, missing, or not_checked when no game content is mounted) and its $staticprop flag \
-        (a prop_static whose model lacks it is left out by the compiler). Totals for the map.",
+        (a prop_static whose model lacks it is left out by the compiler). Totals for the map. This is the list of \
+        the models a map uses (it replaces list_used_models: same rows, more columns). For the files behind a \
+        model, their sources and what a release ships, see list_map_assets and get_dependency_report. show_in \
+        with model opens that model in Map information > Models (models) or in the Map assets tab (map_assets), \
+        like the row menus that link the two lists.",
         {
             "only": choice("Rows to list (default all).", &["all", "missing", "not_checked", "static", "static_rejected"]),
             "entities": boolean("List the entity ids of each model (default false)."),
+            "model": string("Model path for show_in (as in the rows)."),
+            "show_in": choice("Open model in this list.", &["models", "map_assets"]),
             "limit": limit(), "offset": offset(),
         }, [];
     review_visgroup: Edit, "Put a check's problems in a review visgroup",
@@ -296,6 +302,23 @@ fn model_inventory(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     use hp_app::model_inventory::{self as mi, ModelStatus};
     let only = a.opt_enum("only", &["all", "missing", "not_checked", "static", "static_rejected"])?;
     let with_ids = a.opt_bool("entities")?.unwrap_or(false);
+    let show_in = a.opt_enum("show_in", &["models", "map_assets"])?;
+    let shown = match (&show_in, a.opt_str("model", 260)?) {
+        (None, _) => None,
+        (Some(_), None) => return Err("show_in needs model (a model path of the rows)".to_owned()),
+        (Some(place), Some(model)) => {
+            let key = hp_app::links::model_key(model);
+            if key.is_empty() {
+                return Err("model is empty".to_owned());
+            }
+            if place == "models" {
+                hp_app::links::show_model_in_inventory(state, &key);
+            } else {
+                hp_app::links::show_model_in_assets(state, &key);
+            }
+            Some(json!({ "model": key, "in": place }))
+        }
+    };
     let inv = mi::for_state(state);
     let rows: Vec<Value> = inv
         .rows
@@ -328,7 +351,7 @@ fn model_inventory(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         })
         .collect();
     let (rows, total) = page(rows, a)?;
-    Ok(ToolResult::json(json!({
+    let mut out = json!({
         "content_checked": inv.checked,
         "models": inv.rows.len(),
         "instances": inv.instances(),
@@ -340,7 +363,11 @@ fn model_inventory(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         "static_rejected": inv.static_rejected(),
         "total": total,
         "rows": rows,
-    })))
+    });
+    if let Some(s) = shown {
+        out["shown"] = s;
+    }
+    Ok(ToolResult::json(out))
 }
 
 fn review_visgroup(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
