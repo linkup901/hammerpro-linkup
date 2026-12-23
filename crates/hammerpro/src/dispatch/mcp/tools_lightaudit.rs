@@ -904,7 +904,7 @@ mod tests {
             assert!(all[section].is_object(), "{section}: {all}");
         }
         assert_eq!(all["usage"]["switchable_names"], 2);
-        assert_eq!(all["glow"]["suggestions"], 1);
+        assert_eq!(all["glow"]["suggestions"], 2, "the sconce and the monitor (CSEET glow extra)");
         assert!(all["glow"]["warnings"][0].as_str().unwrap().contains("-rtglow"));
         let one = ok(&mut s, "lighting_audit", json!({ "sections": ["tonemap"] }));
         assert!(one["tonemap"].is_object() && one.get("usage").is_none(), "{one}");
