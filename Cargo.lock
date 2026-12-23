@@ -3126,6 +3126,7 @@ name = "hp-workshop"
 version = "2.5.3"
 dependencies = [
  "hp-fgd",
+ "hp-fs",
  "hp-gma",
  "hp-mdl",
  "hp-vpk",

@@ -112,6 +112,7 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
         "workshop_apply_fixes", "workshop_checklist", "show_workshop"]),
     ("LAN workers", &["list_workers", "add_worker", "remove_worker", "set_workers", "discover_workers", "get_worker_status"]),
     ("Lighting audit window (one window, sections; merged with audit_lights)", &["show_lighting_audit", "lighting_audit", "audit_lights", "light_usage", "glow_sprites", "lighting_audit_settings"]),
+    ("Prep for Workshop tab and ticks", &["open_release_window", "workshop_ticks", "list_map_assets"]),
 ];
 
 /// Setting tables only the user may change (AI permissions, the MCP server, game paths...).

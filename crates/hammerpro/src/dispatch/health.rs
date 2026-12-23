@@ -114,8 +114,9 @@ impl Package for Health {
                 ctx.request_repaint();
             }
             Action::ShowWorkshop => {
-                let mut s = hp_workshop::session();
-                s.show_window = !s.show_window;
+                // One entry point: Prep for Workshop is a tab of the Release window.
+                app.state.runtime.content.release_open = true;
+                app.state.runtime.content.release_tab = Some(hp_ui_mapping::workshop::TAB);
                 ctx.request_repaint();
             }
             Action::ShowOptimize => {

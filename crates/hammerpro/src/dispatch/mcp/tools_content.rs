@@ -25,8 +25,9 @@ domain! { "content and release";
         }, [];
     open_release_window: Editor, "Release window",
         "Open the Build and save as content window on a tab: build (Final compile, content folder, GMA), report, \
-        checklist, addon (addon.json) or publish. The window runs the build on its own threads.",
-        { "tab": choice("Tab (default build).", &["build", "report", "checklist", "addon", "publish"]) }, [];
+        checklist, addon (addon.json) or publish. The window runs the build on its own threads. workshop opens \
+        the Prep for Workshop tab (any game, saved map or not; see workshop_audit).",
+        { "tab": choice("Tab (default build).", &["build", "report", "checklist", "addon", "publish", "workshop"]) }, [];
     start_release: Editor, "Build and save as content",
         "Run Build and save as content: the final compile (when the content settings ask for it), the content \
         folder with the BSP and every custom material, model, sound and particle the map uses, and the GMA. The \
@@ -159,7 +160,7 @@ domain! { "content and release";
         "The files under materials, models, sound and particles of a content folder (an addon, a garrysmod \
         folder, or one of those folders itself) that the open map does not use: what the map needs, the textures \
         of its materials and the files of its models count as used, even when the folder is not mounted. Report \
-        only: nothing is deleted.",
+        only: nothing is deleted. For a whole mod or campaign against a Workshop target use workshop_audit.",
         {
             "folder": string("Content folder: an absolute path."),
             "limit": limit(), "offset": offset(),
@@ -674,6 +675,9 @@ fn get_release_checklist(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
 }
 
 fn open_release_window(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    if a.opt_str("tab", 16)? == Some(hp_ui_mapping::workshop::TAB) {
+        return Ok(ToolResult::json(super::tools_workshop::open_tab(state, true)));
+    }
     gmod_only(state)?;
     let tab: &'static str = match a.opt_enum("tab", &["build", "report", "checklist", "addon", "publish"])?.as_deref() {
         Some("report") => "report",

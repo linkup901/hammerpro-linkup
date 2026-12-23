@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::rules::{self, Source, Target};
+use crate::closure::{self, LeftOutFn};
 use crate::scan::{self, MapNeeds};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -103,6 +104,21 @@ pub struct Report {
     pub unused: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bsp_referenced: Vec<String>,
+    /// Files unticked in Map assets that no audited map still needs: never copied to the staging copy.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<String>,
+    /// What the audit would tick or untick in Map assets, each with its reason.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ticks: Vec<Tick>,
+}
+
+/// A suggestion for the Map assets tick list ("pack only ticked entries"): the user confirms there what ships.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tick {
+    pub file: String,
+    /// true = tick it (ship), false = untick it (leave out).
+    pub ship: bool,
+    pub reason: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -224,6 +240,11 @@ fn decision(question: &str, choices: &[&str], default: &str) -> Action {
 }
 
 pub fn run_audit(opts: &AuditOptions) -> Result<Report, String> {
+    run_audit_with(opts, &closure::nothing_left_out)
+}
+
+/// The audit with the Map assets ticks: `left_out(map, graph)` names the files the user unticked for that map.
+pub fn run_audit_with(opts: &AuditOptions, left_out: LeftOutFn<'_>) -> Result<Report, String> {
     let t = rules::target(&opts.target).ok_or_else(|| format!("unknown Workshop target {:?}", opts.target))?;
     if !opts.mod_dir.is_dir() {
         return Err(format!("the mod folder {} does not exist", opts.mod_dir.display()));
@@ -250,6 +271,7 @@ pub fn run_audit(opts: &AuditOptions) -> Result<Report, String> {
         .unwrap_or_default();
     let mod_fgd = fgd_classes(&scan.fgds, &[opts.mod_dir.join("fgd")]);
     let sounds = scan::soundscripts(&scan);
+    let resolver = closure::Resolver::new(&scan, t, install.as_deref());
 
     let mut items: Vec<Item> = Vec::new();
     if !t.supported() {
@@ -261,12 +283,17 @@ pub fn run_audit(opts: &AuditOptions) -> Result<Report, String> {
             "Override and entity checks need the target game's VPKs and FGD on this PC.".to_owned(), Vec::new(),
             user(&["Install the target game or give its folder (game_install), then run the audit again."])));
     }
+    if let Some(e) = &resolver.error {
+        items.push(item("resolver_partial", "stock", None, Severity::Warning, format!("Not every content source could be opened ({e})"),
+            "The dependency resolver mounts the mod folder, the mod's VPKs and the target's stock VPKs; what could not be opened was not followed.".to_owned(),
+            Vec::new(), user(&["Check the mod's VPKs and the target game's VPKs, then run the audit again."])));
+    }
 
     // Per map.
     let mut summaries = Vec::new();
     let mut needs: Vec<MapNeeds> = Vec::new();
     for m in &maps {
-        let n = scan::map_needs(&scan, m, &sounds, &stock);
+        let n = scan::map_needs(&scan, m, &sounds, &resolver, left_out);
         let mut s = MapSummary { map: m.clone(), error: n.error.clone(), ..Default::default() };
         if let Some(b) = &n.bsp {
             s.bsp_version = Some(b.version);
@@ -339,9 +366,11 @@ pub fn run_audit(opts: &AuditOptions) -> Result<Report, String> {
     let packed_all: HashSet<String> =
         needs.iter().filter_map(|n| n.bsp.as_ref()).flat_map(|b| b.packed.iter().map(|(p, _)| p.clone())).collect();
     let mut needed: BTreeSet<String> = needs.iter().flat_map(|n| n.needed.iter().cloned()).collect();
+    // Unticked in Map assets for some map. A file another audited map still needs ships anyway.
+    let left_any: BTreeSet<String> = needs.iter().flat_map(|n| n.left_out.iter().cloned()).collect();
     // Scripts and particles ship whole when the mod has them (manifests, soundscripts, soundscapes).
     for k in scan.files.keys() {
-        if (k.starts_with("scripts/") || k.starts_with("particles/")) && t.allows(k) {
+        if (k.starts_with("scripts/") || k.starts_with("particles/")) && t.allows(k) && !left_any.contains(k) {
             needed.insert(k.clone());
         }
     }
@@ -390,12 +419,33 @@ pub fn run_audit(opts: &AuditOptions) -> Result<Report, String> {
     if !blocked.is_empty() {
         items.push(item("blocked_types", "files", None, Severity::Warning,
             format!("{} needed files have types {} does not accept", blocked.len(), t.name),
-            "They are left out of the staging copy.".to_owned(), blocked, auto("drop_blocked_files")));
+            "They are left out of the staging copy.".to_owned(), blocked.clone(), auto("drop_blocked_files")));
+    }
+    let left_all: BTreeSet<String> = left_any.iter().filter(|p| !needed.contains(*p)).cloned().collect();
+    if !left_all.is_empty() {
+        items.push(item("left_out", "assets", None, Severity::Info,
+            format!("{} files are unticked in Map assets: left out on purpose", left_all.len()),
+            "They are not copied to the staging copy and are not reported as missing or unused. Tick them again in Map information > Map assets to ship them.".to_owned(),
+            left_all.iter().cloned().collect(),
+            user(&["Read the list: a file a map needs and the stock game does not have shows as an error in game."])));
+    }
+    let mut ticks: Vec<Tick> = Vec::new();
+    for p in &overrides {
+        ticks.push(Tick { file: p.clone(), ship: false, reason: format!("has the path of a stock {} file", t.name) });
+    }
+    for p in &blocked {
+        ticks.push(Tick { file: p.clone(), ship: false, reason: format!("{} does not accept this file type", t.name) });
+    }
+    if install.is_some() {
+        for p in left_all.iter().filter(|p| scan.has(p) && !stock.contains(*p) && !packed_all.contains(*p)) {
+            ticks.push(Tick { file: p.clone(), ship: true, reason: format!("a map in the release uses it and stock {} does not have it", t.name) });
+        }
     }
     let unused: Vec<String> = scan
         .files
         .keys()
         .filter(|p| ["materials/", "models/", "sound/"].iter().any(|r| p.starts_with(r)) && !needed.contains(*p))
+        .filter(|p| !left_all.contains(*p))
         .cloned()
         .collect();
     let unused_bytes: u64 = unused.iter().filter_map(|p| scan.files.get(p)).map(|f| f.size).sum();
@@ -519,6 +569,8 @@ pub fn run_audit(opts: &AuditOptions) -> Result<Report, String> {
         shipped,
         unused,
         bsp_referenced: bsp_refs.into_iter().collect(),
+        left_out: left_all.into_iter().collect(),
+        ticks,
     })
 }
 
