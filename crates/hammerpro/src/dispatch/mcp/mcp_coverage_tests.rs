@@ -79,7 +79,7 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
     ("grounding / smart ground", &["drop_to_ground", "smart_ground", "smart_ground_prompt"]),
     ("model inventory / review visgroups", &["model_inventory", "review_visgroup"]),
     ("integrity / repair ids / terrain tiling", &["get_problems", "fix_problems", "fix_terrain_tiling"]),
-    ("transitions / map order", &["transition_pairs", "transition_compare", "transition_copy_from_other", "map_order"]),
+    ("transitions / map order", &["world_graph", "world_retarget", "transition_pairs", "transition_compare", "transition_copy_from_other", "map_order"]),
     ("fog", &["get_problems"]),
     ("Smart Seamless", &["seamless_survey", "smart_sew", "seamless_tiling", "fix_terrain_tiling", "seamless_settings"]),
     ("lighting audit", &["lightmap_cost", "suggest_lightmap_scales", "light_consistency", "light_usage", "compile_log_report",
