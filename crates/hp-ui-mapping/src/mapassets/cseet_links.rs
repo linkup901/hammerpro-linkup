@@ -11,7 +11,7 @@ use super::MapAssetsPanel;
 use super::model::{AssetTree, Group, Item, Show};
 
 fn slot() -> egui::Id {
-    egui::Id::new("hp_cseet_map_assets_show_in_models")
+    egui::Id::unique("hp_cseet_map_assets_show_in_models")
 }
 
 /// Row menu of a model: "Show in Models". A row is drawn without the app state, so the request waits in
