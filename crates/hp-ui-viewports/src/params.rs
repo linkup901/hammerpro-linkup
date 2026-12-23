@@ -93,6 +93,8 @@ impl RenderConfig {
             bs2_ssao: r.bs2_ssao,
             bs2_range_fog: r.bs2_range_fog,
             bs2_prop_diffuse: r.bs2_prop_diffuse,
+            lit_cutout_light: finite(r.lit_cutout_light, 1.0).clamp(0.0, 2.0),
+            lit_haze_density: finite(r.lit_haze_density, 1.0).clamp(0.0, 4.0),
             bs2_alpha_coverage: r.bs2_alpha_coverage,
             bs2_terrain_blend: r.bs2_terrain_blend,
             lit_sky_floor: r.lit_sky_floor,

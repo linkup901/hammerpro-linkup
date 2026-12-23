@@ -3102,6 +3102,7 @@ impl Renderer {
             control_color: [0.0; 4],
             quality: [u32::from(self.governor.level()), o.env[0], o.env[1], o.env[2]],
             bs2: [0; 4],
+            lit_material: [1.0; 4],
         }
     }
 
@@ -3322,6 +3323,11 @@ impl Renderer {
         (uniform.indirect_a, uniform.indirect_b) = self.indirect_uniform(lit && opts.indirect_light);
         uniform.indirect_b[2] = if opts.lit_sky_floor { 1.0 } else { 0.0 };
         if params.mode == RenderMode::Lit && !cam.is_ortho {
+            uniform.lit_material = [
+                finite_or(opts.lit_cutout_light, 1.0).clamp(0.0, 2.0),
+                finite_or(opts.lit_haze_density, 1.0).clamp(0.0, 4.0),
+                0.0, 0.0,
+            ];
             uniform.bs2 = [
                 u32::from(opts.bs2_range_fog),
                 u32::from(opts.bs2_prop_diffuse),

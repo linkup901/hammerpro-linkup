@@ -138,6 +138,8 @@ impl SettingsPage for RenderPage {
         changed |= check(ui, &mut r.lit_indirect, t!("shell.render.lit_indirect"), t!("shell.render.lit_indirect_tip"));
         changed |= check(ui, &mut r.lit_sky_floor, t!("shell.render.sky_floor"), t!("shell.render.sky_floor_tip"));
         changed |= check(ui, &mut r.lit_surface_refine, t!("shell.render.lit_refine"), t!("shell.render.lit_refine_tip"));
+        changed |= ui.add(egui::Slider::new(&mut r.lit_cutout_light, 0.0..=2.0).text("Lit cutout model light")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_haze_density, 0.0..=4.0).text("Lit large particle density")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_exposure_ev, -3.0..=3.0)
             .text(t!("shell.render.lit_ev")).fixed_decimals(2)).changed();
         changed |= check(ui, &mut r.model_lods, t!("shell.render.model_lods"), t!("shell.render.model_lods_tip"));

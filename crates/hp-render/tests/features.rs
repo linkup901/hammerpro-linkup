@@ -1710,6 +1710,13 @@ fn particles_respect_scene_lighting_emissive_and_material_opacity() {
     r.render_view(1, &view, &Overlay::default());
     let alpha = pixel(&save(&r, 1, "particles_material_alpha"), 32, 32)[0];
     assert!((130..=142).contains(&alpha), "one quarter linear opacity: {alpha}");
+    for (density, expected) in [(0.0, 0), (2.0, 177), (1.0, 137)] {
+        r.set_view_options(1, hp_render::ViewOptions { lit_haze_density: density, ..Default::default() });
+        r.render_view(1, &view, &Overlay::default());
+        let value = pixel(&save(&r, 1, "haze_density"), 32, 32)[0];
+        assert!(value.abs_diff(expected) <= 4, "density {density} yielded {value}");
+    }
+
 }
 
 #[test]

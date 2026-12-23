@@ -486,6 +486,10 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
     } else {
         rgb = select(albedo.rgb * textured_shade(bn), albedo.rgb, unlit);
     }
+    // Attenuate thin model cutouts before reflections and atmospheric scattering.
+    if ALPHA_TEST && in.state.z != 0u && !unlit && all(glow == vec3<f32>(0.0)) {
+        rgb *= view.lit_material.x;
+    }
     if reflects {
         let scale = env_light_scale(in.cube, lit_by);
         let env_scale = select(select(1.0, bitcast<f32>(view.misc.z), in.baked.w > 0.5 && !unlit), abs(surface.a), surface_lit);
