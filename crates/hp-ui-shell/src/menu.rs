@@ -840,6 +840,20 @@ pub fn recent_name(path: &std::path::Path) -> String {
 fn recent_menu(ui: &mut Ui, state: &mut AppState) {
     submenu(ui, t!("menu.recent"), |ui| {
         ui.set_min_width(MENU_MIN_WIDTH);
+        // CSEET: the new maps of the mod profiles (a count per mod; the list opens on a click).
+        let mut new_list = None;
+        for n in &state.runtime.mod_profiles.new_maps.new {
+            let label = hp_app::i18n::tf("modprof.new_maps", &[&n.maps.len() as &dyn std::fmt::Display, &n.name]);
+            if menu_entry(ui, &label, None, true, Check::None).clicked() {
+                new_list = Some(n.id.clone());
+            }
+        }
+        if let Some(id) = new_list {
+            state.runtime.mod_profiles.new_maps.list_open = Some(id);
+        }
+        if !state.runtime.mod_profiles.new_maps.new.is_empty() {
+            ui.separator();
+        }
         if state.settings.recent_files.is_empty() {
             menu_entry(ui, t!("menu.recent_empty"), None, false, Check::None);
             return;
@@ -1586,8 +1600,23 @@ fn mod_switcher(ui: &mut Ui, state: &mut AppState) {
     let mut health = false;
     let mut add = false;
     let mut import = false;
-    let r = ui.menu_button(format!("\u{25c6} {current}"), |ui| {
+    let mut find = false;
+    let mut new_list = None;
+    // CSEET: the quiet new maps badge (a count, never a dialog).
+    let new_total = state.runtime.mod_profiles.new_maps.total();
+    let title = if new_total > 0 { format!("\u{25c6} {current}  +{new_total}") } else { format!("\u{25c6} {current}") };
+    let r = ui.menu_button(title, |ui| {
         ui.set_min_width(MENU_MIN_WIDTH);
+        for n in &state.runtime.mod_profiles.new_maps.new {
+            let label = hp_app::i18n::tf("modprof.new_maps", &[&n.maps.len() as &dyn std::fmt::Display, &n.name]);
+            if ui.button(label).clicked() {
+                new_list = Some(n.id.clone());
+                ui.close();
+            }
+        }
+        if new_total > 0 {
+            ui.separator();
+        }
         for p in &state.settings.mod_profiles.profiles {
             let on = p.id == state.settings.mod_profiles.active;
             if ui.add(egui::Button::selectable(on, p.name.as_str())).on_hover_text(p.game_dir.display().to_string()).clicked() && !on {
@@ -1604,6 +1633,10 @@ fn mod_switcher(ui: &mut Ui, state: &mut AppState) {
             import = true;
             ui.close();
         }
+        if ui.button(hp_app::i18n::tr("modprof.find")).clicked() {
+            find = true;
+            ui.close();
+        }
         if ui.button(hp_app::i18n::tr("modprof.health")).clicked() {
             health = true;
             ui.close();
@@ -1617,6 +1650,13 @@ fn mod_switcher(ui: &mut Ui, state: &mut AppState) {
     }
     if add {
         state.request(hp_app::Action::AddMod);
+    }
+    if find {
+        state.runtime.mod_profiles.find_open = true;
+        hp_app::mod_profiles::discover::find_now(state);
+    }
+    if let Some(id) = new_list {
+        state.runtime.mod_profiles.new_maps.list_open = Some(id);
     }
     if health {
         state.request(hp_app::Action::ModHealth);
