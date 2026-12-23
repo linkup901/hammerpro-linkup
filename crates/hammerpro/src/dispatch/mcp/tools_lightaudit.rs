@@ -756,6 +756,8 @@ mod tests {
     /// explains has the same code there as in `get_compile_log` and the compile window.
     #[test]
     fn compile_log_report_reads_every_compiler_with_the_shared_rules() {
+        use hp_app::AppState;
+        use serde_json::Value;
         const SAMPLES: [(&str, &str); 4] = [
             ("valve.log", include_str!("../../../../hp-compile/testdata/compile_logs/valve_vbsp_vvis_vrad.log")),
             ("plusplus.log", include_str!("../../../../hp-compile/testdata/compile_logs/plusplus_appended.log")),
