@@ -281,7 +281,9 @@ pub(crate) fn settle(state: &mut AppState, objs: Option<&[ObjRef]>, label: &str)
         }
     };
     let whole = objs.is_none_or(<[ObjRef]>::is_empty);
-    let opts = ScanOpts { overlaps: false, skip_hanging: whole, ..ScanOpts::default() };
+    // CSEET: the one grounding tolerance of the settings, like the live check and Drop to ground.
+    let tol = state.settings.placement.ground_tolerance();
+    let opts = ScanOpts { tol, overlaps: false, skip_hanging: whole, ..ScanOpts::default() };
     let findings = place_scan::scan(&mut world, &cands, &opts, None);
     let mut rep = SettleReport { checked: cands.len(), ..SettleReport::default() };
     let mut moves: tp::Moves = Vec::new();
@@ -529,7 +531,8 @@ pub(crate) fn placement_note(state: &AppState, touched: &[ObjRef]) -> Option<Str
         let k = world.objs[i].key;
         let prop = keys.iter().position(|x| *x == k).is_some_and(|p| props[p]);
         let moving = world.resolved[i].compound();
-        let (s, class) = place_scan::classify(&moving, &world, i, place_scan::FLOAT_TOLERANCE, place_scan::MAX_DROP);
+        let tol = state.settings.placement.ground_tolerance();
+        let (s, class) = place_scan::classify(&moving, &world, i, tol, place_scan::MAX_DROP);
         let what = place_scan::label(&world.objs[i]);
         match class {
             Class::Floating(g) => {

@@ -53,7 +53,7 @@ domain! { "placement";
             "ids": target_ids(), "solid_ids": target_solid_ids(),
             "group_ids": ids("Groups checked as one object each."),
             "mesh": choice("render (default) or collision meshes.", &["render", "collision"]),
-            "tolerance": number("Distance counted as touching (default 0.05).", 0.0, 16.0),
+            "tolerance": number("Distance counted as touching (default 0.05). When given it also decides floating and sunk; otherwise those follow the grounding tolerance of the settings (placement.ground_tolerance), like the live check.", 0.0, 16.0),
             "clearance": number("Longest side distance measured (default 128).", 1.0, 4096.0),
             "include_tools": boolean("Count invisible tool brushes (clip, trigger...) as obstacles (default false)."),
         }, [];
@@ -104,7 +104,7 @@ domain! { "placement";
             "min": vec3("Box minimum (default: whole map)."), "max": vec3("Box maximum."),
             "ids": ids("Only these objects."),
             "include": choice("props (default: entities with a model), entities (also brush entities) or all (also world brushes).", &["props", "entities", "all"]),
-            "tolerance": number("Gap or depth that is fine (default 0.5).", 0.0, 64.0),
+            "tolerance": number("Gap or depth that is fine (default: the grounding tolerance of the settings, placement.ground_tolerance, 0.5 unless changed).", 0.0, 64.0),
             "mesh": choice("render (default) or collision meshes.", &["render", "collision"]),
             "fix": boolean("Drop the floating objects onto their surface (default false)."),
             "fix_sunk": boolean("Lift the sunk objects out (default false)."),
@@ -558,7 +558,9 @@ fn contact_json(world: &World, s: &Settle) -> Value {
     }
 }
 
-fn check_unit(moving: &TriMesh, world: &World, skip: &[usize], tol: f64, reach: f64) -> Value {
+/// `ground` (CSEET): the gap or depth still counted as resting, the grounding tolerance of the settings
+/// unless the caller gave a tolerance; `tol` stays the distance counted as touching.
+fn check_unit(moving: &TriMesh, world: &World, skip: &[usize], tol: f64, ground: f64, reach: f64) -> Value {
     let below = place_ops::settle(moving, world, DVec3::NEG_Z, 4096.0, skip, tol);
     let mut clear = serde_json::Map::new();
     let mut touching: Vec<&str> = Vec::new();
@@ -578,8 +580,8 @@ fn check_unit(moving: &TriMesh, world: &World, skip: &[usize], tol: f64, reach: 
     let ov = place_ops::overlaps(moving, world, skip, tol.max(0.01));
     let gap = below.delta;
     let status = match gap {
-        Some(g) if g < -tol => "sunk",
-        Some(g) if g <= tol => "resting",
+        Some(g) if g < -ground => "sunk",
+        Some(g) if g <= ground => "resting",
         _ if !touching.is_empty() => "attached",
         Some(_) => "floating",
         None => "no_surface",
@@ -606,7 +608,10 @@ fn check_unit(moving: &TriMesh, world: &World, skip: &[usize], tol: f64, reach: 
 
 fn check_placement(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
     let include_tools = a.opt_bool("include_tools")?.unwrap_or(false);
-    let tol = a.opt_f64("tolerance", 0.0, 16.0)?.unwrap_or(0.05);
+    let asked = a.opt_f64("tolerance", 0.0, 16.0)?;
+    let tol = asked.unwrap_or(0.05);
+    // CSEET: without a tolerance, floating / sunk / resting follow the one grounding tolerance of the settings.
+    let ground = asked.unwrap_or_else(|| state.settings.placement.ground_tolerance().max(tol));
     let reach = a.opt_f64("clearance", 1.0, 4096.0)?.unwrap_or(128.0);
     let choice = mesh_choice(a)?;
     let units = units_of(state, a, include_tools, false)?;
@@ -633,7 +638,7 @@ fn check_placement(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
             let moving = r.compound();
             let world = World::build(env, fs, choice, None);
             let mut v = who(&obj);
-            let mut c = check_unit(&moving, &world, &[], tol, reach);
+            let mut c = check_unit(&moving, &world, &[], tol, ground, reach);
             if let Some(m) = c.as_object_mut() {
                 for (k, x) in std::mem::take(m) {
                     v[k] = x;
@@ -644,7 +649,7 @@ fn check_placement(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
             }
             out.push(v);
         }
-        compact(json!({ "units": UNITS, "tolerance": tol, "objects": out }))
+        compact(json!({ "units": UNITS, "tolerance": tol, "ground_tolerance": ground, "objects": out }))
     }))
 }
 
@@ -1112,7 +1117,7 @@ fn find_floating_objects(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
         _ => return Err("give both min and max".to_owned()),
     };
     let include = a.opt_enum("include", &["props", "entities", "all"])?.unwrap_or_else(|| "props".to_owned());
-    let tol = a.opt_f64("tolerance", 0.0, 64.0)?.unwrap_or(0.5);
+    let tol = a.opt_f64("tolerance", 0.0, 64.0)?.unwrap_or_else(|| state.settings.placement.ground_tolerance());
     let choice = mesh_choice(a)?;
     let fix = a.opt_bool("fix")?.unwrap_or(false);
     let fix_sunk = a.opt_bool("fix_sunk")?.unwrap_or(false);
