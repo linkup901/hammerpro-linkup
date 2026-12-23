@@ -40,7 +40,8 @@ pub(crate) fn parse_kinds(v: &str) -> Option<Vec<hp_editor::FilterKind>> {
 
 pub fn sync_options(state: &AppState) {
     let s = &state.settings.selection;
-    SETTINGS_SNAPSHOT.with(|c| c.set((s.stretch_handles, s.gizmo_local, s.element, s.box_confirm, s.click_cycles_gizmo)));
+    SETTINGS_SNAPSHOT
+        .with(|c| c.set((s.stretch_handles, s.gizmo_local, s.element, s.box_confirm, s.click_cycles_gizmo)));
     REPEAT_SNAPSHOT.with(|c| c.set(s.scale_repeat));
     let f = &state.runtime.selection.filter;
     FILTER_SNAPSHOT.with(|c| {

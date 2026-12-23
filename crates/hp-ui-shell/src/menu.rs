@@ -227,9 +227,11 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
             &[A::GenerateTerrain, A::DispTileSelection, A::MeshToDisp, A::DispConformMesh, A::DispToMesh]
         }
         MenuGroup::ToolsRoads => &[A::RoadEdit, A::RoadsideEdit, A::RoadSidewalk, A::RoadCurb, A::RoadTerrain],
-        MenuGroup::ToolsTextures => &[A::ReplaceTextures, A::ToggleTextureLock, A::ToggleTextureScaleLock, A::TrimOverlayFaces],
+        MenuGroup::ToolsTextures => {
+            &[A::BrowseTextures, A::ReplaceTextures, A::ToggleTextureLock, A::ToggleTextureScaleLock, A::TrimOverlayFaces]
+        }
         MenuGroup::ToolsPlacement => &[A::CreatePrefab, A::InsertOriginalPrefab],
-        MenuGroup::ToolsScatter => &[A::PhysicsPlacement, A::ScatterByMaterial],
+        MenuGroup::ToolsScatter => &[A::PhysicsPlacement, A::SprinkleTypes, A::ScatterByMaterial],
         MenuGroup::ToolsProps => &[A::BrushesToProp, A::PropToBrushes, A::CombineProps, A::DeformMode, A::PropperOptions],
         MenuGroup::ToolsPaths => &[A::PathInsertPoint, A::PathRemovePoint, A::GenerateNavMesh],
         MenuGroup::ToolsContent => {

@@ -807,6 +807,7 @@ impl CompileDialog {
             dry_run: false,
             snapshot_ms,
             launch_flags,
+            unchecked: crate::mapassets::unchecked_entries(state),
         };
         self.spawn_prep(ctx, state, input);
     }
