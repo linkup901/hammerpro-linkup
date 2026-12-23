@@ -27,8 +27,12 @@ pub mod fgdset;
 pub mod gameinfo;
 pub mod hammer;
 pub mod health;
+pub mod mods;
+pub mod new_maps;
 pub mod portable;
 mod tr;
+#[cfg(test)]
+mod mods_tests;
 #[cfg(test)]
 mod tests;
 
@@ -126,6 +130,9 @@ pub struct ModProfile {
     /// The profile was made on another PC and some paths were not found (export / import).
     #[serde(skip_serializing_if = "is_false")]
     pub unresolved: bool,
+    /// The maps the new maps indicator leaves out for this mod (None: `mods.new_maps_ignore`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new_maps_ignore: Option<Vec<String>>,
 }
 
 impl ModProfile {
@@ -522,10 +529,13 @@ pub fn pick_for_map(ps: &ModProfilesSettings, map: &Path, stored: Option<&str>) 
 /// A map was opened (or a new map made): pick its profile, switch when it is another one, remember the map
 /// in the profile's recent maps. An ambiguous map asks (`ModRuntime::ask_map`, shown by the UI).
 pub fn on_map_opened(state: &mut AppState) {
+    state.runtime.mod_profiles.map_offer = None;
+    let Some(path) = state.doc.path().map(Path::to_path_buf) else { return };
+    new_maps::on_map_opened(state, &path);
     if state.settings.mod_profiles.profiles.is_empty() {
+        discover::offer_for_map(state, &path);
         return;
     }
-    let Some(path) = state.doc.path().map(Path::to_path_buf) else { return };
     let stored: MapProfile = state.sidecar.get();
     match pick_for_map(&state.settings.mod_profiles, &path, Some(&stored.id)) {
         MapPick::One(id) => {
@@ -539,7 +549,7 @@ pub fn on_map_opened(state: &mut AppState) {
                 state.runtime.mod_profiles.ask_map = Some((path.clone(), ids));
             }
         }
-        MapPick::None => {}
+        MapPick::None => discover::offer_for_map(state, &path),
     }
     let active = state.settings.mod_profiles.active.clone();
     if let Some(p) = state.settings.mod_profiles.find_mut(&active)

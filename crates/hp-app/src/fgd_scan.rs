@@ -268,6 +268,8 @@ pub struct ScanInput {
     /// Folders @include files are looked up in.
     pub include_dirs: Vec<PathBuf>,
     pub record: FgdScanRecord,
+    /// Tells test copies of mods and ignored folders (`mods.ignore_paths`): their FGDs are never offered.
+    pub copies: crate::mod_profiles::mods::Classifier,
 }
 
 fn hammerpp_fgds(root: &Path) -> Vec<PathBuf> {
@@ -352,6 +354,8 @@ pub struct ScanResult {
     pub ignored: Vec<PathBuf>,
     /// Every FGD found, with its sources.
     pub found: Vec<(PathBuf, Vec<FgdSource>)>,
+    /// New FGDs not offered because they lie in a test copy of a mod or an ignored folder.
+    pub in_test_copies: Vec<PathBuf>,
     pub folders: usize,
     pub millis: u64,
 }
@@ -661,6 +665,13 @@ pub fn scan(input: &ScanInput) -> ScanResult {
     for (path, sources) in &found {
         let Some(fp) = Fingerprint::of(path) else { continue };
         let active = input.is_active(path);
+        // CSEET: an FGD of a test game folder (a copy of a mod that has a profile) or of an ignored folder is
+        // never offered. The mod's own folder and the FGDs in use are not concerned.
+        let own = input.game_dir.as_deref().is_some_and(|g| crate::mod_profiles::is_inside(path, g));
+        if !active && !own && input.copies.file_hidden(path).is_some() {
+            out.in_test_copies.push(path.clone());
+            continue;
+        }
         // "in use" is only shown when it is the only place the file was found.
         let mut sources = sources.clone();
         if sources.len() > 1 {
@@ -795,8 +806,12 @@ pub fn enabled(state: &AppState) -> bool {
 
 /// Start a scan on a background thread with the current settings. Returns at once.
 pub fn start(state: &mut AppState) {
-    let game = state.settings.game.clone();
-    start_with(state, move || scan(&ScanInput::from_game(&game)));
+    let settings = state.settings.clone();
+    start_with(state, move || {
+        let mut input = ScanInput::from_game(&settings.game);
+        input.copies = crate::mod_profiles::mods::Classifier::from_settings(&settings);
+        scan(&input)
+    });
 }
 
 /// Start a scan made by `work` on a background thread (tests give their own input). Returns at once.

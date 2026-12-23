@@ -57,10 +57,16 @@ domain! { "map health";
         "Every studio model the map's entities use, with its count, count per class, prop_static count and share \
         of the static prop limit of the active limit profile, whether the mounted content has it (found in a loose \
         folder or a VPK/GMA, missing, or not_checked when no game content is mounted) and its $staticprop flag \
-        (a prop_static whose model lacks it is left out by the compiler). Totals for the map.",
+        (a prop_static whose model lacks it is left out by the compiler). Totals for the map. This is the list of \
+        the models a map uses (it replaces list_used_models: same rows, more columns). For the files behind a \
+        model, their sources and what a release ships, see list_map_assets and get_dependency_report. show_in \
+        with model opens that model in Map information > Models (models) or in the Map assets tab (map_assets), \
+        like the row menus that link the two lists.",
         {
             "only": choice("Rows to list (default all).", &["all", "missing", "not_checked", "static", "static_rejected"]),
             "entities": boolean("List the entity ids of each model (default false)."),
+            "model": string("Model path for show_in (as in the rows)."),
+            "show_in": choice("Open model in this list.", &["models", "map_assets"]),
             "limit": limit(), "offset": offset(),
         }, [];
     review_visgroup: Edit, "Put a check's problems in a review visgroup",
@@ -74,15 +80,7 @@ domain! { "map health";
             "name": string("Visgroup name (default: from the code)."),
             "include_ignored": boolean("Also take ignored problems (default false)."),
         }, ["code"];
-    drop_to_ground: Edit, "Drop props to ground",
-        "Drop to ground: moves only the given prop entities (default: the selected ones; brushes and other entities \
-        are left alone) straight down onto the brush, displacement or model surface below them, measured on the \
-        real meshes from the mounted content, or lifts them out when sunk (16 units at most). Props within the \
-        tolerance stay. One undo step.",
-        {
-            "ids": target_ids(), "solid_ids": target_solid_ids(),
-            "tolerance": number("Gap or depth (units) left alone (default: the grounding tolerance of the settings).", 0.0, 64.0),
-        }, [];
+
     smart_ground: Edit, "Smart ground props on slopes",
         "Smart ground: seats the given prop entities (default: the selected ones) on sloped ground. Tall props \
         (height at least tall_ratio base diameters: trees, posts, poles) and wide-based props get the slope rule: \
@@ -119,7 +117,9 @@ domain! { "map health";
         "Auto nodraw (Tools > Nodraw hidden faces, its Safe / Smart / Aggressive chooser and its Apply prompt): \
         safe finds the faces entirely covered by other brushes; smart and aggressive add every world or detail \
         face no eye can see (eyes on walkable floors and at player starts, ray visibility with a safety margin; \
-        aggressive samples less and trusts the visibility more). Applying gives the faces nodraw and puts their \
+        aggressive samples less and trusts the visibility more). This is the one nodraw tool: safe is the same \
+        search and the same edit as find_hidden_faces followed by apply_nodraw (same faces, plain nodraw, no \
+        visgroup). Applying smart or aggressive gives the faces nodraw and puts their \
         solids in the visgroup \"Auto nodraw (<mode>)\" in one undo step, so the background check \
         auto_nodraw_visible can warn when one becomes visible later. mode defaults to the level chosen in \
         Checks and automation (get_automation, tool auto_nodraw). dry_run (default true) only lists the faces. \
@@ -294,6 +294,23 @@ fn model_inventory(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     use hp_app::model_inventory::{self as mi, ModelStatus};
     let only = a.opt_enum("only", &["all", "missing", "not_checked", "static", "static_rejected"])?;
     let with_ids = a.opt_bool("entities")?.unwrap_or(false);
+    let show_in = a.opt_enum("show_in", &["models", "map_assets"])?;
+    let shown = match (&show_in, a.opt_str("model", 260)?) {
+        (None, _) => None,
+        (Some(_), None) => return Err("show_in needs model (a model path of the rows)".to_owned()),
+        (Some(place), Some(model)) => {
+            let key = hp_app::links::model_key(model);
+            if key.is_empty() {
+                return Err("model is empty".to_owned());
+            }
+            if place == "models" {
+                hp_app::links::show_model_in_inventory(state, &key);
+            } else {
+                hp_app::links::show_model_in_assets(state, &key);
+            }
+            Some(json!({ "model": key, "in": place }))
+        }
+    };
     let inv = mi::for_state(state);
     let rows: Vec<Value> = inv
         .rows
@@ -326,7 +343,7 @@ fn model_inventory(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         })
         .collect();
     let (rows, total) = page(rows, a)?;
-    Ok(ToolResult::json(json!({
+    let mut out = json!({
         "content_checked": inv.checked,
         "models": inv.rows.len(),
         "instances": inv.instances(),
@@ -338,7 +355,11 @@ fn model_inventory(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         "static_rejected": inv.static_rejected(),
         "total": total,
         "rows": rows,
-    })))
+    });
+    if let Some(s) = shown {
+        out["shown"] = s;
+    }
+    Ok(ToolResult::json(out))
 }
 
 fn review_visgroup(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
@@ -371,23 +392,6 @@ fn review_visgroup(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     })))
 }
 
-fn drop_to_ground(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
-    let objs = targets(state, a)?;
-    let tol = a.opt_f64("tolerance", 0.0, 64.0)?.unwrap_or_else(|| state.settings.placement.ground_tolerance());
-    if super::tools::busy(state) {
-        return Err("Hammer Pro is in the middle of another edit (a drag in a view?); try again".to_owned());
-    }
-    let label = super::tools::undo_label("drop_to_ground");
-    let r = super::place_ui::drop_to_ground(state, &objs, tol, &label)?;
-    state.runtime.health.recheck = true;
-    Ok(ToolResult::json(json!({
-        "props": r.checked,
-        "lowered": r.floating,
-        "lifted": r.sunk,
-        "tolerance": tol,
-        "note": if r.checked == 0 { "no prop entity among the targets" } else { "" },
-    })))
-}
 
 fn smart_ground_prompt(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     use hp_app::runtime::{HealthRuntime, SmartOfferAction};
@@ -427,6 +431,7 @@ fn smart_ground_prompt(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     })))
 }
 
+/// The retired `drop_to_ground` runs this with `{"mode":"flat","visgroup":false}` (aliases.rs, RETIRED).
 fn smart_ground(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     use hp_editor::smart_ground::SmartMode;
     let objs = targets(state, a)?;
@@ -471,6 +476,7 @@ fn smart_ground(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     Ok(ToolResult::json(json!({
         "mode": mode.name(),
         "dry_run": dry_run,
+        "tolerance": tol,
         "props": r.checked,
         "moved": r.moves.len(),
         "smart": r.smart_moves(),

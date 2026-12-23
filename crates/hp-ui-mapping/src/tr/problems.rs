@@ -788,7 +788,7 @@ pub const TR: TrTable = &[
     ),
     (
         "problems.fix.light_group_mismatch",
-        "Give them the colour, brightness and falloff that most lights of their group share (one undo step)",
+        "Harmonize switch group: give them the colour, brightness and falloff that most lights of their group share (one undo step)",
         "Leur donner la couleur, la luminosité et l'atténuation que partagent la plupart des lumières de leur groupe (une étape d'annulation)",
     ),
     (
@@ -1088,8 +1088,8 @@ pub const TR: TrTable = &[
     ),
     (
         "problems.prop_fade_beyond_fog",
-        "{0} props fade out farther than the fog end ({1}): they are drawn fully fogged. Fade them from {2} to {3}",
-        "{0} props disparaissent plus loin que la fin du brouillard ({1}) : ils sont dessinés entièrement dans le brouillard. Faites-les disparaître de {2} à {3}",
+        "{0} props fade out farther than the fog end ({1}): they are drawn fully fogged. Fade them from {2} to {3}. The -autofade compile option does not fix this: it does not know the fog and skips props that already have a fade distance",
+        "{0} props disparaissent plus loin que la fin du brouillard ({1}) : ils sont dessinés entièrement dans le brouillard. Faites-les disparaître de {2} à {3}. L'option de compilation -autofade ne corrige pas cela : elle ne connaît pas le brouillard et saute les props qui ont déjà une distance de disparition",
     ),
     (
         "problems.fogged_out_drawn",

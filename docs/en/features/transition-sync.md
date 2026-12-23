@@ -63,7 +63,7 @@ Fog does not cull anything. Past the end of an opaque fog (max density 1), objec
 | Code | Severity | Fix |
 |---|---|---|
 | `fog_farz_beyond_fog` | Info | Sets Far Z Clip of the controller the game uses (the last Master one, else the first) to the fog end. |
-| `prop_fade_beyond_fog` | Info | Props that fade out farther than the fog end: fades them from the larger of the fog start and 75% of the fog end, to the fog end. |
+| `prop_fade_beyond_fog` | Info | Props that fade out farther than the fog end: fades them from the larger of the fog start and 75% of the fog end, to the fog end. The compiler's `-autofade` does not fix these: it does not know the fog and skips props that already have a fade distance, so run this fix first and leave `-autofade` for the props without a fade. |
 | `fogged_out_drawn` | Info | Props (without fade) and brushes farther than the fog end from every player start and landmark. Fades the props; Far Z Clip culls the brushes. |
 | `fog_controller_missing` | Warning | A `fog_volume` (FogName) or a `SetFogController` output names no `env_fog_controller`. |
 | `fog_volume_sky_differs` | Info | A controller used by fog volumes or triggers differs from the 3D skybox fog (`sky_camera`) in color, start, end or enable: a seam at the horizon while it is active. |

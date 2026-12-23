@@ -13,4 +13,5 @@ hp-vpk.workspace = true
 hp-gma.workspace = true
 hp-fgd.workspace = true
 hp-mdl.workspace = true
+hp-fs.workspace = true
 image.workspace = true

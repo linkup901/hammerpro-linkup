@@ -34,6 +34,8 @@ Geometry is always rebuilt from the brush **planes**, never from `vertices_plus`
 
 **Survey** counts joins without changing anything. **Smart sew** plans every stage on a copy of the displacement brushes. After each stage it re-parses the brushes, and it undoes the stage if it left stacked sheets or empty cells (triangles with two equal vertices). It then applies everything as one undo step.
 
+Smart sew does not replace **Sew** of the [displacement tool](displacement-tool.md#sew-invert-alpha-and-nodraw-under-displacements) (MCP `sew_displacements`). That one stays the quick local tool for selected displacements whose edges already line up; Smart sew is for the joins it cannot close, and its last stage includes the same plain sew.
+
 1. **Snap base corners.** Corners of joins whose surfaces already meet are merged. A field whose bases all face one axis goes onto one axial plane, because tilted planes are clipped inexactly by vbsp and then miss its 0.01 match. The displacement vectors are rewritten so the visible surface stays where it is. Plane, `vertices_plus` and `startposition` are kept consistent, and the brushes stay convex prisms. Any planned snap that would break an existing link is dropped. A snap that would raise or lower bases by more than **Ask above** (64 units by default) is not done without your answer: Smart Seamless shows how far the bases would move, and you choose **Allow**, **Sew without them** or **Cancel**.
 2. **Re-patch.** On a straight strip, N patches are replaced by M so that every contact links (3 into 2, 4 into 3, a row of four against one long edge). Alternatively, a patch is split losslessly into four quadrants, cascading to coarse neighbours when needed. Each layout is checked with the survey itself before use, the fewest patches win, and the 2048 displacement limit is respected. Position, alpha and triangle tags are resampled from the old surface. Material, texture axes and lightmap scale come from the nearest old patch.
 3. **Fill holes.** Four coplanar corners get one Coons patch. A 3-sided gap gets three quads through its centroid. A twisted 4-sided gap gets two triangles, which make six quads. A filler cannot tell whether a hole is deliberate, so check the result, or turn **Fill holes** off.
@@ -70,6 +72,7 @@ A custom terrain shader (macro variation computed in the shader) is not part of 
 | --- | --- |
 | `seamless_survey` | the join survey (counts, linkable, unlinked, open, holes, flagged joins) |
 | `smart_sew` | every stage as an option (`snap`, `repatch`, `filler`, `sew`, `hold`, `only`, `band_max`, `max_base_move`, `allow_large_base_moves`), with `dry_run` |
+| `sew_displacements` | not part of Smart Seamless: the plain Sew on the given displacements, for edges that already line up (see the [displacement tool](displacement-tool.md)) |
 | `seamless_tiling` | `fix` variants / roads / overlays / quick on the map, faces or solids, with `dry_run` |
 | `fix_terrain_tiling` | the chooser for one `terrain_tiling` problem, with `dry_run` |
 | `seamless_settings` | reads or sets the options, the variant table, overlay types, road words, share and seed |

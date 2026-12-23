@@ -176,6 +176,7 @@ Every file the map needs with its size, origin, destination (**Pakfile**, **Addo
 - [Collect content for a release](../guides/collect-content-for-release.md)
 - [Cubemaps](../compiler/cubemaps.md)
 - [Game launch](game-launch.md)
+- [Prep for Workshop](workshop-prep.md): a tab of this window; checks a mod or campaign against a Workshop target's rules, for any game
 
 ---
 [Back to the documentation index](../README.md)

@@ -652,6 +652,8 @@ pub struct UiState {
     pub show_problems: bool,
     /// CSEET: the Smart Seamless window.
     pub show_seamless: bool,
+    /// CSEET: the Lighting audit window.
+    pub show_lighting_audit: bool,
     pub show_find_entities: bool,
     pub show_replace_textures: bool,
     pub show_texture_window: bool,
@@ -660,6 +662,8 @@ pub struct UiState {
     pub show_map_info: bool,
     /// CSEET: open Map information on its Audio tab.
     pub map_info_audio: bool,
+    /// CSEET: jumps between linked windows waiting for their window (`hp_app::links`).
+    pub links: crate::links::Links,
     pub show_transform: bool,
     pub transform_random: bool,
     pub show_paste_special: bool,

@@ -81,6 +81,7 @@ fn tooltip(tree: &AssetTree, item: Item) -> String {
 
 impl MapAssetsPanel {
     pub fn ui(&mut self, ui: &mut Ui, state: &mut AppState) {
+        super::cseet_links::take(self, &ui.ctx().clone(), state);
         if !self.output_loaded {
             self.output_loaded = true;
             if self.output.is_empty() {
@@ -528,6 +529,7 @@ fn item_line(ui: &mut Ui, tree: &AssetTree, item: Item, bytes: Option<u64>, need
             ui.ctx().copy_text(tree.name(item).to_owned());
             ui.close();
         }
+        super::cseet_links::row_menu(ui, tree, item);
     });
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.label(RichText::new(tag).small().color(if node.is_none() { theme::error() } else { theme::info() }));

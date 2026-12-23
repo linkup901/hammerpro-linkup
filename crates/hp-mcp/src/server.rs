@@ -338,7 +338,9 @@ struct ChannelHost<'a> {
 
 impl ToolHost for ChannelHost<'_> {
     fn list_tools(&mut self) -> Vec<Value> {
-        self.config.tools.clone()
+        // CSEET: retired and hidden names stay callable but are not listed.
+        let unlisted = |t: &Value| t.get("name").and_then(Value::as_str).is_some_and(crate::unlisted::is_unlisted);
+        self.config.tools.iter().filter(|t| !unlisted(t)).cloned().collect()
     }
 
     fn call_tool(&mut self, name: &str, arguments: Value, version: &'static str) -> Option<ToolResult> {
