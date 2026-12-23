@@ -12,7 +12,8 @@ const MOVE_REACH: f64 = 512.0;
 const REDUNDANT: f64 = 24.0;
 const SPOT_WALL: f64 = 20.0;
 
-const LAMP_WORDS: [&str; 14] = [
+// CSEET: public, the one lamp word list (the glow tool of light_audit.rs reads it through lamp_model).
+pub const LAMP_WORDS: [&str; 14] = [
     "light",
     "lamp",
     "lantern",
@@ -280,6 +281,44 @@ fn lights(doc: &Document) -> Vec<LightRec> {
         .collect();
     out.sort_by_key(|l| l.id);
     out
+}
+
+/// CSEET: the one implementation of "two lights on top of each other" (`light_redundant`): pairs of unnamed,
+/// unstyled `light` entities within 24 units with the same colour, as (keep, remove) indices into `ls`. The
+/// lighting audit's light usage report (light_audit.rs) lists the same pairs.
+pub fn redundant_pairs(ls: &[LightRec]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut merged: Vec<Id> = Vec::new();
+    for (i, x) in ls.iter().enumerate() {
+        for (j, y) in ls.iter().enumerate().skip(i + 1) {
+            if x.class != "light" || y.class != "light" || x.named || y.named || x.styled || y.styled {
+                continue;
+            }
+            if merged.contains(&x.id) || merged.contains(&y.id) {
+                continue;
+            }
+            if (x.origin - y.origin).length() > REDUNDANT || chroma_distance(x.rgb, y.rgb) > 0.06 {
+                continue;
+            }
+            let (keep, remove) = if x.brightness >= y.brightness { (i, j) } else { (j, i) };
+            merged.push(ls[remove].id);
+            out.push((keep, remove));
+        }
+    }
+    out
+}
+
+/// CSEET: the merge fixes of `redundant_pairs` for the visible lights of `doc`, without the rest of the audit.
+pub fn redundant_merges(doc: &Document) -> Vec<LightFix> {
+    let ls = lights(doc);
+    redundant_pairs(&ls)
+        .into_iter()
+        .map(|(k, r)| LightFix::Merge {
+            keep: ls[k].id,
+            remove: ls[r].id,
+            value: light_text(ls[k].rgb, ls[k].brightness + ls[r].brightness),
+        })
+        .collect()
 }
 
 fn near_fixture(f: &Fixture, p: DVec3) -> bool {
@@ -592,20 +631,11 @@ pub fn audit(doc: &Document, k: &LightKnowledge<'_>) -> LightAudit {
         }
         push(&mut a, finding, free.then_some(LightFix::Add { at: f.emit, value }));
     }
-    let mut merged: Vec<Id> = Vec::new();
-    for (i, x) in ls.iter().enumerate() {
-        for y in ls.iter().skip(i + 1) {
-            if x.class != "light" || y.class != "light" || x.named || y.named || x.styled || y.styled {
-                continue;
-            }
-            if merged.contains(&x.id) || merged.contains(&y.id) {
-                continue;
-            }
-            if (x.origin - y.origin).length() > REDUNDANT || chroma_distance(x.rgb, y.rgb) > 0.06 {
-                continue;
-            }
-            let (keep, remove) = if x.brightness >= y.brightness { (x, y) } else { (y, x) };
-            merged.push(remove.id);
+    // CSEET: the pairing lives in redundant_pairs, shared with the lighting audit's light usage report.
+    {
+        for (keep, remove) in redundant_pairs(&ls) {
+            let (keep, remove) = (&ls[keep], &ls[remove]);
+            let (x, y) = (keep, remove);
             let value = light_text(keep.rgb, keep.brightness + remove.brightness);
             push(
                 &mut a,
@@ -630,13 +660,8 @@ pub fn audit(doc: &Document, k: &LightKnowledge<'_>) -> LightAudit {
             );
         }
     }
-    let switchable: std::collections::BTreeSet<String> = doc
-        .scene
-        .entities
-        .values()
-        .filter(|n| LIGHT_CLASSES[..2].iter().any(|c| n.entity.classname.eq_ignore_ascii_case(c)))
-        .filter_map(|n| n.entity.get("targetname").map(|t| t.trim().to_ascii_lowercase()).filter(|t| !t.is_empty()))
-        .collect();
+    // CSEET: one counter of switchable light names for this finding, light_usage and the live check.
+    let switchable = crate::light_audit::switchable_names(doc.scene.entities.values().map(|n| &n.entity)).names;
     let max = k.max_switchable.max(1);
     if switchable.len() * 4 > max * 3 {
         let objs: Vec<ObjRef> = ls.iter().filter(|l| l.named).map(|l| ObjRef::Entity(l.id)).collect();
