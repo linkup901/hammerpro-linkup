@@ -95,6 +95,29 @@ The trains of the map move in the player view like in game, in the editor brushe
 
 The outputs of the entities fire inputs on their targets after their delay, like in game. Triggers fire when you walk in and out, `E` uses buttons, doors and props, `logic_auto` fires at the start and `logic_timer` on time. The inputs the simulation knows act on the player view: doors open, trains start and stop, brushes and props disappear, area portals open, teleport triggers send you to their target. The others are written in the **Inputs and outputs:** log of the view. Nothing changes in the map.
 
+### Repeat a gameplay route through MCP
+
+In F6 and in replay, a `logic_branch` remembers its initial value and handles `SetValue`, `Toggle`, `Test`, `SetValueTest` and `ToggleTest`. A `logic_case` receiving `InValue` fires the first matching case or passes the value through `OnDefault`. A counter can supply the number via `OutValue` if its connection parameter is blank. A relay's `CancelPending` removes its queued inputs. Toggling a timer stops or restarts its countdown. `ResetTimer` restarts an enabled timer and `RefireTime` changes subsequent intervals. `SetValueNoFire` updates a counter silently.
+
+Run the read-only MCP tool `play_replay` on an open map to check trigger chains. The simulation starts fresh on every call, even if an F6 player is already active. The live player, current camera and document are untouched. For example, on a map with a trigger between two positions, adapt these coordinates and IDs to your map.
+
+```json
+{
+  "startup": "new_game",
+  "steps": [
+    {"feet": [0, 32, 0]},
+    {"feet": [192, 32, 0], "travel_ticks": 12, "hold_ticks": 20}
+  ],
+  "watch": [5, 6]
+}
+```
+
+- A tick takes 50 ms. Use up to 64 steps, 600 ticks total, and 64 watched entities. Feet are absolute positions. Omit travel time on the first step. Later steps without travel time jump instantly. Set `crouch` to true for a low passage. Use `use_id` for one deliberate use at arrival.
+- The default startup fires `OnMapSpawn` and `OnNewGame`. Use `transition` to replace the latter with `OnMapTransition`, or `none` to skip automatic startup outputs.
+- Read `events` in order. Each entry gives the tick, entity, caller when applicable, name, target and parameter. An `output` records a source event even if no connection fired. An `input` records delivery to a recognized handler. `unsupported` means the input lacks a handler. `unresolved` means target lookup failed, including some special targets. Text fields are capped at 128 characters.
+- Check `limited` before using the results. A true value means the preview hit its 512-event trace limit or 4096-entry queue limit. `pending` counts undelivered connections at the end. Extend the last hold if needed. `watched` includes hidden, disabled and locked flags plus counter values, branch values and door target states where applicable.
+- This is a fixed-step logic test. It samples a straight line and axis-aligned trigger bounds. It can miss narrow triggers and ignores walls, reach, game-specific filters, NPC AI and full vehicle physics. Injecting use does not verify that a player can reach a button. Confirm movement, visuals and game-specific behavior in BS2.
+
 ## Tips
 
 - Compile once (`F9`) before playing: the counters, the area portals and the lightmaps need the compiled map.
