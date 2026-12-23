@@ -178,6 +178,36 @@ fn vmt_parsing_and_rewrite() {
     assert_eq!(audit::suggest_prefix(&["bs2_a".into(), "bs2_b".into(), "sst_c".into()]), "bs2");
 }
 
+#[test]
+fn texture_paths_with_spaces_are_kept() {
+    let v = scan::parse_vmt(
+        "\"LightmappedGeneric\" { \"$basetexture\" \"my mod/wall 01\" \"$bumpmap\" \"my mod/wall 01_n\" \"$color\" \"0.5 0.5 0.5\" \"$detailscale\" \"4 4\" \"$bottommaterial\" \"my mod/water bottom\" }",
+    );
+    assert_eq!(v.textures, vec!["materials/my mod/wall 01.vtf".to_owned(), "materials/my mod/wall 01_n.vtf".to_owned()]);
+    assert_eq!(v.materials, vec!["materials/my mod/water bottom.vmt".to_owned()]);
+    // Through the audit: the texture ships and is not listed as unused (strip_unused would drop it otherwise).
+    let (root, game) = fixture("spaces");
+    let ents = r#"{ "classname" "worldspawn" } { "classname" "prop_dynamic" "model" "models/my mod/old crate.mdl" "origin" "0 0 0" }"#;
+    write(&root, "maps/mymod_s.bsp", &tiny_bsp(ents, "my mod/wall 01", "models/props/crate.mdl"));
+    write(&root, "materials/my mod/wall 01.vmt", b"\"LightmappedGeneric\" { \"$basetexture\" \"my mod/wall 01\" }");
+    write(&root, "materials/my mod/wall 01.vtf", b"VTF0");
+    write(&root, "models/my mod/old crate.mdl", b"IDST");
+    let opts = AuditOptions {
+        target: "hl2".into(),
+        mod_dir: root,
+        maps: vec!["mymod_s".into()],
+        game_install: Some(game),
+        prefix: Some("mymod".into()),
+        ..Default::default()
+    };
+    let r = run_audit(&opts).unwrap();
+    for p in ["materials/my mod/wall 01.vmt", "materials/my mod/wall 01.vtf", "models/my mod/old crate.mdl"] {
+        assert!(r.shipped.contains(&p.to_owned()), "{p} not shipped: {:?}", r.shipped);
+    }
+    let unused = r.items.iter().find(|i| i.id == "unused_assets").map(|i| i.files.clone()).unwrap_or_default();
+    assert!(!unused.iter().any(|f| f.contains("wall 01")), "{unused:?}");
+}
+
 /// Black Stasis 2 against stock HL2 when both are on this PC (read only).
 #[test]
 #[ignore = "needs the BS2 mod folder and HL2 installed"]
