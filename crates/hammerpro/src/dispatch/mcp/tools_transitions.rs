@@ -12,6 +12,27 @@ use super::semantic::*;
 use super::tools::{Args, MAX_NAME, R, edit, obj_json, v3};
 
 domain! { "transitions";
+    world_graph: Read, "Black Stasis World Mode",
+        "Scan the live map, active map order, explicit pairs, extra map names and their directed trigger_changelevel targets. \
+        Saved maps come from explicit local VMFs or siblings of the active VMF, up to 128 maps. Nodes include read errors, landmarks, hops and \
+        world_offset to add to local coordinates. Null hops means no aligned path from start. Edges report missing or \
+        ambiguous landmarks, mismatched angles, missing return links and conflicting placement. One-way links may be intentional.",
+        {
+            "start": string("Origin of world coordinates (default first in map order, otherwise active map)."),
+            "include": strings("Additional sibling VMF names to include, even if disconnected.", 128),
+            "files": strings("Absolute local VMF paths for a campaign spread across folders. One source per map name.", 128),
+        }, [];
+    world_retarget: Edit, "Retarget a World Mode exit",
+        "Preview a change to an existing trigger_changelevel in the active map. Requires a confirmed map_order pair and a \
+        unique matching landmark with equal angles on each side. Set apply true to change both keys in one undo step. \
+        No sibling or disk file is written. Refresh world_graph after editing.",
+        {
+            "id": integer("Active changelevel entity ID.", 1, i64::from(u32::MAX)),
+            "map": string("Confirmed destination map name."),
+            "files": strings("Absolute local VMF paths, as in world_graph.", 128),
+            "landmark": string("Landmark present in both maps."),
+            "apply": boolean("Commit to the active editor document (default false)."),
+        }, ["id", "map", "landmark"];
     transition_pairs: Read, "Transition pairs",
         "The level transitions of the open map: its info_landmarks and trigger_changelevels (next map, landmark, \
         whether the pair is confirmed in the mod map order and whether the next map's VMF is in the same folder), \
@@ -61,6 +82,35 @@ domain! { "transitions";
             "answer": choice("Answer for the pair first/second.", &["yes", "no", "never", "forget"]),
             "import_folder": boolean("Build the order from the changelevel targets found in the map folder."),
         }, [];
+}
+
+fn world_files(a: &Args<'_>) -> R<Vec<std::path::PathBuf>> {
+    a.strings("files", hp_app::world_mode::MAX_MAPS)?.iter().map(|p| local_path(p)).collect()
+}
+
+fn world_graph(state: &mut AppState, a: &Args<'_>) -> R<super::tools::Outcome> {
+    let mut scan = hp_app::world_mode::Scan::new(state)?;
+    scan.sources = world_files(a)?;
+    let start = a.opt_str("start", MAX_NAME)?.map(str::to_owned);
+    let include = a.strings("include", hp_app::world_mode::MAX_MAPS)?;
+    Ok(super::tools::Worker::spawn("world_graph", move || match scan.run(start.as_deref(), &include) {
+        Ok(graph) => ToolResult::json(json!(graph)),
+        Err(e) => ToolResult::error(e),
+    }))
+}
+
+fn world_retarget(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    use hp_app::world_mode::{RETARGET, retarget};
+    let id = a.id("id")?;
+    let patch = retarget(state, id, a.str("map", MAX_NAME)?, a.str("landmark", MAX_NAME)?, world_files(a)?)?;
+    let apply = a.opt_bool("apply")?.unwrap_or(false);
+    if apply {
+        edit(state, "world_retarget", |doc| doc.set_entity_values(RETARGET, &patch))?;
+        state.runtime.health.recheck = true;
+    }
+    Ok(ToolResult::json(json!({
+        "id": id, "map": patch[0].2, "landmark": patch[1].2, "applied": apply, "other_map_written": false,
+    })))
 }
 
 fn order_json(state: &AppState) -> Value {
@@ -152,7 +202,11 @@ fn resolve(state: &AppState, a: &Args<'_>) -> R<Resolved> {
             tr::map_key(&map)
         ));
     }
-    let current = state.doc.path().or(state.doc.opened_from()).ok_or("save the map first: the other map is read from its folder")?;
+    let current = state
+        .doc
+        .path()
+        .or(state.doc.opened_from())
+        .ok_or("save the map first: the other map is read from its folder")?;
     let radius = a.opt_f64("radius", 16.0, 32768.0)?.unwrap_or_else(|| state.settings.transitions.radius());
     let (path, other) = tr::open_paired(current, &map).map_err(|e| e.to_string())?;
     let cmp = tr::compare(&state.doc, &other, &landmark, radius).map_err(|e| e.to_string())?;
@@ -269,7 +323,8 @@ fn map_order(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         let mut pairs = Vec::new();
         for p in list {
             let pair = p.as_array().filter(|p| p.len() == 2).ok_or("each pair is [first, second]")?;
-            let s = |i: usize| pair[i].as_str().map(tr::map_key).filter(|m| !m.is_empty()).ok_or("map names are strings");
+            let s =
+                |i: usize| pair[i].as_str().map(tr::map_key).filter(|m| !m.is_empty()).ok_or("map names are strings");
             pairs.push([s(0)?, s(1)?]);
         }
         ts::order_mut(state).pairs = pairs;
@@ -308,4 +363,183 @@ fn map_order(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         "order": order_json(state),
         "suggestions": suggestions_json(state),
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::semantic_tests::{err, ok};
+    use super::*;
+    use glam::DVec3;
+    use hp_editor::Document;
+
+    const NEIGHBOUR: &str = r#"
+world
+{
+    "id" "1"
+    "classname" "worldspawn"
+}
+entity
+{
+    "id" "2"
+    "classname" "info_landmark"
+    "targetname" "door"
+    "origin" "20 0 0"
+}
+entity
+{
+    "id" "3"
+    "classname" "trigger_changelevel"
+    "map" "first"
+    "landmark" "door"
+}
+"#;
+
+    #[test]
+    fn world_mode_reads_live_and_disk_then_retargets_with_undo() {
+        let mut state = hp_app::testing::test_state();
+        state.doc = Document::new_empty();
+        assert!(err(&mut state, "world_graph", json!({})).contains("Save"));
+        let dir = std::env::temp_dir().join(format!("hp_world_mcp_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let other = dir.join("second.vmf");
+        std::fs::write(&other, NEIGHBOUR).unwrap();
+        state.doc.save(&dir.join("first.vmf")).unwrap();
+        let kv = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        state.doc.create_point_entity("info_landmark", DVec3::X * 100.0, &[kv("targetname", "door")]).unwrap();
+        let id = state
+            .doc
+            .create_point_entity("trigger_changelevel", DVec3::ZERO, &[kv("map", "lost"), kv("landmark", "old")])
+            .unwrap();
+        let args = json!({"id":id,"map":"second","landmark":"door"});
+        assert!(err(&mut state, "world_retarget", args.clone()).contains("Confirm"));
+        ts::order_mut(&mut state).set_maps(vec!["first".into(), "second".into()]);
+        let before = ok(&mut state, "world_graph", json!({}));
+        assert_eq!(before["nodes"].as_array().unwrap().len(), 3);
+        assert_eq!(before["edges"][0]["issues"], json!(["target_unavailable"]));
+        assert!(before["nodes"][1]["hops"].is_null());
+        let rev = state.doc.revision();
+        assert_eq!(ok(&mut state, "world_retarget", args.clone())["applied"], false);
+        assert_eq!(state.doc.revision(), rev);
+        let mut apply = args;
+        apply["apply"] = json!(true);
+        assert_eq!(ok(&mut state, "world_retarget", apply.clone())["applied"], true);
+        let after = ok(&mut state, "world_graph", json!({}));
+        assert_eq!(after["nodes"][1]["world_offset"], json!([80.0, 0.0, 0.0]));
+        assert_eq!(after["nodes"][1]["hops"], 1);
+        assert_eq!(after["edges"][0]["issues"], json!([]));
+        assert_eq!(after["edges"][0]["confirmed"], true);
+        assert!(state.doc.undo());
+        assert_eq!(ok(&mut state, "world_graph", json!({})), before);
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), NEIGHBOUR);
+        std::fs::write(&other, format!("{NEIGHBOUR}\nentity\n{{")).unwrap();
+        assert!(err(&mut state, "world_retarget", apply.clone()).contains("Truncated VMF"));
+        std::fs::remove_file(&other).unwrap();
+        assert!(err(&mut state, "world_retarget", apply).contains("Missing destination"));
+        assert!(err(&mut state, "world_graph", json!({"include":["../outside"]})).contains("sibling"));
+        std::fs::remove_file(dir.join("first.vmf")).unwrap();
+        let _ = std::fs::remove_dir(dir);
+    }
+
+    #[test]
+    fn world_mode_paths_seams_and_disconnected_maps() {
+        let mut state = hp_app::testing::test_state();
+        state.doc = Document::new_empty();
+        let dir = std::env::temp_dir().join(format!("hp_world_paths_{}", std::process::id()));
+        let folder = dir.join("other");
+        std::fs::create_dir_all(&folder).unwrap();
+        let dest = folder.join("second.vmf");
+        std::fs::write(&dest, NEIGHBOUR).unwrap();
+        let current = dir.join("first.vmf");
+        state.doc.save(&current).unwrap();
+        let kv = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        let mark = state.doc.create_point_entity("info_landmark", DVec3::X, &[kv("targetname", "door")]).unwrap();
+        let id = state
+            .doc
+            .create_point_entity("trigger_changelevel", DVec3::ZERO, &[kv("map", "second"), kv("landmark", "door")])
+            .unwrap();
+        let graph = json!({"files":[dest],"include":["isolated"]});
+        let data = ok(&mut state, "world_graph", graph.clone());
+        assert_eq!(data["nodes"][1]["hops"], 1);
+        assert!(data["nodes"][2]["hops"].is_null());
+        assert_eq!(data["nodes"][2]["error"], "Missing sibling VMF");
+        assert!(err(&mut state, "world_graph", json!({"files":[dest,dest]})).contains("Ambiguous"));
+        assert!(err(&mut state, "world_graph", json!({"files":["//host/share/m.vmf"]})).contains("UNC"));
+        assert!(err(&mut state, "world_graph", json!({"files":["relative.vmf"]})).contains("absolute"));
+        state.doc.set_entity_key(&[mark], "angles", "0 90 0").unwrap();
+        let data = ok(&mut state, "world_graph", graph.clone());
+        assert_eq!(data["edges"][0]["issues"], json!(["landmark_angles"]));
+        assert!(
+            data["nodes"].as_array().unwrap().iter().filter(|n| n["name"] == "second").all(|n| n["hops"].is_null())
+        );
+        state.doc.create_point_entity("info_landmark", DVec3::Y, &[kv("targetname", "door")]).unwrap();
+        assert_eq!(ok(&mut state, "world_graph", graph)["edges"][0]["issues"][0], "ambiguous_landmark");
+        ts::order_mut(&mut state).set_maps(vec!["first".into(), "second".into()]);
+        let apply = json!({"id":id,"map":"second","landmark":"door","files":[dest],"apply":true});
+        assert!(err(&mut state, "world_retarget", apply).contains("ambiguous_landmark"));
+        std::fs::remove_file(dest).unwrap();
+        std::fs::remove_file(current).unwrap();
+        let _ = std::fs::remove_dir(folder);
+        let _ = std::fs::remove_dir(dir);
+    }
+
+    #[test]
+    fn world_mode_detects_conflicting_routes_and_missing_landmarks() {
+        let mut state = hp_app::testing::test_state();
+        state.doc = Document::new_empty();
+        let dir = std::env::temp_dir().join(format!("hp_world_cycles_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("second.vmf");
+        std::fs::write(&target, concat!(
+            "world\n{\n\"id\" \"1\"\n\"classname\" \"worldspawn\"\n}\n",
+            "entity\n{\n\"id\" \"2\"\n\"classname\" \"info_landmark\"\n\"targetname\" \"door\"\n\"origin\" \"0 0 0\"\n}\n",
+            "entity\n{\n\"id\" \"3\"\n\"classname\" \"info_landmark\"\n\"targetname\" \"road\"\n\"origin\" \"0 100 0\"\n}\n"
+        )).unwrap();
+        let active = dir.join("first.vmf");
+        state.doc.save(&active).unwrap();
+        for lm in ["door", "road", "absent", "unknown"] {
+            if lm != "unknown" {
+                state
+                    .doc
+                    .create_point_entity("info_landmark", DVec3::ZERO, &[("targetname".into(), lm.into())])
+                    .unwrap();
+            }
+            state
+                .doc
+                .create_point_entity(
+                    "trigger_changelevel",
+                    DVec3::ZERO,
+                    &[("map".into(), "second".into()), ("landmark".into(), lm.into())],
+                )
+                .unwrap();
+        }
+        let edges = &ok(&mut state, "world_graph", json!({}))["edges"];
+        assert_eq!(edges[0]["issues"], json!(["no_reverse"]));
+        assert_eq!(edges[1]["issues"], json!(["no_reverse", "inconsistent_world_offset"]));
+        assert_eq!(edges[2]["issues"][0], "missing_target_landmark");
+        assert_eq!(edges[3]["issues"][0], "missing_source_landmark");
+        std::fs::remove_file(target).unwrap();
+        std::fs::remove_file(active).unwrap();
+        let _ = std::fs::remove_dir(dir);
+    }
+
+    /// Optional read-only integration run against an explicit list of authored VMFs.
+    #[test]
+    fn world_mode_external_campaign() {
+        let Some(list) = std::env::var_os("HP_WORLD_TEST_LIST") else { return };
+        let text = std::fs::read_to_string(list).unwrap();
+        let text = text.trim_start_matches('\u{feff}');
+        let sources: Vec<_> = text.lines().map(str::trim).filter(|s| !s.is_empty()).collect();
+        let mut state = hp_app::testing::test_state();
+        state.doc = Document::open(std::path::Path::new(sources[0])).unwrap();
+        let rev = state.doc.revision();
+        let outcome = super::super::tools::run(&mut state, "world_graph", &json!({"files":sources}));
+        let super::super::tools::Outcome::Worker(job) = outcome else { panic!("{outcome:?}") };
+        let result = job.wait(&mut state, std::time::Duration::from_secs(600));
+        assert!(!result.is_error, "{}", result.first_text());
+        let graph = result.structured.unwrap();
+        assert_eq!(rev, state.doc.revision());
+        assert!(graph["nodes"].as_array().unwrap().len() >= sources.len());
+        assert!(graph["edges"].as_array().unwrap().len() > 0);
+        println!("WORLD_GRAPH {graph}");
+    }
 }
