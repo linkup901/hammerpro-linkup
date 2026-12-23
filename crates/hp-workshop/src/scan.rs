@@ -227,8 +227,9 @@ pub fn parse_vmt(text: &str) -> VmtInfo {
             i += 1;
             continue;
         }
+        // A path may contain spaces ("my mod/wall 01"); only a value made of numbers is not a file.
         let looks_path = v.chars().any(|c| c.is_ascii_alphabetic())
-            && !v.contains(' ')
+            && !v.split_ascii_whitespace().all(|t| t.parse::<f64>().is_ok())
             && !v.starts_with('[')
             && !v.starts_with('{')
             && !v.eq_ignore_ascii_case("env_cubemap");
@@ -307,7 +308,10 @@ pub fn map_needs(scan: &ModScan, map: &str, sounds: &BTreeMap<String, Vec<String
         for (k, v) in e {
             let kl = k.to_ascii_lowercase();
             let vl = v.to_ascii_lowercase().replace('\\', "/");
-            if vl.contains(' ') || vl.contains(':') {
+            // Keyvalues with spaces are mostly vectors and text; a file path with a space still counts.
+            let material_key = (kl.contains("material") || kl == "texture") && vl.contains('/');
+            let has_ext = [".mdl", ".vmt", ".spr", ".wav", ".mp3", ".ogg"].iter().any(|x| vl.ends_with(x));
+            if vl.contains(':') || (vl.contains(' ') && !has_ext && !material_key) {
                 continue;
             }
             if vl.ends_with(".mdl") {
@@ -325,7 +329,7 @@ pub fn map_needs(scan: &ModScan, map: &str, sounds: &BTreeMap<String, Vec<String
                         mats.push(hdr);
                     }
                 }
-            } else if (kl.contains("material") || kl == "texture") && !vl.is_empty() && !vl.contains(' ') && vl.contains('/') {
+            } else if material_key {
                 mats.push(norm(&format!("materials/{}.vmt", vl.trim_end_matches(".vmt"))));
             } else if vl.contains('.') && !vl.contains('/') && !vl.contains(' ') && sounds.contains_key(&vl) {
                 n.sounds_named.insert(vl.clone());
