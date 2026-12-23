@@ -10,6 +10,59 @@ change nothing; every fix is one undo step.
 All the tools are MCP tools (category **lighting audit**, see [MCP.md](../../MCP.md)). Three of the checks also
 run live in [Check for problems](check-problems.md).
 
+## The Lighting audit window
+
+**Map > Lighting > Lighting audit...** (action `lighting_audit`, MCP `show_lighting_audit`) shows every lighting
+check in one window, by section. Each line has a **Select** button for its lights, and the fixes are one undo
+step each (staged for review when review staging is on).
+
+| Section | Shows | Buttons |
+|---|---|---|
+| Lamps and wasted lights | How many light findings Optimize the map has, and the pairs of lights on top of each other | **Optimize the map...**, **Merge them** |
+| Switch groups | Lights that differ from their switch group, lights with no falloff, never-fading, black, broken cones | **Harmonize switch groups**, **Write falloff** |
+| Light usage | Switchable light names against the limit, dim lights, long-reach lights, places where 4 switch groups meet | |
+| Lightmaps | Where the lightmap budget and the reports that need the compiled map are | **Map information**, **Select faces with a tiny lightmap scale** |
+| Glow sprites | Lamp props with no glow, glows this tool added, the double-glow warning | **Add glow sprites**, **Remove them** |
+| Tonemap | `env_tonemap_controller` findings | |
+
+The window recounts when the map changes. `lighting_audit` returns the same numbers as one MCP report
+(`sections` picks some of: `fixtures`, `switch_groups`, `usage`, `lightmaps`, `glow`, `tonemap`).
+
+The Lights topic of **Map > Optimize the map** has a line that opens this window.
+
+## What Optimize the map already covers
+
+Optimize the map (`audit_lights`) works from **fixtures** (lamp props, light textures, sprites); the lighting
+audit works from **switch groups** (lights sharing a targetname or a style). Three things used to exist on both
+sides and now exist once:
+
+| Topic | The one implementation | Who reads it |
+|---|---|---|
+| Lights on top of each other | Optimize the map's `light_redundant`: unnamed, unstyled `light` entities within 24 units with the same colour, visible lights only | `audit_lights` (fix kind `merge`), `light_usage` (`mergeable`, as `[keep, remove]` pairs), the window's **Merge them** |
+| Which props are lamps | Optimize the map's lamp words: light, lamp, lantern, bulb, fluor, chandelier, candle, torch, sconce, spotlight, neon, flare, beacon, fixture (not lighthouse or lightswitch) | the fixtures of `audit_lights`, `glow_sprites` when the map has no `model_words` of its own |
+| Switchable light count | The different targetnames among `light` and `light_spot` entities | see the thresholds below |
+
+The switchable count has one counter and three readers:
+
+| Reader | Reports |
+|---|---|
+| Check for problems, **Too many named lights** (`too_many_named_lights`) | an error above the limit |
+| Optimize the map, `lights_switchable` (`audit_lights`) | medium above 75% of the limit, high above the limit |
+| `light_usage`, `lighting_audit`, the window | `switchable_level`: `near` above 75% of the limit, `over` above it |
+
+The limit is the active limit profile's (32 for the stock compiler, 96 for the extended ones). After a compile,
+the compile statistics hint on their own from two thirds of the styles the compiler really assigned.
+
+What stays separate, on purpose:
+
+- **Harmonize** exists twice with two meanings. Optimize the map's `harmonize` matches lights of the same
+  *lamp model*. The lighting audit's is **harmonize switch group**: lights of one *switch group* take the
+  group's setup. The MCP values are still `harmonize` on both tools.
+- Falloff: Optimize the map fixes a broken pair of distances; the lighting audit writes a falloff where none is
+  set.
+- A lamp with no light (Optimize the map adds a light) and a lamp with no glow (`glow_sprites` adds a sprite).
+- Cubemaps are Optimize the map's only.
+
 ## Lightmap cost and budget
 
 `lightmap_cost` estimates the lightmap memory of the map before you compile: every lit face, its bump pages
@@ -68,7 +121,9 @@ Live checks: **Mismatched switch group** (`light_group_mismatch`, warning) and *
 - **expensive** lights: an estimated reach above 4096 units (never-fading, huge brightness or zero-percent
   distance), slow to compile and lighting far beyond their room;
 - **dim** lights (effective brightness below 4) that bake almost nothing;
-- **mergeable** lights: unnamed, unstyled lights of one colour and falloff closer than 40 units;
+- **mergeable** lights: the `light_redundant` findings of Optimize the map (unnamed, unstyled lights of one
+  colour within 24 units), as `[keep, remove]` pairs. `merge_fix` names the call that merges them:
+  `audit_lights {"fix": true, "kinds": ["merge"]}`;
 - places where 4 or more switch groups meet within 512 units: a face keeps 4 light styles at most, so some may
   lose one.
 
@@ -94,9 +149,17 @@ The live check **Tonemap settings** (`tonemap_settings`) reports the problems th
 
 ## Glow sprites
 
-`glow_sprites` finds light-emitting props (model names containing lamp, light, lantern, bulb, neon, candle,
-torch, fluorescent, chandelier, monitor, screen, sign_lit, emergency, beacon, or your own `model_words`) with no
-glow, sprite or light within `min_distance` (48 units), and suggests a glow at the top of each model.
+`glow_sprites` finds light-emitting props with no glow, sprite or light within `min_distance` (48 units), and
+suggests a glow at the top of each model. A prop is a lamp by the same words Optimize the map uses for its
+fixtures (light, lamp, lantern, bulb, fluor, chandelier, candle, torch, sconce, spotlight, neon, flare, beacon,
+fixture; not lighthouse or lightswitch), or by your own `model_words` (a call's, else the map's in
+`lighting_audit_settings`). Monitors, screens and lit signs are no longer lamps by default: add `monitor`,
+`screen` or `sign_lit` to the map's `model_words` if you want glows on them.
+
+**Double glow.** The ray tracer's `-rtglow` (compile option `rt_glow`) also puts halos around strong lights.
+With both, a lamp glows twice. When ray tracing and `rt_glow` are on, `glow_sprites` returns `rt_glow: true`
+and a `warnings` entry, and the window shows the warning; use one of the two. Small baked lights (`kind: light`)
+are not a second glow and give no warning.
 
 `apply` adds them as `env_sprite` glows (or small baked `light` entities with `kind: light`) in **one undo
 step**, puts them in a visgroup (default **Glow sprites**) and tags each with a keyvalue (`tag_key`, default
