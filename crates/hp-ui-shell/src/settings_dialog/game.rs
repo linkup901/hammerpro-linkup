@@ -158,8 +158,6 @@ pub(super) fn page(ui: &mut Ui, state: &mut AppState, jobs: &mut GameJobs) {
         bridge_section(ui, state);
     }
 
-    mods_section(ui, state);
-
     ui.add_space(6.0);
     egui::CollapsingHeader::new(RichText::new(t!("shell.game.advanced")).strong())
         .id_salt("hp_shell_game_advanced")
@@ -188,6 +186,9 @@ pub(super) fn page(ui: &mut Ui, state: &mut AppState, jobs: &mut GameJobs) {
 
             scan_section(ui, state);
         });
+
+    // CSEET: last on the page, so the rows above keep their place.
+    mods_section(ui, state);
 }
 
 /// CSEET: new FGD detection: look again now (in the background), show the prompt, forget ignored files.

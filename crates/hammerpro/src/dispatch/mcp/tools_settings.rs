@@ -740,7 +740,9 @@ mod tests {
         }
         let mut all_leaves = Vec::new();
         leaves(&all, "", &mut all_leaves);
-        for p in all_leaves.iter().filter(|p| !p.starts_with("overlays.") && (p.contains("path") || p.contains("_dir") || p.contains("exe"))) {
+        // mods.ignore_paths holds glob patterns of folders never offered as mods: it names no file to open or run.
+        assert!(read_only("mods.ignore_paths").is_none());
+        for p in all_leaves.iter().filter(|p| !p.starts_with("overlays.") && !p.starts_with("mods.") && (p.contains("path") || p.contains("_dir") || p.contains("exe"))) {
             assert!(read_only(p).is_some(), "{p}");
         }
     }

@@ -1,0 +1,89 @@
+COMBINE-DONE: combine-mods (user-added mods, test copies hidden, map prompt, quiet new maps indicator)
+Branch combine-mods from cseet 0644263. Worktree C:\CSEET-wt-cm (build dir C:\CSEET-target-cm, deleted when done).
+
+COMMITS
+  See `git log cseet..combine-mods`: the feature commit(s), the test/settings-guard fix and this file.
+
+WHAT CHANGED (files)
+  crates/hp-app/src/mod_profiles/mods.rs        new: [mods] settings, glob patterns, the test-copy Classifier
+  crates/hp-app/src/mod_profiles/new_maps.rs    new: seen store, VMF listing, background watcher, runtime
+  crates/hp-app/src/mod_profiles/mods_tests.rs  new: unit tests
+  crates/hp-app/src/mod_profiles/discover.rs    start-up scan gated, manual scan lists only, hidden list, map prompt
+  crates/hp-app/src/mod_profiles/mod.rs         ModProfile.new_maps_ignore, on_map_opened asks about the map's mod
+  crates/hp-app/src/mod_profiles/tr.rs, i18n/ru.json   strings en/fr and ru (ru: added keys only)
+  crates/hp-app/src/settings/mod.rs             Settings.mods
+  crates/hp-app/src/fgd_scan.rs                 FGDs in test copies / ignored folders are not offered
+  crates/hp-ui-mapping/src/mod_profiles.rs      map prompt, Find mods window, New maps list window
+  crates/hp-ui-shell/src/menu.rs                badge + entries in the mod switcher and File > Recent maps
+  crates/hp-ui-shell/src/settings_dialog/game.rs   Settings > Game > Mods section
+  crates/hammerpro/src/dispatch/mcp/tools_modprofiles.rs  find_mods, answer_mod_prompt, list_new_maps, mark_maps_seen, update_mod_profile
+  crates/hammerpro/src/dispatch/mcp/tools_settings.rs     mods table in settings_json, mods.* settable
+  crates/hammerpro/src/dispatch/mcp/mcp_coverage_tests.rs one entry appended (mcp_reviewed_actions.txt untouched: no new Action)
+  docs/en/getting-started/mod-profiles.md, docs/{en,fr,ru}/reference/settings.md
+
+TESTS (crate-scoped, --test-threads=4; cargo check --workspace --tests passes)
+  hp-app: 419 passed, 0 failed (new: mod_profiles::mods_tests, 9 tests:
+    settings_default_and_old_files, globs_and_ignored_folders, test_copies_are_told_from_real_mods,
+    map_prompt_asks_once_and_never_again, a_scan_the_user_asked_for_lists_without_prompting,
+    fgds_of_test_copies_are_not_offered, new_map_patterns, new_maps_first_run_seeds_then_counts,
+    new_maps_in_the_editor)
+  hammerpro: 715 passed, 1 failed. The one failure is dispatch::mcp::tools_help::tests::docs_list_every_tool:
+    docs/MCP.md does not list the two new tools. Expected: the integrator regenerates docs/MCP.md
+    (HP_UPDATE_MCP_DOCS=1 cargo test -p hammerpro docs_list_every_tool). New test: user_added_mods_and_new_maps_tools.
+  hp-ui-mapping: 300 passed, 0 failed. hp-ui-shell: 197 passed, 0 failed (the Mods section sits at the end of
+    Settings > Game, after Advanced: placed higher it pushed rows an existing UI test clicks out of view).
+  Not run: the editor itself (no Hammer Pro launch allowed), so the three new windows, the badge and the
+  Settings section are compiled but not seen on screen. No engine run, no map compile.
+
+BEHAVIOUR CHANGES ISA WILL NOTICE
+  1. No "New mod found" prompt at start-up any more. mods.auto_find_at_startup is OFF by default and a
+     settings file without the key is off too (his current settings.toml has no [mods] table, so it is off).
+     Settings > Game > Mods > "Look for mods at start-up and offer them" brings the old prompt back.
+  2. Mod switcher menu has "Find mods on this PC...": a window lists mods without a profile (Set up / Never for
+     this folder), "Test copies hidden: N" with Show them, Look again. Same button in Settings > Game > Mods.
+  3. Opening a map inside a game folder that has no profile shows a small corner prompt once per session:
+     "This map is in mod <name>. Set it up?" Set up / Not now / Never for this folder (Never is saved in
+     mod_profiles.ignored, the same list the old Ignore used).
+  4. Test copies are never offered (scan, start-up prompt, map prompt): same game name + SteamAppId with search
+     paths into a profiled mod's folder, or identical gameinfo.txt, or under mods.ignore_paths
+     (*\testgame\*, *-staging\*, *\review*\*, *\compile-*\*, *\AppData\Local\Temp\*, *\Temp\*, *\tmp\*).
+     E:\SourceDev\BS2-workshop-staging\testgame is caught twice (pattern and copy).
+  5. New maps badge: "+N" after the mod name in the title bar, "New maps in <mod>: N" in the mod switcher and
+     at the top of File > Recent maps. Click: list with Open per map and Mark all seen, plus the mod's own
+     ignore patterns. No dialog, no toast unless mods.new_maps_toast. First look seeds everything as seen.
+     Seen list: %APPDATA%\HammerPro\mod_profiles\<profile id>\seen_maps.json (created on first run).
+  6. New FGD detection no longer offers FGDs that lie in a test copy or an ignored folder (the active mod's
+     own folder and FGDs in use are never affected).
+  7. MCP: find_mods rescan now only lists (no prompt) and returns hidden_count / test_copies / map_prompt.
+
+LINES FOR hammer-editors.md (not edited here)
+  - CSEET never looks for mods at start-up by default (mods.auto_find_at_startup = false). Add a mod with
+    File > Add mod, a drop, MCP add_mod_profile, or "Find mods on this PC" (MCP find_mods rescan:true).
+  - Agent-made game folders (copies of the mod's gameinfo.txt for tests, staging, review, compile-* folders)
+    are test copies: CSEET hides them (find_mods hidden_count, include_test_copies:true lists them with the
+    reason derived_copy / identical_gameinfo / ignored_path). Keep making them under a folder that matches
+    mods.ignore_paths (testgame, *-staging, review*, compile-*). Never answer_mod_prompt set_up for one.
+  - New maps indicator: MCP list_new_maps / mark_maps_seen. Review copies (*_review*, *_ws_review*),
+    compile-*\ folders, autosave*, *.before-*, *.bak*, *_backup* are not counted. After creating review VMFs
+    with another naming, either use those names or call mark_maps_seen so Isa's badge stays meaningful.
+    The seen list is in %APPDATA%\HammerPro\mod_profiles\<id>\seen_maps.json: agents do not edit it by hand.
+  - All switches are in the [mods] settings table and settable with set_setting (mods.ignore_paths and
+    mods.new_maps_ignore are arrays of glob patterns).
+
+OPEN POINTS
+  - docs/MCP.md must be regenerated by the integrator (2 new tools, changed find_mods / answer_mod_prompt /
+    update_mod_profile descriptions); until then docs_list_every_tool fails.
+  - tools_settings.rs test read_only_settings: one existing filter line was changed (not append-only) to exempt
+    mods.* from the "keys containing path are read only" guard, because the brief names the key
+    mods.ignore_paths and asks for set_setting. It holds glob patterns, no file to open or run.
+  - There is no start page in CSEET at this commit: the badge is on the mod switcher (always visible in the
+    title bar) and in File > Recent maps. The map tab bar was left alone.
+  - "Ask once" is once per session per folder (Not now or closing = asked again in a later session; Never is
+    permanent). Say if once-ever is wanted.
+  - The Checks and automation item "Look for new mods at start-up" (task mod_scan) still exists as a second
+    gate: the start-up scan needs both it and mods.auto_find_at_startup. Could be removed later.
+  - *\Temp\* and *\review*\* are broad defaults (a real mod under a folder named Temp or Review... is hidden
+    from the scan; Add mod still works and the find window can show hidden ones). Editable.
+  - ru.json keys were inserted after "modprof.profile_filter" (not at the file end) to avoid end-of-file
+    merge conflicts with other branches.
+  - A removed profile leaves its seen_maps.json behind in app data (harmless).
