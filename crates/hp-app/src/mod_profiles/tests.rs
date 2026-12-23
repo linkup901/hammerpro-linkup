@@ -320,6 +320,7 @@ fn scan_finds_mods_without_a_profile() {
         known: vec![],
         ignored: vec![lib.join("steamapps").join("common").join("Some Game").join("cool")],
         hammer_roots: vec![f.root.clone()],
+        classifier: Default::default(),
     };
     let r = discover::scan(&input);
     let names: Vec<&str> = r.found.iter().map(|m| m.name.as_str()).collect();

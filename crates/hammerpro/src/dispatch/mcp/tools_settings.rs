@@ -182,6 +182,10 @@ pub(crate) fn read_only(path: &str) -> Option<&'static str> {
     if path.starts_with("overlays.") {
         return None;
     }
+    // CSEET: the mods table holds switches and glob patterns (mods.ignore_paths), no file: settable.
+    if path == "mods" || path.starts_with("mods.") {
+        return None;
+    }
     let named = path.split('.').any(|seg| seg.split('_').any(|w| READ_ONLY_WORDS.contains(&w)));
     named.then_some("files, folders, programs and command lines are only changed by the user in Settings")
 }
@@ -274,6 +278,7 @@ pub(crate) fn settings_json(s: &Settings) -> Value {
             selection, brush, workflow, instances, visibility, helpers, mesh, entities, render, lighting, placement,
             physics, startup, launch, content, health, lab, mcp, grid, discord, scan, update, sniffer, blender, vtf,
             input, livelink, vertex, transitions, overlays, tour, privacy, seamless, budget, automation, layout, mod_profiles,
+            mods,
         );
     }
     v

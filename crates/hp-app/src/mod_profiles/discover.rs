@@ -1,10 +1,13 @@
-//! CSEET mod profiles: find mods automatically and build a profile from a folder.
+//! CSEET mod profiles: find mods and build a profile from a folder.
 //!
-//! At start-up a background thread (below normal priority, never the UI thread) looks for gameinfo.txt in
+//! Mods are added by the user. "Find mods on this PC" (the mod switcher, Settings > Game, MCP find_mods) starts
+//! a background thread (below normal priority, never the UI thread) that looks for gameinfo.txt in
 //! steamapps\sourcemods and the game folders of every Steam library, the folders used before (Settings > Game
-//! folders, Hammer / Hammer++ configurations, the profiles' recent maps) and offers each mod that has no
-//! profile in a non-blocking prompt: "New mod found: <name>. Set it up?" with Set up / Not now / Ignore.
-//! Registered in Checks and automation as the start-up task `mod_scan`.
+//! folders, Hammer / Hammer++ configurations, the profiles' recent maps) and lists each mod that has no
+//! profile. Test copies of mods that have a profile and folders under `mods.ignore_paths` are hidden
+//! ([`super::mods::Classifier`]). The same scan runs at start-up and prompts ("New mod found") only when
+//! `mods.auto_find_at_startup` is on (off by default) and the Checks and automation task `mod_scan` is not off.
+//! Opening a map that lies in a game folder without a profile asks once ([`offer_for_map`]).
 //!
 //! [`analyse`] (dropping a folder or gameinfo.txt, File > Add mod, Set up, MCP) reads the gameinfo.txt fully,
 //! builds the FGD set and fills a profile, shown on a one-screen confirmation before it is added.
@@ -17,6 +20,7 @@ use serde::Serialize;
 
 use super::fgdset::{self, FgdSet, SetInput};
 use super::gameinfo::{self, GameInfoReport};
+use super::mods::{Classifier, HiddenReason};
 use super::hammer::{self, HammerConfig};
 use super::{ModProfile, ProfileSource, path_key};
 use crate::settings::{CompilerProfile, CompilerStep, CompilerStepKind, Settings};
@@ -34,9 +38,22 @@ pub struct FoundMod {
     pub found_in: &'static str,
 }
 
+/// A game folder the scan does not offer: a test copy or an ignored folder.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct HiddenMod {
+    pub name: String,
+    pub game_dir: PathBuf,
+    pub found_in: &'static str,
+    pub reason: HiddenReason,
+    /// The id of the profile it copies, or the ignore pattern.
+    pub of: String,
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct ScanResult {
     pub found: Vec<FoundMod>,
+    /// Test copies and ignored folders (not offered).
+    pub hidden: Vec<HiddenMod>,
     pub folders: usize,
     pub millis: u64,
 }
@@ -49,6 +66,8 @@ pub struct ScanInput {
     pub known: Vec<PathBuf>,
     pub ignored: Vec<PathBuf>,
     pub hammer_roots: Vec<PathBuf>,
+    /// Tells test copies and ignored folders (default: nothing is hidden).
+    pub classifier: Classifier,
 }
 
 impl ScanInput {
@@ -70,6 +89,7 @@ impl ScanInput {
             used_before: used,
             known: s.mod_profiles.profiles.iter().map(|p| p.game_dir.clone()).collect(),
             ignored: s.mod_profiles.ignored.clone(),
+            classifier: Classifier::from_settings(s),
         }
     }
 }
@@ -93,10 +113,8 @@ fn in_stock_install(dir: &Path) -> bool {
         || hp_fs::KNOWN_GAMES.iter().any(|g| g.install_dirs.iter().any(|d| d.eq_ignore_ascii_case(&install)))
 }
 
-fn mod_name(dir: &Path) -> String {
-    let file = dir.join("gameinfo.txt");
-    let text = std::fs::read(&file).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    gameinfo::parse(&text, dir, None).name()
+fn mod_name(dir: &Path, text: &str) -> String {
+    gameinfo::parse(text, dir, None).name()
 }
 
 /// Look for mods without a profile (reads directories and gameinfo.txt files only).
@@ -121,7 +139,12 @@ pub fn scan(input: &ScanInput) -> ScanResult {
         if found_in != "sourcemods" && (is_stock(&dir) || (found_in == "library" && in_stock_install(&dir))) {
             return;
         }
-        out.found.push(FoundMod { name: mod_name(&dir), game_dir: dir, found_in });
+        let text = super::mods::read_gameinfo(&dir).unwrap_or_default();
+        let name = mod_name(&dir, &text);
+        match input.classifier.classify(&dir, &text) {
+            Some(h) => out.hidden.push(HiddenMod { name, game_dir: dir, found_in, reason: h.reason, of: h.of }),
+            None => out.found.push(FoundMod { name, game_dir: dir, found_in }),
+        }
     };
     for lib in &input.libraries {
         let sm = lib.join("steamapps").join("sourcemods");
@@ -268,6 +291,18 @@ pub struct ModRuntime {
     pub health_open: Option<String>,
     /// File > Add mod asked for a folder picker.
     pub pick_folder: bool,
+    /// The next scan was asked for by the user ("Find mods on this PC", MCP): it lists, it does not prompt.
+    pub manual: bool,
+    /// The scan running (or the last one) was asked for by the user.
+    manual_running: bool,
+    /// The "Find mods on this PC" window is open.
+    pub find_open: bool,
+    /// The window also lists the test copies and ignored folders.
+    pub show_hidden: bool,
+    /// The map just opened lies in this mod, which has no profile: "This map is in mod <name>. Set it up?".
+    pub map_offer: Option<FoundMod>,
+    /// The quiet new maps indicator.
+    pub new_maps: super::new_maps::NewMapsRuntime,
 }
 
 impl ModRuntime {
@@ -276,8 +311,18 @@ impl ModRuntime {
     }
 }
 
+/// The start-up scan and its prompt are on: `mods.auto_find_at_startup` (off by default) and the Checks and
+/// automation task `mod_scan`.
 pub fn enabled(state: &AppState) -> bool {
-    crate::automation::layers(state).task(super::TASK_ID) != crate::automation::Interval::Off
+    state.settings.mods.auto_find_at_startup
+        && crate::automation::layers(state).task(super::TASK_ID) != crate::automation::Interval::Off
+}
+
+/// "Find mods on this PC": scan in the background and list what is found (no prompt).
+pub fn find_now(state: &mut AppState) {
+    let rt = &mut state.runtime.mod_profiles;
+    rt.rescan = true;
+    rt.manual = true;
 }
 
 pub fn start_with(state: &mut AppState, work: impl FnOnce() -> ScanResult + Send + 'static) {
@@ -289,6 +334,7 @@ pub fn start_with(state: &mut AppState, work: impl FnOnce() -> ScanResult + Send
     let rt = &mut state.runtime.mod_profiles;
     rt.started = true;
     rt.rescan = false;
+    rt.manual_running = std::mem::take(&mut rt.manual);
     match spawned {
         Ok(_) => rt.job = Some(rx),
         Err(e) => log::warn!("mod scan: cannot start the background thread: {e}"),
@@ -310,6 +356,7 @@ pub fn request_startup(state: &mut AppState) {
 
 /// Once per frame; never waits.
 pub fn tick(state: &mut AppState) {
+    super::new_maps::tick(state);
     if state.runtime.mod_profiles.rescan && state.runtime.mod_profiles.job.is_none() {
         start(state);
     }
@@ -347,28 +394,92 @@ fn finish(state: &mut AppState, r: ScanResult) {
     crate::automation::task_ran(state, super::TASK_ID);
     let rt = &mut state.runtime.mod_profiles;
     let ps = &state.settings.mod_profiles;
-    rt.offer = r
-        .found
-        .iter()
-        .filter(|f| {
-            let k = path_key(&f.game_dir);
-            !rt.later.iter().any(|l| path_key(l) == k)
-                && !ps.ignored.iter().any(|l| path_key(l) == k)
-                && ps.by_game_dir(&f.game_dir).is_none()
-        })
-        .cloned()
-        .collect();
+    // A scan the user asked for only lists (find_mods, the Find mods window): the prompt is for start-up.
+    if !std::mem::take(&mut rt.manual_running) {
+        rt.offer = r
+            .found
+            .iter()
+            .filter(|f| {
+                let k = path_key(&f.game_dir);
+                !rt.later.iter().any(|l| path_key(l) == k)
+                    && !ps.ignored.iter().any(|l| path_key(l) == k)
+                    && ps.by_game_dir(&f.game_dir).is_none()
+            })
+            .cloned()
+            .collect();
+    }
+    log::info!(
+        "mod scan: {} mods without a profile, {} test copies or ignored folders hidden, {} folders, {} ms",
+        r.found.len(),
+        r.hidden.len(),
+        r.folders,
+        r.millis
+    );
     rt.last = Some(r);
+}
+
+/// The mods the last scan found that can still be added (no profile yet, not ignored), and the hidden ones.
+pub fn listed(state: &AppState) -> (Vec<FoundMod>, Vec<HiddenMod>) {
+    let ps = &state.settings.mod_profiles;
+    let open = |d: &Path| {
+        let k = path_key(d);
+        ps.by_game_dir(d).is_none() && !ps.ignored.iter().any(|l| path_key(l) == k)
+    };
+    match &state.runtime.mod_profiles.last {
+        Some(l) => (
+            l.found.iter().filter(|f| open(&f.game_dir)).cloned().collect(),
+            l.hidden.iter().filter(|h| open(&h.game_dir)).cloned().collect(),
+        ),
+        None => (Vec::new(), Vec::new()),
+    }
+}
+
+/// The mod a map lies in, when it should be asked about: the first folder with gameinfo.txt walking up from the
+/// map, without a profile, not ignored ("Never for this folder"), not asked this session and not a test copy.
+/// Reads gameinfo.txt files only when such a folder exists.
+pub fn map_offer(s: &Settings, asked: &[PathBuf], map: &Path) -> Option<FoundMod> {
+    if !s.mods.ask_on_map_open {
+        return None;
+    }
+    let dir = super::mods::game_dir_above(map)?;
+    let k = path_key(&dir);
+    if s.mod_profiles.by_game_dir(&dir).is_some()
+        || s.mod_profiles.ignored.iter().chain(asked.iter()).any(|l| path_key(l) == k)
+    {
+        return None;
+    }
+    let text = super::mods::read_gameinfo(&dir).unwrap_or_default();
+    if Classifier::from_settings(s).classify(&dir, &text).is_some() {
+        return None;
+    }
+    Some(FoundMod { name: mod_name(&dir, &text), game_dir: dir, found_in: "map" })
+}
+
+/// A map without a profile was opened: ask once per session whether to set its mod up (non-blocking).
+pub fn offer_for_map(state: &mut AppState, map: &Path) {
+    let offer = map_offer(&state.settings, &state.runtime.mod_profiles.later, map);
+    if let Some(f) = &offer {
+        // Asked once: closing the prompt or opening another map does not ask again this session.
+        state.runtime.mod_profiles.later.push(f.game_dir.clone());
+    }
+    state.runtime.mod_profiles.map_offer = offer;
 }
 
 fn take_offer(state: &mut AppState, dir: &Path) -> Result<FoundMod, String> {
     let rt = &mut state.runtime.mod_profiles;
-    let i = rt
-        .offer
-        .iter()
-        .position(|f| path_key(&f.game_dir) == path_key(dir))
-        .ok_or_else(|| format!("{} is not offered (list_found_mods)", dir.display()))?;
-    Ok(rt.offer.remove(i))
+    let k = path_key(dir);
+    if let Some(i) = rt.offer.iter().position(|f| path_key(&f.game_dir) == k) {
+        return Ok(rt.offer.remove(i));
+    }
+    if rt.map_offer.as_ref().is_some_and(|f| path_key(&f.game_dir) == k) {
+        return rt.map_offer.take().ok_or_else(String::new);
+    }
+    // Found by a scan the user asked for (hidden test copies too: the user may still set one up).
+    let listed = rt.last.as_ref().and_then(|l| {
+        let hidden = l.hidden.iter().map(|h| FoundMod { name: h.name.clone(), game_dir: h.game_dir.clone(), found_in: h.found_in });
+        l.found.iter().cloned().chain(hidden).find(|f| path_key(&f.game_dir) == k)
+    });
+    listed.ok_or_else(|| format!("{} is not offered (find_mods lists the mods)", dir.display()))
 }
 
 /// Set up: build the profile and open the confirmation.
@@ -390,7 +501,9 @@ pub fn not_now(state: &mut AppState, dir: Option<&Path>) -> usize {
         None => rt.offer.drain(..).collect(),
     };
     rt.later.extend(taken.iter().map(|f| f.game_dir.clone()));
-    taken.len()
+    // The prompt of the map just opened ("This map is in mod <name>").
+    let map = rt.map_offer.take_if(|f| dir.is_none_or(|d| path_key(d) == path_key(&f.game_dir)));
+    taken.len() + usize::from(map.is_some())
 }
 
 /// Ignore: never offered again (kept in the settings).
@@ -398,6 +511,7 @@ pub fn ignore(state: &mut AppState, dir: &Path) -> Result<(), String> {
     let f = take_offer(state, dir).or_else(|_| {
         gameinfo::game_dir_of(dir).map(|d| FoundMod { name: String::new(), game_dir: d, found_in: "" }).ok_or("not a mod folder")
     })?;
+    let _ = state.runtime.mod_profiles.map_offer.take_if(|m| path_key(&m.game_dir) == path_key(&f.game_dir));
     let ig = &mut state.settings.mod_profiles.ignored;
     if !ig.iter().any(|i| path_key(i) == path_key(&f.game_dir)) {
         ig.push(f.game_dir);

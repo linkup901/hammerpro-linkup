@@ -108,6 +108,8 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
     ("Prep for Workshop", &["workshop_targets", "workshop_audit", "workshop_report", "workshop_decide",
         "workshop_apply_fixes", "workshop_checklist", "show_workshop"]),
     ("LAN workers", &["list_workers", "add_worker", "remove_worker", "set_workers", "discover_workers", "get_worker_status"]),
+    ("user-added mods and the new maps indicator", &["find_mods", "answer_mod_prompt", "list_new_maps", "mark_maps_seen",
+        "update_mod_profile", "get_settings", "set_setting"]),
 ];
 
 /// Setting tables only the user may change (AI permissions, the MCP server, game paths...).

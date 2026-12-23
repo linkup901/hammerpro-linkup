@@ -38,6 +38,56 @@ fn advanced_in_use(state: &AppState) -> bool {
     !g.custom_texture_dirs.is_empty() || !g.extra_game_dirs.is_empty() || !g.mount_app_ids.is_empty()
 }
 
+/// One pattern per line (empty lines match nothing).
+fn patterns_edit(ui: &mut Ui, id: &str, list: &mut Vec<String>) -> bool {
+    let mut text = list.join("\n");
+    let rows = list.len().clamp(2, 8) + 1;
+    let r = ui.add(egui::TextEdit::multiline(&mut text).id_salt(id).desired_rows(rows).desired_width(f32::INFINITY).code_editor());
+    if r.changed() {
+        *list = text.split('\n').map(|l| l.trim_end_matches('\r').to_owned()).take(256).collect();
+        if list.last().is_some_and(|l| l.is_empty()) && !text.ends_with('\n') {
+            list.pop();
+        }
+    }
+    r.changed()
+}
+
+/// CSEET: how mods are found (`[mods]`): never at start-up unless asked, test copies, the new maps badge.
+fn mods_section(ui: &mut Ui, state: &mut AppState) {
+    use hp_app::i18n::tr;
+    heading(ui, tr("modprof.set.heading"));
+    let mut changed = false;
+    let mut find = false;
+    let mut defaults = false;
+    {
+        let m = &mut state.settings.mods;
+        changed |= ui.checkbox(&mut m.auto_find_at_startup, tr("modprof.set.auto_find")).changed();
+        changed |= ui.checkbox(&mut m.ask_on_map_open, tr("modprof.set.ask_map")).changed();
+        changed |= ui.checkbox(&mut m.hide_test_copies, tr("modprof.set.hide_copies")).changed();
+        ui.label(RichText::new(tr("modprof.set.ignore_paths")).small().strong());
+        changed |= patterns_edit(ui, "hp_shell_mods_ignore_paths", &mut m.ignore_paths);
+        changed |= ui.checkbox(&mut m.new_maps, tr("modprof.set.new_maps")).changed();
+        ui.add_enabled_ui(m.new_maps, |ui| {
+            changed |= ui.checkbox(&mut m.new_maps_toast, tr("modprof.set.new_maps_toast")).changed();
+            ui.label(RichText::new(tr("modprof.set.new_maps_ignore")).small().strong());
+            changed |= patterns_edit(ui, "hp_shell_mods_new_maps_ignore", &mut m.new_maps_ignore);
+        });
+        ui.horizontal(|ui| {
+            find = ui.button(tr("modprof.find")).clicked();
+            defaults = ui.button(tr("modprof.set.defaults")).clicked();
+        });
+    }
+    if defaults {
+        state.settings.mods = Default::default();
+        changed = true;
+    }
+    if find {
+        state.runtime.mod_profiles.find_open = true;
+        hp_app::mod_profiles::discover::find_now(state);
+    }
+    state.settings_dirty |= changed;
+}
+
 pub(super) fn page(ui: &mut Ui, state: &mut AppState, jobs: &mut GameJobs) {
     let ctx = ui.ctx().clone();
     status_line(ui, state);
@@ -107,6 +157,8 @@ pub(super) fn page(ui: &mut Ui, state: &mut AppState, jobs: &mut GameJobs) {
         heading(ui, t!("shell.game.testing"));
         bridge_section(ui, state);
     }
+
+    mods_section(ui, state);
 
     ui.add_space(6.0);
     egui::CollapsingHeader::new(RichText::new(t!("shell.game.advanced")).strong())
