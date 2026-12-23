@@ -14,12 +14,15 @@
 //! - [`music`]: the music track, markers (import, snapping), onset detection, waveform peaks cache.
 //! - [`production`]: takes, the project manifest, the storyboard page, the edit-sequence export.
 //! - [`dof`], [`motion`], [`env`]: depth of field, motion blur and environment keys on the clock.
+//! - [`ingame`]: stage 5, exporting shots for the real game to record (runtime cfg, map instance, camera file)
+//!   and mapping the recorded frames back to takes.
 //! - [`collide`]: nudging camera paths out of collisions. [`presets`]: editable shot presets.
 
 pub mod clock;
 pub mod collide;
 pub mod dof;
 pub mod env;
+pub mod ingame;
 pub mod manifest;
 pub mod motion;
 pub mod music;

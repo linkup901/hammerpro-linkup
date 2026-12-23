@@ -730,6 +730,7 @@ fn compile_one(
         roots: snapshot::pack_roots(&map),
         cache_dir: Settings::cache_dir().join(format!("pack{suffix}")),
         content_dir: Settings::cache_dir().join(format!("compile_content{suffix}")),
+        unchecked: crate::mapassets::unchecked_of_map(vmf),
     });
     for (_, m) in &out.messages {
         write_log(m);

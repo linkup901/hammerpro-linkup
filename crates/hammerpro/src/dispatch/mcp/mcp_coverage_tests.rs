@@ -32,6 +32,8 @@ const ACTION_TOOLS: &[(&str, &[&str])] = &[
         "cinematic_move_keyframes", "cinematic_undo", "cinematic_redo"]),
     ("show_review", &["list_proposals", "get_proposal", "preview_proposal", "set_proposal_items", "approve_proposal",
         "reject_proposal", "review_history", "stage_tool_call", "set_review_settings"]),
+    ("sprinkle_types", &["list_sprinkle_types", "edit_sprinkle_type"]),
+    ("browse_textures", &["search_materials", "set_current_material", "describe_ui"]),
 ];
 
 /// The CSEET features and the MCP tools that cover them (read, change, act, answer prompts, results).
@@ -60,6 +62,8 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
         "cinematic_set_music", "cinematic_get_waveform", "cinematic_import_markers", "cinematic_set_markers",
         "cinematic_detect_beats", "cinematic_fit_cuts_to_markers", "cinematic_list_takes", "cinematic_update_take",
         "cinematic_export_project_manifest", "cinematic_export_storyboard", "cinematic_export_sequence"]),
+    ("Cinematic in-game recording: export shots for the game to record, import the recording as takes", &["cinematic_export_ingame",
+        "cinematic_import_ingame", "cinematic_list_takes"]),
     ("Cinematic advanced camera: depth of field, focus pulls, motion blur, environment, presets, path nudge", &["cinematic_set_dof",
         "cinematic_set_focus_key", "cinematic_set_motion_blur", "cinematic_set_environment", "cinematic_list_presets",
         "cinematic_apply_preset", "cinematic_save_preset", "cinematic_nudge_path", "cinematic_check_path"]),

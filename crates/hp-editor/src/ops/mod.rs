@@ -2,7 +2,6 @@ mod bevel;
 mod boolean;
 pub mod bridge;
 pub mod mesh_ops;
-pub mod trim;
 mod create;
 mod csg;
 pub mod nodraw_vis;
@@ -19,6 +18,7 @@ mod inset;
 mod material;
 pub mod skybox;
 mod transform;
+pub mod trim;
 
 mod find_replace;
 mod instance;

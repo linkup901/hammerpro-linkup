@@ -1376,6 +1376,21 @@ fn render_queue(ui: &mut egui::Ui, state: &mut AppState) {
                 Err(e) => e,
             };
         }
+        if ui.button(t!("cine.export_ingame")).on_hover_text(t!("cine.export_ingame_tip")).clicked() {
+            state.runtime.cine.status = match export_ingame_default(state) {
+                Ok(p) => tf!("cine.written", p),
+                Err(e) => e,
+            };
+        }
+        if ui.button(t!("cine.import_ingame")).on_hover_text(t!("cine.import_ingame_tip")).clicked() {
+            state.runtime.cine.status = match jobs::project_dir(state).map(|d| d.join("ingame").join("export.json")) {
+                Some(p) => match super::ingame::import(state, &p, None, None, true) {
+                    Ok(v) => tf!("cine.imported_ingame", v["takes"].as_array().map_or(0, Vec::len)),
+                    Err(e) => e,
+                },
+                None => t!("cine.save_first").to_string(),
+            };
+        }
     });
     ui.separator();
     let mut cancel = None;
@@ -1463,4 +1478,19 @@ mod tests {
         let k = s.runtime.cine.shot().unwrap().sample_key(1.0);
         assert!((k.position.x - 50.0).abs() < 1e-6);
     }
+}
+
+/// "Export to game" with the project's render settings: the selected shot, else the whole sequence.
+fn export_ingame_default(state: &AppState) -> Result<String, String> {
+    let p = state.runtime.cine.project.as_ref().ok_or("no cinematic project is open")?;
+    let name: String = p.name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).take(40).collect();
+    let o = hp_cine::ingame::ExportOptions {
+        fps: p.render.fps.min(66),
+        width: p.render.width,
+        height: p.render.height,
+        name: if name.is_empty() { "cine".into() } else { name },
+        ..Default::default()
+    };
+    let v = super::ingame::export(state, &[], o, None)?;
+    Ok(v["run_plan"].as_str().unwrap_or_default().to_owned())
 }

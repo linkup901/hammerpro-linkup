@@ -227,13 +227,16 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
             &[A::GenerateTerrain, A::DispTileSelection, A::MeshToDisp, A::DispConformMesh, A::DispToMesh]
         }
         MenuGroup::ToolsRoads => &[A::RoadEdit, A::RoadsideEdit, A::RoadSidewalk, A::RoadCurb, A::RoadTerrain],
-        MenuGroup::ToolsTextures => &[A::ReplaceTextures, A::ToggleTextureLock, A::ToggleTextureScaleLock, A::TrimOverlayFaces],
+        MenuGroup::ToolsTextures => {
+            &[A::BrowseTextures, A::ReplaceTextures, A::ToggleTextureLock, A::ToggleTextureScaleLock, A::TrimOverlayFaces]
+        }
         MenuGroup::ToolsPlacement => &[A::CreatePrefab, A::InsertOriginalPrefab],
         MenuGroup::ToolsScatter => &[A::PhysicsPlacement, A::ScatterByMaterial],
         MenuGroup::ToolsProps => &[A::BrushesToProp, A::PropToBrushes, A::CombineProps, A::DeformMode, A::PropperOptions],
         MenuGroup::ToolsPaths => &[A::PathInsertPoint, A::PathRemovePoint, A::GenerateNavMesh],
         MenuGroup::ToolsContent => {
-            &[A::ShaderEditor, A::VtfEditor, A::OpenSoundEditor, A::OpenColorCorrectionEditor, A::ParticleEditor]
+            // CSEET: Sprinkle types sits here so Placement and props stays within the menu height limit.
+            &[A::ShaderEditor, A::VtfEditor, A::OpenSoundEditor, A::OpenColorCorrectionEditor, A::ParticleEditor, A::SprinkleTypes]
         }
         MenuGroup::ToolsBlender => &[A::SendToBlender, A::PullFromBlender, A::StopBlenderLink, A::InstallBlenderAddon],
         MenuGroup::ToolsMcp => &[A::ToggleMcpServer, A::McpPanel, A::McpInstall],
