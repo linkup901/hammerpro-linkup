@@ -577,14 +577,44 @@ impl Default for GlowOptions {
 
 /// The built-in model name words of light-emitting props: the one lamp word list, shared with the fixtures
 /// of Optimize the map (`optimize::lights::LAMP_WORDS`).
-pub fn default_model_words() -> &'static [&'static str] {
-    &crate::optimize::lights::LAMP_WORDS
+pub fn default_model_words() -> Vec<&'static str> {
+    crate::optimize::lights::LAMP_WORDS.iter().chain(EXTRA_GLOW_WORDS.iter()).copied().collect()
+}
+
+/// CSEET extras on top of upstream's `LAMP_WORDS` (Isa, 23 Dec 2026): props that glow without being a lamp.
+/// Only the glow tool reads them; the fixtures of Optimize the map (a lamp with no light) keep upstream's list.
+pub const EXTRA_GLOW_WORDS: [&str; 4] = ["monitor", "screen", "sign_lit", "emergency"];
+
+/// CSEET (Isa, 23 Dec 2026): upstream's stacked-light pairs (`optimize::lights::redundant_pairs`, 24 units, unnamed,
+/// unstyled, same colour), offered only between lights of EQUAL falloff. Merging two lights with different falloff
+/// changes how far the light reaches. Upstream's loop is untouched: it runs once per falloff class.
+pub(crate) fn redundant_pairs_same_falloff(doc: &Document, ls: &[crate::optimize::lights::LightRec]) -> Vec<(usize, usize)> {
+    let falloff: HashMap<Id, [i64; 5]> =
+        doc.scene.entities.values().map(|n| (n.entity.id, Falloff::of(&n.entity).key())).collect();
+    let key = |i: usize| falloff.get(&ls[i].id).copied().unwrap_or([0; 5]);
+    let mut classes: Vec<[i64; 5]> = (0..ls.len()).map(key).collect();
+    classes.sort_unstable();
+    classes.dedup();
+    let mut out = Vec::new();
+    for class in classes {
+        let idx: Vec<usize> = (0..ls.len()).filter(|i| key(*i) == class).collect();
+        if idx.len() < 2 {
+            continue;
+        }
+        let sub: Vec<_> = idx.iter().map(|i| ls[*i].clone()).collect();
+        out.extend(crate::optimize::lights::redundant_pairs(&sub).into_iter().map(|(k, r)| (idx[k], idx[r])));
+    }
+    out.sort_unstable_by_key(|(k, r)| (*k.min(r), *k.max(r)));
+    out
 }
 
 /// True when a model path looks like a lamp by the built-in words (`optimize::lights::lamp_model`, which
 /// also leaves out lighthouses and light switches).
 pub fn default_emits(model: &str) -> bool {
-    crate::optimize::lights::lamp_model(&model.replace('\\', "/"))
+    let m = model.replace('\\', "/").to_ascii_lowercase();
+    let last = m.rsplit('/').next().unwrap_or(&m);
+    crate::optimize::lights::lamp_model(&m)
+        || (!last.contains("lighthouse") && !last.contains("lightswitch") && EXTRA_GLOW_WORDS.iter().any(|w| last.contains(w)))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1135,6 +1165,9 @@ mod tests {
         // Named lights never merge.
         doc.create_point_entity("light", DVec3::new(900.0, 0.0, 64.0), &[kv("_light", "255 255 255 200"), kv("targetname", "n")]).unwrap();
         doc.create_point_entity("light", DVec3::new(905.0, 0.0, 64.0), &[kv("_light", "255 255 255 200"), kv("targetname", "n")]).unwrap();
+        // Different falloff: never offered, merging would change the reach (CSEET filter over upstream's pairs).
+        doc.create_point_entity("light", DVec3::new(1300.0, 0.0, 64.0), &[kv("_light", "255 255 255 200"), kv("_fifty_percent_distance", "100")]).unwrap();
+        doc.create_point_entity("light", DVec3::new(1305.0, 0.0, 64.0), &[kv("_light", "255 255 255 200"), kv("_fifty_percent_distance", "300")]).unwrap();
         let r = doc.light_usage(32);
         assert_eq!(r.mergeable, vec![vec![a, b]], "[keep, remove]: the brighter light is kept");
         assert_eq!(r.removable_by_merging(), 1);
@@ -1198,8 +1231,14 @@ mod tests {
         }
         // Upstream's exclusions apply, and the folder name does not count.
         assert!(!d.emits("models/props/lightswitch01.mdl") && !d.emits("models/lighthouse/lighthouse.mdl"));
-        assert!(!d.emits("models\\lights\\crate.mdl") && !d.emits("models/props_lab/monitor01a.mdl"));
-        assert_eq!(default_model_words(), &crate::optimize::lights::LAMP_WORDS);
+        assert!(!d.emits("models\\lights\\crate.mdl"));
+        // CSEET extras: monitors, screens, lit signs and emergency lights glow by default; the lamp list itself is upstream's.
+        for m in ["models/props_lab/monitor01a.mdl", "models/props/tv_screen.mdl", "models/props/exit_sign_lit.mdl", "models/props/emergency_box.mdl"] {
+            assert!(d.emits(m) && !crate::optimize::lights::lamp_model(m), "{m}");
+        }
+        assert!(!d.emits("models/props/lightswitch_emergency.mdl"));
+        let words = default_model_words();
+        assert!(words.starts_with(&crate::optimize::lights::LAMP_WORDS) && words.ends_with(&EXTRA_GLOW_WORDS));
         let own = LightAuditSettings { model_words: vec!["monitor".into()], ..LightAuditSettings::default() };
         assert!(own.emits("models/props_lab/monitor01a.mdl") && !own.emits("models/props/wall_lamp01.mdl"));
     }

@@ -873,13 +873,16 @@ mod tests {
         assert!(u["merge_fix"].is_null());
 
         // One lamp word list: the sconce is a lamp (upstream's word), the monitor no longer is by default.
+        // (CSEET extras: monitors, screens, lit signs and emergency lights glow by default too.)
         let g = ok(&mut s, "glow_sprites", json!({}));
-        assert_eq!(g["suggestions"], 1, "{g}");
-        assert!(g["rows"][0]["model"].as_str().unwrap().contains("sconce"));
+        assert_eq!(g["suggestions"], 2, "{g}");
+        let models: Vec<&str> = g["rows"].as_array().unwrap().iter().filter_map(|r| r["model"].as_str()).collect();
+        assert!(models.iter().any(|m| m.contains("sconce")) && models.iter().any(|m| m.contains("monitor")), "{models:?}");
         let st = ok(&mut s, "lighting_audit_settings", json!({}));
         assert_eq!(st["model_words_default"], true);
         let words: Vec<&str> = st["model_words"].as_array().unwrap().iter().filter_map(|w| w.as_str()).collect();
-        assert_eq!(words, hp_editor::optimize::lights::LAMP_WORDS);
+        assert_eq!(words, hp_editor::light_audit::default_model_words());
+        assert!(words.starts_with(&hp_editor::optimize::lights::LAMP_WORDS) && words.contains(&"monitor"));
         let own = ok(&mut s, "glow_sprites", json!({ "model_words": ["monitor"] }));
         assert_eq!(own["suggestions"], 1, "{own}");
         assert!(own["rows"][0]["model"].as_str().unwrap().contains("monitor"));

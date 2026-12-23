@@ -182,8 +182,9 @@ pub(crate) fn read_only(path: &str) -> Option<&'static str> {
     if path.starts_with("overlays.") {
         return None;
     }
-    // CSEET: the mods table holds switches and glob patterns (mods.ignore_paths), no file: settable.
-    if path == "mods" || path.starts_with("mods.") {
+    // CSEET: mods.ignore_paths holds glob patterns of folders never offered as mods. It names no file to open
+    // or run, so it stays settable. Only this key: the word rule below still guards the rest of the table.
+    if path == "mods.ignore_paths" {
         return None;
     }
     let named = path.split('.').any(|seg| seg.split('_').any(|w| READ_ONLY_WORDS.contains(&w)));
@@ -742,7 +743,7 @@ mod tests {
         leaves(&all, "", &mut all_leaves);
         // mods.ignore_paths holds glob patterns of folders never offered as mods: it names no file to open or run.
         assert!(read_only("mods.ignore_paths").is_none());
-        for p in all_leaves.iter().filter(|p| !p.starts_with("overlays.") && !p.starts_with("mods.") && (p.contains("path") || p.contains("_dir") || p.contains("exe"))) {
+        for p in all_leaves.iter().filter(|p| !p.starts_with("overlays.") && *p != "mods.ignore_paths" && (p.contains("path") || p.contains("_dir") || p.contains("exe"))) {
             assert!(read_only(p).is_some(), "{p}");
         }
     }

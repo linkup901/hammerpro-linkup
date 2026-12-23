@@ -208,6 +208,7 @@ pub(crate) fn all_specs() -> impl Iterator<Item = &'static hp_mcp::tools::ToolSp
     hp_mcp::tools::EDITOR_TOOLS.iter().chain(DOMAINS.iter().flat_map(|d| d.specs.iter()))
 }
 
+#[cfg_attr(not(test), allow(dead_code))] // CSEET: the hosts take aliases::callable_definitions
 pub(crate) fn all_definitions() -> Vec<Value> {
     all_specs().map(hp_mcp::tools::ToolSpec::definition).collect()
 }

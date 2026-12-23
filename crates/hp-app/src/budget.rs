@@ -187,6 +187,17 @@ pub fn displacement_max_for(game: &str) -> usize {
     }
 }
 
+/// The hand-picked maximum the health pass saw last on this thread (0: Automatic). A tool that plans on a
+/// worker thread reads it on the main thread and hands it to the worker with `set_hand_picked_displacements`,
+/// so `displacement_max_for` gives the same number there.
+pub fn hand_picked_displacements() -> u64 {
+    HAND_PICKED_DISPLACEMENTS.with(std::cell::Cell::get)
+}
+
+pub fn set_hand_picked_displacements(max: u64) {
+    HAND_PICKED_DISPLACEMENTS.with(|c| c.set(max));
+}
+
 /// Every limit of the active profile (those with a maximum), with its estimate, exact count and history.
 /// `all` ignores the panel's threshold filter. Pinned rows come first, then by percent (or engine order).
 pub fn rows(state: &AppState, all: bool) -> Vec<BudgetRow> {

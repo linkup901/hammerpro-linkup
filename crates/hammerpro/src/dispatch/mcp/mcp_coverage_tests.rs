@@ -133,7 +133,8 @@ fn under(path: &str, prefix: &str) -> bool {
 }
 
 fn tool_names() -> Vec<&'static str> {
-    all_specs().map(|s| s.name).collect()
+    // Retired names (aliases.rs) still count: they stay callable.
+    super::aliases::callable_specs().iter().map(|s| s.name).collect()
 }
 
 #[test]

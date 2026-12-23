@@ -12,7 +12,7 @@ pub const TR: TrTable = &[
     ("lightaudit.fixtures_found", "Optimize the map lists {0} light findings (blocked or floating lights, lamps with no light, lamps that do not match).", "Optimiser la map liste {0} constats sur les lumières (lumières bloquées ou flottantes, lampes sans lumière, lampes dépareillées)."),
     ("lightaudit.fixtures_none", "Blocked and floating lights and lamps with no light are checked by Optimize the map (not analysed yet).", "Les lumières bloquées ou flottantes et les lampes sans lumière sont vérifiées par Optimiser la map (pas encore analysé)."),
     ("lightaudit.fixtures_tip", "Opens Optimize the map, whose Lights topic lists and fixes them.", "Ouvre Optimiser la map, dont le sujet Lumières les liste et les corrige."),
-    ("lightaudit.mergeable", "{0} pairs of lights on top of each other (same colour, within 24 units)", "{0} paires de lumières superposées (même couleur, à moins de 24 unités)"),
+    ("lightaudit.mergeable", "{0} pairs of lights on top of each other (same colour and falloff, within 24 units)", "{0} paires de lumières superposées (même couleur et même atténuation, à moins de 24 unités)"),
     ("lightaudit.merge", "Merge them", "Les fusionner"),
     ("lightaudit.merge_tip", "Keeps one light of each pair with the summed brightness (the merge fix of Optimize the map). One undo step.", "Garde une lumière par paire avec la luminosité additionnée (la correction de fusion d'Optimiser la map). Une étape d'annulation."),
     ("lightaudit.sec.groups", "Switch groups", "Groupes commutés"),

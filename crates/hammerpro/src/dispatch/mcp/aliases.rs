@@ -25,9 +25,12 @@ pub(crate) struct Retired {
 }
 
 pub(crate) const RETIRED: &[Retired] = &[
+    Retired { old: "drop_to_ground", new: "smart_ground", defaults: r#"{"mode":"flat","visgroup":false}"#, result_keys: &[("lowered", "flat_lowered"), ("lifted", "flat_lifted")] },
 ];
 
 pub(crate) const HIDDEN: &[&str] = &[
+    "list_used_models",
+    "show_workshop",
 ];
 
 pub(crate) fn retired(name: &str) -> Option<&'static Retired> {

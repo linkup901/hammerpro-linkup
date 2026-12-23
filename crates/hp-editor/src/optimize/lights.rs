@@ -311,7 +311,7 @@ pub fn redundant_pairs(ls: &[LightRec]) -> Vec<(usize, usize)> {
 /// CSEET: the merge fixes of `redundant_pairs` for the visible lights of `doc`, without the rest of the audit.
 pub fn redundant_merges(doc: &Document) -> Vec<LightFix> {
     let ls = lights(doc);
-    redundant_pairs(&ls)
+    crate::light_audit::redundant_pairs_same_falloff(doc, &ls)
         .into_iter()
         .map(|(k, r)| LightFix::Merge {
             keep: ls[k].id,
@@ -633,7 +633,7 @@ pub fn audit(doc: &Document, k: &LightKnowledge<'_>) -> LightAudit {
     }
     // CSEET: the pairing lives in redundant_pairs, shared with the lighting audit's light usage report.
     {
-        for (keep, remove) in redundant_pairs(&ls) {
+        for (keep, remove) in crate::light_audit::redundant_pairs_same_falloff(doc, &ls) {
             let (keep, remove) = (&ls[keep], &ls[remove]);
             let (x, y) = (keep, remove);
             let value = light_text(keep.rgb, keep.brightness + remove.brightness);

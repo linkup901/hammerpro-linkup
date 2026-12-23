@@ -38,8 +38,8 @@ sides and now exist once:
 
 | Topic | The one implementation | Who reads it |
 |---|---|---|
-| Lights on top of each other | Optimize the map's `light_redundant`: unnamed, unstyled `light` entities within 24 units with the same colour, visible lights only | `audit_lights` (fix kind `merge`), `light_usage` (`mergeable`, as `[keep, remove]` pairs), the window's **Merge them** |
-| Which props are lamps | Optimize the map's lamp words: light, lamp, lantern, bulb, fluor, chandelier, candle, torch, sconce, spotlight, neon, flare, beacon, fixture (not lighthouse or lightswitch) | the fixtures of `audit_lights`, `glow_sprites` when the map has no `model_words` of its own |
+| Lights on top of each other | Optimize the map's `light_redundant`: unnamed, unstyled `light` entities within 24 units with the same colour, visible lights only. CSEET offers a pair only when both lights have the same falloff (merging lights with different falloff would change the reach) | `audit_lights` (fix kind `merge`), `light_usage` (`mergeable`, as `[keep, remove]` pairs), the window's **Merge them** |
+| Which props are lamps | Optimize the map's lamp words: light, lamp, lantern, bulb, fluor, chandelier, candle, torch, sconce, spotlight, neon, flare, beacon, fixture (not lighthouse or lightswitch). For glows only, CSEET adds monitor, screen, sign_lit and emergency | the fixtures of `audit_lights` (lamp words only), `glow_sprites` when the map has no `model_words` of its own (lamp words plus the four extras) |
 | Switchable light count | The different targetnames among `light` and `light_spot` entities | see the thresholds below |
 
 The switchable count has one counter and three readers:
@@ -122,7 +122,7 @@ Live checks: **Mismatched switch group** (`light_group_mismatch`, warning) and *
   distance), slow to compile and lighting far beyond their room;
 - **dim** lights (effective brightness below 4) that bake almost nothing;
 - **mergeable** lights: the `light_redundant` findings of Optimize the map (unnamed, unstyled lights of one
-  colour within 24 units), as `[keep, remove]` pairs. `merge_fix` names the call that merges them:
+  colour and one falloff within 24 units), as `[keep, remove]` pairs. `merge_fix` names the call that merges them:
   `audit_lights {"fix": true, "kinds": ["merge"]}`;
 - places where 4 or more switch groups meet within 512 units: a face keeps 4 light styles at most, so some may
   lose one.
@@ -175,8 +175,8 @@ The live check **Tonemap settings** (`tonemap_settings`) reports the problems th
 suggests a glow at the top of each model. A prop is a lamp by the same words Optimize the map uses for its
 fixtures (light, lamp, lantern, bulb, fluor, chandelier, candle, torch, sconce, spotlight, neon, flare, beacon,
 fixture; not lighthouse or lightswitch), or by your own `model_words` (a call's, else the map's in
-`lighting_audit_settings`). Monitors, screens and lit signs are no longer lamps by default: add `monitor`,
-`screen` or `sign_lit` to the map's `model_words` if you want glows on them.
+`lighting_audit_settings`). Four CSEET extras also count for glows by default: `monitor`, `screen`, `sign_lit`
+and `emergency`. Your own `model_words` replace the whole default list.
 
 **Double glow.** The ray tracer's `-rtglow` (compile option `rt_glow`) also puts halos around strong lights.
 With both, a lamp glows twice. When ray tracing and `rt_glow` are on, `glow_sprites` returns `rt_glow: true`

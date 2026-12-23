@@ -225,7 +225,9 @@ fn mesh_to_displacement(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
     }
     let existing = crate::dispatch::mesh_disp::displacements_in(&state.doc);
     let game = state.settings.game.active_game().to_owned();
+    let hand_max = hp_app::budget::hand_picked_displacements(); // CSEET: the worker warns with the same maximum
     Ok(Worker::spawn_then("mesh_to_displacement", move || {
+        hp_app::budget::set_hand_picked_displacements(hand_max);
         let fail = |e: String| (ToolResult::error(format!("mesh_to_displacement: {e}")), None);
         let source = match src {
             Src::Path(p) => match source::read_file(&p) {
