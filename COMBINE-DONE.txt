@@ -1,0 +1,114 @@
+COMBINE-DONE: branch combine-ground (pairs 1 and 2 of cseet-duplicate-features-audit-20261223.md)
+Base: combine-253 at 2ecec763 (CSEET: merge Hammer Pro 2.5.3). Worktree C:\CSEET-wt-cgr.
+
+COMMITS
+- f8346fab  pair 1: one displacement maximum from the limit profile; no double warning
+- bb74ba11  pair 2: Drop to ground folded into Settle floating objects; action and MCP aliases
+- (next commit) pair 1 fix: no forced check pass on the first frame; this file
+
+TESTS RUN (crate-scoped, --test-threads=4, debug, target C:\CSEET-target-cgr)
+- cargo test -p hp-editor budget      10 passed, 0 failed
+- cargo test -p hp-app                416 passed, 0 failed, 3 ignored (final code). Earlier runs failed
+                                      checks::tests::watched_jobs_are_forgotten_once_done: my first version forced an
+                                      extra check pass on the first frame, which kept jobs alive in that test's
+                                      process-wide list. Fixed (a recheck is forced only when the maximum CHANGES).
+- cargo test -p hammerpro             720 passed, 0 failed, 15 ignored (+ closed_pipe 1 passed); run before the
+                                      one-line hp-app fix above, not repeated after it
+- cargo check --workspace             ok
+Not done: no engine run, no map compile, no Hammer Pro launch, no hands-on test in the editor. The full workspace
+test run (twice) is the integrator's.
+New tests:
+- hp-editor limits::budget: one_displacement_maximum_from_the_profile_and_the_game,
+  a_step_that_warned_itself_does_not_raise_the_displacement_popup
+- hp-app runtime::health: one_displacement_maximum_for_the_checks_the_budget_and_the_dialog;
+  budget_popup_follows_rises_and_per_map_mutes extended with the Mesh to displacement step
+- hp-app actions::retired: 4 tests (alias resolves, one "Drop to ground" label, shortcut migration, settings.toml load)
+- hammerpro place_smart_tests: drop_to_ground_on_a_selection_leans_props_and_settles_the_rest_in_one_step,
+  drop_to_ground_honours_the_grounding_tolerance_and_makes_no_empty_step, mcp_drop_to_ground_is_smart_ground_flat
+- place_tests::drop_to_ground_moves_only_the_given_props_in_one_step kept as is (it now runs through the alias)
+
+PAIR 1: WHAT CHANGED
+- Source of truth: the active limit profile. Pure rule in hp-editor limits/budget.rs displacement_max(profile,
+  hand_picked, game_max): Automatic = hp_fs::games::displacement_limit(active game) (2048; gmod 16384; cstrike, dod,
+  hl2mp 32768). A profile picked by hand = its own number, never above the game's.
+- hp-app budget.rs: displacement_max(state) and displacement_max_for(game). health.rs caps the Displacements row of
+  the live checks and of the exact (compiled BSP) limits, so the status gauge, Map information, Budget panel,
+  get_map_limits, get_budget_panel and the popup all read the same maximum. A change of the number forces a recheck.
+- Upstream hooks: ONE line each in dispatch/mesh_disp.rs (limit_warning) and dispatch/mcp/tools_meshdisp.rs
+  (layout_json): hp_fs::games::displacement_limit(game) -> hp_app::budget::displacement_max_for(game).
+  hp_fs::games::displacement_limit itself is untouched and stays the per-game table.
+- No double warning: after "Mesh to displacement" or "Tile displacements from selection" (their toast speaks) the
+  near-limit popup drops the Displacements rise of that step (HealthRuntime::drop_warned_rises, by undo label).
+  Other limits raised by the same step, the MCP variants (no toast) and every other edit still open the popup.
+- Nothing to migrate (no setting or sidecar key changed).
+
+PAIR 2: WHAT CHANGED
+- One menu entry: Tools > Placement and props > "Drop to ground" (Alt+Shift+N). It is the upstream action
+  settle_floating, shown with the label key action.drop_to_ground (existing en/fr/ru strings, no ru.json change).
+  The separate CSEET row DropToGround is gone.
+- With a selection: props follow placement.drop_mode (Flat / Upright / Lean, Smart ground, row C) with
+  placement.ground_tolerance; other selected objects get upstream's flat settle (place_ui::settle); one undo step
+  "Drop to ground"; staged for review when that setting is on. Nothing selected: upstream whole-map settle, unchanged.
+- Background Smart ground prompt, smart_ground, smart_ground_prompt, Move to floor, Fit to ground: unchanged.
+- Action id drop_to_ground: alias of settle_floating (hp-app actions/retired.rs, generic RETIRED table; run_action,
+  scripts). A custom shortcut stored under [keybindings] drop_to_ground moves to settle_floating on load
+  (Settings::migrate, idempotent, tested).
+- MCP drop_to_ground: now a thin wrapper = smart_ground {"mode":"flat","visgroup":false}; result adds renamed_to and
+  keeps the old keys lowered / lifted / tolerance. The duplicate flat drop place_ui::drop_to_ground is deleted.
+- Upstream-file edits: actions/mod.rs 3 lines (mod, label_key, from_id), settings/mod.rs 1 line, placement_ops.rs
+  3 lines in settle(). CSEET lines removed from actions/placement.rs and dispatch/placement.rs.
+- mcp_coverage_tests.rs, mcp_reviewed_actions.txt, ru.json, docs\MCP.md: NOT touched.
+
+BEHAVIOUR CHANGES ISA WILL NOTICE
+1. "Settle floating objects" is now called "Drop to ground" (same place in the menu, same Alt+Shift+N); the second
+   "Drop to ground" row without a shortcut is gone.
+2. Alt+Shift+N on a selection now seats trees/posts/rocks with the Smart ground mode (Lean by default) instead of
+   only dropping them flat, and no longer moves props that are within the grounding tolerance.
+3. Drop to ground on a selection now also settles selected brushes and brush entities (before: props only), and with
+   nothing selected it settles the whole map (before: "select props").
+4. Whole-map run: the undo step is still named "Settle floating objects" (upstream text).
+5. CS:S / DoD:S / HL2:DM maps on the Automatic profile: displacement maximum 32768 everywhere (was 2048 in the gauge,
+   Budget panel and popup). BS2 (SDK 2013): still 2048, no change.
+6. With a limit profile picked by hand, the Mesh to displacement warning follows it (for example Valve's limits on
+   Garry's Mod warns at 2048).
+7. After Mesh to displacement / Tile displacements from selection only the toast warns; the "Near a map limit" popup
+   no longer opens for the displacements of that step.
+8. MCP drop_to_ground: props in the 3D skybox are skipped (Smart ground rule) and reported under skipped.in_sky;
+   the undo label is "MCP: smart ground".
+
+LINES FOR hammer-editors.md (not edited by me)
+- CSEET (combine, 23 Dec 2026): ONE displacement maximum, from the limit profile (Map information > Engine limits,
+  health.limit_profile). Automatic follows the game: 2048 (SDK 2013, BS2), 16384 Garry's Mod, 32768 CS:S / DoD:S /
+  HL2:DM. A hand-picked profile never shows more than the game loads. Gauge, Budget panel, get_map_limits,
+  near-limit popup and the Mesh to displacement warning use the same number.
+- CSEET: Mesh to displacement / Tile displacements from selection warn once (their toast); the near-limit popup does
+  not repeat it for that step.
+- CSEET: "Drop to ground" and upstream "Settle floating objects" are ONE command: Tools > Placement and props >
+  Drop to ground, Alt+Shift+N, action settle_floating (old id drop_to_ground still works). Selection: props follow
+  placement.drop_mode (flat / upright / lean), other objects settle flat, within placement.ground_tolerance nothing
+  moves, one undo step. Nothing selected: the whole map is settled (3D skybox and hanging props excepted).
+- CSEET MCP: use smart_ground (mode flat / upright / lean). drop_to_ground is a retired alias of smart_ground flat.
+  Move to floor (Alt+N, drop_to_surface) is a different command: always moves, no tolerance, lands on brushes and
+  displacements only unless selection.floor_on_props.
+- Hammer / Hammer++ have none of this: no per-profile displacement gauge, no tolerance-aware drop for a selection.
+
+OPEN POINTS (for the integrator)
+1. Alias layer was not on combine-253 when this was written. When aliases.rs exists: add
+   RETIRED ("drop_to_ground", "smart_ground", {"mode":"flat","visgroup":false}) and delete the wrapper fn
+   drop_to_ground + its spec in tools_health.rs (and smart_ground_in's `forced` argument). The tests
+   mcp_drop_to_ground_is_smart_ground_flat and drop_to_ground_moves_only_the_given_props_in_one_step read the old
+   keys lowered / lifted: with a generic alias use flat_lowered / flat_lifted there. The spec text of drop_to_ground
+   was left as is so docs\MCP.md needs no regeneration from this branch.
+2. combine-quick makes placement.ground_tolerance shared (place_ui::settle, tools_place.rs). I did not touch those
+   lines. Until it is merged, the NON-prop part of Drop to ground (brushes) and the whole-map run use the built-in
+   0.5; props already use the setting. Expect small text conflicts in docs\en\features\real-shape-placement.md and
+   budget.md (keep both).
+3. displacement_max_for(game) reads a per-thread value set by the health pass (tick / check_now), because the
+   upstream warning functions only receive the game id. Fine on the UI thread (dialog, MCP dispatch). If upstream
+   ever calls limit_warning from a worker thread it would fall back to the plain per-game number.
+4. Settings tooltip sentence from the audit (Move to floor vs Drop to ground and floor_on_props) is in the docs
+   only; a new tooltip needs new en/fr/ru keys.
+5. fr/ru feature pages (docs\fr, docs\ru real-shape-placement.md) are upstream translations and do not describe the
+   CSEET command; only their actions-shortcuts.md rows were renamed.
+6. Whether the BS2 engine build really stops at 2048 displacements is still unverified (audit note).
+7. Hands-on check wanted: a slope with a tree, a crate and a brush selected, Alt+Shift+N, one Ctrl+Z.

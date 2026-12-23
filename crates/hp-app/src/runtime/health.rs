@@ -258,7 +258,8 @@ impl HealthRuntime {
         let leak = (state.settings.health.live_leak_check && leak_on && !quiet) || state.runtime.health.leak_requested;
         let mode = Self::leak_mode(state, leak);
         let disp_max = crate::budget::displacement_max(state);
-        let recap = std::mem::replace(&mut state.runtime.health.disp_max, disp_max) != disp_max;
+        let seen = std::mem::replace(&mut state.runtime.health.disp_max, disp_max);
+        let recap = seen != 0 && seen != disp_max; // the game or the profile changed: new maximum, check again
         let force = std::mem::take(&mut state.runtime.health.recheck) || timers || recap;
         let pace = engine::Pace { force, ..Self::pace(state) };
         let budget_allowed = crate::automation::task_due(state, "budget_popup");
