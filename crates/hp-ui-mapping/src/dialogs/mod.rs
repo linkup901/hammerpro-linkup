@@ -3,6 +3,7 @@ mod audio_tab;
 mod cseet_links;
 mod goto;
 pub(crate) mod instance;
+mod lighting_audit;
 mod mapinfo;
 mod model_inventory;
 mod paste;
@@ -16,6 +17,7 @@ use hp_app::AppState;
 
 pub use pointfile::go_to_leak_start;
 pub(crate) use pointfile::{leak_entity_index, window_id as pointfile_window_id};
+pub(crate) use lighting_audit::optimize_link as lighting_audit_link;
 pub(crate) use problems::limit_name;
 pub use problems::{problem_viewpoint, view_problem};
 
@@ -32,6 +34,7 @@ pub struct MapDialogs {
     map_info: mapinfo::MapInfoDialog,
     transition_prompt: transitions::TransitionPrompt,
     seamless: seamless::SeamlessDialog,
+    lighting_audit: lighting_audit::LightingAuditDialog,
     packages: Vec<Box<dyn MapDialog>>,
 }
 
@@ -46,6 +49,7 @@ impl Default for MapDialogs {
             map_info: mapinfo::MapInfoDialog::default(),
             transition_prompt: transitions::TransitionPrompt::default(),
             seamless: seamless::SeamlessDialog::default(),
+            lighting_audit: lighting_audit::LightingAuditDialog::default(),
             packages: crate::package_dialogs(),
         }
     }
@@ -65,6 +69,7 @@ impl MapDialogs {
         self.map_info.show(ctx, state);
         self.transition_prompt.show(ctx, state);
         self.seamless.show(ctx, state);
+        self.lighting_audit.show(ctx, state);
         for dialog in &mut self.packages {
             dialog.show(ctx, state);
         }
@@ -92,6 +97,7 @@ mod tests {
         state.ui.show_goto = true;
         state.ui.show_map_info = true;
         state.ui.show_seamless = true;
+        state.ui.show_lighting_audit = true;
         state.ui.quick_input = "5".into();
         state.pointfile = Some(Pointfile {
             path: "C:/maps/gm_test.lin".into(),

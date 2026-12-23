@@ -146,6 +146,7 @@ Keys that are not actions (flying the 3D camera with `W A S D`, mouse gestures, 
 | Lighting > Bake around the camera | `bake_around_camera` |  |  |  |
 | Lighting > Stop baking | `stop_bake` |  |  |  |
 | Lighting > Select faces with a tiny lightmap scale | `select_tiny_lightmap_faces` |  |  |  |
+| Lighting > Lighting audit... | `lighting_audit` |  |  |  |
 
 ## View menu
 

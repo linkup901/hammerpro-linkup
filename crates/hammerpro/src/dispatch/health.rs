@@ -37,6 +37,7 @@ const HANDLED: &[Action] = &[
     Action::CheckProblems,
     Action::SmartSeamless,
     Action::AudioAudit,
+    Action::LightingAudit,
     Action::MapInfo,
     Action::CheckLeaks,
     Action::LoadPortalFile,
@@ -76,6 +77,7 @@ impl Package for Health {
             }
             Action::MapInfo => app.state.ui.show_map_info = true,
             Action::SmartSeamless => app.state.ui.show_seamless = true,
+            Action::LightingAudit => app.state.ui.show_lighting_audit = true,
             Action::AudioAudit => {
                 app.state.ui.show_map_info = true;
                 app.state.ui.map_info_audio = true;

@@ -190,6 +190,7 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
             A::UnmuteAllLights,
             A::MeasureLightCosts,
             A::SelectTinyLightmapFaces,
+            A::LightingAudit,
         ],
         MenuGroup::MapCubemaps => &[A::RebuildCubemaps, A::WriteCubemaps],
         MenuGroup::ToolsBrush => &[A::TransformDialog, A::SnapToGrid],

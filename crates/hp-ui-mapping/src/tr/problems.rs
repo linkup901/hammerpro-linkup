@@ -788,7 +788,7 @@ pub const TR: TrTable = &[
     ),
     (
         "problems.fix.light_group_mismatch",
-        "Give them the colour, brightness and falloff that most lights of their group share (one undo step)",
+        "Harmonize switch group: give them the colour, brightness and falloff that most lights of their group share (one undo step)",
         "Leur donner la couleur, la luminosité et l'atténuation que partagent la plupart des lumières de leur groupe (une étape d'annulation)",
     ),
     (
