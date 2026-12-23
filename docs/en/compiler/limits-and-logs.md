@@ -96,6 +96,9 @@ The compiler prints VBSP's wording on purpose, so the same rules work on logs of
 | `max_map_brushes`, `max_map_planes`, `max_map_portals` | A hard limit. | Merge brushes, keep geometry on the grid, turn small brushes into `func_detail`. |
 | `Warning: ... is not supported by the Hammer Pro compiler (ignored)` | A Valve option this compiler does not do. | Nothing; remove it to silence the warning. |
 | `Warning: Couldn't open texlight file ...` | A light file was not found. | Check `-lights` or `_lightsrad`. |
+| `too many light styles` | More than 4 light styles reach one face: the styles over the limit are dropped there. | Give lights that switch together the same name, remove the name or style of lights that never change, or move one away. |
+
+Other wordings of these messages from older or third party tools (`*** leaked ***`, "map has a leak", "can't load model", ".vmt not found"...) get the same explanation. The MCP tool `compile_log_report` reads log files of any compiler with the same table and compares the last run of each tool with the run before: see [Lighting audit](../features/lighting-audit.md#compile-log-report).
 
 ## The Statistics tab
 

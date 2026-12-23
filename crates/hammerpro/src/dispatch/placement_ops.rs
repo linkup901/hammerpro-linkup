@@ -22,7 +22,6 @@ pub(crate) const HANDLED: &[Action] = &[
     Action::PlaceNextTo,
     Action::SettleFloating,
     Action::FitToGround,
-    Action::DropToGround,
     Action::ShowShapePreview,
     Action::ToggleRealDimensions,
 ];
@@ -58,7 +57,6 @@ pub(crate) fn handle(app: &mut HammerProApp, action: Action) -> bool {
         Action::PlaceAgainstWall | Action::PlaceAgainstWallAway => against(app, action),
         Action::SettleFloating => settle(app),
         Action::FitToGround => fit(app),
-        Action::DropToGround => drop_to_ground(app),
         Action::ShowShapePreview => {
             let rt = &mut app.state.runtime.placement;
             rt.shape_preview_open = !rt.shape_preview_open;
@@ -203,35 +201,24 @@ fn fit(app: &mut HammerProApp) {
     notify_report(app, Action::FitToGround, result);
 }
 
-/// CSEET: "Drop to ground" on the selected props only, with the grounding tolerance of the settings. In the
-/// Upright and Lean modes (Smart ground, Lean by default) tall and wide-based props are seated on the slope.
-fn drop_to_ground(app: &mut HammerProApp) {
-    if !app.require_selection() {
-        return;
-    }
-    let sel = app.selected();
-    if app.state.settings.placement.drop_mode() != hp_editor::smart_ground::SmartMode::Flat {
-        match super::smart_ground::run_on(&mut app.state, &sel, "Drop to ground") {
-            Ok(r) if r.checked == 0 => app.state.notify(Severity::Info, t!("placeops.no_props_selected")),
-            Ok(r) if r.moves.is_empty() => app.state.notify(Severity::Info, t!("smartground.nothing")),
-            Ok(r) => app.state.notify(Severity::Success, super::smart_ground::report_text(&r)),
-            Err(e) => app.state.notify(Severity::Warning, tf!("app.op_failed", Action::DropToGround.label(), e)),
-        }
-        app.state.runtime.health.recheck = true;
-        return;
-    }
-    let tol = app.state.settings.placement.ground_tolerance();
-    match mcp::drop_to_ground(&mut app.state, &sel, tol, "Drop to ground") {
-        Ok(r) if r.checked == 0 => app.state.notify(Severity::Info, t!("placeops.no_props_selected")),
+/// CSEET: the one "Drop to ground" command on a selection (the upstream Settle floating objects action, which
+/// keeps the whole map when nothing is selected). Props follow `placement.drop_mode` (Flat, Upright, Lean:
+/// Smart ground) with the grounding tolerance of the settings; everything else in the selection gets the flat
+/// settle of the upstream engine. One undo step.
+fn drop_to_ground(app: &mut HammerProApp, sel: &[ObjRef]) {
+    match super::smart_ground::drop_selection(&mut app.state, sel, "Drop to ground") {
         Ok(r) if r.moved() == 0 => app.state.notify(Severity::Info, t!("placeops.nothing_floating")),
-        Ok(r) => app.state.notify(Severity::Success, tf!("placeops.dropped", r.floating, r.sunk)),
-        Err(e) => app.state.notify(Severity::Warning, tf!("app.op_failed", Action::DropToGround.label(), e)),
+        Ok(r) => app.state.notify(Severity::Success, super::smart_ground::drop_text(&r)),
+        Err(e) => app.state.notify(Severity::Warning, tf!("app.op_failed", Action::SettleFloating.label(), e)),
     }
     app.state.runtime.health.recheck = true;
 }
 
 fn settle(app: &mut HammerProApp) {
     let sel = app.selected();
+    if !sel.is_empty() {
+        return drop_to_ground(app, &sel); // CSEET
+    }
     let whole = sel.is_empty();
     let fresh = app.state.runtime.health.placement_serial == Some(app.state.doc.content_serial());
     if whole && fresh {

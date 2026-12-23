@@ -159,6 +159,11 @@ Each row (**Solid N**, its number of faces, *small* or *complex*) selects the br
 - **Lightmaps**: the estimated lighting data against the engine limit, the most expensive faces, faces with a very fine lightmap scale, faces VBSP has to split and displacements too wide for VBSP.
 - **Texture memory**: click **Compute** to add up the texture files of the used materials (needs the game content).
 
+Two buttons link this tab to the tools that show the same data another way (CSEET):
+
+- **Open the Budget panel** (next to the profile) shows the [Budget panel](budget.md): the same limits docked beside the views while you edit, with pins, history and the biggest users. The panel's **Map information: Limits** button comes back here. MCP: `set_budget_panel` with `show` or `open_limits`.
+- **Show fixes (N)** under the edict advice opens **Check for problems** listing only the [edict optimizer](#model-fixer-edict-optimizer-and-hammer-uv)'s suggestions (codes `edict_*`), where each one can be fixed. The advice lines and the suggestions describe the same entities: the advice as text, the optimizer as fixes with the edicts saved. A chip in the header of Check for problems (**Only edict_\* (show all)**) lists every problem again. The button is greyed out when the optimizer has no fix to offer (the entities are referenced, or its checks are off). MCP: `model_fix_problems` with `kind` `edicts` and `show` true.
+
 **Models** (CSEET, model inventory from the Map Audit Tool): every studio model (`.mdl`) the map's entities use in their `model` key, most used first, with:
 
 - the number of entities using it, and how many are `prop_static` (*× 12 (8 static)*); the tooltip gives the count per class;
@@ -167,7 +172,9 @@ Each row (**Solid N**, its number of faces, *small* or *complex*) selects the br
 
 The top lines give the totals: models and entities, `prop_static` used against the static prop limit of the active limit profile (`MAX_STATIC_PROPS`: 65535 for Source SDK 2013, 16384 for the Garry's Mod and VBSP++ profiles) and the number of models placed as `prop_static`, the missing models and the rejected static props. **All**, **Missing** and **prop_static** filter the list, the field filters by path. Double click a row (or right click, **Select its entities**) to select the entities using the model. **Copy CSV** copies the whole inventory (`model, count, prop_static, status, source, staticprop_flag, limit_share, classes`). The inventory is read on a worker thread again when the map, the mounted content or the limit profile changes.
 
-MCP: `model_inventory` (`only`: `all`, `missing`, `not_checked`, `static`, `static_rejected`; `entities` to list the ids) returns the same rows and totals. Script: `model_inventory [PATH]` prints the totals and writes the CSV to `PATH`.
+The **Models** tab and the **Models** group of the [Map assets](map-assets.md) tab list the same models with different columns: counts, limits and flags here; files, sources, missing parts and the pack tick there. Right click a model and choose **Show files in Map assets** to open it there; **Show in Models** in the menu of a model in Map assets comes back.
+
+MCP: `model_inventory` (`only`: `all`, `missing`, `not_checked`, `static`, `static_rejected`; `entities` to list the ids; `show_in` `models` or `map_assets` with `model` to open one model in either list) returns the same rows and totals. It is the tool for "which models does this map use" (the older `list_used_models` returns a subset of its columns); `list_map_assets` and `get_dependency_report` answer which files the map needs and ships. Script: `model_inventory [PATH]` prints the totals and writes the CSV to `PATH`.
 
 Differences from Hammer++: Hammer++ has no model inventory; missing models only show as errors one entity at a time, and nothing warns about a `prop_static` whose model lacks `$staticprop` before the compile.
 

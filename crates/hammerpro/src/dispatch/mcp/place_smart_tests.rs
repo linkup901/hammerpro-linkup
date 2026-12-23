@@ -298,3 +298,95 @@ fn smart_ground_on_vmf() {
         std::fs::write(out, csv).expect("csv");
     }
 }
+
+/// The one "Drop to ground" command (the Settle floating objects action with a selection).
+#[test]
+fn drop_to_ground_on_a_selection_leans_props_and_settles_the_rest_in_one_step() {
+    use hp_editor::ObjRef;
+    use hp_editor::smart_ground::SmartMode;
+    let t = "models/hp_test/sg_tree45.mdl";
+    let c = "models/hp_test/sg_small_drop.mdl";
+    pin_shape(t, 0, tree(t, 45.0));
+    pin_shape(c, 0, small(c));
+    let (mut s, _) = slope_map(30.0);
+    s.settings.placement.set_drop_mode(SmartMode::Lean);
+    let tt = 30f64.to_radians().tan();
+    let tree_id = prop(&mut s, t, [100.0, 300.0, -100.0 * tt]);
+    let crate_id = prop(&mut s, c, [0.0, -300.0, 30.0]);
+    let r = ok(&mut s, "create_brush", json!({ "min": [-232, -32, 300], "max": [-168, 32, 316], "material": "dev/dev_measuregeneric01b" }));
+    let brush = r["solid_ids"][0].as_u64().unwrap() as u32;
+    let brush_z = |s: &AppState| s.doc.scene().solid(brush).unwrap().bounds.min.z;
+    let objs = [ObjRef::Entity(tree_id as u32), ObjRef::Entity(crate_id as u32), ObjRef::Solid(brush)];
+    let before = s.doc.history_len();
+    let rep = crate::dispatch::smart_ground::drop_selection(&mut s, &objs, "Drop to ground").expect("drop");
+    assert_eq!(s.doc.history_len().0, before.0 + 1, "one undo step for props and brushes");
+    assert_eq!(s.doc.undo_label(), Some("Drop to ground"));
+    assert_eq!((rep.props.checked, rep.props.leaned(), rep.props.flat.floating), (2, 1, 1), "{rep:?}");
+    assert_eq!(rep.others.floating, 1, "the brush gets the flat settle: {rep:?}");
+    assert_ne!(key(&s, tree_id, "angles"), DVec3::ZERO, "the tree leans");
+    assert!(key(&s, crate_id, "origin").z < 29.0, "the small prop is dropped flat");
+    assert_eq!(key(&s, crate_id, "angles"), DVec3::ZERO);
+    assert!(brush_z(&s) < 299.0, "the brush came down: {}", brush_z(&s));
+    let text = crate::dispatch::smart_ground::drop_text(&rep);
+    assert!(!text.is_empty());
+    s.doc.undo();
+    assert_eq!(key(&s, tree_id, "angles"), DVec3::ZERO, "one undo restores everything");
+    assert!((key(&s, crate_id, "origin").z - 30.0).abs() < 1e-9);
+    assert!((brush_z(&s) - 300.0).abs() < 1e-9);
+    // Flat mode: no lean, no Smart grounded visgroup.
+    s.doc.redo();
+    s.doc.undo();
+    s.settings.placement.set_drop_mode(SmartMode::Flat);
+    let rep = crate::dispatch::smart_ground::drop_selection(&mut s, &objs[..2], "Drop to ground").expect("drop");
+    assert_eq!(rep.props.smart_moves(), 0, "{rep:?}");
+    assert_eq!(key(&s, tree_id, "angles"), DVec3::ZERO);
+    assert!(s.doc.visgroup_by_name(super::place_smart::SMART_VISGROUP).is_none());
+}
+
+#[test]
+fn drop_to_ground_honours_the_grounding_tolerance_and_makes_no_empty_step() {
+    use hp_editor::ObjRef;
+    let c = "models/hp_test/sg_small_tol.mdl";
+    pin_shape(c, 0, small(c));
+    let mut s = hp_app::testing::test_state();
+    s.settings.placement.set_drop_mode(hp_editor::smart_ground::SmartMode::Flat);
+    let close = prop(&mut s, c, [-100.0, 0.0, 3.0]);
+    let high = prop(&mut s, c, [100.0, 0.0, 10.0]);
+    let objs = [ObjRef::Entity(close as u32), ObjRef::Entity(high as u32)];
+    s.settings.placement.ground_tolerance = 4.0;
+    let before = s.doc.history_len();
+    let rep = crate::dispatch::smart_ground::drop_selection(&mut s, &objs[..1], "Drop to ground").expect("drop");
+    assert_eq!(rep.moved(), 0, "3 units up, tolerance 4: {rep:?}");
+    assert_eq!(s.doc.history_len(), before, "nothing moved: no undo step");
+    let rep = crate::dispatch::smart_ground::drop_selection(&mut s, &objs, "Drop to ground").expect("drop");
+    assert_eq!(rep.moved(), 1, "{rep:?}");
+    assert!((key(&s, close, "origin").z - 3.0).abs() < 1e-9, "within the tolerance: left alone");
+    assert!(key(&s, high, "origin").z.abs() < 0.011, "beyond it: on the floor");
+    s.settings.placement.ground_tolerance = 0.5;
+    let rep = crate::dispatch::smart_ground::drop_selection(&mut s, &objs, "Drop to ground").expect("drop");
+    assert_eq!(rep.moved(), 1, "{rep:?}");
+    assert!(key(&s, close, "origin").z.abs() < 0.011);
+}
+
+/// MCP: the retired `drop_to_ground` is `smart_ground` in flat mode (alias).
+#[test]
+fn mcp_drop_to_ground_is_smart_ground_flat() {
+    let c = "models/hp_test/sg_small_alias.mdl";
+    pin_shape(c, 0, small(c));
+    let mut s = hp_app::testing::test_state();
+    s.settings.placement.set_drop_mode(hp_editor::smart_ground::SmartMode::Lean);
+    let a = prop(&mut s, c, [-100.0, 0.0, 25.0]);
+    let b = prop(&mut s, c, [100.0, 0.0, 25.0]);
+    let old = ok(&mut s, "drop_to_ground", json!({ "ids": [a] }));
+    let new = ok(&mut s, "smart_ground", json!({ "ids": [b], "mode": "flat", "visgroup": false }));
+    assert_eq!(old["renamed_to"], "smart_ground", "{old}");
+    assert_eq!(old["mode"], "flat", "whatever the Drop to ground mode of the settings: {old}");
+    for k in ["mode", "props", "moved", "smart", "leaned", "flat_lowered", "flat_lifted", "visgroup", "dry_run"] {
+        assert_eq!(old[k], new[k], "{k}: {old} vs {new}");
+    }
+    assert_eq!((old["lowered"].as_u64(), old["lifted"].as_u64()), (Some(1), Some(0)), "the old keys stay: {old}");
+    assert!((key(&s, a, "origin").z - key(&s, b, "origin").z).abs() < 1e-9);
+    assert!(s.doc.visgroup_by_name(super::place_smart::SMART_VISGROUP).is_none());
+    // The action id is an alias too.
+    assert_eq!(hp_app::Action::from_id("drop_to_ground"), Some(hp_app::Action::SettleFloating));
+}

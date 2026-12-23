@@ -16,6 +16,7 @@ pub mod inspector;
 pub mod instancing;
 pub mod launch;
 pub mod lighting;
+pub mod links;
 pub mod mapassets;
 pub mod mapinfo;
 pub mod optimize;
@@ -35,6 +36,7 @@ pub mod target;
 pub mod transform;
 pub mod transitions;
 pub mod seamless;
+pub mod lighting_audit;
 pub mod valve_flags;
 pub mod visgroups;
 pub mod workshop;
@@ -59,6 +61,7 @@ pub const TABLES: &[(&str, TrTable)] = &[
     ("cordons", cordons::TR),
     ("portals", portals::TR),
     ("budget", budget::TR),
+    ("links", links::TR),
     ("smartground", smart_ground::TR),
     ("areaportals", areaportals::TR),
     ("release", release::TR),
@@ -75,6 +78,7 @@ pub const TABLES: &[(&str, TrTable)] = &[
     ("raytrace", raytrace::TR),
     ("transitions", transitions::TR),
     ("seamless", seamless::TR),
+    ("lightaudit", lighting_audit::TR),
     ("audio", audio::TR),
     ("review", review::TR),
     ("cpresets", cpresets::TR),

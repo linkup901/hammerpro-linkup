@@ -168,9 +168,7 @@ fn fixes_touch_only_staging_and_rename_textures() {
 
 #[test]
 fn vmt_parsing_and_rewrite() {
-    let v = scan::parse_vmt("\"VertexLitGeneric\" { \"$basetexture\" \"a/b\" \"$bumpmap\" \"a/b_n\" \"$envmap\" \"env_cubemap\" \"$envmaptint\" \"[1 1 1]\" \"$phongexponent\" \"20\" }");
-    assert_eq!(v.shader, "vertexlitgeneric");
-    assert_eq!(v.textures, vec!["materials/a/b.vtf".to_owned(), "materials/a/b_n.vtf".to_owned()]);
+    assert_eq!(scan::vmt_shader("\"VertexLitGeneric\" { \"$basetexture\" \"a/b\" }"), "vertexlitgeneric");
     let out = fix::rewrite_vmt("\"x\"\n{\n\t\"$basetexture\" \"A/B\"\n}\n", &[("a/b".into(), "p/a/b".into())]).unwrap();
     assert!(out.contains("\"p/a/b\""));
     assert!(audit::has_prefix("materials/bs2_rocks/a.vtf", "bs2"));
@@ -180,11 +178,6 @@ fn vmt_parsing_and_rewrite() {
 
 #[test]
 fn texture_paths_with_spaces_are_kept() {
-    let v = scan::parse_vmt(
-        "\"LightmappedGeneric\" { \"$basetexture\" \"my mod/wall 01\" \"$bumpmap\" \"my mod/wall 01_n\" \"$color\" \"0.5 0.5 0.5\" \"$detailscale\" \"4 4\" \"$bottommaterial\" \"my mod/water bottom\" }",
-    );
-    assert_eq!(v.textures, vec!["materials/my mod/wall 01.vtf".to_owned(), "materials/my mod/wall 01_n.vtf".to_owned()]);
-    assert_eq!(v.materials, vec!["materials/my mod/water bottom.vmt".to_owned()]);
     // Through the audit: the texture ships and is not listed as unused (strip_unused would drop it otherwise).
     let (root, game) = fixture("spaces");
     let ents = r#"{ "classname" "worldspawn" } { "classname" "prop_dynamic" "model" "models/my mod/old crate.mdl" "origin" "0 0 0" }"#;
@@ -254,4 +247,93 @@ fn stock_model_overrides_list_every_companion_file() {
         scan::model_companions("models/a/b.mdl"),
         ["models/a/b.vvd", "models/a/b.dx90.vtx", "models/a/b.dx80.vtx", "models/a/b.sw.vtx", "models/a/b.vtx", "models/a/b.phy", "models/a/b.ani"]
     );
+}
+
+/// 2.5.3 ticks: a file unticked in Map assets is left out on purpose, so it is neither missing nor unused and
+/// never reaches the staging copy; the audit says which unticked files the release still needs.
+#[test]
+fn unticked_map_assets_are_left_out_not_missing_or_stripped() {
+    use std::collections::BTreeSet;
+    let (root, game) = fixture("ticks");
+    let opts = AuditOptions {
+        target: "hl2".into(),
+        mod_dir: root,
+        maps: vec!["mymod_a".into()],
+        game_install: Some(game),
+        prefix: Some("mymod".into()),
+        ..Default::default()
+    };
+    let noise = "materials/detail/noise.vtf".to_owned();
+    let crate_mdl = "models/props/crate.mdl".to_owned();
+    let base = run_audit(&opts).unwrap();
+    assert!(base.shipped.contains(&noise) && base.left_out.is_empty() && base.ticks.iter().all(|t| !t.ship));
+    let missing = |r: &Report| r.items.iter().find(|i| i.id == "missing_assets").map(|i| i.files.clone()).unwrap_or_default();
+    assert!(missing(&base).contains(&crate_mdl), "{:?}", missing(&base));
+    let un: BTreeSet<String> = [noise.clone(), crate_mdl.clone()].into();
+    let r = run_audit_with(&opts, &|_, g| closure::expand_unticked(g, &un)).unwrap();
+    assert!(!r.shipped.contains(&noise) && !r.unused.contains(&noise));
+    assert!(r.left_out.contains(&noise) && r.left_out.contains(&crate_mdl), "{:?}", r.left_out);
+    assert!(!missing(&r).contains(&crate_mdl), "an unticked entry is not reported missing");
+    assert!(r.items.iter().any(|i| i.id == "left_out" && i.files.contains(&noise)));
+    assert!(r.ticks.iter().any(|t| t.file == noise && t.ship), "{:?}", r.ticks);
+    let staging = scratch("ticks_staging");
+    let res = apply_fixes(&r, &FixOptions { staging: staging.clone(), fixes: vec!["pack".into()], ..Default::default() }).unwrap();
+    assert!(res.copied_files > 0);
+    assert!(staging.join("mymod/materials/rock/rock01.vtf").is_file());
+    assert!(!staging.join("mymod/materials/detail/noise.vtf").exists(), "left out even when unused files are kept");
+    // Unticking a material takes the textures only it uses.
+    let un: BTreeSet<String> = ["materials/rock/rock01.vmt".to_owned()].into();
+    let r = run_audit_with(&opts, &|_, g| closure::expand_unticked(g, &un)).unwrap();
+    for p in ["materials/rock/rock01.vmt", "materials/rock/rock01.vtf", "materials/detail/noise.vtf"] {
+        assert!(r.left_out.contains(&p.to_owned()), "{p}: {:?}", r.left_out);
+    }
+}
+
+/// Saved data from before the resolver change (no left_out / ticks fields) loads unchanged.
+#[test]
+fn reports_and_checklists_saved_before_the_resolver_change_still_load() {
+    let (root, game) = fixture("oldjson");
+    let opts = AuditOptions { target: "hl2".into(), mod_dir: root, maps: vec!["mymod_a".into()], game_install: Some(game), ..Default::default() };
+    let r = run_audit(&opts).unwrap();
+    let mut v = serde_json::to_value(&r).unwrap();
+    v.as_object_mut().unwrap().remove("left_out");
+    v.as_object_mut().unwrap().remove("ticks");
+    let back: Report = serde_json::from_value(v).unwrap();
+    assert!(back.left_out.is_empty() && back.ticks.is_empty());
+    assert_eq!(back.shipped, r.shipped);
+    let old = r#"{"target":"hl2","mod_dir":"x","runs":2,"entries":{"store_page":{"title":"Store page","map":null,"kind":"user","severity":"info","done":true,"status":"ticked"}},"decisions":{"release_shape":"full_mod_only"}}"#;
+    let cl: Checklist = serde_json::from_str(old).unwrap();
+    assert!(cl.is_done("store_page", None) && cl.runs == 2);
+    assert_eq!(cl.decisions["release_shape"], "full_mod_only");
+}
+
+/// The resolver follows what the old scanner did not: include materials and the stock side of a lookup.
+#[test]
+fn the_resolver_follows_includes_and_knows_stock_files() {
+    let (root, game) = fixture("resolver");
+    write(&root, "maps/mymod_r.bsp", &tiny_bsp(r#"{ "classname" "worldspawn" "skyname" "mysky" }"#, "mymod/patch", "models/props/stock.mdl"));
+    write(&root, "materials/mymod/patch.vmt", b"\"patch\" { \"include\" \"materials/mymod/base.vmt\" \"insert\" { \"$detailscale\" \"4 4\" } }");
+    write(&root, "materials/mymod/base.vmt", b"\"LightmappedGeneric\" { \"$basetexture\" \"mymod/base tex\" \"$envmap\" \"env_cubemap\" \"$color\" \"1 1 1\" }");
+    write(&root, "materials/mymod/base tex.vtf", b"VTF0");
+    for side in ["up", "dn", "lf", "rt", "ft", "bk"] {
+        write(&root, &format!("materials/skybox/mysky{side}.vmt"), b"\"UnlitGeneric\" { \"$basetexture\" \"skybox/mysky\" }");
+    }
+    write(&root, "materials/skybox/mysky.vtf", b"VTF0");
+    let src = scratch("resolver_stock_src");
+    let mut files = Vec::new();
+    for name in ["models/props/stock.mdl", "models/props/stock.vvd", "models/props/stock.dx90.vtx"] {
+        let p = src.join(name.replace('/', "_"));
+        std::fs::write(&p, b"IDST").unwrap();
+        files.push((name.to_owned(), p));
+    }
+    std::fs::create_dir_all(game.join("hl2")).unwrap();
+    hp_vpk::write_vpk(&game.join("hl2/hl2_misc_dir.vpk"), &files).unwrap();
+    let opts = AuditOptions { target: "hl2".into(), mod_dir: root, maps: vec!["mymod_r".into()], game_install: Some(game), prefix: Some("mymod".into()), ..Default::default() };
+    let r = run_audit(&opts).unwrap();
+    for p in ["materials/mymod/patch.vmt", "materials/mymod/base.vmt", "materials/mymod/base tex.vtf", "materials/skybox/myskyup.vmt", "materials/skybox/mysky.vtf"] {
+        assert!(r.shipped.contains(&p.to_owned()), "{p} not shipped: {:?}", r.shipped);
+    }
+    assert!(!r.shipped.iter().any(|p| p.starts_with("models/props/stock")), "stock files do not ship");
+    assert!(!r.items.iter().any(|i| i.id == "missing_assets"), "{:?}", r.items.iter().map(|i| (&i.id, &i.files)).collect::<Vec<_>>());
+    assert!(!r.items.iter().any(|i| i.id == "resolver_partial"));
 }

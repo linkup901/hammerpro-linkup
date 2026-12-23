@@ -175,6 +175,7 @@ pub(crate) enum Tab {
     Checklist,
     Addon,
     Publish,
+    Workshop,
 }
 
 pub(crate) struct Job {
@@ -236,6 +237,7 @@ impl MapDialog for ReleaseWindow {
                 "report" => Tab::Report,
                 "checklist" => Tab::Checklist,
                 "addon" => Tab::Addon,
+                crate::workshop::TAB => Tab::Workshop,
                 _ => Tab::Build,
             };
         }
@@ -871,7 +873,7 @@ impl ReleaseWindow {
 
     fn window_ui(&mut self, ui: &mut egui::Ui, state: &mut AppState) {
         if !state.settings.game.is_gmod() {
-            ui.label(t!("release.gmod_only"));
+            crate::workshop::other_game_ui(ui, state);
             return;
         }
         if self.thumb_dirty || (self.thumb.is_some() && self.thumb_tex.is_none()) {
@@ -900,6 +902,7 @@ impl ReleaseWindow {
                 (Tab::Checklist, "release.tab_checklist"),
                 (Tab::Addon, "release.tab_addon"),
                 (Tab::Publish, "release.tab_publish"),
+                (Tab::Workshop, "workshop.title"),
             ] {
                 ui.selectable_value(&mut self.tab, tab, t!(key));
             }
@@ -920,9 +923,13 @@ impl ReleaseWindow {
         match self.tab {
             Tab::Build => self.build_tab(ui, state),
             Tab::Report => self.report_tab(ui, state),
-            Tab::Checklist => self.checklist_tab(ui, state),
+            Tab::Checklist => {
+                crate::workshop::rules_section(ui, state);
+                self.checklist_tab(ui, state)
+            }
             Tab::Addon => self.addon_tab(ui, state),
             Tab::Publish => self.publish_tab(ui, state),
+            Tab::Workshop => crate::workshop::tab_ui(ui, state),
         }
     }
 }

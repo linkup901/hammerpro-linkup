@@ -82,6 +82,8 @@ domain! { "mod profiles";
             "game_exe": string("Game exe (empty: none)."),
             "launch_args": string("Launch arguments."),
             "compiler": string("Compiler id (list_compilers)."),
+            "new_maps_ignore": strings("The maps the new maps indicator leaves out for this mod (glob patterns; replaces mods.new_maps_ignore for it).", MAX_PATHS),
+            "new_maps_ignore_default": boolean("true: back to the patterns of mods.new_maps_ignore."),
             "confirm": boolean("The user asked for this change."),
         }, ["confirm"];
     remove_mod_profile: Editor, "Remove a mod profile",
@@ -124,23 +126,44 @@ domain! { "mod profiles";
             "path": string("For pick_game_dir: the mod folder."),
             "confirm": boolean("The user asked for this."),
         }, ["fix", "confirm"];
-    find_mods: Editor, "Look for new mods",
-        "The start-up mod finder (Checks and automation task mod_scan): steamapps\\sourcemods, the Steam \
-        library game folders, folders used before and Hammer configurations, for gameinfo.txt without a \
-        profile. rescan: true starts a scan in the background; wait_secs waits for it. Returns the mods found \
-        and the ones the prompt offers.",
+    find_mods: Editor, "Find mods on this PC",
+        "Look for mods without a profile (\"Find mods on this PC\"): steamapps\\sourcemods, the Steam library \
+        game folders, folders used before and Hammer configurations, for gameinfo.txt without a profile. \
+        Nothing is looked for at start-up unless the setting mods.auto_find_at_startup is on (off by default; \
+        get_settings / set_setting, with the Checks and automation task mod_scan). rescan: true starts a scan \
+        in the background that only lists (no prompt); wait_secs waits for it. Test copies of mods that have a \
+        profile (same game and SteamAppId with search paths into the profile's folder, or the same \
+        gameinfo.txt) and folders under the mods.ignore_paths patterns are never offered: hidden_count says \
+        how many, include_test_copies lists them with the reason. Returns the mods found, the ones the \
+        start-up prompt offers and the mod of the map just opened (map_prompt).",
         {
             "rescan": boolean("Start a new scan."),
             "wait_secs": integer("Seconds to wait for a running scan (0-60).", 0, 60),
+            "include_test_copies": boolean("Also list the hidden test copies and ignored folders."),
         }, [];
-    answer_mod_prompt: Editor, "Answer the new mod prompt",
-        "Answer \"New mod found: <name>. Set it up?\": set_up (builds the profile and opens the confirmation: \
-        confirm_add_mod), not_now (asked again at the next start; without path for every mod offered) or ignore \
-        (never offered again, kept in the settings).",
+    answer_mod_prompt: Editor, "Answer a mod prompt",
+        "Answer \"This map is in mod <name>. Set it up?\" (asked once when a map of a mod without a profile is \
+        opened), \"New mod found\" (the start-up scan, when it is on) or a mod find_mods lists: set_up (builds \
+        the profile and opens the confirmation: confirm_add_mod), not_now (without path for every mod offered) \
+        or ignore (\"Never for this folder\": never offered again, kept in the settings).",
         {
             "path": string("The mod folder offered (find_mods)."),
             "answer": choice("The answer.", ANSWERS),
         }, ["answer"];
+    list_new_maps: Read, "New maps of the mod profiles",
+        "The quiet new maps indicator: per mod profile, the VMFs in its map folders (map_dirs and \
+        <game folder>\\mapsrc) not seen before. Seen maps are kept per profile in the app data folder; the \
+        first look at a folder counts everything in it as seen. Review copies, compile folders, autosaves and \
+        backups are left out (mods.new_maps_ignore, or a profile's own new_maps_ignore: update_mod_profile). \
+        Switches: mods.new_maps, mods.new_maps_toast (get_settings / set_setting). Looks at the folders now.",
+        { "id": string("Only this profile (id or name).") }, [];
+    mark_maps_seen: Editor, "Mark new maps as seen",
+        "Mark the new maps of a mod profile as seen: the given paths, or all of them without paths. Only \
+        the profile's seen list in the app data folder changes.",
+        {
+            "id": string("Profile id (default the active one)."),
+            "paths": strings("VMFs to mark (default: every new map of the profile).", MAX_PATHS),
+        }, [];
     pick_mod_for_map: Read, "Which profile a map belongs to",
         "The profile a VMF selects: the id kept with the map, else the profile whose map, maps or game folder \
         holds it (deepest folder wins); ambiguous lists the candidates. Also the pending question, if any.",
@@ -238,6 +261,7 @@ fn profile_json(p: &ModProfile, active: bool) -> Value {
         "recent_maps": p.recent_maps.iter().map(|f| s(f)).collect::<Vec<_>>(),
         "hammer_config": p.hammer_config,
         "unresolved": p.unresolved,
+        "new_maps_ignore": p.new_maps_ignore,
     })
 }
 
@@ -391,6 +415,11 @@ fn update_mod_profile(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let exe = a.opt_str("game_exe", MAX_PATH)?.map(|m| if m.trim().is_empty() { Ok(None) } else { local_path(m).map(Some) }).transpose()?;
     let args = a.opt_str("launch_args", 2048)?.map(str::to_owned);
     let compiler = a.opt_str("compiler", MAX_ID)?.map(str::to_owned);
+    let new_maps_default = a.opt_bool("new_maps_ignore_default")? == Some(true);
+    let new_maps_ignore: Option<Vec<String>> = match a.get("new_maps_ignore") {
+        Some(_) => Some(a.strings("new_maps_ignore", MAX_PATHS)?.iter().map(|p| p.to_string()).collect()),
+        None => None,
+    };
     let apps: Option<Vec<u32>> = match a.get("mount_app_ids") {
         Some(v) => Some(
             v.as_array()
@@ -452,6 +481,13 @@ fn update_mod_profile(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     if let Some(v) = compiler {
         p.compiler = v;
         changed.push("compiler");
+    }
+    if new_maps_default {
+        p.new_maps_ignore = None;
+        changed.push("new_maps_ignore");
+    } else if let Some(v) = new_maps_ignore {
+        p.new_maps_ignore = Some(v);
+        changed.push("new_maps_ignore");
     }
     state.settings_dirty = true;
     reapply_if_active(state, &id);
@@ -585,19 +621,56 @@ fn fix_mod_problem(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
 
 fn find_mods(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     if a.opt_bool("rescan")? == Some(true) {
-        state.runtime.mod_profiles.rescan = true;
+        discover::find_now(state);
     }
+    let copies = a.opt_bool("include_test_copies")? == Some(true);
     let secs = a.opt_u64("wait_secs", 0, 60)?.unwrap_or(0);
     let done = discover::wait(state, std::time::Duration::from_secs(secs));
     let rt = &state.runtime.mod_profiles;
+    let hidden = rt.last.as_ref().map(|l| &l.hidden);
     Ok(ToolResult::json(json!({
         "enabled": discover::enabled(state),
+        "auto_find_at_startup": state.settings.mods.auto_find_at_startup,
         "scanning": !done,
         "found": rt.last.as_ref().map(|l| serde_json::to_value(&l.found).unwrap_or(Value::Null)),
+        "hidden_count": hidden.map_or(0, Vec::len),
+        "test_copies": if copies { hidden.map(|h| serde_json::to_value(h).unwrap_or(Value::Null)) } else { None },
         "folders": rt.last.as_ref().map(|l| l.folders),
         "millis": rt.last.as_ref().map(|l| l.millis),
         "offered": serde_json::to_value(&rt.offer).unwrap_or(Value::Null),
+        "map_prompt": rt.map_offer.as_ref().map(|f| serde_json::to_value(f).unwrap_or(Value::Null)),
     })))
+}
+
+fn new_maps_json(list: &[mp::new_maps::ProfileNew]) -> Vec<Value> {
+    list.iter()
+        .map(|p| json!({ "id": p.id, "name": p.name, "count": p.maps.len(), "maps": p.maps.iter().map(|m| s(m)).collect::<Vec<_>>() }))
+        .collect()
+}
+
+fn list_new_maps(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    let only = match a.opt_str("id", MAX_ID)?.map(str::trim).filter(|i| !i.is_empty()) {
+        Some(_) => Some(profile_id(state, a)?),
+        None => None,
+    };
+    let mut list = mp::new_maps::list_now(state);
+    if let Some(id) = &only {
+        list.retain(|p| &p.id == id);
+    }
+    Ok(ToolResult::json(json!({
+        "enabled": state.settings.mods.new_maps,
+        "toast": state.settings.mods.new_maps_toast,
+        "total": list.iter().map(|p| p.maps.len()).sum::<usize>(),
+        "profiles": new_maps_json(&list),
+    })))
+}
+
+fn mark_maps_seen(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    let id = profile_id(state, a)?;
+    let paths = paths_arg(a, "paths")?;
+    let marked = mp::new_maps::mark_now(state, &id, paths.as_deref())?;
+    let left = state.runtime.mod_profiles.new_maps.of(&id).map_or(0, |p| p.maps.len());
+    Ok(ToolResult::json(json!({ "id": id, "marked": marked, "remaining": left })))
 }
 
 fn answer_mod_prompt(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
@@ -725,6 +798,80 @@ mod tests {
         err(&mut s, "answer_mod_prompt", json!({ "answer": "set_up" }));
         ok(&mut s, "answer_mod_prompt", json!({ "answer": "not_now" }));
         err(&mut s, "remove_mod_profile", json!({ "id": id, "confirm": true }));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn user_added_mods_and_new_maps_tools() {
+        let mut s = hp_app::testing::test_state();
+        let dir = std::env::temp_dir().join(format!("hp_mcp_mods_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // The tests live in the temp folder, which the default patterns ignore.
+        s.settings.mods.ignore_paths.clear();
+        s.runtime.mod_profiles.new_maps.base = Some(dir.join("appdata"));
+        let m = dir.join("MyMod");
+        let gi = "GameInfo { game \"My Mod\" FileSystem { SteamAppId 243730 SearchPaths { Game \"|gameinfo_path|.\" } } }";
+        std::fs::create_dir_all(m.join("mapsrc")).unwrap();
+        std::fs::write(m.join("gameinfo.txt"), gi).unwrap();
+        std::fs::write(m.join("mapsrc").join("a.vmf"), "").unwrap();
+        let path = m.display().to_string();
+        let added = ok(&mut s, "add_mod_profile", json!({ "path": path, "confirm": true, "generate_main_fgd": false, "activate": false }));
+        let id = added["id"].as_str().unwrap().to_owned();
+
+        // The settings are plain switches and patterns: MCP reads and sets them.
+        assert!(super::super::tools_settings::read_only("mods.auto_find_at_startup").is_none());
+        assert!(super::super::tools_settings::read_only("mods.ignore_paths").is_none());
+        let all = super::super::tools_settings::settings_json(&s.settings);
+        assert_eq!(all["mods"]["auto_find_at_startup"], false);
+        assert_eq!(all["mods"]["new_maps_toast"], false);
+        assert!(all["mods"]["new_maps_ignore"].as_array().unwrap().iter().any(|p| p == "*_review*"));
+
+        // find_mods: off at start-up, reports the hidden test copies.
+        let f = ok(&mut s, "find_mods", json!({}));
+        assert_eq!(f["enabled"], false);
+        assert_eq!(f["auto_find_at_startup"], false);
+        assert_eq!(f["hidden_count"], 0);
+        assert!(f["test_copies"].is_null());
+        let f = ok(&mut s, "find_mods", json!({ "include_test_copies": true }));
+        assert!(f["found"].is_null(), "nothing was scanned: {f}");
+
+        // New maps: the first look seeds, later VMFs are counted, review copies are not.
+        let l = ok(&mut s, "list_new_maps", json!({}));
+        assert_eq!(l["total"], 0, "{l}");
+        std::fs::write(m.join("mapsrc").join("b.vmf"), "").unwrap();
+        std::fs::write(m.join("mapsrc").join("c.vmf"), "").unwrap();
+        std::fs::write(m.join("mapsrc").join("b_review.vmf"), "").unwrap();
+        let l = ok(&mut s, "list_new_maps", json!({ "id": id }));
+        assert_eq!(l["total"], 2, "{l}");
+        assert_eq!(l["profiles"][0]["count"], 2);
+        err(&mut s, "list_new_maps", json!({ "id": "nope" }));
+        let b = m.join("mapsrc").join("b.vmf").display().to_string();
+        let r = ok(&mut s, "mark_maps_seen", json!({ "id": id, "paths": [b] }));
+        assert_eq!((r["marked"].as_u64(), r["remaining"].as_u64()), (Some(1), Some(1)));
+        let r = ok(&mut s, "mark_maps_seen", json!({ "id": id }));
+        assert_eq!(r["remaining"], 0);
+        assert!(dir.join("appdata").join(&id).join("seen_maps.json").is_file());
+        assert!(!m.join("seen_maps.json").exists() && !m.join("mapsrc").join("seen_maps.json").exists());
+
+        // A profile's own patterns.
+        ok(&mut s, "update_mod_profile", json!({ "id": id, "new_maps_ignore": ["c*"], "confirm": true }));
+        let p = ok(&mut s, "get_mod_profile", json!({ "id": id }));
+        assert_eq!(p["new_maps_ignore"][0], "c*");
+        let l = ok(&mut s, "list_new_maps", json!({}));
+        assert_eq!(l["total"], 1, "the review copy is not left out any more: {l}");
+        ok(&mut s, "update_mod_profile", json!({ "id": id, "new_maps_ignore_default": true, "confirm": true }));
+        assert!(ok(&mut s, "get_mod_profile", json!({ "id": id }))["new_maps_ignore"].is_null());
+
+        // The map prompt is answered through answer_mod_prompt.
+        let n = dir.join("NewMod");
+        std::fs::create_dir_all(n.join("mapsrc")).unwrap();
+        std::fs::write(n.join("gameinfo.txt"), gi.replace("My Mod", "New Mod")).unwrap();
+        hp_app::mod_profiles::discover::offer_for_map(&mut s, &n.join("mapsrc").join("x.vmf"));
+        let f = ok(&mut s, "find_mods", json!({}));
+        assert_eq!(f["map_prompt"]["name"], "New Mod");
+        ok(&mut s, "answer_mod_prompt", json!({ "answer": "ignore", "path": n.display().to_string() }));
+        assert!(ok(&mut s, "find_mods", json!({}))["map_prompt"].is_null());
+        assert_eq!(s.settings.mod_profiles.ignored.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -30,7 +30,8 @@ domain! { "seamless";
         undone if it leaves stacked sheets or empty cells. dry_run plans on a copy and changes nothing. A snap that \
         moves bases more than max_base_move units is left out (needs_confirmation) unless allow_large_base_moves. \
         Applied as one undo step (\"Smart sew\"), changed and new solids in the visgroup. Options default to the \
-        settings (seamless_settings).",
+        settings (seamless_settings). For displacements whose edges already line up, sew_displacements (the \
+        plain Sew) is the quick local tool; the last stage here includes that same sew.",
         {
             "dry_run": boolean("Plan only, change nothing."),
             "snap": boolean("Base-corner snap."), "repatch": boolean("Re-patch and quadrant splits."),

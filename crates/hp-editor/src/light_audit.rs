@@ -2,7 +2,7 @@
 //! consistency, light usage, tonemap report, glow sprites, visgroup check), made generic: nothing here knows a
 //! game, a mod or a file path. Reports read entities; every fix is one undo step.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use glam::DVec3;
 use hp_vmf::Entity;
@@ -18,8 +18,8 @@ pub const COLOR_TOLERANCE: f64 = 0.12;
 pub const BRIGHTNESS_TOLERANCE: f64 = 0.25;
 /// Brightness below which a light bakes almost nothing.
 pub const DIM_BRIGHTNESS: f64 = 4.0;
-/// Unnamed, unstyled lights of one colour closer than this can be merged.
-pub const MERGE_DISTANCE: f64 = 40.0;
+// Mergeable lights have one implementation, Optimize the map's `light_redundant`
+// (`optimize::lights::redundant_pairs`, 24 units): `Document::light_usage` lists its pairs.
 /// Estimated reach (units) above which a light is reported as expensive.
 pub const EXPENSIVE_REACH: f64 = 4096.0;
 /// Switch groups within this distance of each other likely light the same faces.
@@ -171,6 +171,72 @@ pub fn lights<'a>(entities: impl IntoIterator<Item = &'a Entity>) -> Vec<LightIn
     out
 }
 
+/// The switchable light names of a map and the lights that carry one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SwitchableNames {
+    /// Different targetnames (trimmed, lower case): each takes one switchable light style.
+    pub names: BTreeSet<String>,
+    /// The named `light` and `light_spot` entities.
+    pub lights: Vec<Id>,
+}
+
+/// The one counter of switchable lights: the different targetnames among `light` and `light_spot` entities
+/// (lights sharing a name share one style; hidden lights count, the compiler sees them unless a visgroup is
+/// left out). Its three readers and their thresholds:
+///
+/// - the live check `too_many_named_lights` (Check for problems): error above the limit;
+/// - Optimize the map's `lights_switchable` (`audit_lights`): medium above 75% of the limit, high above it;
+/// - `light_usage` and the Lighting audit window: `switchable_level` (near above 75%, over above the limit).
+///
+/// The limit is the active limit profile's (`LimitProfile::max_switchable_lights`, 32 or 96). After a compile,
+/// the compile statistics hint separately from two thirds of the styles the compiler really assigned.
+pub fn switchable_names<'a>(entities: impl IntoIterator<Item = &'a Entity>) -> SwitchableNames {
+    let mut out = SwitchableNames::default();
+    for e in entities {
+        if !BAKED_LIGHTS.iter().any(|c| e.classname.eq_ignore_ascii_case(c)) {
+            continue;
+        }
+        let Some(name) = e.get("targetname").map(|t| t.trim().to_ascii_lowercase()).filter(|t| !t.is_empty()) else {
+            continue;
+        };
+        out.names.insert(name);
+        out.lights.push(e.id);
+    }
+    out.lights.sort_unstable();
+    out
+}
+
+/// Where a count of switchable light names stands against the limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SwitchableLevel {
+    Ok,
+    /// Above 75% of the limit (where Optimize the map starts to warn).
+    Near,
+    /// Above the limit: the compiler refuses the map.
+    Over,
+}
+
+impl SwitchableLevel {
+    pub fn id(self) -> &'static str {
+        match self {
+            SwitchableLevel::Ok => "ok",
+            SwitchableLevel::Near => "near",
+            SwitchableLevel::Over => "over",
+        }
+    }
+}
+
+pub fn switchable_level(names: usize, limit: usize) -> SwitchableLevel {
+    let limit = limit.max(1);
+    if names > limit {
+        SwitchableLevel::Over
+    } else if names * 4 > limit * 3 {
+        SwitchableLevel::Near
+    } else {
+        SwitchableLevel::Ok
+    }
+}
+
 /// A light that differs from the usual setup of its switch group.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mismatch {
@@ -273,16 +339,18 @@ pub struct UsageReport {
     pub spots: usize,
     /// Lights per switch group (targetname or style).
     pub groups: Vec<SwitchGroup>,
-    /// Baked lights with a targetname (entities).
+    /// Lights with a targetname (entities), from `switchable_names`.
     pub named_lights: usize,
-    /// Different targetnames among the baked lights: each takes one switchable style.
+    /// Different targetnames among the lights, from `switchable_names`: each takes one switchable style.
     pub switchable_names: usize,
     /// Unnamed lights with a custom style (preset patterns, not counted against the switchable limit).
     pub styled_unnamed: usize,
     pub limit: usize,
     /// Lights too dim to bake anything visible.
     pub dim: Vec<Id>,
-    /// Unnamed, unstyled lights of one colour and falloff closer than 40 units: each group can be one light.
+    /// Lights that can be merged, as [keep, remove] pairs: Optimize the map's `light_redundant` findings
+    /// (unnamed, unstyled lights of one colour within 24 units). Filled by `Document::light_usage`; `usage`
+    /// alone leaves it empty, there is no second implementation.
     pub mergeable: Vec<Vec<Id>>,
     /// Lights with a very long reach (never-fading, huge brightness or zero-percent distance): slow to compile
     /// and they light far more than the room they are in.
@@ -295,30 +363,29 @@ impl UsageReport {
     pub fn over_limit(&self) -> bool {
         self.switchable_names > self.limit
     }
+    pub fn switchable_level(&self) -> SwitchableLevel {
+        switchable_level(self.switchable_names, self.limit)
+    }
     pub fn removable_by_merging(&self) -> usize {
         self.mergeable.iter().map(|g| g.len().saturating_sub(1)).sum()
     }
 }
 
 /// Light usage: lights per switch group, switchable names against `limit` (different targetnames, not entities),
-/// and lights that cost much (long reach) or do little (dim, mergeable).
-pub fn usage<'a>(entities: impl IntoIterator<Item = &'a Entity>, limit: usize) -> UsageReport {
+/// and lights that cost much (long reach) or do little (dim). Mergeable lights come from
+/// `Document::light_usage`.
+pub fn usage<'a>(entities: impl IntoIterator<Item = &'a Entity> + Clone, limit: usize) -> UsageReport {
+    let switchable = switchable_names(entities.clone());
     let ls = lights(entities);
     let mut r = UsageReport { lights: ls.len(), limit, ..UsageReport::default() };
     r.spots = ls.iter().filter(|l| l.class == "light_spot").count();
     let mut groups: BTreeMap<String, Vec<Id>> = BTreeMap::new();
-    let mut names: HashSet<String> = HashSet::new();
     for l in &ls {
         if let Some(k) = l.switch_key() {
             groups.entry(k).or_default().push(l.id);
         }
-        if l.name.is_empty() {
-            if l.style != 0 {
-                r.styled_unnamed += 1;
-            }
-        } else {
-            names.insert(l.name.to_ascii_lowercase());
-            r.named_lights += 1;
+        if l.name.is_empty() && l.style != 0 {
+            r.styled_unnamed += 1;
         }
         if l.brightness < DIM_BRIGHTNESS {
             r.dim.push(l.id);
@@ -328,32 +395,10 @@ pub fn usage<'a>(entities: impl IntoIterator<Item = &'a Entity>, limit: usize) -
             r.expensive.push((l.id, reach));
         }
     }
-    r.switchable_names = names.len();
+    r.switchable_names = switchable.names.len();
+    r.named_lights = switchable.lights.len();
     r.groups = groups.into_iter().map(|(key, lights)| SwitchGroup { key, lights }).collect();
     r.groups.sort_by(|a, b| b.lights.len().cmp(&a.lights.len()).then_with(|| a.key.cmp(&b.key)));
-    let free: Vec<&LightInfo> = ls.iter().filter(|l| l.switch_key().is_none() && l.class == "light").collect();
-    let mut used = vec![false; free.len()];
-    for i in 0..free.len() {
-        if used[i] {
-            continue;
-        }
-        let mut g = vec![i];
-        for j in i + 1..free.len() {
-            if !used[j]
-                && free[i].origin.distance(free[j].origin) < MERGE_DISTANCE
-                && color_diff(free[i].color, free[j].color) <= 0.08
-                && free[i].falloff.key() == free[j].falloff.key()
-            {
-                g.push(j);
-            }
-        }
-        if g.len() > 1 {
-            for &k in &g {
-                used[k] = true;
-            }
-            r.mergeable.push(g.into_iter().map(|k| free[k].id).collect());
-        }
-    }
     let switch: Vec<&LightInfo> = ls.iter().filter(|l| l.switch_key().is_some()).collect();
     let mut seen: HashSet<Id> = HashSet::new();
     for a in &switch {
@@ -530,16 +575,46 @@ impl Default for GlowOptions {
     }
 }
 
-/// Model names that usually emit light, used when the content cannot tell.
-pub const GLOW_MODEL_WORDS: [&str; 14] = [
-    "lamp", "light", "lantern", "bulb", "neon", "candle", "torch", "fluorescent", "chandelier", "monitor", "screen",
-    "sign_lit", "emergency", "beacon",
-];
+/// The built-in model name words of light-emitting props: the one lamp word list, shared with the fixtures
+/// of Optimize the map (`optimize::lights::LAMP_WORDS`).
+pub fn default_model_words() -> Vec<&'static str> {
+    crate::optimize::lights::LAMP_WORDS.iter().chain(EXTRA_GLOW_WORDS.iter()).copied().collect()
+}
 
-/// True when a model path looks like a light fixture.
-pub fn model_looks_lit(model: &str) -> bool {
-    let name = model.rsplit(['/', '\\']).next().unwrap_or(model).to_ascii_lowercase();
-    GLOW_MODEL_WORDS.iter().any(|w| name.contains(w))
+/// CSEET extras on top of upstream's `LAMP_WORDS` (Isa, 23 Dec 2026): props that glow without being a lamp.
+/// Only the glow tool reads them; the fixtures of Optimize the map (a lamp with no light) keep upstream's list.
+pub const EXTRA_GLOW_WORDS: [&str; 4] = ["monitor", "screen", "sign_lit", "emergency"];
+
+/// CSEET (Isa, 23 Dec 2026): upstream's stacked-light pairs (`optimize::lights::redundant_pairs`, 24 units, unnamed,
+/// unstyled, same colour), offered only between lights of EQUAL falloff. Merging two lights with different falloff
+/// changes how far the light reaches. Upstream's loop is untouched: it runs once per falloff class.
+pub(crate) fn redundant_pairs_same_falloff(doc: &Document, ls: &[crate::optimize::lights::LightRec]) -> Vec<(usize, usize)> {
+    let falloff: HashMap<Id, [i64; 5]> =
+        doc.scene.entities.values().map(|n| (n.entity.id, Falloff::of(&n.entity).key())).collect();
+    let key = |i: usize| falloff.get(&ls[i].id).copied().unwrap_or([0; 5]);
+    let mut classes: Vec<[i64; 5]> = (0..ls.len()).map(key).collect();
+    classes.sort_unstable();
+    classes.dedup();
+    let mut out = Vec::new();
+    for class in classes {
+        let idx: Vec<usize> = (0..ls.len()).filter(|i| key(*i) == class).collect();
+        if idx.len() < 2 {
+            continue;
+        }
+        let sub: Vec<_> = idx.iter().map(|i| ls[*i].clone()).collect();
+        out.extend(crate::optimize::lights::redundant_pairs(&sub).into_iter().map(|(k, r)| (idx[k], idx[r])));
+    }
+    out.sort_unstable_by_key(|(k, r)| (*k.min(r), *k.max(r)));
+    out
+}
+
+/// True when a model path looks like a lamp by the built-in words (`optimize::lights::lamp_model`, which
+/// also leaves out lighthouses and light switches).
+pub fn default_emits(model: &str) -> bool {
+    let m = model.replace('\\', "/").to_ascii_lowercase();
+    let last = m.rsplit('/').next().unwrap_or(&m);
+    crate::optimize::lights::lamp_model(&m)
+        || (!last.contains("lighthouse") && !last.contains("lightswitch") && EXTRA_GLOW_WORDS.iter().any(|w| last.contains(w)))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -566,8 +641,24 @@ impl Document {
         consistency(self.entity_list().into_iter())
     }
 
+    /// Light usage, with the mergeable lights of Optimize the map (`light_redundant`) as [keep, remove] pairs.
     pub fn light_usage(&self, limit: usize) -> UsageReport {
-        usage(self.entity_list().into_iter(), limit)
+        let mut r = usage(self.entity_list().into_iter(), limit);
+        r.mergeable = self
+            .light_merge_fixes()
+            .iter()
+            .filter_map(|f| match f {
+                crate::optimize::lights::LightFix::Merge { keep, remove, .. } => Some(vec![*keep, *remove]),
+                _ => None,
+            })
+            .collect();
+        r
+    }
+
+    /// The merge fixes of the mergeable lights (apply with `apply_light_fixes`, like `audit_lights` kind
+    /// `merge`).
+    pub fn light_merge_fixes(&self) -> Vec<crate::optimize::lights::LightFix> {
+        crate::optimize::lights::redundant_merges(self)
     }
 
     pub fn tonemap_report(&self) -> TonemapReport {
@@ -771,7 +862,7 @@ const LIGHT_AUDIT_LABEL: &str = "Edit lighting audit settings";
 #[derive(Clone, Debug, PartialEq)]
 pub struct LightAuditSettings {
     pub glow: GlowOptions,
-    /// Model name words of light-emitting props (empty: the built-in list).
+    /// Model name words of light-emitting props (empty: the built-in lamp words, `default_model_words`).
     pub model_words: Vec<String>,
     /// Coarser lightmap scale suggestions reach at least this scale.
     pub min_scale: i32,
@@ -799,7 +890,7 @@ impl LightAuditSettings {
     /// True when a model emits light by these settings' words.
     pub fn emits(&self, model: &str) -> bool {
         if self.model_words.is_empty() {
-            return model_looks_lit(model);
+            return default_emits(model);
         }
         let name = model.rsplit(['/', '\\']).next().unwrap_or(model).to_ascii_lowercase();
         self.model_words.iter().any(|w| name.contains(w.as_str()))
@@ -944,8 +1035,7 @@ mod tests {
         assert_eq!(r.named_lights, 6);
         assert!(r.over_limit());
         assert_eq!(r.groups[0].lights.len(), 5);
-        assert_eq!(r.mergeable, vec![vec![7, 8]]);
-        assert_eq!(r.removable_by_merging(), 1);
+        assert!(r.mergeable.is_empty(), "the mergeable lights come from Document::light_usage");
         assert_eq!(r.dim, vec![9]);
         assert_eq!(r.expensive.iter().map(|x| x.0).collect::<Vec<_>>(), vec![10]);
         let mut many: Vec<Entity> = (1..=4).map(|i| light(i, f64::from(i), "255 255 255 200", &format!("n{i}"), "0")).collect();
@@ -985,7 +1075,7 @@ mod tests {
             .unwrap();
         doc.create_point_entity("light", DVec3::new(900.0, 0.0, 10.0), &[("_light".into(), "255 255 255 50".into())]).unwrap();
         let opts = GlowOptions::default();
-        let s = doc.glow_suggestions(&opts, &model_looks_lit, &|_| None);
+        let s = doc.glow_suggestions(&opts, &default_emits, &|_| None);
         assert_eq!(s.iter().map(|g| g.prop).collect::<Vec<_>>(), vec![p], "lamp_b already has a light");
         assert!(s.iter().all(|g| g.prop != lit));
         let (undo, _) = doc.history_len();
@@ -994,7 +1084,7 @@ mod tests {
         assert_eq!(doc.tagged_entities(DEFAULT_GLOW_TAG), ids);
         let vg = doc.visgroup_by_name(DEFAULT_GLOW_VISGROUP).expect("visgroup");
         assert_eq!(doc.visgroup_members(vg).len(), 1);
-        assert!(doc.glow_suggestions(&opts, &model_looks_lit, &|_| None).is_empty(), "re-run adds nothing");
+        assert!(doc.glow_suggestions(&opts, &default_emits, &|_| None).is_empty(), "re-run adds nothing");
         let rows = doc.visgroup_check(&[DEFAULT_GLOW_TAG.to_owned()]);
         assert_eq!((rows[0].count, rows[0].missing.len()), (1, 0));
         doc.create_point_entity("info_target", DVec3::ZERO, &[(DEFAULT_GLOW_TAG.into(), "1".into())]).unwrap();
@@ -1047,5 +1137,129 @@ mod tests {
         assert_eq!(reopened.light_audit_settings(), st);
         doc.undo();
         assert_eq!(doc.light_audit_settings(), LightAuditSettings::default());
+    }
+
+    fn optimize_audit(doc: &Document, max_switchable: usize) -> crate::optimize::lights::LightAudit {
+        let k = crate::optimize::lights::LightKnowledge {
+            model_bounds: &|_| None,
+            inside_model: &|_, _| None,
+            light_material: &|_| false,
+            texlight: &|_| false,
+            max_switchable,
+        };
+        crate::optimize::lights::audit(doc, &k)
+    }
+
+    fn kv(k: &str, v: &str) -> (String, String) {
+        (k.to_owned(), v.to_owned())
+    }
+
+    #[test]
+    fn usage_mergeable_is_the_optimize_light_redundant_finding() {
+        let mut doc = Document::new_empty();
+        let a = doc.create_point_entity("light", DVec3::new(0.0, 0.0, 64.0), &[kv("_light", "255 255 255 200")]).unwrap();
+        let b = doc.create_point_entity("light", DVec3::new(10.0, 0.0, 64.0), &[kv("_light", "255 255 255 100")]).unwrap();
+        // 30 units apart: the old CSEET copy (40 units) paired these, the one implementation (24 units) does not.
+        doc.create_point_entity("light", DVec3::new(500.0, 0.0, 64.0), &[kv("_light", "255 255 255 200")]).unwrap();
+        doc.create_point_entity("light", DVec3::new(530.0, 0.0, 64.0), &[kv("_light", "255 255 255 200")]).unwrap();
+        // Named lights never merge.
+        doc.create_point_entity("light", DVec3::new(900.0, 0.0, 64.0), &[kv("_light", "255 255 255 200"), kv("targetname", "n")]).unwrap();
+        doc.create_point_entity("light", DVec3::new(905.0, 0.0, 64.0), &[kv("_light", "255 255 255 200"), kv("targetname", "n")]).unwrap();
+        // Different falloff: never offered, merging would change the reach (CSEET filter over upstream's pairs).
+        doc.create_point_entity("light", DVec3::new(1300.0, 0.0, 64.0), &[kv("_light", "255 255 255 200"), kv("_fifty_percent_distance", "100")]).unwrap();
+        doc.create_point_entity("light", DVec3::new(1305.0, 0.0, 64.0), &[kv("_light", "255 255 255 200"), kv("_fifty_percent_distance", "300")]).unwrap();
+        let r = doc.light_usage(32);
+        assert_eq!(r.mergeable, vec![vec![a, b]], "[keep, remove]: the brighter light is kept");
+        assert_eq!(r.removable_by_merging(), 1);
+        let audit = optimize_audit(&doc, 32);
+        let found: Vec<Vec<Id>> = audit
+            .findings
+            .iter()
+            .filter(|f| f.code == "light_redundant")
+            .map(|f| f.objects.iter().filter_map(|o| if let ObjRef::Entity(id) = o { Some(*id) } else { None }).collect())
+            .collect();
+        assert_eq!(r.mergeable, found, "light_usage lists the ids of audit_lights");
+        assert_eq!(doc.light_merge_fixes(), audit.fixes_for(&["merge"]), "and the same merge fix");
+        let (undo, _) = doc.history_len();
+        doc.apply_light_fixes(&doc.light_merge_fixes()).unwrap();
+        assert_eq!(doc.history_len().0, undo + 1, "one undo step");
+        assert!(doc.light_usage(32).mergeable.is_empty());
+        assert_eq!(doc.scene.entities.get(&a).unwrap().entity.get("_light"), Some("255 255 255 300"));
+        assert!(doc.scene.entities.get(&b).is_none());
+    }
+
+    #[test]
+    fn switchable_names_has_one_counter_for_every_reader() {
+        let mut doc = Document::new_empty();
+        for (i, name) in ["hall", "Hall ", "door", "lab"].iter().enumerate() {
+            doc.create_point_entity("light", DVec3::new(i as f64 * 600.0, 0.0, 64.0), &[kv("_light", "255 255 255 200"), kv("targetname", name)]).unwrap();
+        }
+        // A named light_spot with no _light value still takes a style; other classes and blank names do not.
+        doc.create_point_entity("light_spot", DVec3::new(0.0, 900.0, 64.0), &[kv("targetname", "spot")]).unwrap();
+        doc.create_point_entity("light_dynamic", DVec3::new(0.0, 1800.0, 64.0), &[kv("targetname", "dyn")]).unwrap();
+        doc.create_point_entity("light", DVec3::new(0.0, 2700.0, 64.0), &[kv("_light", "255 255 255 200"), kv("targetname", "  ")]).unwrap();
+        let s = switchable_names(doc.entity_list().into_iter());
+        assert_eq!(s.names.iter().map(String::as_str).collect::<Vec<_>>(), ["door", "hall", "lab", "spot"]);
+        assert_eq!(s.lights.len(), 5);
+        let r = doc.light_usage(4);
+        assert_eq!((r.switchable_names, r.named_lights), (4, 5));
+        assert_eq!(r.switchable_level(), SwitchableLevel::Near);
+        let finding = |max| optimize_audit(&doc, max).findings.into_iter().find(|f| f.code == "lights_switchable");
+        assert_eq!(finding(4).expect("near the limit").arg(0), "4", "Optimize the map counts the same names");
+        assert!(finding(32).is_none());
+        assert_eq!(finding(3).expect("over").impact, crate::optimize::Impact::High);
+        assert_eq!(
+            [switchable_level(24, 32), switchable_level(25, 32), switchable_level(32, 32), switchable_level(33, 32)],
+            [SwitchableLevel::Ok, SwitchableLevel::Near, SwitchableLevel::Near, SwitchableLevel::Over]
+        );
+        let snap = crate::limits::snapshot::MapSnapshot::capture(&doc);
+        let live = |max| {
+            crate::limits::checks::check_snapshot(&snap, &crate::limits::checks::NoKnowledge, &crate::limits::checks::CheckOptions { max_switchable_lights: max })
+                .into_iter()
+                .find(|p| p.code == "too_many_named_lights")
+        };
+        assert!(live(4).is_none(), "the live check is an error only above the limit");
+        assert_eq!(live(3).expect("over the limit").objects.len(), 5);
+    }
+
+    #[test]
+    fn emits_follows_the_one_lamp_word_list_unless_the_map_has_words() {
+        let d = LightAuditSettings::default();
+        for m in ["models/props_c17/light_cagelight02_on.mdl", "models\\props\\Wall_Sconce01.mdl", "models/x/fixture_a.mdl"] {
+            assert_eq!(d.emits(m), crate::optimize::lights::lamp_model(&m.replace('\\', "/")), "{m}");
+            assert!(d.emits(m), "{m}");
+        }
+        // Upstream's exclusions apply, and the folder name does not count.
+        assert!(!d.emits("models/props/lightswitch01.mdl") && !d.emits("models/lighthouse/lighthouse.mdl"));
+        assert!(!d.emits("models\\lights\\crate.mdl"));
+        // CSEET extras: monitors, screens, lit signs and emergency lights glow by default; the lamp list itself is upstream's.
+        for m in ["models/props_lab/monitor01a.mdl", "models/props/tv_screen.mdl", "models/props/exit_sign_lit.mdl", "models/props/emergency_box.mdl"] {
+            assert!(d.emits(m) && !crate::optimize::lights::lamp_model(m), "{m}");
+        }
+        assert!(!d.emits("models/props/lightswitch_emergency.mdl"));
+        let words = default_model_words();
+        assert!(words.starts_with(&crate::optimize::lights::LAMP_WORDS) && words.ends_with(&EXTRA_GLOW_WORDS));
+        let own = LightAuditSettings { model_words: vec!["monitor".into()], ..LightAuditSettings::default() };
+        assert!(own.emits("models/props_lab/monitor01a.mdl") && !own.emits("models/props/wall_lamp01.mdl"));
+    }
+
+    #[test]
+    fn blocks_saved_before_the_merge_read_the_same() {
+        // A map saved by the lighting audit before the lamp word lists were merged: nothing to migrate.
+        let old = r#"world { "id" "1" "classname" "worldspawn" }
+lightaudit_plus { "glow_tag" "bs_glow" "glow_visgroup" "My glows" "glow_kind" "light" "glow_material" "sprites/glow01.vmt" "glow_scale" "0.5" "glow_color" "10 20 30" "glow_brightness" "90" "glow_min_distance" "32" "glow_model_words" "monitor screen sign_lit" "min_scale" "64" "visgroup_tags" "bs_glow other" }"#;
+        let doc = Document::from_map(hp_vmf::parse(old).unwrap());
+        let s = doc.light_audit_settings();
+        assert_eq!(s.model_words, ["monitor", "screen", "sign_lit"], "the map's own words are kept");
+        assert_eq!((s.glow.tag_key.as_str(), s.glow.visgroup.as_str(), s.glow.sprites), ("bs_glow", "My glows", false));
+        assert_eq!((s.glow.color, s.glow.brightness, s.glow.min_distance, s.min_scale), ([10, 20, 30], 90.0, 32.0, 64));
+        assert_eq!(s.tags, ["bs_glow", "other"]);
+        assert!(s.emits("models/props_lab/monitor01a.mdl") && !s.emits("models/props/wall_lamp01.mdl"));
+        let reopened = Document::from_map(hp_vmf::parse(&hp_vmf::write(&doc.to_map())).unwrap());
+        assert_eq!(reopened.light_audit_settings(), s, "and written back unchanged");
+        // No words saved (the usual case): the map follows the one built-in list from now on.
+        let plain = Document::from_map(hp_vmf::parse(r#"world { "id" "1" "classname" "worldspawn" } lightaudit_plus { "glow_tag" "hp_glow" "glow_model_words" "" }"#).unwrap());
+        let p = plain.light_audit_settings();
+        assert!(p.model_words.is_empty() && p.emits("models/props/wall_sconce01.mdl"));
     }
 }

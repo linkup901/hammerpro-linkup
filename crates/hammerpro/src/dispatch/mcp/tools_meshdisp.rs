@@ -177,7 +177,7 @@ fn layout_json(plan: &TilePlan, opts: &MeshDispOptions, label: &str, (existing, 
         warnings.push(format!("{} vertices have an overhang: only the top surface is kept", w.overhang_nodes));
     }
     let total = existing + crate::dispatch::mesh_disp::planned_displacements(plan, opts);
-    let max = hp_fs::games::displacement_limit(game);
+    let max = hp_app::budget::displacement_max_for(game); // CSEET: the one maximum (limit profile)
     if total * 5 >= max * 4 {
         warnings.push(format!("the map holds {total} displacements with these, the game loads at most {max}"));
     }
@@ -225,7 +225,9 @@ fn mesh_to_displacement(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
     }
     let existing = crate::dispatch::mesh_disp::displacements_in(&state.doc);
     let game = state.settings.game.active_game().to_owned();
+    let hand_max = hp_app::budget::hand_picked_displacements(); // CSEET: the worker warns with the same maximum
     Ok(Worker::spawn_then("mesh_to_displacement", move || {
+        hp_app::budget::set_hand_picked_displacements(hand_max);
         let fail = |e: String| (ToolResult::error(format!("mesh_to_displacement: {e}")), None);
         let source = match src {
             Src::Path(p) => match source::read_file(&p) {

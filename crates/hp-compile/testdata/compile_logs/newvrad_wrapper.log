@@ -1,0 +1,13 @@
+[bake] effective settings: preset=release world_spp=256 depth=4 mode=both threads=12
+[bake]   vrad args: -ao 5 -pathdenoise -fixleaks -arealights -final -dispchop 4
+[bake]   compiler=C:\tools\newvrad\bin\vrad.exe
+Running vrad.exe PID 5264 log C:\work\ldr\export.log
+Running python.exe PID 31396 log C:\work\ldr\pack.log
+[incremental] FULL: bake settings changed
+Running world_bake_worker.exe PID 26668 log C:\work\ldr\gpu.log
+Too many light styles on a face at (10.0 20.0 30.0)
+LDR completed in 298.357 seconds (finish 222.65 )
+Running vrad.exe PID 29660 log C:\work\hdr\export.log
+ERROR: world_bake_worker.exe failed with exit code 1
+HDR completed in 20.5 seconds (finish 10.1 )
+Baked private output: C:\work\sample.bsp
