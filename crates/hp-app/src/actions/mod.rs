@@ -6,6 +6,7 @@ use crate::state::AppState;
 
 mod groups;
 mod keys;
+pub mod retired;
 
 pub use groups::{GroupInfo, MenuGroup};
 pub use keys::*;
@@ -274,7 +275,7 @@ pub const TABLES: &[TrTable] = &[
 
 impl Action {
     pub fn label_key(self) -> String {
-        format!("action.{}", self.id())
+        format!("action.{}", retired::label_id(self)) // CSEET: a folded action keeps one label
     }
 
     pub fn label(self) -> &'static str {
@@ -286,7 +287,7 @@ impl Action {
     }
 
     pub fn from_id(id: &str) -> Option<Action> {
-        Action::DECLARED.iter().copied().find(|a| a.id() == id)
+        Action::DECLARED.iter().copied().find(|a| a.id() == id).or_else(|| retired::action_for(id))
     }
 
     pub fn is_plain_key_shortcut(sc: &KeyboardShortcut) -> bool {

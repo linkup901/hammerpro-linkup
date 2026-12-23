@@ -330,7 +330,7 @@ Les touches qui ne sont pas des actions (voler dans la vue 3D avec `Z Q S D`, le
 | Plaquer contre le mur | `place_against_wall` | `Alt+L` |  |  |
 | Plaquer contre le mur, dos au mur | `place_against_wall_away` | `Alt+Maj+L` |  |  |
 | Placer à côté de la cible | `place_next_to` | `Alt+X` |  |  |
-| Reposer les objets flottants | `settle_floating` | `Alt+Maj+N` |  |  |
+| Poser au sol | `settle_floating` | `Alt+Maj+N` |  |  |
 | Ajuster au sol (appuis) | `fit_to_ground` | `Alt+G` |  |  |
 | Aperçu de la forme | `show_shape_preview` | `Alt+Maj+M` |  |  |
 | Créer un prefab... | `create_prefab` | `Ctrl+R` |  |  |

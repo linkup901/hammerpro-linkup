@@ -582,7 +582,7 @@ pub(crate) fn planned_displacements(plan: &TilePlan, opts: &MeshDispOptions) -> 
 }
 
 pub(crate) fn limit_warning(total: usize, game: &str) -> Option<String> {
-    let max = hp_fs::games::displacement_limit(game);
+    let max = hp_app::budget::displacement_max_for(game); // CSEET: the one maximum (limit profile)
     if total * 5 < max * 4 {
         return None;
     }

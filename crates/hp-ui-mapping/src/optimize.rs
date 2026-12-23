@@ -326,6 +326,10 @@ impl OptimizeWindow {
                 }
             }
         });
+        // CSEET: switch groups, usage, glow sprites and lightmap reports are in the Lighting audit window.
+        if self.topic == Some(Topic::Lights) {
+            crate::dialogs::lighting_audit_link(ui, state);
+        }
         let fixable = report.findings.iter().filter(|f| is_overlay_fix(f)).count();
         if fixable > 0
             && self.topic.is_none_or(|t| t == Topic::Overlays)

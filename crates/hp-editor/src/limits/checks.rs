@@ -2212,12 +2212,8 @@ fn check_entity_rules(
         .map(|r| ObjRef::Entity(r.entity.id))
         .collect();
     // CSEET: each different targetname takes one switchable style; lights sharing a name share it.
-    let names: std::collections::HashSet<String> = snap
-        .entities
-        .iter()
-        .filter(|r| named.contains(&ObjRef::Entity(r.entity.id)))
-        .filter_map(|r| r.entity.get("targetname").map(|t| t.trim().to_ascii_lowercase()))
-        .collect();
+    // The one counter, shared with light_usage and Optimize the map (light_audit::switchable_names).
+    let names = crate::light_audit::switchable_names(snap.entities.iter().map(|r| &r.entity)).names;
     if names.len() > opts.max_switchable_lights {
         out.push(
             problem(

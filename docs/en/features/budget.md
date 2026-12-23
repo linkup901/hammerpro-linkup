@@ -10,6 +10,11 @@ the costs from the map and the mounted content. Nothing is specific to one game.
 Open it with **View > Budget** or the command palette (`Budget`). It is a dock tab like the texture browser: drag
 it out with the float button to make it a window. Whether it is shown, docked or floating is kept in the settings.
 
+The panel, the status bar gauge and **Map information > Limits** are three sizes of the same numbers (one limit
+estimator). **Map information: Limits** at the top of the panel opens that tab, which adds the full list with the
+compiled counts, the edict advice, the lightmaps and the texture memory; its **Open the Budget panel** button
+comes back here.
+
 Each row is one engine limit of the active limit profile (limits with no maximum in that profile, such as the
 hunk in Garry's Mod, are left out), plus the edicts, the hunk and the lightmap bytes:
 
@@ -41,6 +46,16 @@ entity lumps of `bs2_power_station` and `bs2_majestic_forest`: the editor estima
 the BSP's entity lump (no class is compiled away that the estimator keeps). The edicts held for a moment while the
 map loads are higher by the unnamed lights and infodecals (removed in the first frame).
 
+**Displacements.** There is one displacement maximum, and it comes from the limit profile (**Map information >
+Engine limits**, `health.limit_profile`). On **Automatic** it follows the game: 2048 for Source SDK 2013 and the other
+games, 16384 for Garry's Mod, 32768 for Counter-Strike: Source, Day of Defeat: Source and Half-Life 2: Deathmatch. A
+profile picked by hand keeps its own number (2048 for Valve's limits, 16384 for the Garry's Mod and VBSP++ profiles)
+but never more than the game loads, so VBSP++ on an SDK 2013 game still shows 2048. This panel, the status bar gauge,
+**Map information**, `get_map_limits`, `get_budget_panel`, the near-limit popup and the warning of **Mesh to
+displacement** (its dialog line, its toast and the `warnings` of `mesh_to_displacement`) all show that number.
+The warning is given once: after **Mesh to displacement** or **Tile displacements from selection** the dialog's own
+toast speaks, and the near-limit popup stays closed for the displacements of that step (it still opens for another
+limit the same step raised, and for every other edit that adds displacements).
 ## Performance budget (estimates)
 
 The lower part of the panel, and the overlay in the 3D views (**View > Diagnostics > Performance budget overlay**),
@@ -106,7 +121,7 @@ numbers to compare spots and versions of a map, not as a frame-rate prediction.
 | Tool | What it does |
 | --- | --- |
 | `get_budget_panel` | The panel's rows (estimate, exact, max, share, colour, pin, change since open, history, biggest users) and state. |
-| `set_budget_panel` | Show or hide the panel, pin or unpin limits, the only-above percent, the sort, expand rows, select a limit's biggest users. |
+| `set_budget_panel` | Show or hide the panel, pin or unpin limits, the only-above percent, the sort, expand rows, select a limit's biggest users. `open_limits` opens Map information on its Limits tab. |
 | `get_view_cost` | The estimate from the 3D camera or a given point and direction (or all directions). |
 | `get_cost_heatmap` | Run the heatmap, list the worst spots or every sample, jump to a spot, show it in the top view. |
 | `set_perf_thresholds` | Change or reset the thresholds, switch the 3D overlay. |

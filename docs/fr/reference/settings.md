@@ -763,6 +763,21 @@ Voir [Mises à jour](../features/updates.md).
 | `input.trackpad_zoom_speed` | `1.0` | 0,25 à 4 : multiplie le zoom du pincement et de Ctrl + défilement. |
 | `input.trackpad_orbit_speed` | `1.0` | 0,25 à 4 : multiplie l'orbite 3D. |
 
+## `[mods]` : recherche des mods et nouvelles maps
+
+**Paramètres > Jeu > Mods**. MCP lit et change ces réglages avec `get_settings` / `set_setting`. Un fichier de
+réglages sans cette table prend les valeurs par défaut.
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `mods.auto_find_at_startup` | `false` | Chercher au démarrage les mods sans profil et les proposer (**Nouveau mod trouvé**). Désactivé : les mods ne sont ajoutés que par vous (**Ajouter un mod...**, un glisser-déposer, **Chercher des mods sur ce PC...**, MCP). Demande aussi la tâche `mod_scan` de Vérifications et automatisation. |
+| `mods.ask_on_map_open` | `true` | Ouvrir une map située dans un dossier de jeu sans profil propose une fois par session de configurer le mod (**Configurer**, **Pas maintenant**, **Jamais pour ce dossier**). |
+| `mods.hide_test_copies` | `true` | Ne jamais proposer un dossier de jeu qui est la copie d'un mod ayant un profil : même nom de jeu et même `SteamAppId` avec des chemins de recherche vers le dossier du profil, ou même contenu de `gameinfo.txt`. |
+| `mods.ignore_paths` | `["*\\testgame\\*", "*-staging\\*", "*\\review*\\*", "*\\compile-*\\*", "*\\AppData\\Local\\Temp\\*", "*\\Temp\\*", "*\\tmp\\*"]` | Dossiers jamais proposés comme mods, et dont les FGD ne sont pas proposés par la détection des nouveaux FGD. Motifs avec `*` et `?`, sans casse, avec l'une ou l'autre barre ; un simple dossier fonctionne aussi. |
+| `mods.new_maps` | `true` | Compter les VMF jamais vus dans les dossiers de maps de chaque profil de mod (un badge sur le sélecteur de mod et dans **Fichier > Maps récentes** ; aucune fenêtre). Les maps vues sont gardées dans `%APPDATA%\HammerPro\mod_profiles\<profil>\seen_maps.json`. |
+| `mods.new_maps_toast` | `false` | Afficher aussi une notification quand de nouvelles maps apparaissent. |
+| `mods.new_maps_ignore` | `["*_review*", "*_ws_review*", "compile-*\\", "autosave*", "*.before-*", "*.bak*", "*_backup*"]` | Maps écartées du compte : le motif est essayé sur le nom du fichier et sur chaque dossier du chemin ; un motif terminé par `\` ne désigne que des dossiers. Un profil peut avoir sa propre liste (`new_maps_ignore` du profil). |
+
 ## Pages liées
 
 - [Fenêtre des paramètres](../features/settings-dialog.md)

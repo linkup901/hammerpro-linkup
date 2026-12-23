@@ -5,6 +5,7 @@
 pub mod audit;
 pub mod bsp;
 pub mod checklist;
+pub mod closure;
 pub mod fix;
 pub mod rules;
 pub mod scan;
@@ -12,20 +13,19 @@ pub mod scan;
 #[cfg(test)]
 mod tests;
 
-pub use audit::{Action, AuditOptions, Item, Report, Severity, Shape, run_audit};
+pub use audit::{Action, AuditOptions, Item, Report, Severity, Shape, Tick, run_audit, run_audit_with};
 pub use checklist::Checklist;
 pub use fix::{FixOptions, FixResult, apply_fixes};
 pub use rules::{Target, rules, target};
 
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-/// What the editor remembers between calls: the last report, the decisions and whether the window is open.
+/// What the editor remembers between calls: the last report and the decisions.
 #[derive(Default)]
 pub struct Session {
     pub report: Option<Report>,
     pub last_options: Option<AuditOptions>,
     pub decisions: std::collections::BTreeMap<String, String>,
-    pub show_window: bool,
     pub last_fix: Option<FixResult>,
 }
 

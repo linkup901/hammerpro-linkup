@@ -764,6 +764,21 @@ See [Updates](../features/updates.md).
 | `input.trackpad_zoom_speed` | `1.0` | 0.25 to 4: multiplies the pinch and Ctrl + scroll zoom. |
 | `input.trackpad_orbit_speed` | `1.0` | 0.25 to 4: multiplies the 3D orbit. |
 
+## `[mods]`: finding mods and new maps
+
+**Settings > Game > Mods**. See [Mod profiles](../getting-started/mod-profiles.md). MCP reads and changes these with
+`get_settings` / `set_setting`. A settings file without the table takes the defaults.
+
+| Key | Default | What it does |
+|---|---|---|
+| `mods.auto_find_at_startup` | `false` | Look for mods without a profile at start-up and offer them (**New mod found**). Off: mods are only added by you (**Add mod...**, a drop, **Find mods on this PC...**, MCP). Also needs the Checks and automation task `mod_scan`. |
+| `mods.ask_on_map_open` | `true` | Opening a map that lies in a game folder without a profile asks once per session to set the mod up (**Set up**, **Not now**, **Never for this folder**). |
+| `mods.hide_test_copies` | `true` | Never offer a game folder that is a copy of a mod with a profile: same game name and `SteamAppId` with search paths into the profile's folder, or the same `gameinfo.txt` content. |
+| `mods.ignore_paths` | `["*\\testgame\\*", "*-staging\\*", "*\\review*\\*", "*\\compile-*\\*", "*\\AppData\\Local\\Temp\\*", "*\\Temp\\*", "*\\tmp\\*"]` | Folders never offered as mods, and whose FGDs the new FGD detection does not offer. Patterns with `*` and `?`, no case, either slash; a plain folder also works. |
+| `mods.new_maps` | `true` | Count the VMFs not seen before in the map folders of each mod profile (a badge on the mod switcher and in **File > Recent maps**; no dialog). Seen maps are kept in `%APPDATA%\HammerPro\mod_profiles\<profile>\seen_maps.json`. |
+| `mods.new_maps_toast` | `false` | Also show a notification when new maps appear. |
+| `mods.new_maps_ignore` | `["*_review*", "*_ws_review*", "compile-*\\", "autosave*", "*.before-*", "*.bak*", "*_backup*"]` | Maps the count leaves out: tried on the file name and on every folder of the path; a pattern ending with `\` names folders only. A profile can have its own list (`new_maps_ignore` of the profile). |
+
 ## Related pages
 
 - [Settings window](../features/settings-dialog.md)

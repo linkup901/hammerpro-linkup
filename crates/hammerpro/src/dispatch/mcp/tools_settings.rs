@@ -182,6 +182,11 @@ pub(crate) fn read_only(path: &str) -> Option<&'static str> {
     if path.starts_with("overlays.") {
         return None;
     }
+    // CSEET: mods.ignore_paths holds glob patterns of folders never offered as mods. It names no file to open
+    // or run, so it stays settable. Only this key: the word rule below still guards the rest of the table.
+    if path == "mods.ignore_paths" {
+        return None;
+    }
     let named = path.split('.').any(|seg| seg.split('_').any(|w| READ_ONLY_WORDS.contains(&w)));
     named.then_some("files, folders, programs and command lines are only changed by the user in Settings")
 }
@@ -274,6 +279,7 @@ pub(crate) fn settings_json(s: &Settings) -> Value {
             selection, brush, workflow, instances, visibility, helpers, mesh, entities, render, lighting, placement,
             physics, startup, launch, content, health, lab, mcp, grid, discord, scan, update, sniffer, blender, vtf,
             input, livelink, vertex, transitions, overlays, tour, privacy, seamless, budget, automation, layout, mod_profiles,
+            mods,
         );
     }
     v
@@ -735,7 +741,9 @@ mod tests {
         }
         let mut all_leaves = Vec::new();
         leaves(&all, "", &mut all_leaves);
-        for p in all_leaves.iter().filter(|p| !p.starts_with("overlays.") && (p.contains("path") || p.contains("_dir") || p.contains("exe"))) {
+        // mods.ignore_paths holds glob patterns of folders never offered as mods: it names no file to open or run.
+        assert!(read_only("mods.ignore_paths").is_none());
+        for p in all_leaves.iter().filter(|p| !p.starts_with("overlays.") && *p != "mods.ignore_paths" && (p.contains("path") || p.contains("_dir") || p.contains("exe"))) {
             assert!(read_only(p).is_some(), "{p}");
         }
     }

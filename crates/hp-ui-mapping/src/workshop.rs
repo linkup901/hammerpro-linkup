@@ -1,6 +1,10 @@
-//! CSEET: the Prep for Workshop window. Pick a Workshop target and a scope, run the audit (read only, in the
-//! background), read the report, answer decisions with buttons, apply the automatic fixes to a staging copy
-//! (dry run first) and keep the checklist. Nothing here uploads or publishes.
+//! CSEET: Prep for Workshop, a tab of the Release window (File > Publish). Pick a Workshop target and a scope, run
+//! the audit (read only, in the background), read the report, answer decisions with buttons, apply the automatic
+//! fixes to a staging copy (dry run first) and keep the checklist. Nothing here uploads or publishes.
+//!
+//! The audit resolves what the maps need with Hammer Pro's own dependency resolver and honours the ticks of the
+//! Map assets tab ("pack only ticked entries"): an unticked entry is left out on purpose. The audit's own tick
+//! suggestions (with reasons) can be applied to the open map's Map assets ticks, where the user confirms them.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,10 +13,118 @@ use egui::{RichText, Ui};
 use hp_app::{AppState, t, tf};
 use hp_workshop::{self as ws, Action, AuditOptions, Checklist, FixOptions, Severity};
 
-use crate::dialogs::MapDialog;
+use std::collections::HashSet;
+use std::path::PathBuf;
 
-pub(crate) fn dialogs() -> Vec<Box<dyn MapDialog>> {
-    vec![Box::new(WorkshopPanel::default())]
+use hp_fs::deps::DependencyGraph;
+
+/// The tab id of Prep for Workshop in the Release window (`open_release_window`, `Action::ShowWorkshop`).
+pub const TAB: &str = "workshop";
+
+/// Where the audit finds the Map assets ticks of each audited map: the open map's own, and for every other map
+/// the saved ticks of `<vmf folder>/<map>.vmf`.
+#[derive(Clone, Debug, Default)]
+pub struct TickSource {
+    pub open: Option<(String, HashSet<String>)>,
+    pub vmf_dirs: Vec<PathBuf>,
+}
+
+impl TickSource {
+    /// The open map's ticks, plus its folder as the first place to look for the other maps' VMFs.
+    pub fn of(state: &AppState, vmf_dirs: &[PathBuf]) -> TickSource {
+        let mut src = TickSource { open: None, vmf_dirs: vmf_dirs.to_vec() };
+        if let Some(vmf) = state.doc.path() {
+            if let Some(stem) = vmf.file_stem() {
+                src.open = Some((stem.to_string_lossy().to_ascii_lowercase(), crate::mapassets::unchecked_entries(state)));
+            }
+            if let Some(dir) = vmf.parent().filter(|d| !src.vmf_dirs.iter().any(|v| v == d)) {
+                src.vmf_dirs.push(dir.to_path_buf());
+            }
+        }
+        src
+    }
+
+    /// The unticked entry names of one map (empty when its VMF is not found).
+    pub fn unchecked(&self, map: &str) -> HashSet<String> {
+        if let Some((open, set)) = &self.open {
+            if open.eq_ignore_ascii_case(map) {
+                return set.clone();
+            }
+        }
+        self.vmf_dirs
+            .iter()
+            .map(|d| d.join(format!("{map}.vmf")))
+            .find(|p| p.is_file())
+            .map(|vmf| crate::mapassets::unchecked_of_map(&vmf))
+            .unwrap_or_default()
+    }
+
+    /// The files of `graph` that map's ticks leave out, expanded the way the Map assets tab and the compile do.
+    pub fn left_out(&self, map: &str, graph: &DependencyGraph) -> HashSet<String> {
+        crate::mapassets::unticked_files(graph, &self.unchecked(map))
+    }
+}
+
+/// The Workshop audit with the Map assets ticks honoured (the editor and the MCP tools both run this).
+pub fn run_audit(opts: &AuditOptions, ticks: &TickSource) -> Result<ws::Report, String> {
+    ws::run_audit_with(opts, &|map, graph| ticks.left_out(map, graph))
+}
+
+/// Writes the audit's tick suggestions into the open map's Map assets ticks. Returns (unticked, ticked).
+pub fn apply_ticks(state: &mut AppState, ticks: &[ws::Tick]) -> (usize, usize) {
+    let mut set = crate::mapassets::unchecked_entries(state);
+    let (mut off, mut on) = (0, 0);
+    for t in ticks {
+        if t.ship {
+            on += usize::from(set.remove(&t.file));
+        } else {
+            off += usize::from(set.insert(t.file.clone()));
+        }
+    }
+    if off + on > 0 {
+        crate::mapassets::set_unchecked_entries(state, &set);
+    }
+    (off, on)
+}
+
+fn panel() -> std::sync::MutexGuard<'static, WorkshopPanel> {
+    static P: std::sync::OnceLock<std::sync::Mutex<WorkshopPanel>> = std::sync::OnceLock::new();
+    P.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The Prep for Workshop tab of the Release window.
+pub(crate) fn tab_ui(ui: &mut Ui, state: &mut AppState) {
+    let mut p = panel();
+    egui::ScrollArea::vertical().id_salt("cseet_workshop_tab").auto_shrink([false, false]).show(ui, |ui| p.body(ui, state));
+}
+
+/// The Release window for a game other than Garry's Mod: the build, addon and publish tabs are Garry's Mod only,
+/// Prep for Workshop works for every game.
+pub(crate) fn other_game_ui(ui: &mut Ui, state: &mut AppState) {
+    ui.label(RichText::new(t!("workshop.other_game")).weak());
+    ui.separator();
+    tab_ui(ui, state);
+}
+
+/// Shown under the release checklist: where the Workshop rules stand (the second checklist, per target).
+pub(crate) fn rules_section(ui: &mut Ui, state: &mut AppState) {
+    egui::Panel::bottom("cseet_workshop_rules").resizable(false).show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(t!("workshop.rules_title"));
+            match ws::session().report.as_ref() {
+                Some(r) => {
+                    let (b, w, i) = r.counts();
+                    ui.label(format!("{}: {}", r.target_name, tf!("workshop.counts", b, w, i)));
+                }
+                None => {
+                    ui.weak(t!("workshop.rules_none"));
+                }
+            }
+            if ui.button(t!("workshop.open_tab")).clicked() {
+                state.runtime.content.release_tab = Some(TAB);
+            }
+        });
+    });
 }
 
 #[derive(Default)]
@@ -26,6 +138,7 @@ pub(crate) struct WorkshopPanel {
     dry_run: bool,
     checklist_path: String,
     checklist: Option<Checklist>,
+    vmf_dirs: String,
     message: String,
     running: Arc<AtomicBool>,
     init: bool,
@@ -44,7 +157,10 @@ impl WorkshopPanel {
         }
     }
 
-    fn run_audit(&mut self) {
+    fn run_audit(&mut self, state: &AppState) {
+        let dirs: Vec<PathBuf> =
+            self.vmf_dirs.split([';', '\n']).map(str::trim).filter(|d| !d.is_empty()).map(PathBuf::from).collect();
+        let ticks = TickSource::of(state, &dirs);
         let Some(t) = ws::rules().get(self.target) else { return };
         let maps: Vec<String> = if self.campaign {
             Vec::new()
@@ -62,7 +178,7 @@ impl WorkshopPanel {
         running.store(true, Ordering::SeqCst);
         self.message = t!("workshop.running").to_owned();
         std::thread::spawn(move || {
-            let r = ws::run_audit(&opts);
+            let r = run_audit(&opts, &ticks);
             let mut s = ws::session();
             match r {
                 Ok(rep) => {
@@ -101,9 +217,13 @@ impl WorkshopPanel {
             ui.label(t!("workshop.prefix"));
             ui.text_edit_singleline(&mut self.prefix);
         });
+        ui.horizontal(|ui| {
+            ui.label(t!("workshop.vmf_dirs"));
+            ui.add(egui::TextEdit::singleline(&mut self.vmf_dirs).hint_text(t!("workshop.vmf_dirs_hint")));
+        });
         let running = self.running.load(Ordering::SeqCst);
         if ui.add_enabled(!running, egui::Button::new(t!("workshop.run"))).clicked() {
-            self.run_audit();
+            self.run_audit(state);
         }
         if running {
             ui.spinner();
@@ -176,6 +296,31 @@ impl WorkshopPanel {
         if let Some((id, c)) = decide {
             s.decisions.insert(id, c);
         }
+        if !report.ticks.is_empty() || !report.left_out.is_empty() {
+            ui.separator();
+            egui::CollapsingHeader::new(tf!("workshop.ticks_title", report.ticks.len(), report.left_out.len()))
+                .id_salt("ws_ticks")
+                .show(ui, |ui| {
+                    ui.label(RichText::new(t!("workshop.ticks_hint")).small().weak());
+                    for tk in report.ticks.iter().take(40) {
+                        let what = if tk.ship { t!("workshop.tick_ship") } else { t!("workshop.tick_leave") };
+                        ui.label(RichText::new(format!("{what}: {}  ({})", tk.file, tk.reason)).small());
+                    }
+                    if report.ticks.len() > 40 {
+                        ui.weak(format!("+{}", report.ticks.len() - 40));
+                    }
+                    ui.horizontal(|ui| {
+                        let can = state.doc.path().is_some() && !report.ticks.is_empty();
+                        if ui.add_enabled(can, egui::Button::new(t!("workshop.ticks_apply"))).clicked() {
+                            let (off, on) = apply_ticks(state, &report.ticks);
+                            self.message = tf!("workshop.ticks_applied", off, on);
+                        }
+                        if ui.button(t!("workshop.ticks_open")).clicked() {
+                            state.request(hp_app::Action::ShowMapAssets);
+                        }
+                    });
+                });
+        }
         ui.separator();
         ui.horizontal(|ui| {
             ui.label(t!("workshop.staging"));
@@ -246,24 +391,6 @@ impl WorkshopPanel {
     }
 }
 
-impl MapDialog for WorkshopPanel {
-    fn show(&mut self, ctx: &egui::Context, state: &mut AppState) {
-        if !ws::session().show_window {
-            return;
-        }
-        let mut open = true;
-        egui::Window::new(t!("workshop.title"))
-            .id(egui::Id::unique("cseet_workshop_panel"))
-            .open(&mut open)
-            .default_width(520.0)
-            .resizable(true)
-            .show(ctx, |ui| self.body(ui, state));
-        if !open {
-            ws::session().show_window = false;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use hp_app::testing::{run_ctx, test_state};
@@ -275,12 +402,32 @@ mod tests {
         let _lang = crate::lang_lock();
         crate::register_translations();
         let mut state = test_state();
-        let mut panel = WorkshopPanel::default();
-        ws::session().show_window = true;
-        run_ctx(&mut state, |ctx, state| panel.show(ctx, state));
+        let show = |ctx: &egui::Context, state: &mut AppState| {
+            egui::Window::new("release").show(ctx, |ui| {
+                other_game_ui(ui, state);
+                rules_section(ui, state);
+            });
+        };
+        run_ctx(&mut state, show);
         hp_app::i18n::set_lang(hp_app::i18n::Lang::Fr);
-        run_ctx(&mut state, |ctx, state| panel.show(ctx, state));
+        run_ctx(&mut state, show);
         hp_app::i18n::set_lang(hp_app::i18n::Lang::En);
-        ws::session().show_window = false;
+    }
+
+    #[test]
+    fn tick_suggestions_go_to_the_open_maps_map_assets_ticks() {
+        let mut state = test_state();
+        let ticks = vec![
+            ws::Tick { file: "materials/a.vtf".into(), ship: false, reason: "r".into() },
+            ws::Tick { file: "materials/b.vtf".into(), ship: false, reason: "r".into() },
+        ];
+        assert_eq!(apply_ticks(&mut state, &ticks), (2, 0));
+        assert!(crate::mapassets::unchecked_entries(&state).contains("materials/a.vtf"));
+        let back = vec![ws::Tick { file: "materials/a.vtf".into(), ship: true, reason: "r".into() }];
+        assert_eq!(apply_ticks(&mut state, &back), (0, 1));
+        let src = TickSource::of(&state, &[]);
+        let left = src.open.as_ref().map(|(_, s)| s.clone()).unwrap_or_else(|| crate::mapassets::unchecked_entries(&state));
+        assert!(left.contains("materials/b.vtf") && !left.contains("materials/a.vtf"));
+        assert!(src.unchecked("a_map_with_no_vmf_anywhere").is_empty());
     }
 }
