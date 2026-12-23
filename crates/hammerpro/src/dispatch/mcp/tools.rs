@@ -296,6 +296,7 @@ pub(crate) fn annotate(r: &mut ToolResult, key: &str, value: Value) {
 }
 
 pub(crate) fn run(state: &mut AppState, name: &str, args: &Value) -> Outcome {
+    if let Some(out) = super::aliases::run_retired(state, name, args) { return out; }
     if let Some(source) = staged_source(state, name) {
         return run_staged(state, name, args, source, None);
     }

@@ -265,7 +265,9 @@ impl BridgeHost {
 
 impl ToolHost for BridgeHost {
     fn list_tools(&mut self) -> Vec<Value> {
-        self.options.tools.iter().chain(crate::tools::BRIDGE_TOOLS).map(ToolSpec::definition).collect()
+        // CSEET: retired and hidden names stay callable but are not listed.
+        let listed = self.options.tools.iter().filter(|t| !crate::unlisted::is_unlisted(t.name));
+        listed.chain(crate::tools::BRIDGE_TOOLS).map(ToolSpec::definition).collect()
     }
 
     fn call_tool(&mut self, name: &str, arguments: Value, version: &'static str) -> Option<ToolResult> {

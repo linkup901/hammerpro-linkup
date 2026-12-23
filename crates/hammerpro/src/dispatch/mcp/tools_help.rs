@@ -152,6 +152,7 @@ pub(crate) fn catalog() -> Vec<(&'static str, &'static ToolSpec)> {
         out.extend(d.specs.iter().map(|t| (d.category, t)));
     }
     out.extend(hp_mcp::tools::BRIDGE_TOOLS.iter().map(|t| ("windows", t)));
+    out.retain(|(_, t)| super::aliases::listed(t.name)); // CSEET: hidden tools are not documented
     out
 }
 

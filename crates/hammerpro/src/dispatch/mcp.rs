@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use super::Package;
 use crate::app::HammerProApp;
 
+mod aliases;
 mod approvals;
 mod approvals_tests;
 pub(crate) mod automation;
@@ -147,7 +148,7 @@ pub(crate) fn script_setting(
 }
 
 pub(crate) fn tool_specs() -> Vec<hp_mcp::tools::ToolSpec> {
-    tools::all_specs().copied().collect()
+    aliases::callable_specs()
 }
 
 use tools::{AppOp, Outcome};
@@ -251,7 +252,7 @@ impl HammerProApp {
         }
         tools::set_worker_waker(ctx);
         let mut config = ServerConfig::new(self.state.map_title());
-        config.tools = tools::all_definitions();
+        config.tools = aliases::callable_definitions();
         let waker = ctx.clone();
         config.waker = Some(Arc::new(move || {
             waker.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::RequestPaintWhileHidden);
