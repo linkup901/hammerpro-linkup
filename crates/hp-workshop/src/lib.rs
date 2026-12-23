@@ -20,13 +20,12 @@ pub use rules::{Target, rules, target};
 
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-/// What the editor remembers between calls: the last report, the decisions and whether the window is open.
+/// What the editor remembers between calls: the last report and the decisions.
 #[derive(Default)]
 pub struct Session {
     pub report: Option<Report>,
     pub last_options: Option<AuditOptions>,
     pub decisions: std::collections::BTreeMap<String, String>,
-    pub show_window: bool,
     pub last_fix: Option<FixResult>,
 }
 

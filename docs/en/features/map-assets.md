@@ -91,6 +91,7 @@ Every part of the tab is reachable from AI apps through the MCP server: `list_ma
 - [Check for problems](check-problems.md)
 - [Custom texture folders](custom-texture-folders.md)
 - [MCP tool reference](../../MCP.md)
+- [Prep for Workshop](workshop-prep.md): audits a whole mod with the same resolver, honours these ticks and suggests ticks with reasons
 
 ---
 [Back to the documentation index](../README.md)

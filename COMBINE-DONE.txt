@@ -1,0 +1,103 @@
+COMBINE-DONE: pair 8, Prep for Workshop on upstream's resolver, as a tab of the Release window
+Branch combine-workshop (worktree C:\CSEET-wt-cw), from combine-253 at 2ecec763 (2.5.3 merged). 23 Dec 2026.
+
+DESIGN AS BUILT
+1. One resolver. crates\hp-workshop\src\closure.rs is the only place that calls hp_fs::deps (GameFs::from_source_mounts
+   + resolve_dependencies). It mounts the mod folder (GameLoose), the mod's own VPKs (Addon) and the target game's
+   stock VPKs (BaseGame), in that order. If a VPK cannot be opened it retries without stock and the report gets a
+   warning item resolver_partial.
+2. scan.rs reduced to what deps cannot do: the mod inventory (loose files + mod VPKs, skip/junk rules), the BSP roots
+   (map_roots: material names, static props, entity keys, skyname), and recognising game sound names against every
+   script in scripts/ (also ones no manifest lists; their waves go in as file roots). parse_vmt, the model/include
+   loop, sky and VMT following are gone (about 180 lines). vmt_shader() stays for the custom shader check.
+   bsp.rs, rules, fix.rs, checklist.rs unchanged in behaviour. hp-workshop now depends on hp-fs (no UI).
+3. Space-in-path: handled by the resolver (not_a_file is numeric now). Tests: texture_paths_with_spaces_are_kept
+   (audit level) and the_resolver_follows_includes_and_knows_stock_files ("mymod/base tex").
+4. 2.5.3 ticks. run_audit_with(opts, left_out) takes a callback "which files of this map's graph are unticked".
+   The editor passes Map assets' own expansion (mapassets::unticked_files + unchecked_entries / unchecked_of_map).
+   An unticked file is left out on purpose: not missing, not unused, never copied to staging (also when
+   strip_unused is off). One info item left_out lists them. A file another audited map still needs ships.
+   Report.ticks = suggestions with reasons (untick: stock path, blocked type; tick: used by a map and not in stock).
+   The user confirms in Map assets; "Apply to the open map's Map assets ticks" / workshop_ticks apply=true only
+   writes the open map's sidecar tick list.
+5. UI: the own window is gone. Release window gets a tab "Prep for Workshop" (Tab::Workshop). Upstream file touched:
+   release\mod.rs only, 6 hook lines (enum variant, tab id, tab bar row, match arm, the non-Garry's-Mod branch now
+   shows our tab instead of only the "Garry's Mod only" label, and a "Workshop rules" line under the Checklist tab).
+   release\tabs.rs untouched. Action ShowWorkshop (File > Publish > Prep for Workshop...) opens the window on the tab.
+6. MCP: workshop_targets / workshop_audit / workshop_report / workshop_decide / workshop_apply_fixes /
+   workshop_checklist / mod_health / analyse_mod keep working. New: workshop_ticks; workshop_audit vmf_dirs;
+   workshop_checklist include_release (returns the open map's release checklist rows too);
+   open_release_window tab "workshop" (any game, no saved map needed). show_workshop forwards to the same code and
+   answers renamed_to: open_release_window. find_unused_assets description points to workshop_audit.
+7. Safety kept: fixes write to staging only (inside/outside test unchanged, mod folder compared before/after in the
+   test); nothing uploads or publishes; no permission code touched.
+
+COMMITS
+- 541dfec4 engine: resolver adapter, scan reduction, ticks, tests
+- second commit (see git log): UI tab, MCP, translations, docs, this file
+
+TESTS (crate-scoped, --test-threads=4, target C:\CSEET-target-cw)
+- cargo test -p hp-workshop: 9 passed, 1 ignored (real_bs2_audit, needs the mod + HL2).
+  New: unticked_map_assets_are_left_out_not_missing_or_stripped,
+  reports_and_checklists_saved_before_the_resolver_change_still_load, the_resolver_follows_includes_and_knows_stock_files.
+- cargo test -p hp-ui-mapping: 300 passed, 1 failed: compile::progressive::tests::fails_cleanly_without_a_game_and_reports
+  (not touched by this branch; see OPEN POINTS). New: workshop::tests::tick_suggestions_go_to_the_open_maps_map_assets_ticks,
+  the_window_draws_with_and_without_a_report now draws the tab and the rules line.
+- cargo test -p hammerpro: 717 passed, 1 failed: docs_list_every_tool (docs\MCP.md lacks workshop_ticks; not
+  regenerated on purpose, the integrator regenerates). New: tools_workshop::tests::prep_for_workshop_is_a_tab_...
+  Coverage guards pass (one row appended to the feature table in mcp_coverage_tests.rs).
+- cargo test -p hp-app i18n: 7 passed (13 Russian keys added to ru.json; the first try failed on a long dash, fixed).
+- cargo check --workspace --all-targets: exit 0.
+
+SETTINGS / SAVED DATA
+- No setting key added or renamed. The old window had no saved state.
+- Report JSON gains left_out and ticks (serde default); checklist JSON unchanged. Old files load (test above).
+- Map assets ticks are upstream's sidecar section map_assets; we read it, and write it only through
+  mapassets::set_unchecked_entries.
+
+WHAT ISA WILL NOTICE
+- File > Publish > Prep for Workshop... now opens the Release window on a "Prep for Workshop" tab; there is no
+  separate Prep for Workshop window any more. In HL2 / BS2 (not Garry's Mod) the Release window shows that tab only.
+- The tab has a new "VMF folders" field and a "Map assets ticks" section (suggestions with reasons, Apply, Open Map assets).
+- Release window > Checklist has a "Workshop rules" line at the bottom with the last audit's counts.
+- Audit results change where the old scanner was wrong: files with spaces, .sw.vtx, include materials ("patch"
+  VMTs), $bottommaterial and similar keys, include models, model gibs and model sounds are followed; unknown $keys
+  with a path value are followed as optional textures. Expect a few more shipped files and fewer "unused".
+- A missing .vvd / .vtx of a drawn model is now reported under missing files.
+- Entries unticked in Map assets are no longer shipped by the audit / staging copy.
+
+LINES FOR hammer-editors.md (not edited by this branch)
+- CSEET Prep for Workshop is a tab of the Release window (File > Publish > Prep for Workshop..., or MCP
+  open_release_window {"tab":"workshop"}; show_workshop is the old name). It works for any game; the other Release
+  tabs are Garry's Mod only.
+- Prep for Workshop uses Hammer Pro's dependency resolver (hp_fs::deps, the one behind Map assets / Collect / Build
+  and save as content), fed from the compiled BSPs. strip_unused can be trusted on paths with spaces since this change.
+- Map assets ticks (2.5.3 "pack only ticked entries") are honoured by workshop_audit: unticked = left out on purpose
+  (item left_out). Ticks are per VMF; pass vmf_dirs so the audit finds them for maps that are not open.
+  workshop_ticks lists tick suggestions with reasons; apply=true writes them to the OPEN map's tick list only.
+- workshop_checklist returns both lists: Workshop rules (per target) and, for a saved Garry's Mod map, the release
+  checklist rows (include_release).
+- Fixes still write only to the staging folder; nothing uploads.
+
+OPEN POINTS
+- MCP alias layer was not on combine-253 when this branch was cut. show_workshop forwards in code
+  (tools_workshop.rs open_tab). When aliases.rs lands: RETIRED row ("show_workshop", "open_release_window",
+  {"tab":"workshop"}); note the old tool also takes open=false to close, which the alias would lose.
+- docs\MCP.md must be regenerated after the merge (workshop_ticks, changed descriptions). docs_list_every_tool fails until then.
+- compile::progressive::tests::fails_cleanly_without_a_game_and_reports fails here, also when run alone: its 20 second
+  wait runs out (assert p.progress().is_none()). This branch does not touch compile\ (file last changed by the 2.5.3
+  release commit). Other agents were building on the PC at the time. NOT checked on plain combine-253: please run
+  it there to see whether it comes from the 2.5.3 merge or from machine load.
+- Not done: the read-only BS2 audit comparison against cseet-tests\workshop\ (real_bs2_audit is still #[ignore];
+  it reads the live mod and the HL2 install, which is allowed, but I did not run it). Worth one run before trusting
+  the new numbers on BS2.
+- The menu row was kept (it redirects), so File > Publish still has three rows. The audit proposed dropping the row;
+  the brief asked for a redirect.
+- "Workshop rules" sits in a bottom strip of the Checklist tab, under upstream's rows; it shows counts, not every rule
+  row (the full list is on the tab).
+- Stock-override and prefix checks still use our own stock path index (stock_index) for the path sets; the resolver's
+  per-file origin is used for what is found where. Both read the same VPKs.
+- Particle systems named by entities are not resolved per map (scripts/ and particles/ still ship whole, minus
+  unticked files), as before.
+- Not tested in a running editor (no Hammer Pro launch allowed): the tab was drawn only in the headless UI test.
+- combine-253 moved on (572aeb6a, menu rows) after this branch was cut; not merged in here.

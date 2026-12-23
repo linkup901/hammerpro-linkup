@@ -2,8 +2,33 @@
 
 **File > Publish > Prep for Workshop...** checks a mod, or a whole campaign, against the rules of a Steam Workshop and tells you what can ship, what must change and which release shape fits. It works offline from a built-in rule table. It only reads the mod folder. Automatic fixes go to a staging copy, and CSEET never uploads or publishes anything.
 
-## Targets
+## Where it is
 
+Prep for Workshop is a tab of the **Release window**, next to Build, Report, Checklist, Addon and Publish. **File > Publish > Prep for Workshop...** opens the window on that tab. It used to be a window of its own.
+
+- The other tabs build and publish a Garry's Mod addon for the open map. The Prep for Workshop tab works for every game, with or without a saved map. In a game other than Garry's Mod the window shows only this tab.
+- The **Checklist** tab shows two lists: the release checklist of the open map (compiled, leak free, lit, cubemaps...) and, under it, a **Workshop rules** line with the counts of the last audit and a button to this tab.
+
+## What a map needs: one resolver
+
+The audit reads each compiled BSP (materials, static props, entity keys, packed files) and asks Hammer Pro's dependency resolver what those names need. It is the same resolver as [Map assets](map-assets.md), Collect and [Build and save as content](build-content-release.md). It follows VMT textures and include materials, model parts (`.vvd`, `.vtx` variants including `.sw.vtx`, `.phy`, `.ani`), include models, sky sides and wave files. It looks in the mod folder first, then the mod's own VPKs, then the target game's stock VPKs.
+
+- Paths with spaces are followed (`materials/my pack/old wall.vtf`).
+- Animation-only include models need no mesh files.
+- A game sound name is still matched against every script in the mod's `scripts/` folder, also scripts no manifest lists. Its wave files ship.
+- If a VPK cannot be opened the report says so (**Not every content source could be opened**) and the audit goes on with the rest.
+
+## Map assets ticks
+
+The tick list of the [Map assets](map-assets.md) tab ("pack only ticked entries") is where you confirm what ships. The audit honours it and helps you fill it in.
+
+- An entry you unticked for a map is **left out on purpose**. The audit does not call it missing or unused, and the staging copy never gets it. The report lists these files once, under **files are unticked in Map assets**.
+- A file one map leaves out still ships when another audited map uses it.
+- The ticks are saved with each VMF. The audit finds them for the open map, and for the other maps through **VMF folders** (the open map's folder is always searched). A map whose VMF is not found has no ticks.
+- The report has **tick suggestions**, each with its reason: untick a file that has the path of a stock file, or a type the target does not accept; tick again a file a map uses that the stock game does not have.
+- **Apply to the open map's Map assets ticks** writes the suggestions into the open map's tick list. Nothing ships differently until you look at the list and compile or build. **Open Map assets** takes you there.
+
+## Targets
 | Target | Package | Notes |
 | --- | --- | --- |
 | Half-Life 2 (20th Anniversary Update, 2024+) | folder or VPK, packed by the in-game uploader | Content items mount everywhere; Campaign items mount only from the Workshop menu. No captions or loose VCDs from Workshop VPKs. |
@@ -68,4 +93,8 @@ Save the checklist to a JSON file, for example in the staging folder. Run the au
 | `workshop_decide` | Answers a decision. |
 | `workshop_apply_fixes` | Writes the staging copy. `dry_run` is on by default. |
 | `workshop_checklist` | Reads, ticks, syncs and exports the checklist. |
-| `show_workshop` | Opens the window. |
+| `workshop_ticks` | The tick suggestions with reasons and the files left out; `apply` writes them into the open map's Map assets ticks. |
+| `open_release_window` with `tab: "workshop"` | Opens the Release window on the Prep for Workshop tab. |
+| `show_workshop` | The old name of that call. It still works and answers with `renamed_to`. |
+
+`workshop_audit` takes `vmf_dirs` (where the VMFs are, for the ticks). `workshop_checklist` also returns the open map's release checklist rows (`include_release`, on by default), so one call shows both lists.
