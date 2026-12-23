@@ -371,11 +371,11 @@ mod tests {
         assert!(s.ui.show_problems);
         assert_eq!(s.ui.links.problems_code.as_deref(), Some(hp_app::links::EDICT_CODES));
         for code in ["edict_merge_logic_auto", "edict_brush_to_detail", "edict_light_name"] {
-            assert!(EdictConversion::from_code(code).is_some(), "{code}");
+            assert!(super::EdictConversion::from_code(code).is_some(), "{code}");
             assert!(code.starts_with(hp_app::links::EDICT_CODES));
         }
-        assert_eq!(shown_codes("uv"), "texture_seam");
-        assert!(shown_codes("all").contains("missing_model") && shown_codes("all").ends_with("edict_"));
+        assert_eq!(super::shown_codes("uv"), "texture_seam");
+        assert!(super::shown_codes("all").contains("missing_model") && super::shown_codes("all").ends_with("edict_"));
         s.ui.show_problems = false;
         s.ui.links.problems_code = None;
         let before = hp_vmf::write(&s.doc.to_map());
