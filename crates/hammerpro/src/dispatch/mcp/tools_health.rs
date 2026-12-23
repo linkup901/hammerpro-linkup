@@ -119,7 +119,9 @@ domain! { "map health";
         "Auto nodraw (Tools > Nodraw hidden faces, its Safe / Smart / Aggressive chooser and its Apply prompt): \
         safe finds the faces entirely covered by other brushes; smart and aggressive add every world or detail \
         face no eye can see (eyes on walkable floors and at player starts, ray visibility with a safety margin; \
-        aggressive samples less and trusts the visibility more). Applying gives the faces nodraw and puts their \
+        aggressive samples less and trusts the visibility more). This is the one nodraw tool: safe is the same \
+        search and the same edit as find_hidden_faces followed by apply_nodraw (same faces, plain nodraw, no \
+        visgroup). Applying smart or aggressive gives the faces nodraw and puts their \
         solids in the visgroup \"Auto nodraw (<mode>)\" in one undo step, so the background check \
         auto_nodraw_visible can warn when one becomes visible later. mode defaults to the level chosen in \
         Checks and automation (get_automation, tool auto_nodraw). dry_run (default true) only lists the faces. \
