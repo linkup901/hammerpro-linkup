@@ -21,6 +21,7 @@ pub mod grid_rotate;
 pub mod hover;
 pub mod i18n;
 pub mod layout;
+pub mod links;
 pub mod model_compiler;
 pub mod mod_profiles;
 pub mod model_inventory;

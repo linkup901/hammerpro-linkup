@@ -1,0 +1,135 @@
+COMBINE-DONE: branch combine-quick (from cseet 0644263d), worktree C:\CSEET-wt-cq
+Quick items of the duplicate-features audit (cseet-duplicate-features-audit-20261223.md): pairs 11, 4, 10, 3, 6, 5.
+
+ITEMS DONE
+- Pair 11: docs cross-reference Sew (sew_displacements) <-> Smart sew (smart_sew): displacement-tool.md,
+  smart-seamless.md, one sentence in the smart_sew description. tools_disp.rs (upstream) not edited.
+- Pair 4: docs say nodraw is one tool with three levels; Safe = find_hidden_faces + apply_nodraw
+  (brush-operations.md, which did not describe the level chooser at all; auto_nodraw description).
+  The optional gap (Safe faces are not recorded for the auto_nodraw_visible re-check) was NOT done.
+- Pair 10: both directions. Budget panel: small button "Map information: Limits". Map information > Limits:
+  button "Open the Budget panel" next to the profile. MCP: set_budget_panel {open_limits:true}.
+- Pair 3: one grounding tolerance, placement.ground_tolerance. Now also used by Settle floating objects
+  (selection and whole map), the placement note MCP edits return, find_floating_objects (default) and
+  check_placement (floating / sunk / resting when no tolerance is passed; its 0.05 stays the touching distance).
+  The live check, Drop to ground and Smart ground already used it. No new setting, nothing to migrate
+  (the existing test "files without the key keep the old tolerance" in settings/placement.rs covers old files).
+- Pair 6: (1) Map information > Limits, under the edict advice: "Show fixes (N)" opens Check for problems
+  listing only edict_* problems; a chip in its header lists everything again. MCP: model_fix_problems
+  {kind:"edicts", show:true}. (2) "Which tool for what" table in guides/optimizing-a-map.md.
+  (3) prop_fade_beyond_fog message (EN, FR) and transition-sync.md say -autofade does not know the fog.
+- Pair 5: model_inventory kept. Row menus link the two model lists: Map information > Models "Show files in
+  Map assets", Map assets (model rows) "Show in Models". MCP: model_inventory {show_in:"models"|"map_assets",
+  model:"..."}. Docs point to model_inventory instead of list_used_models.
+  NOT DONE: hiding list_used_models. The alias layer was not on combine-253 when I finished
+  (last seen 572aeb6a, no aliases.rs / ALIASES.md). See OPEN POINTS 1.
+
+HOW IT IS BUILT (thin hooks)
+- New CSEET files: crates/hp-app/src/links.rs (the requests + open_limits, open_budget, show_model_in_assets,
+  show_model_in_inventory, show_problems_with_code, show_edict_fixes),
+  crates/hp-ui-mapping/src/dialogs/cseet_links.rs, dialogs/problems/code_filter.rs,
+  mapassets/cseet_links.rs, tr/links.rs.
+- Upstream files touched, a few lines each: hp-app state.rs (+1 field ui.links), lib.rs (+1 mod),
+  dialogs/mapinfo.rs (3 hook lines, edicts_ui takes &mut AppState), dialogs/problems.rs (field, cache key,
+  one filter line, take, chip), mapassets/view.rs (2 hook lines), mapassets/mod.rs (+1 mod),
+  tr/mod.rs (+2), mcp/place_ui.rs (2 places), mcp/tools_place.rs (check_placement, find_floating_objects).
+- mcp_coverage_tests.rs and mcp_reviewed_actions.txt: NOT touched (no new tool, action or setting).
+- ru.json: 13 keys added (links.*) after "budget.sort"; no existing key changed (so the Russian
+  prop_fade_beyond_fog text does not have the new -autofade sentence).
+- docs/MCP.md: NOT regenerated. Descriptions/arguments changed for smart_sew, auto_nodraw, set_budget_panel,
+  model_fix_problems, model_inventory, check_placement, find_floating_objects.
+
+COMMITS
+9963a922 CSEET combine (pair 11): cross-reference Sew / sew_displacements and Smart sew / smart_sew in the docs and the smart_sew description
+048d550a CSEET combine (pair 4): docs and auto_nodraw description say nodraw is one tool (Safe = find_hidden_faces + apply_nodraw)
+efd09440 CSEET combine (pair 3): one grounding tolerance (placement.ground_tolerance) for Settle floating objects, the placement note, find_floating_objects and check_placement, like the live check and Drop to ground
+dfcbc08e CSEET combine (pair 6, docs and message): which-tool-for-what table in Optimizing a map, prop_fade_beyond_fog says -autofade does not know the fog
+c5ba63b3 CSEET combine (pairs 10, 6, 5 links): hp_app::links, Budget panel <-> Map information > Limits, Show fixes from the edict advice to the edict optimizer (code filter in Check for problems), Models tab <-> Map assets, MCP arguments (set_budget_panel open_limits, model_fix_problems show, model_inventory show_in), tests for pairs 3, 5, 6, 10, docs, ru keys
+aac0fe49 CSEET combine: Id::unique for the Map assets link slot (no deprecation warning)
+0bf11cc9 CSEET combine: test module paths in tools_modelfix (shown_codes, EdictConversion)
+(+ the commit that adds this file)
+
+TESTS RUN (C:\CSEET-target-cq, all hidden, no engine run, no map compile, no Hammer Pro launch)
+- cargo test -p hp-app -- --test-threads=4: 411 passed, 0 failed.
+- cargo test -p hp-ui-mapping -- --test-threads=4: 303 passed, 1 failed:
+  prefabs::tests::the_dock_keeps_its_width. It passed when run again alone (timing loop, machine at 100% CPU
+  with the other agents). Not in files I changed.
+- cargo test -p hammerpro -- --test-threads=4: the FULL run did NOT finish. After 348 tests it sat idle for
+  over 20 minutes (no CPU; another agent's hammerpro test run stalled the same way at the same time), and I
+  stopped my own test process. So the full hammerpro suite is NOT verified on this branch.
+  Run instead: the filters place_tests place_ui_tests place_smart tools_modelfix tools_budget tools_health
+  health::placement live_tris file_watch mcp_coverage docs_list_every_tool = 40 passed, 2 failed, 3 ignored;
+  and no_argument_makes_a_tool_panic + every_tool_through_the_protocol = 2 passed.
+  The 2 failures:
+  - tools_help::docs_list_every_tool: expected, docs/MCP.md must be regenerated (integrator).
+  - file_watch::wakes_only_when_a_watched_file_changes_and_stops_at_once (file_watch.rs:136): failed twice
+    under load. I did not touch file watching and did not check it on plain cseet, so "load only" is my
+    assumption, not a result.
+  In the stalled full run, live_tris and two health::placement tests also failed once; all three passed in
+  the filtered run.
+- cargo check --workspace: finished, no errors.
+- New tests: hp_app links::tests; hp-ui-mapping dialogs::cseet_links (2), problems::code_filter (1),
+  mapassets::cseet_links (1); hammerpro place_tests::one_grounding_tolerance_for_settle_and_the_placement_tools,
+  additions to review_visgroup_and_model_inventory_tools and tools_modelfix list_dry_run_and_apply.
+- Not done by me: any look at the real UI. The buttons were only drawn in headless egui tests.
+
+BEHAVIOUR CHANGES ISA WILL NOTICE
+1. Settle floating objects (Alt+Shift+N) now leaves objects within the Grounding tolerance of the settings
+   alone. With the default 0.5 nothing changes. If he raised the tolerance, Settle moves fewer props than
+   before (it used a fixed 0.5).
+2. MCP find_floating_objects without "tolerance" follows the setting (was fixed 0.5). check_placement
+   without "tolerance" calls a prop resting / floating / sunk by the setting (was 0.05), and returns
+   "ground_tolerance". A prop 0.3 above the floor used to be "floating" there and is now "resting",
+   like in the live check. "touching" sides and overlaps still use 0.05.
+3. Budget panel: new small button "Map information: Limits" in its first row.
+4. Map information > Limits: new button "Open the Budget panel" in the profile row, and "Show fixes (N)"
+   under the edict advice (greyed out when the edict optimizer lists no fix).
+5. Check for problems can show a chip "Only edict_*  (show all)" after Show fixes; the link also turns the
+   error / warning / info toggles back on so the Info rows show.
+6. Right click menus: Models tab "Show files in Map assets"; Map assets model rows "Show in Models".
+7. The prop_fade_beyond_fog problem text is one sentence longer (English and French).
+
+LINES FOR hammer-editors.md (CSEET section)
+- Grounding tolerance: ONE value, Settings > placement.ground_tolerance (default 0.5). Settle floating
+  objects, Drop to ground, Smart ground, the live floating/sunk check, the MCP placement note,
+  find_floating_objects and check_placement all use it unless a tolerance is passed. check_placement's own
+  "tolerance" (0.05) is only the touching distance.
+- Nodraw: one tool. Tools > Brush operations > Nodraw on hidden faces opens the Safe / Smart / Aggressive
+  chooser. MCP auto_nodraw mode safe == find_hidden_faces + apply_nodraw (same faces, plain nodraw, no
+  visgroup, not watched by auto_nodraw_visible). Smart/Aggressive put solids in "Auto nodraw (smart)" /
+  "Auto nodraw (aggressive)".
+- Sew: sew_displacements = quick local Sew for edges that already line up. smart_sew = joins a plain sew
+  cannot close (snap, re-patch, fillers); its last stage includes the plain sew. Do not run both.
+- Limits: status gauge, Budget panel and Map information > Limits are the same numbers. Each window has a
+  button to the other. MCP: set_budget_panel {show:true} / {open_limits:true}.
+- Edicts: the advice text in Map information > Limits and the edict optimizer (edict_* problems) describe the
+  same entities. "Show fixes (N)" jumps to the fixes. MCP: model_fix_problems {kind:"edicts", show:true},
+  then model_fix_apply. suggest_func_detail is for WORLD brushes; edict_brush_to_detail is for
+  func_brush / func_wall.
+- Fades: run the fog fixes (prop_fade_beyond_fog, fogged_out_drawn) first, then -autofade for props without
+  a fade. -autofade does not know the fog and skips props that already have a fade distance.
+- Heat: Optimize the map > Heat map = exact triangles per visleaf, needs the background compile.
+  Performance heatmap (Budget) = estimate of in-game cost, no compile.
+- Models: model_inventory is the list of models a map uses (use it, not list_used_models). Files and
+  shipping: list_map_assets / get_dependency_report. The two UI lists link to each other by right click.
+  MCP: model_inventory {show_in:"map_assets"|"models", model:"models/x.mdl"}.
+
+OPEN POINTS
+1. Alias layer (integrator): add "list_used_models" to HIDDEN in aliases.rs. Nothing else is needed for
+   pair 5; docs already point to model_inventory. tools_assets.rs still has its own list_used_models test.
+2. Regenerate docs/MCP.md (HP_UPDATE_MCP_DOCS=1 cargo test -p hammerpro docs_list_every_tool).
+3. Run the full hammerpro suite on the merged branch; mine did not finish (see TESTS RUN). Check
+   file_watch::wakes_only_when_a_watched_file_changes_and_stops_at_once there.
+4. Branch is based on cseet 0644263d, not on the 2.5.3 merge now on combine-253. The audit says 2.5.3 changed
+   mapassets/mod.rs (I add one "mod cseet_links;" line at its top) and did not touch mapassets/view.rs.
+   I did not try the merge.
+5. bs2-worldmode also edits hp-app/src/lib.rs and ru.json. My lines are in the middle of both files
+   ("pub mod links;" after layout; ru keys after "budget.sort"), not at the end.
+6. Hands-on checks still to do in the real UI: the three buttons, the two right click entries, the chip,
+   and that Map assets unfolds the model's files (the unfold only happens when the asset list is already
+   built; on a first open the search filter is set but the row stays folded).
+7. Pair 6: the audit's three links are done. No button was added inside the Optimize window itself
+   (upstream file) and none from the Budget heatmap to the Optimize heat map; the docs table covers that pair.
+8. "Fix all" in Check for problems still fixes every fixable problem, not only the rows the chip shows
+   (edict fixes are never part of Fix all anyway).
+9. French texts for the new strings are mine and unreviewed; Russian too.

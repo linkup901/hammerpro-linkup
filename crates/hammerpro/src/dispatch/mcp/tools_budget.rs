@@ -25,7 +25,8 @@ domain! { "budget";
     set_budget_panel: Editor, "Change the Budget panel",
         "Show or hide the Budget panel, pin or unpin limits (ids from get_budget_panel), set the only-above \
         threshold (percent, 0 lists every limit), sort by percent or engine order, expand a limit's biggest users, \
-        select a limit's biggest users in the map. Saved in the settings (budget.*).",
+        select a limit's biggest users in the map. Saved in the settings (budget.*). open_limits opens Map \
+        information on its Limits tab (the panel's button: the same limits as a list, see get_map_limits).",
         {
             "show": boolean("Show (true) or hide (false) the panel."),
             "pin": strings("Limit ids to pin.", 32),
@@ -34,6 +35,7 @@ domain! { "budget";
             "sort_by_percent": boolean("Sort by percent used (false: engine order)."),
             "expand": strings("Limit ids whose biggest users the panel lists.", 32),
             "select_users_of": string("Select the biggest users of this limit in the map."),
+            "open_limits": boolean("Open Map information on its Limits tab."),
         }, [];
     get_view_cost: Read, "In-game cost of a view",
         "Estimated in-game cost of a view: visible world faces and triangles (PVS of the compiled BSP when known, \
@@ -249,8 +251,15 @@ fn set_budget_panel(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         budget::select(state, &objs);
         selected = objs.len();
     }
+    let open_limits = a.opt_bool("open_limits")?.unwrap_or(false);
+    if open_limits {
+        hp_app::links::open_limits(state);
+    }
     let mut out = panel_json(state, true, 5);
     out["selected"] = json!(selected);
+    if open_limits {
+        out["opened"] = json!("map_info_limits");
+    }
     Ok(ToolResult::json(out))
 }
 

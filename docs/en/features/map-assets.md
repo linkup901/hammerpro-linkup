@@ -39,6 +39,8 @@ Each file line shows a mark, the path, the size and the origin:
 
 Origins: **Base game**, **Addon**, **Workshop**, **Custom folder**, **Loose file**, **Download**, **Mounted game**, **Extra**, **Generated**, **Missing**. Hover a line for the full path, the kind of file, where it comes from, its size and why the map needs it (which faces, entity keys or instances). Right click a line for **Copy the path**.
 
+The **Models** group and **Map information > Models** (the model inventory, see [Check for problems](check-problems.md#map-information)) list the same models with different columns: files, sources and pack ticks here; how many the map uses, per class, the static prop limit and the `$staticprop` flag there. Right click a model line and choose **Show in Models** to open it in the inventory. From the inventory, **Show files in Map assets** opens this tab on that model: **All** is selected, the Models group is turned on and opened, the search is set to the model's path and its files are unfolded.
+
 ## Collect
 
 The **Collect** section copies the checked entries and everything they need into an output folder, under `materials/`, `models/`, `sound/`... Files that live inside VPKs and GMAs are extracted. A report is written in the output folder at the end.
@@ -66,7 +68,7 @@ The collapsible section **Unused files of a content folder** lists the files und
 
 ## MCP
 
-Every part of the tab is reachable from AI apps through the MCP server: `list_map_assets`, `collect_map_assets`, `get_map_assets_status`, `cancel_collect_map_assets` and `find_unused_assets`. See the [MCP tool reference](../../MCP.md).
+Every part of the tab is reachable from AI apps through the MCP server: `list_map_assets`, `collect_map_assets`, `get_map_assets_status`, `cancel_collect_map_assets` and `find_unused_assets`. See the [MCP tool reference](../../MCP.md). For the list of the models a map uses with their counts, use `model_inventory`; its `show_in` `map_assets` with `model` opens this tab on one model, like **Show files in Map assets**.
 
 ## Tips
 

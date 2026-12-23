@@ -143,6 +143,7 @@ impl ModelsTab {
             .collect();
         let row_h = ui.spacing().interact_size.y;
         let mut select: Option<Vec<ObjRef>> = None;
+        let mut in_assets: Option<String> = None;
         egui::ScrollArea::vertical().id_salt("hp_map_info_models").auto_shrink([false, false]).show_rows(
             ui,
             row_h,
@@ -188,6 +189,14 @@ impl ModelsTab {
                             select = Some(ids());
                             ui.close();
                         }
+                        if ui
+                            .button(t!("links.show_in_assets"))
+                            .on_hover_text(t!("links.show_in_assets_tip"))
+                            .clicked()
+                        {
+                            in_assets = Some(r.model.path.clone());
+                            ui.close();
+                        }
                         if ui.button(t!("common.copy_text")).clicked() {
                             ui.ctx().copy_text(r.model.path.clone());
                             ui.close();
@@ -198,6 +207,9 @@ impl ModelsTab {
         );
         if let Some(objs) = select {
             state.doc.select(&objs, SelectOp::Replace);
+        }
+        if let Some(model) = in_assets {
+            hp_app::links::show_model_in_assets(state, &model);
         }
     }
 }

@@ -16,6 +16,7 @@ pub mod inspector;
 pub mod instancing;
 pub mod launch;
 pub mod lighting;
+pub mod links;
 pub mod mapassets;
 pub mod mapinfo;
 pub mod optimize;
@@ -59,6 +60,7 @@ pub const TABLES: &[(&str, TrTable)] = &[
     ("cordons", cordons::TR),
     ("portals", portals::TR),
     ("budget", budget::TR),
+    ("links", links::TR),
     ("smartground", smart_ground::TR),
     ("areaportals", areaportals::TR),
     ("release", release::TR),

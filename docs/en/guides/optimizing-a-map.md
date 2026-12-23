@@ -104,6 +104,19 @@ The checks:
 
 The section **Automatic compile optimizations** of the window shows what the optimization options of the compile would do to the map as it is now, without compiling: press **Preview** and the views draw the static props `-mergestaticprops` would merge (orange boxes around each group), the `func_occluder` `-autooccluders` would put on walls (purple) and `-terrainoccluders` inside displacement terrain (green), and the static props `-autofade` would give fade distances (blue). The legend gives the count of each and says whether the option is on in the compile settings. **Show in the views** hides or shows the boxes. Automatic hints (`-autohints`) are measured with real compiles, so they are not previewed: the Hints topic shows the candidates and the compile log lists the ones added. MCP: `preview_auto_optimizations`.
 
+## Which tool for what
+
+Hammer Pro's own optimizer and the CSEET tools (edict optimizer, fog checks, performance budget) look at the same map from different sides. They do not do the same job twice; use each for its part:
+
+| You want to | Use | Why this one |
+| --- | --- | --- |
+| Turn **world brushes** into `func_detail` so they stop cutting visleaves | **Optimize the map** (func_detail findings, `suggest_func_detail`) | It reads the visleaves of a background compile and verifies every brush with the leak check. |
+| Turn **brush entities** (`func_brush`, `func_wall`) into `func_detail`, make props static, drop unused light names, merge `logic_auto` | The **edict optimizer** in [Check for problems](../features/check-problems.md#model-fixer-edict-optimizer-and-hammer-uv) (`model_fix_problems` with `kind` `edicts`, `model_fix_apply`) | It works on entities and counts the edicts saved. **Map information > Limits** shows the same advice as text; its **Show fixes** button opens the list of fixes. |
+| Give props a **fade distance** | First the fog fixes (`prop_fade_beyond_fog`, `fogged_out_drawn`, see [Transition sync](../features/transition-sync.md)), then the compile option `-autofade` for the rest | The fog fixes know where the fog ends and write the distances into the map. `-autofade` works at compile time from the prop's size (800 to 4000 units), does not know the fog and skips props that already have a fade, so the two never fight. |
+| See **where the map is heavy** | **Heat map** of this window (`show_visleaves`) for the exact triangles drawn from each visleaf; the **Performance heatmap** of the [Budget panel](../features/budget.md) (`get_cost_heatmap`) for an estimate of the in-game cost | The first is exact for triangles and needs the background compile. The second is an estimate over eight costs (triangles, props, draw calls, texture memory, lights, particles) with a list of the worst spots to jump to, and needs no compile. |
+| **Merge static props** into fewer models | `-mergestaticprops` (previewed under **Automatic compile optimizations**) | Only the compiler does this. |
+| Watch the **engine limits** | The [Budget panel](../features/budget.md) while editing, **Map information > Limits** for the full list with the compiled counts | Same numbers in two sizes; each has a button to the other. |
+
 ## With an AI assistant (MCP)
 
 The same checks are MCP tools, and there they can apply the fixes (one undo step each, named `MCP: <tool>`):

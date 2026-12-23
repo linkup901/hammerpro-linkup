@@ -1,5 +1,6 @@
 mod array;
 mod audio_tab;
+mod cseet_links;
 mod goto;
 pub(crate) mod instance;
 mod mapinfo;

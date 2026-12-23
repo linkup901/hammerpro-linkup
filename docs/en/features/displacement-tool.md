@@ -590,6 +590,8 @@ Scripts/MCP: `mode geometry`, `effect relax`, `relax_strength 0.5`.
 
 **Sew** and **Invert alpha** sit at the top of the Displacement panel, under the modes.
 
+**Sew or Smart sew?** **Sew** (MCP `sew_displacements`) is the quick local tool: it closes the cracks between the displacements you selected when their edges already line up. **Smart sew** (CSEET, [Smart Seamless](smart-seamless.md), MCP `smart_sew`) is for the joins a plain sew cannot close or that vbsp will not link: base corners that do not meet, T-joins, different patch counts, holes. It works on the whole map in stages (snap, re-patch, fillers) and its last stage includes this same plain sew, so there is no need to run **Sew** after it.
+
 **Tools > Nodraw blocks under displacements** (`Ctrl+Alt+C`, `nodraw_under_displacements`) fills the space under the selected displacements that face up with `tools/toolsnodraw` blocks, from their base up to just under the surface, without ever crossing it, grouped together. Blocks that sit side by side at the same height are merged. Setting `mesh.disp_fill_cell` (64 units by default) sets the width of a block: smaller follows the terrain closer with more blocks.
 
 ## Even grid
