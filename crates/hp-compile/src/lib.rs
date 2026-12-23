@@ -6,6 +6,7 @@ pub mod flags;
 pub mod history;
 pub mod incremental;
 pub mod knowledge;
+pub mod knowledge_cseet;
 pub mod launch;
 mod log;
 mod notice;
