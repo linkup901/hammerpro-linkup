@@ -132,6 +132,8 @@ pub struct HealthRuntime {
     pub checking: bool,
     pub leak_checking: bool,
     pub profile: LimitProfile,
+    /// CSEET: the one displacement maximum (`crate::budget::displacement_max`), 0 before the first pass.
+    pub disp_max: u64,
     pub show_leak: bool,
     pub leak_requested: bool,
     pub leak_version: u64,
@@ -255,7 +257,9 @@ impl HealthRuntime {
         let live = state.settings.health.live_checks && !quiet;
         let leak = (state.settings.health.live_leak_check && leak_on && !quiet) || state.runtime.health.leak_requested;
         let mode = Self::leak_mode(state, leak);
-        let force = std::mem::take(&mut state.runtime.health.recheck) || timers;
+        let disp_max = crate::budget::displacement_max(state);
+        let recap = std::mem::replace(&mut state.runtime.health.disp_max, disp_max) != disp_max;
+        let force = std::mem::take(&mut state.runtime.health.recheck) || timers || recap;
         let pace = engine::Pace { force, ..Self::pace(state) };
         let budget_allowed = crate::automation::task_due(state, "budget_popup");
         let mut cache = std::mem::take(&mut state.runtime.health.transitions);
@@ -269,10 +273,11 @@ impl HealthRuntime {
         rt.profile = profile;
         let mut changed = false;
         if let Some(mut c) = tick.checks {
+            hp_editor::limits::budget::cap_displacements(&mut c.limits, disp_max);
             let map = rt.automation.map.clone();
             rt.absorb(&mut c, Layers { global: &settings.automation, map: &map });
             rt.automation.pass_done(std::time::Instant::now());
-            if rt.note_budget(&c, unix_now(), budget_allowed) {
+            if rt.note_budget(&c, unix_now(), budget_allowed) && rt.drop_warned_rises(doc.undo_label()) {
                 rt.automation.task_ran_at("budget_popup", std::time::Instant::now());
             }
             rt.checks = Some(Arc::new(c));
@@ -312,6 +317,13 @@ impl HealthRuntime {
         }
         self.budget_popup = rises;
         true
+    }
+
+    /// CSEET: no second warning for an edit whose own dialog warned already (Mesh to displacement shows a
+    /// toast about the displacement maximum). Returns whether a popup is still due.
+    pub fn drop_warned_rises(&mut self, last_step: Option<&str>) -> bool {
+        self.budget_popup = hp_editor::limits::budget::without_warned(std::mem::take(&mut self.budget_popup), last_step);
+        !self.budget_popup.is_empty()
     }
 
     /// Keep the last result of each check group: the groups this pass ran replace theirs, disabled
@@ -386,11 +398,13 @@ impl HealthRuntime {
 
     pub fn check_now(state: &mut AppState) {
         let profile = Self::profile_for(state);
+        state.runtime.health.disp_max = crate::budget::displacement_max(state);
         let (_, leak_on) = Self::plan_pass(state, Trigger::Manual);
         let mode = Self::leak_mode(state, state.settings.health.live_leak_check && leak_on);
         let AppState { doc, assets, runtime, settings, .. } = state;
         let rt = &mut runtime.health;
         let (mut checks, leak_result) = rt.engine.check_now(doc, assets.as_mut(), profile, mode);
+        hp_editor::limits::budget::cap_displacements(&mut checks.limits, rt.disp_max);
         let map = rt.automation.map.clone();
         rt.absorb(&mut checks, Layers { global: &settings.automation, map: &map });
         rt.automation.pass_done(std::time::Instant::now());
@@ -612,7 +626,8 @@ impl HealthRuntime {
     }
 
     pub fn set_exact(&mut self, path: PathBuf, modified: u64, counts: &[(&str, u64)], areas: usize, clusters: u32) {
-        let uses = hp_editor::limits::exact_limits(counts, self.profile);
+        let mut uses = hp_editor::limits::exact_limits(counts, self.profile);
+        hp_editor::limits::budget::cap_displacements(&mut uses, self.disp_max);
         self.exact = Some(ExactLimits { path, modified, uses, areas, clusters });
     }
 
@@ -875,6 +890,43 @@ mod tests {
         state.sidecar.set(&BudgetMute::default());
         HealthRuntime::map_loaded(&mut state);
         assert!(!state.runtime.health.budget_mute.muted(unix_now()));
+        // Mesh to displacement warned in its own toast: no popup for the displacements of that step.
+        let rt = &mut state.runtime.health;
+        rt.checks = Some(Arc::new(with(4, 1900)));
+        assert!(rt.note_budget(&with(5, 1990), unix_now(), true));
+        assert!(!rt.drop_warned_rises(Some("Mesh to displacement")));
+        assert!(rt.budget_popup.is_empty());
+        assert!(rt.note_budget(&with(5, 1990), unix_now(), true));
+        assert!(rt.drop_warned_rises(Some("Subdivide")), "any other edit still raises it");
+        assert_eq!(rt.budget_popup.len(), 1);
+    }
+
+    #[test]
+    fn one_displacement_maximum_for_the_checks_the_budget_and_the_dialog() {
+        use hp_editor::limits::Limit;
+        let disp = |s: &AppState| {
+            let c = s.runtime.health.checks.clone().expect("checks");
+            c.limits.iter().find(|l| l.limit == Limit::Displacements).expect("row").max
+        };
+        let mut state = crate::testing::test_state();
+        for (game, auto) in [("sdk2013sp", 2_048), ("gmod", 16_384), ("cstrike", 32_768), ("dod", 32_768), ("hl2mp", 32_768)] {
+            state.settings.game.game = game.to_owned();
+            state.settings.game.map_game = None;
+            state.settings.health.set_profile(None);
+            HealthRuntime::check_now(&mut state);
+            assert_eq!(disp(&state), auto, "{game}, automatic profile");
+            assert_eq!(crate::budget::displacement_max(&state), auto);
+            assert_eq!(crate::budget::displacement_max_for(game) as u64, auto, "the dialog's number");
+            state.settings.health.set_profile(Some(LimitProfile::Stock));
+            HealthRuntime::check_now(&mut state);
+            assert_eq!(disp(&state), 2_048, "{game}, Valve's limits picked by hand");
+            assert_eq!(crate::budget::displacement_max_for(game), 2_048);
+            state.settings.health.set_profile(Some(LimitProfile::PlusPlus));
+            HealthRuntime::check_now(&mut state);
+            assert_eq!(disp(&state), auto.min(16_384), "{game}, VBSP++ picked by hand: never above the game");
+        }
+        state.settings.health.set_profile(None);
+        let _ = crate::budget::displacement_max(&state);
     }
 
     #[test]
