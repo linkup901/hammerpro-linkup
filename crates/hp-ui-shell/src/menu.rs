@@ -231,11 +231,12 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
             &[A::BrowseTextures, A::ReplaceTextures, A::ToggleTextureLock, A::ToggleTextureScaleLock, A::TrimOverlayFaces]
         }
         MenuGroup::ToolsPlacement => &[A::CreatePrefab, A::InsertOriginalPrefab],
-        MenuGroup::ToolsScatter => &[A::PhysicsPlacement, A::SprinkleTypes, A::ScatterByMaterial],
+        MenuGroup::ToolsScatter => &[A::PhysicsPlacement, A::ScatterByMaterial],
         MenuGroup::ToolsProps => &[A::BrushesToProp, A::PropToBrushes, A::CombineProps, A::DeformMode, A::PropperOptions],
         MenuGroup::ToolsPaths => &[A::PathInsertPoint, A::PathRemovePoint, A::GenerateNavMesh],
         MenuGroup::ToolsContent => {
-            &[A::ShaderEditor, A::VtfEditor, A::OpenSoundEditor, A::OpenColorCorrectionEditor, A::ParticleEditor]
+            // CSEET: Sprinkle types sits here so Placement and props stays within the menu height limit.
+            &[A::ShaderEditor, A::VtfEditor, A::OpenSoundEditor, A::OpenColorCorrectionEditor, A::ParticleEditor, A::SprinkleTypes]
         }
         MenuGroup::ToolsBlender => &[A::SendToBlender, A::PullFromBlender, A::StopBlenderLink, A::InstallBlenderAddon],
         MenuGroup::ToolsMcp => &[A::ToggleMcpServer, A::McpPanel, A::McpInstall],

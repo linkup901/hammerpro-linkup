@@ -61,7 +61,7 @@ When the grid is too small for the radius (more than 40,000 cells under the brus
 
 ## Making and editing types
 
-**Edit types...** in the options bar, or **Tools > Sprinkle types...**, opens the **Sprinkle types** window. The list on the left holds every type found, **New type** starts an empty one.
+**Edit types...** in the options bar, or **Tools > Content and editors > Sprinkle types...**, opens the **Sprinkle types** window. The list on the left holds every type found, **New type** starts an empty one.
 
 | Control | What it does |
 | --- | --- |

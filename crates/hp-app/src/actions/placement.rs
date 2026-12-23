@@ -7,7 +7,7 @@ action_list! { placement_actions {
     CreatePrefab => "create_prefab", Tools, ToolsPlacement, sc(CTRL, Key::R), Ready;
     InsertOriginalPrefab => "insert_original_prefab", Tools, ToolsPlacement, sc(ALT_SHIFT, Key::C), Ready;
     ShowPrefabs => "show_prefabs", View, ViewPanels, None, Ready;
-    SprinkleTypes => "sprinkle_types", Tools, ToolsScatter, None, Ready;
+    SprinkleTypes => "sprinkle_types", Tools, ToolsContent, None, Ready;
     ScatterByMaterial => "scatter_by_material", Tools, ToolsScatter, None, Ready;
     PlaceOnTop => "place_on_top", Tools, ToolsPlaceObjects, sc(ALT, Key::T), Ready;
     PlaceAgainstWall => "place_against_wall", Tools, ToolsPlaceObjects, sc(ALT, Key::L), Ready;
