@@ -652,6 +652,8 @@ pub struct UiState {
     pub show_problems: bool,
     /// CSEET: the Smart Seamless window.
     pub show_seamless: bool,
+    /// CSEET: the Lighting audit window.
+    pub show_lighting_audit: bool,
     pub show_find_entities: bool,
     pub show_replace_textures: bool,
     pub show_map_properties: bool,

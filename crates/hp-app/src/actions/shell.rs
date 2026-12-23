@@ -111,6 +111,7 @@ action_list! { shell_actions {
     OpenLastMap => "open_last_map", File, Hidden, None, Ready;
     SmartSeamless => "smart_seamless", Map, MapInfo, None, Ready;
     AudioAudit => "audio_audit", Map, MapInfo, None, Ready;
+    LightingAudit => "lighting_audit", Map, MapLights, None, Ready;
 }}
 
 pub(super) const REPEATS: &[Action] = &[Action::Undo, Action::Redo, Action::GridSmaller, Action::GridLarger];

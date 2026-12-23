@@ -1219,7 +1219,7 @@ lightaudit_plus { "glow_tag" "bs_glow" "glow_visgroup" "My glows" "glow_kind" "l
         let reopened = Document::from_map(hp_vmf::parse(&hp_vmf::write(&doc.to_map())).unwrap());
         assert_eq!(reopened.light_audit_settings(), s, "and written back unchanged");
         // No words saved (the usual case): the map follows the one built-in list from now on.
-        let plain = Document::from_map(hp_vmf::parse(r#"lightaudit_plus { "glow_tag" "hp_glow" "glow_model_words" "" }"#).unwrap());
+        let plain = Document::from_map(hp_vmf::parse(r#"world { "id" "1" "classname" "worldspawn" } lightaudit_plus { "glow_tag" "hp_glow" "glow_model_words" "" }"#).unwrap());
         let p = plain.light_audit_settings();
         assert!(p.model_words.is_empty() && p.emits("models/props/wall_sconce01.mdl"));
     }

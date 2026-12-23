@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use hp_app::AppState;
+use hp_app::lighting_audit as shared;
 use hp_editor::light_audit::{self as la, GlowOptions};
 use hp_editor::luxels::{BudgetOptions, LightmapKind, MAX_MAP_LIGHTING};
 use hp_editor::{FaceRef, compile_log};
@@ -54,9 +55,12 @@ domain! { "lighting audit";
         }, [];
     light_usage: Read, "Light usage",
         "Lights per switch group (targetname or style), switchable light names against the limit of the active \
-        limit profile (different targetnames count, not entities), unnamed styled lights, and lights that cost \
-        much or do little: very long reach (never-fading, huge brightness), dim lights, lights that can be \
-        merged, and places where 4 or more switch groups meet (a face keeps 4 styles).",
+        limit profile (different targetnames count, not entities; switchable_level is near above 75% of the \
+        limit, where audit_lights starts to warn, and over above it, where the live check is an error), unnamed \
+        styled lights, and lights that cost much or do little: very long reach (never-fading, huge brightness), \
+        dim lights, lights that can be merged (mergeable: the [keep, remove] pairs of audit_lights' \
+        light_redundant findings; merge_fix names the call that merges them), and places where 4 or more switch \
+        groups meet (a face keeps 4 styles).",
         { "limit": integer("Items listed per list (default 50).", 1, 10000) }, [];
     compile_log_report: Read, "Compile log report",
         "Reads compile logs (vbsp, vvis, vrad, Hammer Pro's compiler, appended runs) and lists the problems of \
@@ -75,7 +79,9 @@ domain! { "lighting audit";
         { "bsp": string("Compiled BSP (default: the map's name with .bsp next to it).") }, [];
     glow_sprites: Edit, "Glow sprites for light-emitting props",
         "Suggests (or adds, or removes) a glow sprite or a small baked light at each light-emitting prop (lamps, \
-        lanterns, screens...: model names with the given words) that has no glow, sprite or light near it. \
+        lanterns, sconces...: model names with the given words, by default the lamp words audit_lights uses for \
+        its fixtures) that has no glow, sprite or light near it. When the compile options have ray tracing glow \
+        halos on (rt_glow, -rtglow) the result carries a warning: sprites and halos together glow twice. \
         Added entities carry the tag key (default hp_glow) and go into a visgroup (default Glow sprites), one \
         undo step; strip removes every entity with the tag. Arguments left out take the map's lighting audit \
         settings (lighting_audit_settings).",
@@ -86,7 +92,7 @@ domain! { "lighting audit";
             "kind": choice("sprite (env_sprite, default) or light.", &["sprite", "light"]),
             "tag_key": string("Keyvalue that marks the added entities (default hp_glow)."),
             "visgroup": string("Visgroup of the added entities (default Glow sprites)."),
-            "model_words": strings("Model name words of light-emitting props (default lamp, light, lantern, bulb...).", 64),
+            "model_words": strings("Model name words of light-emitting props (default: the map's setting, else the built-in lamp words light, lamp, lantern, bulb, sconce...).", 64),
             "material": string("Sprite material (default sprites/light_glow03.vmt)."),
             "scale": number("Sprite scale (default 0.25).", 0.01, 16.0),
             "color": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 255 }, "minItems": 3, "maxItems": 3, "description": "RGB (default 255 220 170)." },
@@ -138,6 +144,19 @@ domain! { "lighting audit";
             "dry_run": boolean("With fix: report what would be moved without changing anything."),
             "name": string("Visgroup for all of them (default: one per tag)."),
         }, [];
+    lighting_audit: Read, "Lighting audit (every section)",
+        "The whole lighting audit in one report, by section, as the Lighting audit window shows it: fixtures \
+        (Optimize the map's light findings by code and the fix kinds of audit_lights), switch_groups \
+        (light_consistency), usage (light_usage, with the one switchable light count and its thresholds), \
+        lightmaps (the lightmap budget of lightmap_cost), glow (glow_sprites suggestions and the -rtglow double \
+        glow warning) and tonemap (tonemap_report). Counts only; each section names the tool that lists the \
+        details and applies the fixes.",
+        { "sections": strings("Sections wanted: fixtures, switch_groups, usage, lightmaps, glow, tonemap (default all).", 6) }, [];
+    show_lighting_audit: Editor, "Show the Lighting audit window",
+        "Opens (or closes with open false) the Lighting audit window (Map > Lighting > Lighting audit): lamps and \
+        wasted lights with the merge fix, switch groups with the harmonize switch group and falloff fixes, light \
+        usage, lightmaps, glow sprites and tonemap, each with select and fix buttons.",
+        { "open": boolean("Open (default) or close.") }, [];
 }
 
 const MAX_PATH: usize = 1024;
@@ -350,9 +369,12 @@ fn light_usage(state: &mut AppState, a: &super::tools::Args<'_>) -> R<ToolResult
     let limit = a.opt_u64("limit", 1, 10000)?.unwrap_or(50) as usize;
     let max = state.runtime.health.profile.max_switchable_lights();
     let r = state.doc.light_usage(max);
+    let merge_fix = if r.mergeable.is_empty() { Value::Null } else { json!({ "tool": "audit_lights", "arguments": { "fix": true, "kinds": ["merge"] } }) };
     Ok(ToolResult::json(json!({
         "lights": r.lights, "spots": r.spots, "named_lights": r.named_lights,
         "switchable_names": r.switchable_names, "switchable_limit": r.limit, "over_limit": r.over_limit(),
+        "switchable_level": r.switchable_level().id(), "switchable_warn_above": r.limit * 3 / 4,
+        "mergeable_source": "audit_lights light_redundant", "merge_fix": merge_fix,
         "styled_unnamed": r.styled_unnamed,
         "groups": r.groups.iter().take(limit).map(|g| json!({ "key": g.key, "lights": g.lights.len(), "ids": g.lights })).collect::<Vec<_>>(),
         "group_count": r.groups.len(),
@@ -485,22 +507,13 @@ fn glow_sprites(state: &mut AppState, a: &super::tools::Args<'_>) -> R<ToolResul
         return Ok(ToolResult::json(json!({ "removed": removed, "tag_key": o.tag_key })));
     }
     let words: Vec<String> = a.strings("model_words", 64)?.into_iter().map(|w| w.trim().to_ascii_lowercase()).filter(|w| !w.is_empty()).collect();
-    let settings = state.doc.light_audit_settings();
-    let emits = |m: &str| {
-        if words.is_empty() {
-            settings.emits(m)
-        } else {
-            let name = m.rsplit(['/', '\\']).next().unwrap_or(m).to_ascii_lowercase();
-            words.iter().any(|w| name.contains(w.as_str()))
-        }
-    };
-    let list = {
-        let bounds = bounds_fn(state);
-        let anchor = |e: &hp_vmf::Entity| bounds(e).map(|b| glam::DVec3::new((b.min.x + b.max.x) * 0.5, (b.min.y + b.max.y) * 0.5, b.max.z));
-        state.doc.glow_suggestions(&o, &emits, &anchor)
-    };
+    let list = shared::glow_suggestions(state, &o, &words);
     let rows: Vec<Value> = list.iter().map(|g| json!({ "prop": g.prop, "model": g.model, "position": [g.position.x.round(), g.position.y.round(), g.position.z.round()] })).collect();
-    let mut out = json!({ "suggestions": list.len(), "tag_key": o.tag_key, "visgroup": o.visgroup, "kind": if o.sprites { "sprite" } else { "light" } });
+    let mut out = json!({ "suggestions": list.len(), "tag_key": o.tag_key, "visgroup": o.visgroup, "kind": if o.sprites { "sprite" } else { "light" },
+        "rt_glow": shared::rt_glow_on(state) });
+    if shared::double_glow(state, &o) {
+        out["warnings"] = json!([shared::DOUBLE_GLOW_WARNING]);
+    }
     if a.opt_bool("apply")?.unwrap_or(false) && dry {
         out["dry_run"] = json!(true);
         out["would_add"] = json!(list.len());
@@ -557,7 +570,7 @@ fn settings_json(s: &la::LightAuditSettings) -> Value {
         "glow_tag": g.tag_key, "glow_visgroup": g.visgroup, "glow_kind": if g.sprites { "sprite" } else { "light" },
         "glow_material": g.sprite_material, "glow_scale": g.sprite_scale, "glow_color": g.color,
         "glow_brightness": g.brightness, "glow_min_distance": g.min_distance,
-        "model_words": if s.model_words.is_empty() { la::GLOW_MODEL_WORDS.iter().map(|w| (*w).to_owned()).collect() } else { s.model_words.clone() },
+        "model_words": if s.model_words.is_empty() { la::default_model_words().iter().map(|w| (*w).to_owned()).collect() } else { s.model_words.clone() },
         "model_words_default": s.model_words.is_empty(),
         "min_scale": s.min_scale, "visgroup_tags": s.check_tags(),
     })
@@ -637,6 +650,94 @@ fn visgroup_check(state: &mut AppState, a: &super::tools::Args<'_>) -> R<ToolRes
     Ok(ToolResult::json(out))
 }
 
+const SECTIONS: [&str; 6] = ["fixtures", "switch_groups", "usage", "lightmaps", "glow", "tonemap"];
+
+fn lighting_audit(state: &mut AppState, a: &super::tools::Args<'_>) -> R<ToolResult> {
+    let wanted = a.strings("sections", 6)?;
+    if let Some(bad) = wanted.iter().find(|s| !SECTIONS.contains(&s.as_str())) {
+        return Err(format!("unknown section '{bad}' ({})", SECTIONS.join(", ")));
+    }
+    let want = |s: &str| wanted.is_empty() || wanted.iter().any(|w| w == s);
+    let s = shared::summary(state);
+    let mut out = json!({ "window": "show_lighting_audit" });
+    if want("fixtures") {
+        let audit = crate::dispatch::health::optimize::light_audit(state);
+        let mut by_code: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+        let mut by_fix: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+        for f in &audit.findings {
+            *by_code.entry(f.code).or_default() += 1;
+            if let Some(k) = f.fix {
+                *by_fix.entry(k).or_default() += 1;
+            }
+        }
+        out["fixtures"] = json!({
+            "tool": "audit_lights", "lights": audit.lights, "fixtures": audit.fixtures,
+            "findings": audit.findings.len(), "by_code": by_code, "fixable_by_kind": by_fix,
+            "mergeable_pairs": s.merges.len(),
+        });
+    }
+    if want("switch_groups") {
+        let c = &s.consistency;
+        out["switch_groups"] = json!({
+            "tool": "light_consistency", "lights": c.lights, "groups": c.groups, "mismatched": c.mismatches.len(),
+            "no_falloff": c.no_falloff.len(), "constant_only": c.constant_only.len(), "black": c.black.len(),
+            "bad_cones": c.bad_cones.len(),
+            "fixes": { "harmonize": "harmonize switch group: mismatched lights take their group's setup", "falloff": "write the quadratic falloff the compiler assumes" },
+        });
+    }
+    if want("usage") {
+        let u = &s.usage;
+        out["usage"] = json!({
+            "tool": "light_usage", "lights": u.lights, "spots": u.spots, "named_lights": u.named_lights,
+            "switchable_names": u.switchable_names, "switchable_limit": u.limit,
+            "switchable_level": u.switchable_level().id(),
+            "switchable_thresholds": {
+                "light_usage_near_above": u.limit * 3 / 4, "audit_lights_warns_above": u.limit * 3 / 4,
+                "live_check_error_above": u.limit,
+            },
+            "switch_groups": u.groups.len(), "styled_unnamed": u.styled_unnamed, "dim": u.dim.len(),
+            "expensive": u.expensive.len(), "style_risk": u.style_risk.len(),
+            "mergeable_pairs": u.mergeable.len(), "removable_by_merging": u.removable_by_merging(),
+        });
+    }
+    if want("lightmaps") {
+        let kinds = crate::dispatch::lighting::material_kinds(state);
+        let kind = |m: &str| kinds.get(m).copied().unwrap_or(LightmapKind::Flat);
+        let b = state.doc.lightmap_budget(&BudgetOptions { styles: 1, top: 0, visible_only: false, tiny_scale: 4.0 }, &kind);
+        out["lightmaps"] = json!({
+            "tools": ["lightmap_cost", "suggest_lightmap_scales", "lightmap_topdown"],
+            "faces": b.faces, "luxels": b.luxels, "estimated_bytes": b.bytes, "limit_bytes": MAX_MAP_LIGHTING,
+            "limit_fraction": (b.fraction() * 10_000.0).round() / 10_000.0, "over_limit": b.over_limit(),
+            "tiny_scale_faces": b.tiny_faces,
+        });
+    }
+    if want("glow") {
+        let mut g = json!({
+            "tool": "glow_sprites", "suggestions": s.glow.len(), "tagged": s.glow_tagged,
+            "tag_key": s.glow_options.tag_key, "kind": if s.glow_options.sprites { "sprite" } else { "light" },
+            "rt_glow": s.rt_glow,
+        });
+        if s.double_glow {
+            g["warnings"] = json!([shared::DOUBLE_GLOW_WARNING]);
+        }
+        out["glow"] = g;
+    }
+    if want("tonemap") {
+        let t = &s.tonemap;
+        out["tonemap"] = json!({
+            "tool": "tonemap_report", "controllers": t.controllers.len(), "issues": t.issues.len(),
+            "codes": t.issues.iter().map(|i| i.code).collect::<Vec<_>>(),
+        });
+    }
+    Ok(ToolResult::json(out))
+}
+
+fn show_lighting_audit(state: &mut AppState, a: &super::tools::Args<'_>) -> R<ToolResult> {
+    let open = a.opt_bool("open")?.unwrap_or(true);
+    state.ui.show_lighting_audit = open;
+    Ok(ToolResult::json(json!({ "open": open })))
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -709,6 +810,80 @@ mod tests {
         let r = ok(&mut s, "lighting_audit_settings", json!({ "reset": true }));
         assert_eq!(r["glow_tag"], "hp_glow");
         err(&mut s, "lightmap_topdown", json!({}));
+    }
+
+    #[test]
+    fn merged_doubles_one_mergeable_list_one_word_list_one_count_and_the_glow_warning() {
+        let mut s = hp_app::testing::test_state();
+        s.doc = hp_editor::Document::new_empty();
+        let kv = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        let a = s.doc.create_point_entity("light", glam::DVec3::new(0.0, 0.0, 64.0), &[kv("_light", "255 255 255 200")]).unwrap();
+        let b = s.doc.create_point_entity("light", glam::DVec3::new(8.0, 0.0, 64.0), &[kv("_light", "255 255 255 150")]).unwrap();
+        for (i, n) in ["hall", "hall", "door"].iter().enumerate() {
+            s.doc.create_point_entity("light", glam::DVec3::new(2000.0 + i as f64 * 700.0, 0.0, 64.0), &[kv("_light", "255 255 255 200"), kv("targetname", n)]).unwrap();
+        }
+        s.doc.create_point_entity("prop_static", glam::DVec3::new(-3000.0, 0.0, 0.0), &[kv("model", "models/props/wall_sconce01.mdl")]).unwrap();
+        s.doc.create_point_entity("prop_static", glam::DVec3::new(-4000.0, 0.0, 0.0), &[kv("model", "models/props_lab/monitor01a.mdl")]).unwrap();
+
+        // Mergeable lights: light_usage lists the ids of audit_lights' light_redundant, under the old key.
+        let u = ok(&mut s, "light_usage", json!({}));
+        assert_eq!(u["mergeable"], json!([[a, b]]), "{u}");
+        assert_eq!((u["mergeable_groups"].as_u64(), u["removable_by_merging"].as_u64()), (Some(1), Some(1)));
+        assert_eq!(u["merge_fix"]["tool"], "audit_lights");
+        let l = ok(&mut s, "audit_lights", json!({}));
+        let redundant: Vec<&serde_json::Value> = l["findings"].as_array().unwrap().iter().filter(|f| f["code"] == "light_redundant").collect();
+        assert_eq!(redundant.len(), 1, "{l}");
+        let text = redundant[0].to_string();
+        assert!(text.contains(&a.to_string()) && text.contains(&b.to_string()), "{text}");
+        // One switchable count.
+        assert_eq!((u["switchable_names"].as_u64(), u["named_lights"].as_u64()), (Some(2), Some(3)), "{u}");
+        assert_eq!(u["switchable_level"], "ok");
+        // The fix light_usage names merges them, and the list is empty afterwards.
+        let fixed = ok(&mut s, "audit_lights", u["merge_fix"]["arguments"].clone());
+        assert_eq!(fixed["fixed"], 2, "one light re-valued, one deleted: {fixed}");
+        let u = ok(&mut s, "light_usage", json!({}));
+        assert_eq!(u["mergeable"], json!([]), "{u}");
+        assert!(u["merge_fix"].is_null());
+
+        // One lamp word list: the sconce is a lamp (upstream's word), the monitor no longer is by default.
+        let g = ok(&mut s, "glow_sprites", json!({}));
+        assert_eq!(g["suggestions"], 1, "{g}");
+        assert!(g["rows"][0]["model"].as_str().unwrap().contains("sconce"));
+        let st = ok(&mut s, "lighting_audit_settings", json!({}));
+        assert_eq!(st["model_words_default"], true);
+        let words: Vec<&str> = st["model_words"].as_array().unwrap().iter().filter_map(|w| w.as_str()).collect();
+        assert_eq!(words, hp_editor::optimize::lights::LAMP_WORDS);
+        let own = ok(&mut s, "glow_sprites", json!({ "model_words": ["monitor"] }));
+        assert_eq!(own["suggestions"], 1, "{own}");
+        assert!(own["rows"][0]["model"].as_str().unwrap().contains("monitor"));
+
+        // Double glow: no warning until the compile options have -rtglow on.
+        assert_eq!(g["rt_glow"], false);
+        assert!(g.get("warnings").is_none(), "{g}");
+        s.settings.compile.raytracing.on = true;
+        s.settings.compile.raytracing.glow = true;
+        let g = ok(&mut s, "glow_sprites", json!({}));
+        assert_eq!(g["rt_glow"], true);
+        assert!(g["warnings"][0].as_str().unwrap().contains("-rtglow"), "{g}");
+        let as_lights = ok(&mut s, "glow_sprites", json!({ "kind": "light" }));
+        assert!(as_lights.get("warnings").is_none(), "small lights are not a second glow: {as_lights}");
+
+        // The one report and the window.
+        let all = ok(&mut s, "lighting_audit", json!({}));
+        for section in super::SECTIONS {
+            assert!(all[section].is_object(), "{section}: {all}");
+        }
+        assert_eq!(all["usage"]["switchable_names"], 2);
+        assert_eq!(all["glow"]["suggestions"], 1);
+        assert!(all["glow"]["warnings"][0].as_str().unwrap().contains("-rtglow"));
+        let one = ok(&mut s, "lighting_audit", json!({ "sections": ["tonemap"] }));
+        assert!(one["tonemap"].is_object() && one.get("usage").is_none(), "{one}");
+        err(&mut s, "lighting_audit", json!({ "sections": ["paint"] }));
+        assert!(!s.ui.show_lighting_audit);
+        assert_eq!(ok(&mut s, "show_lighting_audit", json!({}))["open"], true);
+        assert!(s.ui.show_lighting_audit);
+        assert_eq!(ok(&mut s, "show_lighting_audit", json!({ "open": false }))["open"], false);
+        assert!(!s.ui.show_lighting_audit);
     }
 
     #[test]

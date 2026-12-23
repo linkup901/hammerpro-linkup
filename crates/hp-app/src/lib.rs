@@ -23,6 +23,8 @@ pub mod i18n;
 pub mod layout;
 pub mod model_compiler;
 pub mod mod_profiles;
+/// CSEET: shared by the Lighting audit window and the lighting audit MCP tools.
+pub mod lighting_audit;
 pub mod model_inventory;
 pub mod native_window;
 pub mod os;
