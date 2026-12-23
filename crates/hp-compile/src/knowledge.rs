@@ -298,6 +298,11 @@ const RULES: &[(&str, Knowledge)] = &[
 
 pub fn explain(line: &str) -> Option<&'static Knowledge> {
     let lower = line.to_ascii_lowercase();
+    // CSEET: wordings and messages this table does not have come from knowledge_cseet.rs.
+    upstream(&lower).or_else(|| crate::knowledge_cseet::extra(&lower, upstream))
+}
+
+fn upstream(lower: &str) -> Option<&'static Knowledge> {
     RULES.iter().find(|(pattern, _)| lower.contains(pattern)).map(|(_, k)| k)
 }
 

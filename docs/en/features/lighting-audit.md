@@ -74,13 +74,35 @@ Live checks: **Mismatched switch group** (`light_group_mismatch`, warning) and *
 
 ## Compile log report
 
-`compile_log_report` reads compile logs (vbsp, vvis, vrad, Hammer Pro's own compiler, and logs with several
-runs appended) from a file or a folder (default the map's folder, every `.log` two levels deep). For the last
-run of each tool it lists leaks, `Error!` lines, missing models and materials, engine limit overflows
-(`MAX_MAP_...`, "Too many ..."), light style overflows, bad surface extents, broken brushes, overlays and
-displacements, and the limits at 75% or more, each with what to do. Findings new since the run before are
-marked, findings that went away are listed as fixed, and the run times are compared.
+`compile_log_report` reads compile logs from a file or a folder (default the map's folder, every `.log` two
+levels deep): Valve's vbsp, vvis and vrad, the ++ builds (`vbsp++`, `vvis++`, `vrad++`), wrappers that name the
+tool they run (a baking script that prints `Running vrad.exe ...`), Hammer Pro's own compiler, and logs with
+several runs appended, with or without the header Hammer writes before each run. For the last run of each tool
+it lists the findings, each with what to do, and the limits at 75% or more. Findings new since the run before are
+marked, findings that went away are listed as fixed, and the run times are compared ("... elapsed", or the sum of
+the "... completed in N seconds" lines of a wrapper).
 
+What a line means comes from the same rule table as the **Explanations** of the compile window and
+`get_compile_log` (see [Limits and logs](../compiler/limits-and-logs.md)), so one message has one code, one
+explanation and one fix everywhere. On top of that table, kept in one place (`hp-compile`'s
+`knowledge_cseet.rs`):
+
+- other wordings of known messages (`*** leaked ***`, "map has a leak", "can't load model", ".vmt not found"...),
+  and **Too many light styles** (`light_styles`): these are explained in the compile window too;
+- findings of the report only, too broad for the compile window: `limit_near` (a limit warning of Hammer Pro's
+  compiler), `limit_overflow` (other "Too many ..." and overflow lines), `broken_brush`, `overlay`,
+  `displacement`, `missing_file`, `error_line` and `warning_line` (an error or warning nothing else explains);
+- lines known to be harmless ("Loaded alpha texture", "33 degenerate faces", "0 errors"...).
+
+Each finding has `code`, `severity`, `count`, `new`, `example`, `advice`, and:
+
+- `also`: the code this report used before it read the shared table, when it differs (`leak_entity` has
+  `also: "leak"`, `limit_lighting` has `also: "limit_overflow"`, `surface_extents` has
+  `also: "bad_surface_extents"`); null otherwise. A script that looked for the old codes can test `code` or `also`.
+- `fix`: what to do, as in `get_compile_log` (`go_to_location`, `problems`, `load_leak`, `docs` with its `url`,
+  each with the tools to call); null for the report-only findings.
+
+The severity is the one the compile window gives the line; a known problem is at least a warning.
 ## Tonemap report
 
 `tonemap_report` checks `env_tonemap_controller`: how many there are, the auto exposure min/max, bloom scale and

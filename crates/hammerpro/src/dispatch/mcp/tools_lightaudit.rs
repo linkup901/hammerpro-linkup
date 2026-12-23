@@ -382,6 +382,33 @@ fn log_files(root: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The join of the compile log report with the one compile log rule table: upstream's `hp_compile::knowledge`
+/// (the table of `get_compile_log` and of the compile window) through its CSEET extension
+/// `hp_compile::knowledge_cseet`. `hp-editor` keeps the log reader and the run comparison.
+fn log_rules(line: &str) -> Option<compile_log::LogVerdict> {
+    use compile_log::LogSeverity;
+    use hp_compile::Severity;
+    let v = hp_compile::knowledge_cseet::classify(line)?;
+    let severity = match v.severity {
+        Severity::Error => LogSeverity::Error,
+        Severity::Warning => LogSeverity::Warning,
+        Severity::Info | Severity::Success => LogSeverity::Info,
+    };
+    Some(compile_log::LogVerdict { code: v.code, severity, advice: v.advice, also: v.also })
+}
+
+/// What to do about a finding, in the words of `get_compile_log` (null when the shared table has no entry).
+fn log_fix(example: &str) -> Value {
+    use hp_compile::knowledge::Fix;
+    match hp_compile::knowledge_cseet::classify(example).and_then(|v| v.fix) {
+        Some(Fix::GoToLocation) => json!({ "fix": "go_to_location", "tools": ["select_objects", "frame_objects"] }),
+        Some(Fix::OpenProblems) => json!({ "fix": "problems", "tools": ["check_problems", "fix_problems"] }),
+        Some(Fix::OpenDocs(url)) => json!({ "fix": "docs", "url": url }),
+        Some(Fix::LoadLeak) => json!({ "fix": "load_leak", "tools": ["load_pointfile", "get_leak"] }),
+        None => Value::Null,
+    }
+}
+
 fn compile_log_report(state: &mut AppState, a: &super::tools::Args<'_>) -> R<ToolResult> {
     let limit = a.opt_u64("limit", 1, 1000)?.unwrap_or(50) as usize;
     let root = match a.opt_str("path", MAX_PATH)? {
@@ -404,7 +431,7 @@ fn compile_log_report(state: &mut AppState, a: &super::tools::Args<'_>) -> R<Too
         if bytes.len() > 256 << 20 {
             continue;
         }
-        let r = compile_log::parse(&String::from_utf8_lossy(&bytes));
+        let r = compile_log::parse_with(&String::from_utf8_lossy(&bytes), &log_rules);
         errors += r.count(compile_log::LogSeverity::Error);
         warnings += r.count(compile_log::LogSeverity::Warning);
         logs.push(json!({
@@ -412,8 +439,8 @@ fn compile_log_report(state: &mut AppState, a: &super::tools::Args<'_>) -> R<Too
             "runs": r.runs.iter().map(|run| json!({
                 "tool": run.tool, "runs_in_file": run.runs, "seconds": run.seconds, "previous_seconds": run.previous_seconds,
                 "findings": run.findings.iter().take(limit).map(|x| json!({
-                    "code": x.code, "severity": x.severity.id(), "count": x.count, "new": x.new,
-                    "example": x.example, "advice": x.advice })).collect::<Vec<_>>(),
+                    "code": x.code, "also": x.also, "severity": x.severity.id(), "count": x.count, "new": x.new,
+                    "example": x.example, "advice": x.advice, "fix": log_fix(&x.example) })).collect::<Vec<_>>(),
                 "fixed_since_previous": run.fixed,
                 "limits": run.limits.iter().map(|l| json!({ "name": l.name, "used": l.used, "max": l.max, "percent": l.percent })).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
@@ -725,6 +752,108 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The sample logs of every compiler go through the MCP tool, and every line the shared rule table
+    /// explains has the same code there as in `get_compile_log` and the compile window.
+    #[test]
+    fn compile_log_report_reads_every_compiler_with_the_shared_rules() {
+        use hp_app::AppState;
+        use serde_json::Value;
+        const SAMPLES: [(&str, &str); 4] = [
+            ("valve.log", include_str!("../../../../hp-compile/testdata/compile_logs/valve_vbsp_vvis_vrad.log")),
+            ("plusplus.log", include_str!("../../../../hp-compile/testdata/compile_logs/plusplus_appended.log")),
+            ("newvrad.log", include_str!("../../../../hp-compile/testdata/compile_logs/newvrad_wrapper.log")),
+            ("hammerpro.log", include_str!("../../../../hp-compile/testdata/compile_logs/hammerpro_compiler.log")),
+        ];
+        let mut s = room();
+        let dir = std::env::temp_dir().join(format!("hp-logrules-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let report = |s: &mut AppState, name: &str, text: &str| {
+            let path = dir.join(name);
+            std::fs::write(&path, text).unwrap();
+            ok(s, "compile_log_report", json!({ "path": path.display().to_string() }))
+        };
+        let run_of = |r: &Value, tool: &str| -> Value {
+            r["logs"][0]["runs"].as_array().unwrap().iter().find(|x| x["tool"] == tool).unwrap_or_else(|| panic!("no {tool} run in {r}")).clone()
+        };
+        let finding = |run: &Value, code: &str| -> Value {
+            run["findings"].as_array().unwrap().iter().find(|x| x["code"] == code).unwrap_or_else(|| panic!("no {code} in {run}")).clone()
+        };
+        let codes = |run: &Value| -> Vec<String> {
+            let mut v: Vec<String> = run["findings"].as_array().unwrap().iter().map(|x| x["code"].as_str().unwrap().to_owned()).collect();
+            v.sort();
+            v
+        };
+
+        for (name, text) in SAMPLES {
+            let r = report(&mut s, name, text);
+            let found: Vec<Value> = r["logs"][0]["runs"].as_array().unwrap().iter().flat_map(|x| x["findings"].as_array().unwrap().clone()).collect();
+            for f in &found {
+                for key in ["code", "also", "severity", "count", "new", "example", "advice", "fix"] {
+                    assert!(f.get(key).is_some(), "{name}: {key} missing in {f}");
+                }
+                let example = f["example"].as_str().unwrap();
+                match hp_compile::knowledge::explain(example) {
+                    Some(k) if f["code"] != "limit_near" => {
+                        assert_eq!((f["code"].as_str(), f["advice"].as_str()), (Some(k.code), Some(k.english)), "{name}: {example}");
+                        assert!(f["fix"]["fix"].is_string(), "{name}: {f}");
+                    }
+                    _ => assert!(f["fix"].is_null(), "{name}: {f}"),
+                }
+            }
+        }
+
+        let r = report(&mut s, "valve.log", SAMPLES[0].1);
+        let tools: Vec<&str> = r["logs"][0]["runs"].as_array().unwrap().iter().map(|x| x["tool"].as_str().unwrap()).collect();
+        assert_eq!(tools, ["vbsp", "vvis", "vrad"], "{r}");
+        let vbsp = run_of(&r, "vbsp");
+        assert_eq!(codes(&vbsp), ["dynamic_prop", "leak", "leak_entity", "missing_material", "missing_model", "overlay_faces"]);
+        assert_eq!(finding(&vbsp, "leak")["fix"]["fix"], "load_leak");
+        assert!(finding(&vbsp, "leak")["also"].is_null());
+        assert_eq!(finding(&vbsp, "leak_entity")["also"], "leak");
+        assert_eq!(finding(&vbsp, "overlay_faces")["also"], "limit_overflow");
+        assert_eq!(finding(&vbsp, "missing_material")["severity"], "warning");
+        assert_eq!(vbsp["seconds"], 1);
+        assert!(run_of(&r, "vvis")["findings"].as_array().unwrap().is_empty());
+        let vrad = run_of(&r, "vrad");
+        assert_eq!(codes(&vrad), ["light_styles", "limit_lighting"]);
+        assert_eq!(finding(&vrad, "light_styles")["severity"], "warning");
+        assert_eq!(finding(&vrad, "limit_lighting")["also"], "limit_overflow");
+        assert_eq!(vrad["seconds"], 184);
+        let limits: Vec<&str> = vrad["limits"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
+        assert_eq!(limits, ["entdata", "LDR lightdata"]);
+
+        let r = report(&mut s, "plusplus.log", SAMPLES[1].1);
+        let tools: Vec<(&str, u64)> =
+            r["logs"][0]["runs"].as_array().unwrap().iter().map(|x| (x["tool"].as_str().unwrap(), x["runs_in_file"].as_u64().unwrap())).collect();
+        assert_eq!(tools, [("vbsp", 2), ("vvis", 1), ("vrad", 1)], "{r}");
+        let vbsp = run_of(&r, "vbsp");
+        assert_eq!(codes(&vbsp), ["entity_in_solid", "surface_extents", "warning_line"]);
+        assert_eq!((&vbsp["seconds"], &vbsp["previous_seconds"]), (&json!(4), &json!(9)));
+        assert_eq!(finding(&vbsp, "surface_extents")["new"], true);
+        assert_eq!(finding(&vbsp, "surface_extents")["also"], "bad_surface_extents");
+        assert_eq!(finding(&vbsp, "warning_line")["new"], false);
+        let fixed = vbsp["fixed_since_previous"].as_array().unwrap();
+        assert!(fixed.len() == 1 && fixed[0].as_str().unwrap().contains("outside the map"), "{vbsp}");
+        let vrad = run_of(&r, "vrad");
+        assert!(vrad["findings"].as_array().unwrap().is_empty(), "{vrad}");
+        assert_eq!(vrad["limits"].as_array().unwrap().len(), 1);
+
+        let r = report(&mut s, "newvrad.log", SAMPLES[2].1);
+        assert_eq!(r["logs"][0]["runs"].as_array().unwrap().len(), 1, "{r}");
+        let vrad = run_of(&r, "vrad");
+        assert_eq!(codes(&vrad), ["error_line", "light_styles"]);
+        assert_eq!(vrad["seconds"], 319);
+        assert_eq!((&r["errors"], &r["warnings"]), (&json!(1), &json!(1)));
+
+        let r = report(&mut s, "hammerpro.log", SAMPLES[3].1);
+        let hp = run_of(&r, "hammerpro");
+        assert_eq!(codes(&hp), ["instance_file", "limit_near", "microbrush", "skybox_fallback"]);
+        assert_eq!(finding(&hp, "limit_near")["severity"], "warning");
+        assert_eq!(finding(&hp, "microbrush")["fix"]["fix"], "go_to_location");
+        assert_eq!(hp["limits"][0]["name"], "brushsides");
+        assert_eq!(hp["seconds"], 3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     /// Real-map runner (read-only on the inputs): CSEET_LIGHT_VMF (a copy of a map), optional CSEET_LIGHT_BSP,
     /// CSEET_LIGHT_LOG (file or folder) and CSEET_LIGHT_OUT (folder for the PNGs, the JSON and a review VMF with
     /// the glow sprites). `cargo test --release -p hammerpro light_audit_on_vmf -- --ignored --nocapture`.

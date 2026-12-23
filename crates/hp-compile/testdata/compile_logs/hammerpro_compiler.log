@@ -1,0 +1,20 @@
+Hammer Pro map compiler (hp-bspc 0.1.0)
+Command line: --bspc -vis sample
+Brush 77: WARNING, microbrush
+Could not open instance file instances/missing_room.vmf
+Skybox fallback: sky_missing has no valid materials, the map uses sky_day01_01
+BSP checked: every index and range is valid
+---- Map statistics ----
+Object names            Objects/Maxobjs       Memory / Maxmem   Fullness
+models                             2/1024             96/49152  (  0.2%)
+brushsides                   60000/65536      480000/524288  ( 91.6%)
+visdata                       [variable]        1234/16777216  (  0.0%)
+Warning: brushsides uses 91.6% of the engine limit (MAX_MAP_BRUSHSIDES = 65536)
+---- Geometry details ----
+Brushes: 40 total, 30 structural, 5 detail, 1 water, 2 tool, 2 in brush entities
+Lightmaps (estimate): 50000 luxels, 14000000 bytes per pass of 16777216 (83.4%)
+Small structural brushes (top 1 of 25):
+#1  brush 77  16 x 16 x 16 units  at (8 8 8)
+Stage times (geometry):
+#1  0.120 s  read brushes
+3 seconds elapsed

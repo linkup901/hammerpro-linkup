@@ -1,0 +1,51 @@
+
+==================================================================
+Date: 2026-01-05 10:00:00
+C:\sdk\bin\vbsp++.exe -game C:\game\mod C:\maps\sample.vmf
+==================================================================
+CPU: Example CPU (16 threads)
+Loading C:\maps\sample.vmf
+Could not locate 'GameData' key in gameinfo.txt.
+Static prop models/props/gauge_box.mdl outside the map (120.00, -100.00, 26.00)
+WARNING: node without a volume
+9 seconds elapsed
+
+==================================================================
+Date: 2026-01-05 10:00:09
+C:\sdk\bin\vvis++.exe -game C:\game\mod C:\maps\sample.bsp
+==================================================================
+ 391 portalclusters
+1118 numportals
+0 seconds elapsed
+
+==================================================================
+Date: 2026-01-05 10:00:10
+C:\sdk\bin\vrad++.exe -hdr -game C:\game\mod C:\maps\sample.bsp
+==================================================================
+GPU: Example GPU
+1338 props added to raytrace
+Snapshotted 2916241 triangles in BVH (338 degenerate)
+33 degenerate faces
+  ranked lightstyles on 3324 faces with more than 3 styles (0.1s)
+Estimated GPU memory usage:
+                                   peak   uploaded     leaked   allocs
+BVH                            326.6 MB   480.3 MB   294.7 MB       18
+
+Object names       Objects/Maxobjs  Fullness
+------------       ---------------  --------
+brushes               2575/8192     (31.4%)
+primindices          48204/65536    (73.6%)
+entdata             376152/393216   (95.7%) CLOSE TO FULL!
+7 seconds elapsed
+
+==================================================================
+Date: 2026-01-05 11:30:00
+C:\sdk\bin\vbsp++.exe -game C:\game\mod C:\maps\sample.vmf
+==================================================================
+CPU: Example CPU (16 threads)
+Loading C:\maps\sample.vmf
+Could not locate 'GameData' key in gameinfo.txt.
+Bad surface extents - surface is too big to have a lightmap
+Entity info_player_start (0.00 0.00 8.00) in solid volume
+WARNING: node without a volume
+4 seconds elapsed
