@@ -79,6 +79,12 @@ These stay hard refusals, with no prompt, in every mode:
 - a level set to **Deny** (no folder prompt is shown for it);
 - everything while Offline only is on.
 
+## Changed outside Hammer Pro
+
+Hammer Pro remembers the privacy and AI permission settings you last set or confirmed in a window (and whether the MCP server starts with Hammer Pro). When the settings file says something else at start-up, because it was edited by hand or by another program, a dialog lists each setting as "was X, is now Y" with two buttons: **Keep the new values** and **Put the old values back**. It has no "never show again" and shows in Quiet mode too. AI apps cannot answer it, cannot write the record behind it and can only read that it is waiting (`get_ai_permissions`, `changed_outside_settings_ui`).
+
+This is a tripwire, not a lock: a program that can change both the settings file and that record can hide a change. Details: [Privacy settings changed outside Hammer Pro](../reference/settings.md#privacy-settings-changed-outside-hammer-pro).
+
 ## Recent AI actions
 
 Every AI call (allowed, asked, folder prompt, folder allowed once, folder always allowed, denied, timed out, refused, failed) is logged with the time, tool, level, outcome and arguments (passwords, tokens and invitations are hidden) to `%APPDATA%\HammerPro\logs\ai-actions.log` (one JSON object per line). **Recent AI actions** on the page (or a click on the AI Auto badge) shows the latest 200 of this session.

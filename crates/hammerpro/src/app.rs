@@ -1164,6 +1164,7 @@ impl HammerProApp {
         self.recover_dialog(ctx);
         self.crash_dialog(ctx);
         self.quiet_recovery_notice(ctx);
+        crate::settings_live::privacy_warning(self, ctx); // CSEET: privacy settings changed outside this window
         self.update.dialog(ctx, &mut self.state);
         self.shell.toasts(ctx, &mut self.state);
     }
@@ -1349,7 +1350,10 @@ impl HammerProApp {
             self.begin_update_restart(ctx);
         }
 
-        crate::settings_live::tick(&mut self.state, ctx); // CSEET: take in what other windows saved
+        // CSEET: take in what other windows saved; a privacy setting the user changed here is saved at once.
+        if crate::settings_live::tick(&mut self.state, ctx) {
+            self.save_settings();
+        }
         if self.state.settings_dirty && self.settings_saved_at.elapsed().as_secs_f32() > 2.0 {
             self.save_settings();
         }

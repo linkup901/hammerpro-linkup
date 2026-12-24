@@ -14,8 +14,11 @@
 //! - Some keys are never taken in while running ([`HELD`]): they apply at the next start, exactly as a hand edit of
 //!   the file did before. Privacy and AI permissions, the MCP server, the game folders and the mod profiles.
 //! - Keys this build does not know (written by a newer or another build) are carried over when it saves.
+//! - The held privacy and AI permission keys have a tripwire: [`privacy_seen`] asks at start-up when the file
+//!   does not say what the user last set or confirmed in a window.
 
 mod merge;
+pub mod privacy_seen;
 #[cfg(test)]
 mod tests;
 
@@ -83,6 +86,8 @@ impl NoSave {
 pub struct SyncRuntime {
     pub sync: Option<SettingsSync>,
     pub no_save: Option<NoSave>,
+    /// The privacy settings tripwire: what the user last set or confirmed, and the start-up warning.
+    pub seen: privacy_seen::SeenRuntime,
 }
 
 impl SyncRuntime {

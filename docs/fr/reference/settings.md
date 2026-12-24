@@ -792,6 +792,19 @@ Chaque fenêtre Hammer Pro ouverte, et chaque Hammer Pro lancé par un script ou
 - **Les exécutions qui n'enregistrent jamais** : `--script`, `--screenshot` et `--bench-open` utilisent les réglages par défaut, `--no-save-settings` garde les changements en mémoire. Elles n'écrivent jamais le fichier et ne reprennent rien. `set_setting` y répond `"saved": false`, avec la raison dans `"not_saved"`.
 
 Le fichier est verrouillé le temps d'un enregistrement (`settings.toml.lock` à côté) et remplacé en une seule étape.
+### Paramètres de confidentialité modifiés hors de Hammer Pro
+
+À côté du fichier de paramètres, Hammer Pro garde une petite trace, `settings.privacy-seen.toml`, des valeurs de `[privacy]` et `[mcp]` que vous avez réglées ou confirmées en dernier dans une fenêtre de Hammer Pro. Au démarrage, il compare `settings.toml` à cette trace. S'ils diffèrent, une boîte de dialogue liste chaque paramètre sous la forme « était X, est maintenant Y » et indique qu'il a été modifié hors de cette fenêtre : dans une autre fenêtre de Hammer Pro, dans le fichier de paramètres ou par un autre programme.
+
+- **Garder les nouvelles valeurs** les enregistre comme votre choix. **Remettre les anciennes valeurs** rétablit les valeurs de la trace, les enregistre et arrête un serveur MCP qui n'a démarré qu'à cause de la modification. Il n'y a pas de « ne plus afficher », et le mode silencieux ne masque pas la boîte de dialogue.
+- Tant que vous n'avez pas répondu, les valeurs du fichier sont utilisées, comme toujours après une modification du fichier.
+- La trace n'est écrite que lorsque vous modifiez vous-même l'un de ces paramètres (dans les **Paramètres**, la case **Hors ligne uniquement** de l'assistant de premier lancement, **Toujours autoriser ce dossier** dans la demande d'autorisation) ou que vous cliquez sur un bouton de la boîte de dialogue. Une modification faite dans une fenêtre y est enregistrée : la fenêtre suivante ne pose donc pas la question. Le premier démarrage sans trace l'écrit sans rien demander.
+- Aucun outil MCP n'écrit la trace ni ne répond à la boîte de dialogue, et les outils d'IA sont refusés sur ce fichier comme sur `settings.toml`. Pendant qu'une application d'IA pilote la fenêtre (`ui_click`, `ui_key`, `ui_type`), rien n'est enregistré et les boutons de la boîte de dialogue ne répondent pas.
+- Tant qu'une fenêtre est ouverte, ces paramètres ne sont toujours pas repris depuis le fichier : une modification du fichier fait l'objet de la question au prochain démarrage, pas tout de suite.
+- `--no-save-settings` n'écrit jamais la trace : une différence donne une ligne dans la console, et `get_ai_permissions` la signale dans `changed_outside_settings_ui`. `--script`, `--screenshot` et `--bench-open` ne lisent pas le fichier de paramètres et ne vérifient donc rien.
+
+C'est un fil de détection, pas un verrou : un programme capable de modifier à la fois `settings.toml` et la trace peut cacher une modification.
+
 ## Pages liées
 
 - [Fenêtre des paramètres](../features/settings-dialog.md)

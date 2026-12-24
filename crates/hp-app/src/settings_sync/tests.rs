@@ -474,7 +474,7 @@ fn a_run_that_never_saves_says_so() {
     SyncRuntime::default().report_saved(&mut out);
     assert!(out["saved"] == true && out.get("not_saved").is_none());
     for (why, word) in [(NoSave::Automated, "--script"), (NoSave::NoSaveSettings, "--no-save-settings")] {
-        let rt = SyncRuntime { sync: None, no_save: Some(why) };
+        let rt = SyncRuntime { sync: None, no_save: Some(why), ..SyncRuntime::default() };
         rt.report_saved(&mut out);
         assert!(out["saved"] == false && out["not_saved"].as_str().unwrap().contains(word), "{out}");
     }

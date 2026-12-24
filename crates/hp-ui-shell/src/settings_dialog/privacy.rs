@@ -46,12 +46,15 @@ fn choice_label(c: AiChoice) -> &'static str {
 
 /// The offline switch, shared by this page and the first-run wizard.
 pub fn offline_checkbox(ui: &mut egui::Ui, state: &mut AppState) {
+    let seen = hp_app::settings_sync::privacy_seen::watched(&state.settings);
     if ui
         .checkbox(&mut state.settings.privacy.offline_only, RichText::new(t!("shell.privacy.offline")).strong())
         .on_hover_text(t!("shell.privacy.offline_tip"))
         .changed()
     {
         state.settings_dirty = true;
+        // The privacy tripwire: what the user changes here is their own choice.
+        state.runtime.settings_sync.seen.user_edit(&seen, &state.settings);
     }
 }
 
@@ -73,6 +76,7 @@ impl SettingsPage for PrivacyPage {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, state: &mut AppState) {
+        let seen = hp_app::settings_sync::privacy_seen::watched(&state.settings);
         heading(ui, t!("shell.privacy.network"));
         offline_checkbox(ui, state);
         ui.label(RichText::new(t!("shell.privacy.offline_detail")).small().weak());
@@ -92,10 +96,14 @@ impl SettingsPage for PrivacyPage {
         }
         heading(ui, t!("shell.privacy.ai"));
         ui.add_enabled_ui(!offline, |ui| self.ai_section(ui, state));
+        // The privacy tripwire: whatever this page changed is the user's own choice.
+        state.runtime.settings_sync.seen.user_edit(&seen, &state.settings);
     }
 
     fn reset(&mut self, state: &mut AppState) {
+        let seen = hp_app::settings_sync::privacy_seen::watched(&state.settings);
         state.settings.privacy = PrivacySettings::default();
+        state.runtime.settings_sync.seen.user_edit(&seen, &state.settings);
         state.runtime.mcp.session_mode = None;
         state.runtime.mcp.session_allowed.clear();
     }

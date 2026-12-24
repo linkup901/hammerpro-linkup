@@ -120,6 +120,7 @@ impl Approvals {
                     w.request.respond(ToolResult::error(text));
                 }
                 (AiAnswer::AllowFolderAlways, Some(ask)) => {
+                    let seen_before = hp_app::settings_sync::privacy_seen::watched(&state.settings); // CSEET
                     let roots = &mut state.settings.privacy.ai_extra_roots;
                     for f in &ask.folders {
                         if !netsec::inside(f, roots) {
@@ -127,6 +128,9 @@ impl Approvals {
                         }
                     }
                     state.settings_dirty = true;
+                    // CSEET: the user's own click on the dialog, recorded as their choice for the privacy
+                    // tripwire (dropped there while an AI app drives the window).
+                    state.runtime.settings_sync.seen.user_edit(&seen_before, &state.settings);
                     let added: Vec<String> = ask.folders.iter().map(|p| p.display().to_string()).collect();
                     netsec::record(state, &name, w.level, "folder always allowed by user", &added.join(", "));
                     run.extend(self.admit_with(state, w.request, &[], true));

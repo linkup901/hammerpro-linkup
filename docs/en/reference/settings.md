@@ -806,6 +806,19 @@ Every open Hammer Pro window, and every Hammer Pro started by a script or an AI 
 
 The file is locked for the moment of a save (`settings.toml.lock` beside it) and replaced in one step.
 
+### Privacy settings changed outside Hammer Pro
+
+Beside the settings file Hammer Pro keeps a small record, `settings.privacy-seen.toml`, of the `[privacy]` and `[mcp]` values you last set or confirmed in a Hammer Pro window. At start-up it compares `settings.toml` with that record. If they differ, a dialog lists each setting as "was X, is now Y" and says that it was changed outside this window: in another Hammer Pro window, in the settings file, or by another program.
+
+- **Keep the new values** records them as your choice. **Put the old values back** restores the recorded values, saves them and stops an MCP server that only started because of the change. There is no "never show again", and Quiet mode does not hide the dialog.
+- Until you answer, the values of the file are in use, as they always were after an edit of the file.
+- The record is written only when you change one of these settings yourself (in **Settings**, the **Offline only** box of the first-run wizard, **Always allow this folder** on the approval dialog) or click a button of the dialog. A change you make in one window is recorded there, so the next window does not ask. The first start without a record writes it silently.
+- No MCP tool writes the record or answers the dialog, and AI tools are refused on the file like on `settings.toml`. While an AI app drives the window (`ui_click`, `ui_key`, `ui_type`) nothing is recorded and the dialog's buttons do not answer.
+- While a window runs these settings are still not taken in from the file: an edit of the file is asked about at the next start, not at once.
+- `--no-save-settings` never writes the record: a difference is one line in the console, and `get_ai_permissions` reports it in `changed_outside_settings_ui`. `--script`, `--screenshot` and `--bench-open` do not read the settings file, so they check nothing.
+
+This is a tripwire, not a lock: a program that can change both `settings.toml` and the record can hide a change.
+
 ## Related pages
 - [Settings window](../features/settings-dialog.md)
 - [Files and folders](files-and-folders.md)

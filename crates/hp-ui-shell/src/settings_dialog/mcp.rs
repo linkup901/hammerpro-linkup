@@ -33,6 +33,7 @@ impl SettingsPage for McpPage {
         heading(ui, t!("shell.mcp_page.server"));
         ui.label(t!("shell.mcp_page.intro"));
         ui.add_space(4.0);
+        let seen = hp_app::settings_sync::privacy_seen::watched(&state.settings); // CSEET: privacy tripwire
         let s = &mut state.settings.mcp;
         if ui
             .checkbox(&mut s.start_with_app, t!("shell.mcp_page.start_with_app"))
@@ -40,6 +41,7 @@ impl SettingsPage for McpPage {
             .changed()
         {
             state.settings_dirty = true;
+            state.runtime.settings_sync.seen.user_edit(&seen, &state.settings); // CSEET: the user's own choice
         }
         ui.add_space(4.0);
         ui.horizontal(|ui| {
@@ -72,7 +74,9 @@ impl SettingsPage for McpPage {
     }
 
     fn reset(&mut self, state: &mut AppState) {
+        let seen = hp_app::settings_sync::privacy_seen::watched(&state.settings); // CSEET: privacy tripwire
         state.settings.mcp = McpSettings::default();
+        state.runtime.settings_sync.seen.user_edit(&seen, &state.settings); // CSEET
     }
 }
 

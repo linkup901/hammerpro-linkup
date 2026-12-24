@@ -54,6 +54,8 @@ mod tools_layout;
 mod tools_workers;
 mod tools_privacy;
 #[cfg(test)]
+mod privacy_seen_tests; // CSEET
+#[cfg(test)]
 mod mcp_coverage_tests;
 mod tools_disp;
 mod tools_disp_level;
@@ -164,6 +166,11 @@ enum Answer {
 }
 
 pub(crate) fn inject_input(app: &mut HammerProApp, ctx: &egui::Context, raw: &mut egui::RawInput) {
+    if app.pkg.mcp.ui.busy() {
+        // CSEET: while an AI app drives the window nothing in the user interface counts as the user's own
+        // choice of a privacy setting, and the privacy warning's buttons do not answer.
+        app.state.runtime.settings_sync.seen.ai_drives();
+    }
     app.pkg.mcp.ui.inject(ctx, raw);
 }
 

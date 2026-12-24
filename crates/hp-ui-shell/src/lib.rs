@@ -15,6 +15,7 @@ pub mod loading;
 pub mod menu;
 pub mod overlays_panel;
 pub mod palette;
+pub mod privacy_changed; // CSEET
 pub mod settings_dialog;
 pub mod status;
 pub mod toasts;

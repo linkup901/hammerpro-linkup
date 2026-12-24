@@ -16,8 +16,11 @@ domain! { "privacy";
         each level (read_only, edit_map, compile, write_files, run_programs: allow, ask or deny), the extra folders \
         AI tools may write into, the level each given tool needs, and the newest AI actions (the AI actions log, \
         also written to ai-actions.log), the approval timeout and how paths outside the allowed folders are \
-        handled (the user is asked; nothing to do on your side but wait for the answer). Only the user changes \
-        these, in Settings: no MCP tool can.",
+        handled (the user is asked; nothing to do on your side but wait for the answer). \
+        changed_outside_settings_ui tells whether these settings were changed outside Settings (in the \
+        settings file or by another program) since the user last set or confirmed them there, with the \
+        confirmed and the current value of each; only the user can answer that, in the Hammer Pro window. \
+        Only the user changes these, in Settings: no MCP tool can.",
         {
             "tools": strings("Tool names whose permission level to answer.", 64),
             "recent": integer("Newest AI actions listed (default 20).", 0, 500),
@@ -60,6 +63,7 @@ fn get_ai_permissions(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         "tools": tools,
         "recent_actions": actions,
         "actions_log": rt.actions_log.as_ref().map(|p| p.display().to_string()),
+        "changed_outside_settings_ui": state.runtime.settings_sync.seen.report(),
         "note": "Read only: the user changes these in Settings > Privacy and network.",
     })))
 }
