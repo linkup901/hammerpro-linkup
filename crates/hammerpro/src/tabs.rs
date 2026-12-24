@@ -11,6 +11,8 @@ use hp_editor::Document;
 use crate::app::HammerProApp;
 use crate::files::{self, PendingOp};
 
+mod world_stamp;
+
 pub(crate) type TabId = u64;
 
 pub(crate) struct Parked {
@@ -27,6 +29,7 @@ struct Tab {
 }
 
 pub(crate) struct Tabs {
+    last_stamp: Option<(String, Vec<TabId>)>,
     tabs: Vec<Tab>,
     active: TabId,
     next_id: TabId,
@@ -35,7 +38,7 @@ pub(crate) struct Tabs {
 
 impl Default for Tabs {
     fn default() -> Self {
-        Self { tabs: vec![Tab { id: 1, parked: None }], active: 1, next_id: 2, version: 0 }
+        Self { last_stamp: None, tabs: vec![Tab { id: 1, parked: None }], active: 1, next_id: 2, version: 0 }
     }
 }
 
@@ -558,7 +561,21 @@ impl HammerProApp {
             };
             self.tab_action(ctx, action);
         }
+        let key = hp_ui_mapping::WorldStamp::key();
+        if let Some(request) = ctx.data_mut(|d| d.remove_temp::<hp_ui_mapping::WorldStamp>(key)) {
+            let message = self.run_world_stamp(request).unwrap_or_else(|e| e);
+            ctx.data_mut(|d| d.insert_temp(key, message));
+        }
         self.publish_tabs();
+    }
+
+    pub(crate) fn run_world_stamp(&mut self, req: hp_ui_mapping::WorldStamp) -> Result<String, String> {
+        if self.pending.is_some() || self.collaboration.active() {
+            return Err("Finish pending operations and leave collaboration first".into());
+        }
+        let result = self.tabs.world_stamp(&mut self.state, req)?;
+        self.published_tabs = None;
+        Ok(result)
     }
 
     pub(crate) fn publish_tabs(&mut self) {

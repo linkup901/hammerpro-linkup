@@ -115,6 +115,7 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
     ("Prep for Workshop tab and ticks", &["open_release_window", "workshop_ticks", "list_map_assets"]),
     ("user-added mods and the new maps indicator", &["find_mods", "answer_mod_prompt", "list_new_maps", "mark_maps_seen",
         "update_mod_profile", "get_settings", "set_setting"]),
+    ("World Mode live copies", &["world_stamp", "world_stamp_undo"]),
 ];
 
 /// Setting tables only the user may change (AI permissions, the MCP server, game paths...).

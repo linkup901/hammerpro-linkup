@@ -32,4 +32,10 @@ Use `map_order` to confirm pairs. Call `world_retarget` with the active trigger 
 {"id":42,"map":"hill02","landmark":"mill_gate","files":["C:/campaign/mill/hill02.vmf"],"apply":false}
 ```
 
-This first version covers VMF transitions. It does not merge editable geometry across maps, load arbitrary BSP campaigns, model scripted level changes or guarantee that players can reach every exit.
+## Copy geometry and entities across live maps
+
+Use **Copy selection across open maps** in the Transitions tab. Select source brushes and point entities, enter one landmark name shared by every destination, check the open destination tabs and preview the offsets. Confirm pairs in map order first. Copy uses each live landmark position, including unsaved edits, and preserves the source selection. Exclude transition triggers and landmarks themselves.
+
+Use `list_tabs` for current IDs. With the source active, call `world_stamp` using `{"tabs":[2,3],"landmark":"mill_gate"}`. Add `"apply":true` to commit. Each destination receives a normal paste using its own landmark minus the source landmark. The destination selection becomes the new objects. No file is saved.
+
+`world_stamp_undo` with `{}` reverses the most recent copy across all affected tabs. It refuses to undo anything if one recipient closed or has another edit on top. Normal undo still works within each tab. Collaboration sessions are excluded. Copying is additive and uses the editor's existing name handling. Review references and overlaps before saving. There is no continuous geometry synchronization or simulation of scripted level changes.

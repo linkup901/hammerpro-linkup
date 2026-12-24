@@ -7,6 +7,8 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 #[derive(Default)]
 pub(super) struct Panel {
     paths: String,
+    recipients: Vec<u64>,
+    seam: String,
     pending: Option<Receiver<Result<World, String>>>,
     graph: Option<World>,
     error: Option<String>,
@@ -27,6 +29,43 @@ impl Panel {
 
     pub(super) fn ui(&mut self, ui: &mut Ui, state: &mut AppState) -> bool {
         hp_app::widgets::section(ui, t!("world.title"));
+        ui.collapsing("Copy selection across open maps", |ui| {
+            let workflow = &state.runtime.workflow;
+            ui.label("Use one shared landmark and confirm each pair in map order. Destination tabs remain unsaved.");
+            ui.horizontal(|ui| {
+                ui.label(t!("world.landmark"));
+                ui.text_edit_singleline(&mut self.seam);
+            });
+            for tab in workflow.tabs.iter().filter(|t| t.id != workflow.active_tab) {
+                let mut selected = self.recipients.contains(&tab.id);
+                if ui.checkbox(&mut selected, &tab.title).changed() {
+                    self.recipients.retain(|id| *id != tab.id);
+                    if selected {
+                        self.recipients.push(tab.id);
+                    }
+                }
+            }
+            ui.horizontal_wrapped(|ui| {
+                for (title, apply, undo) in
+                    [("Preview", false, false), ("Copy to checked tabs", true, false), ("Undo last copy", false, true)]
+                {
+                    if ui.button(title).clicked() {
+                        let request = crate::WorldStamp {
+                            source: workflow.active_tab,
+                            revision: state.doc.revision(),
+                            targets: self.recipients.clone(),
+                            landmark: self.seam.trim().to_owned(),
+                            apply,
+                            undo,
+                        };
+                        ui.ctx().data_mut(|d| d.insert_temp(crate::WorldStamp::key(), request));
+                    }
+                }
+            });
+            if let Some(message) = ui.ctx().data(|d| d.get_temp::<String>(crate::WorldStamp::key())) {
+                ui.label(message);
+            }
+        });
         ui.collapsing(t!("world.paths"), |ui| {
             ui.label(t!("world.files"));
             if ui
