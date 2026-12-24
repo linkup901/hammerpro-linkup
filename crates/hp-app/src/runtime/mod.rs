@@ -136,4 +136,6 @@ pub struct Runtime {
     pub mod_profiles: crate::mod_profiles::discover::ModRuntime,
     /// CSEET: new FGD detection (start-up scan, prompt).
     pub fgd_scan: crate::fgd_scan::FgdScanRuntime,
+    /// CSEET: several windows share one settings.toml.
+    pub settings_sync: crate::settings_sync::SyncRuntime,
 }

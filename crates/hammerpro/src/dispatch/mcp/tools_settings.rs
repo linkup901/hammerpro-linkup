@@ -208,7 +208,9 @@ const SPECS: &[ToolSpec] = &[
         title: "Change a setting",
         description: "Change one setting by dotted path (from get_settings) to a value of the same type, e.g. \
             path \"view.fov_deg\" value 90, \"ui.theme\" \"Dark\", \"edit.snap_to_grid\" false. Applied at once \
-            and saved. File paths, programs and game folders are read only.",
+            and saved. File paths, programs and game folders are read only. The answer's \"saved\" is false, \
+            with the reason in \"not_saved\", in a run that never writes the settings file (--script, \
+            --screenshot, --bench-open, --no-save-settings).",
         kind: ToolKind::Editor,
         schema: || {
             object(
@@ -533,7 +535,9 @@ pub(crate) fn apply(state: &mut AppState, ctx: &egui::Context, new: Settings, pa
     }
     state.apply_selection_undo_setting();
     state.settings_dirty = true;
-    ToolResult::json(json!({ "path": path, "value": value, "saved": true }))
+    let mut out = json!({ "path": path, "value": value, "saved": true });
+    state.runtime.settings_sync.report_saved(&mut out); // CSEET: false with the reason in a run that never saves
+    ToolResult::json(out)
 }
 
 fn list_keybindings(state: &AppState, v: &Value) -> R<ToolResult> {

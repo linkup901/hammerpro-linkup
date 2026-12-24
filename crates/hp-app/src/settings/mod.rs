@@ -335,15 +335,23 @@ impl Settings {
     }
 
     pub fn load_or_default(path: &Path) -> Settings {
-        let mut s = match std::fs::read_to_string(path) {
-            Ok(text) => match toml::from_str::<Settings>(&text) {
+        Self::from_text(std::fs::read_to_string(path).ok().as_deref(), path).0
+    }
+
+    /// CSEET: the settings of a file's text (None: no file) and whether the text could be read. `settings_sync`
+    /// reads the file once and again before every save.
+    pub fn from_text(text: Option<&str>, path: &Path) -> (Settings, bool) {
+        let mut valid = true;
+        let mut s = match text {
+            Some(text) => match toml::from_str::<Settings>(text) {
                 Ok(s) => s,
                 Err(e) => {
                     log::warn!("settings file is invalid, using defaults: {e}");
+                    valid = false;
                     Settings::default()
                 }
             },
-            Err(_) => Settings::default(),
+            None => Settings::default(),
         };
         // CSEET: the file is backed up when the converted settings are first saved (Settings::save).
         s.mod_profiles.backup_pending = crate::mod_profiles::needs_migration(&s) && path.is_file();
@@ -353,7 +361,7 @@ impl Settings {
             s.language = Lang::from_system();
             s.language_chosen = true;
         }
-        s
+        (s, valid)
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {

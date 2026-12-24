@@ -8,7 +8,7 @@ En temps normal, vous n'ouvrez jamais ce fichier : la [fenêtre des paramètres]
 
 - Chaque clé a une valeur par défaut. Une clé absente prend sa valeur par défaut, une clé inconnue est ignorée : une ancienne et une nouvelle version de Hammer Pro peuvent partager le même fichier.
 - Une table n'est écrite que si l'une de ses valeurs diffère des valeurs par défaut : un fichier neuf est court.
-- Si le fichier est illisible (une faute de syntaxe TOML), Hammer Pro démarre avec les valeurs par défaut et écrit un avertissement dans le journal. Fermez Hammer Pro avant de modifier le fichier, sinon le prochain enregistrement écrase votre modification.
+- Si le fichier est illisible (une faute de syntaxe TOML), Hammer Pro démarre avec les valeurs par défaut et écrit un avertissement dans le journal. Le prochain enregistrement remplace le fichier et laisse une copie du vôtre à côté (`settings.toml.invalid.bak`). Vous pouvez modifier le fichier pendant que Hammer Pro tourne : voir [Plusieurs fenêtres, un seul fichier](#plusieurs-fenêtres-un-seul-fichier).
 - Le fichier est écrit de façon atomique (un fichier temporaire, puis un renommage).
 - Les outils MCP `get_settings` et `set_setting` lisent et modifient ces clés par leur chemin pointé (`render.water_preview`, `edit.grid_size`).
 
@@ -778,6 +778,20 @@ réglages sans cette table prend les valeurs par défaut.
 | `mods.new_maps_toast` | `false` | Afficher aussi une notification quand de nouvelles maps apparaissent. |
 | `mods.new_maps_ignore` | `["*_review*", "*_ws_review*", "compile-*\\", "autosave*", "*.before-*", "*.bak*", "*_backup*", "*-review*"]` | Maps écartées du compte : le motif est essayé sur le nom du fichier et sur chaque dossier du chemin ; un motif terminé par `\` ne désigne que des dossiers. Un profil peut avoir sa propre liste (`new_maps_ignore` du profil). |
 
+## Plusieurs fenêtres, un seul fichier
+
+Chaque fenêtre Hammer Pro ouverte, et chaque Hammer Pro lancé par un script ou un agent IA, utilise le même `settings.toml`.
+
+- **Une fenêtre n'enregistre que ce qui a été changé chez elle.** Elle relit le fichier, y place ses propres changements et écrit le résultat. Une fenêtre où rien n'a changé n'écrit pas le fichier, même à la fermeture. Un réglage désactivé dans une fenêtre n'est plus réactivé par une autre.
+- **Un changement enregistré ailleurs apparaît dans les fenêtres ouvertes** environ une seconde plus tard : une autre fenêtre, l'outil MCP `set_setting` d'un autre Hammer Pro, ou le fichier modifié à la main. Une ligne de la console le signale. Un fichier qui n'est pas du TOML valide est ignoré tant qu'il ne l'est pas.
+- **La même clé changée dans deux fenêtres** : la dernière qui enregistre l'emporte. Aucune question n'est posée.
+- **Les tables fusionnent clé par clé** (raccourcis, ordre des maps et réponses de chaque jeu, compilateur de chaque jeu). Les profils de mod, les profils de compilateur et les préréglages de compilation nommés fusionnent par nom. Les maps récentes et les matériaux récents gardent les nouvelles entrées des deux fenêtres. Toute autre liste (FGD, applications montées, ordre de la barre d'outils...) est une seule valeur : le dernier qui écrit l'emporte.
+- **Appliqué au prochain démarrage seulement**, comme l'a toujours été une modification à la main : `[privacy]` (Hors ligne uniquement, permissions de l'IA, dossiers autorisés), `[mcp]`, `[game]` et `[mod_profiles]`. Une fenêtre en cours garde les permissions de l'IA et le mod de son démarrage, quoi qu'on écrive dans le fichier. Ils ne changent que dans cette fenêtre, et restent enregistrés clé par clé.
+- **Des fenêtres sur des mods différents** restent sur leur mod. Le fichier garde le mod choisi en dernier. Ce que l'autre fenêtre change dans les réglages de son propre mod (compilateurs, préréglages, options de lancement, vérifications) va dans le profil de ce mod.
+- **Les clés que cette version ne connaît pas**, écrites par une version plus récente ou une autre compilation, restent dans le fichier quand elle enregistre.
+- **Les exécutions qui n'enregistrent jamais** : `--script`, `--screenshot` et `--bench-open` utilisent les réglages par défaut, `--no-save-settings` garde les changements en mémoire. Elles n'écrivent jamais le fichier et ne reprennent rien. `set_setting` y répond `"saved": false`, avec la raison dans `"not_saved"`.
+
+Le fichier est verrouillé le temps d'un enregistrement (`settings.toml.lock` à côté) et remplacé en une seule étape.
 ## Pages liées
 
 - [Fenêtre des paramètres](../features/settings-dialog.md)

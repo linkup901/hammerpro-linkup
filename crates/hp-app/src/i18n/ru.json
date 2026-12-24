@@ -11841,5 +11841,6 @@
   "cine.drive_camera": "Двигать 3D-вид вместе с планом",
   "cine.render_shot": "Рендер плана",
   "cine.render_all": "Рендер всех планов",
-  "cine.cancel": "Отмена"
+  "cine.cancel": "Отмена",
+  "settings_sync.taken_in": "Настройки, изменённые в другом окне Hammer Pro (или в settings.toml), применены."
 }

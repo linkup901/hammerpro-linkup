@@ -8,7 +8,7 @@ You normally never edit this file by hand: the [Settings window](../features/set
 
 - Every key has a default. Missing keys take their default, unknown keys are ignored, so old and new versions of Hammer Pro can share one file.
 - A table is only written when one of its values differs from the defaults, so a fresh file is short.
-- If the file cannot be read (a typo in TOML), Hammer Pro starts with the defaults and writes a warning to the log. Close Hammer Pro before editing the file, or your edit is overwritten by the next save.
+- If the file cannot be read (a typo in TOML), Hammer Pro starts with the defaults and writes a warning to the log. The next save replaces the file and leaves a copy of yours beside it (`settings.toml.invalid.bak`). You can edit the file while Hammer Pro runs: see [Several windows, one file](#several-windows-one-file).
 - The file is written atomically (a temporary file, then a rename).
 - The MCP tools `get_settings` and `set_setting` read and change these keys by dotted path (`render.water_preview`, `edit.grid_size`).
 
@@ -791,8 +791,22 @@ Transitions** or with the `map_order` MCP tool.
 | `transitions.live_pair_checks` | `true` | Read the next map of each confirmed pair in the background and list the changelevel pair problems in **Check for problems**. |
 | `transitions.radius` | `1024.0` | 64 to 32768: how far around the landmark **Compare** looks, in units. |
 
-## Related pages
+## Several windows, one file
 
+Every open Hammer Pro window, and every Hammer Pro started by a script or an AI agent, uses the same `settings.toml`.
+
+- **A window saves only what was changed in it.** It reads the file again, puts its own changes in and writes the result. A window in which nothing changed does not write the file, also when it closes. A switch turned off in one window is not put back by another.
+- **A change saved elsewhere shows up in the open windows** about a second later: another window, the MCP tool `set_setting` of another Hammer Pro, or the file edited by hand. A line in the console says so. A file that is not valid TOML is ignored until it is.
+- **The same key changed in two windows**: the window that saves last wins. No question is asked.
+- **Tables merge key by key** (key bindings, the map order and the answers of each game, the compiler of each game). Mod profiles, compiler profiles and named compile presets merge by name. The recent maps and recent materials keep the new entries of both windows. Every other list (FGDs, mounted apps, toolbar order...) is one value: the last writer wins.
+- **Applied at the next start only**, as a hand edit always was: `[privacy]` (Offline only, AI permissions, allowed folders), `[mcp]`, `[game]` and `[mod_profiles]`. A running window keeps the AI permissions and the mod it started with, whatever is written to the file. They change in that window only, and are still saved key by key.
+- **Windows on different mods** stay on their mod. The file keeps the mod chosen last. What the other window changes in its own mod's settings (compilers, presets, launch options, checks) goes to that mod's profile.
+- **Keys this version does not know**, written by a newer or another build, stay in the file when it saves.
+- **Runs that never save**: `--script`, `--screenshot` and `--bench-open` use the default settings, `--no-save-settings` keeps changes in memory. They never write the file and take nothing in. `set_setting` answers `"saved": false` there, with the reason in `"not_saved"`.
+
+The file is locked for the moment of a save (`settings.toml.lock` beside it) and replaced in one step.
+
+## Related pages
 - [Settings window](../features/settings-dialog.md)
 - [Files and folders](files-and-folders.md)
 - [Actions and keyboard shortcuts](actions-shortcuts.md)

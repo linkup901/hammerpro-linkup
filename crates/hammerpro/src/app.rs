@@ -305,10 +305,11 @@ impl HammerProApp {
         hp_compile::sandbox::set_sandboxed(automated);
         let settings_path = Settings::default_path();
         let first_run = !settings_path.exists();
+        let mut settings_sync = None; // CSEET: several windows share one settings.toml (settings_live.rs)
         let mut settings = if automated {
             Settings { language_chosen: true, ..Settings::default() }
         } else {
-            Settings::load_or_default(&settings_path)
+            crate::settings_live::load(&settings_path, cli.no_save_settings, &mut settings_sync)
         };
         // CSEET: Offline only (Settings > Privacy and network) exists: the "Turning things off" tour step shows it.
         hp_app::tour::register_feature("offline_mode");
@@ -345,6 +346,7 @@ impl HammerProApp {
         let assets = make_assets(&settings, automated);
         crate::gpu_recovery::install_shadow_filter(&cc.egui_ctx);
         let mut state = AppState::new(settings, assets);
+        crate::settings_live::install(&mut state, settings_sync, automated, cli.no_save_settings, &cc.egui_ctx); // CSEET
         if !automated {
             state.sidecar = Sidecar::open(Some(&Sidecar::default_dir()), None);
         }
@@ -1347,6 +1349,7 @@ impl HammerProApp {
             self.begin_update_restart(ctx);
         }
 
+        crate::settings_live::tick(&mut self.state, ctx); // CSEET: take in what other windows saved
         if self.state.settings_dirty && self.settings_saved_at.elapsed().as_secs_f32() > 2.0 {
             self.save_settings();
         }
@@ -1375,7 +1378,8 @@ impl HammerProApp {
             return;
         }
         self.state.settings.keybindings = self.state.keys.to_settings();
-        if let Err(e) = self.state.settings.save(&Settings::default_path()) {
+        // CSEET: only what this window changed is written (was self.state.settings.save(&Settings::default_path())).
+        if let Err(e) = crate::settings_live::save(&mut self.state) {
             self.state.log(Severity::Warning, tf!("app.settings_save_failed", e));
         }
         self.state.settings_dirty = false;

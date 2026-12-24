@@ -74,6 +74,7 @@ mod primitive_stats;
 mod prompts;
 mod restart;
 mod script;
+mod settings_live; // CSEET
 mod tabs;
 #[cfg(test)]
 mod tests_undo_move;

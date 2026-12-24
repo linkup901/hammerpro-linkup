@@ -35,6 +35,8 @@ pub mod review;
 pub mod runtime;
 pub mod scatter;
 pub mod settings;
+/// CSEET: several windows share one settings.toml (save only what changed, take in the others' changes).
+pub mod settings_sync;
 pub mod sidecar;
 pub mod source_filter;
 pub mod state;
@@ -58,6 +60,7 @@ pub use view::{QuadrantView, ViewInfo, ViewKind};
 
 pub fn register_translations() {
     i18n::register(strings::TR);
+    i18n::register(settings_sync::TR); // CSEET
     i18n::register(games::TR);
     i18n::register(chrome::TR);
     i18n::register(runtime::fog::TR);
