@@ -339,3 +339,7 @@ The light the compiler bakes from the sun stays where it is in game: the Source 
 ## Smooth bounced light on fine lightmaps
 
 The bounced light is smoothed in world space over about 64 units across neighbouring faces of the same plane, in the compile and in the editor bake, never through walls. Faces with a fine lightmap scale (2 or 4) get bounced light as smooth as faces at 16, without noise or blotches.
+
+## Refinement across maps
+
+Keep render.lit_surface_refine and render.lit_indirect enabled when switching maps in Lit. Each map load discards the old preview worker and schedules a fresh surface pass. Before capturing, check get_lighting_status for realtime.surface_in_view, no active bake, no stale result, and preview.models.pending set to false. This last flag tracks outstanding surface-preview model lighting. It can remain true after all faces have arrived. Check the active document first and allow exposure to stabilize.
