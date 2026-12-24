@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use hp_app::runtime::AiAnswer;
 use hp_app::settings::{AiMode, Settings};
 use hp_app::settings_sync::privacy_seen::{Mode, SeenRuntime, record_path};
 use serde_json::json;
@@ -52,6 +53,43 @@ fn call(state: &mut hp_app::AppState, name: &str, v: serde_json::Value) -> Resul
         Outcome::Done(r) => Ok(r.structured.clone().unwrap_or_else(|| serde_json::from_str(r.first_text()).unwrap())),
         _ => panic!("{name}: not answered at once"),
     }
+}
+
+/// An AI app asks to open a map in a folder outside the allowed ones and "Always allow this folder" is clicked.
+fn always_allow(state: &mut hp_app::AppState, folder: &std::path::Path) {
+    let vmf = folder.join("outside.vmf");
+    std::fs::write(&vmf, "versioninfo\n{\n}\n").unwrap();
+    let mut ap = super::approvals::Approvals::default();
+    let (mut r, _rx) = hp_mcp::server::ToolRequest::new("open_map", json!({ "path": vmf.display().to_string() }));
+    r.client = Some("codex-mcp-client".into());
+    assert!(ap.admit(state, r).is_none(), "waits for the user");
+    let id = state.runtime.mcp.pending.first().expect("a folder prompt").id;
+    state.runtime.mcp.answers.push((id, AiAnswer::AllowFolderAlways));
+    assert_eq!(ap.answers(state).len(), 1);
+    assert!(state.settings.privacy.ai_extra_roots.iter().any(|r| r == folder), "the folder is allowed in this window");
+}
+
+#[test]
+fn always_allow_this_folder_is_recorded_when_the_user_clicked_it() {
+    let _l = hp_net::test_lock();
+    hp_net::set_offline(false);
+    let (dir, outside) = (Dir::new("folder"), Dir::new("folder_out"));
+    let mut state = window(&dir);
+    let record = dir.record();
+    always_allow(&mut state, &outside.0);
+    assert!(state.runtime.settings_sync.seen.tick(&state.settings), "the user's click: recorded, saved at once");
+    let text = String::from_utf8(dir.record()).unwrap();
+    assert!(dir.record() != record && text.contains("folder_out"), "{text}");
+
+    // The same click made through ui_click by an AI app allows the folder in this window as before, but it is
+    // not the user's choice: the record stays, and the next start asks about the folder.
+    let (dir, outside) = (Dir::new("folder_ai"), Dir::new("folder_ai_out"));
+    let mut state = window(&dir);
+    let record = dir.record();
+    state.runtime.settings_sync.seen.ai_drives();
+    always_allow(&mut state, &outside.0);
+    assert!(!state.runtime.settings_sync.seen.tick(&state.settings));
+    assert_eq!(dir.record(), record);
 }
 
 #[test]

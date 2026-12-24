@@ -115,6 +115,7 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
     ("Prep for Workshop tab and ticks", &["open_release_window", "workshop_ticks", "list_map_assets"]),
     ("user-added mods and the new maps indicator", &["find_mods", "answer_mod_prompt", "list_new_maps", "mark_maps_seen",
         "update_mod_profile", "get_settings", "set_setting"]),
+    ("privacy settings changed outside Settings (read only: only the user answers the start-up warning)", &["get_ai_permissions"]),
 ];
 
 /// Setting tables only the user may change (AI permissions, the MCP server, game paths...).

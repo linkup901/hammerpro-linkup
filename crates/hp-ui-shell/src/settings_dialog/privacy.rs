@@ -378,6 +378,47 @@ mod tests {
         assert!(state.runtime.mcp.answers.is_empty());
         assert!(state.settings.privacy.ai_extra_roots.is_empty(), "showing the prompt never adds a folder");
     }
+
+    /// The privacy tripwire: what this page (and the MCP page) changes is recorded as the user's own choice.
+    #[test]
+    fn what_the_pages_change_is_recorded_as_the_users_choice() {
+        use hp_app::settings::Settings;
+        use hp_app::settings_sync::privacy_seen::{Mode, SeenRuntime};
+        let dir = std::env::temp_dir().join(format!("hp_privpage_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (path, record) = (dir.join("settings.toml"), dir.join("settings.privacy-seen.toml"));
+        let mut s = Settings { language_chosen: true, ..Settings::default() };
+        s.privacy.ai_mode = AiMode::Auto;
+        s.privacy.ai_levels.run_programs = AiChoice::Allow;
+        s.mcp.start_with_app = true;
+        s.save(&path).unwrap();
+        let mut state = hp_app::testing::test_state();
+        state.settings = Settings::load_or_default(&path);
+        state.runtime.settings_sync.seen = SeenRuntime::start(&path, &state.settings, Mode::Window);
+        let text = || std::fs::read_to_string(&record).unwrap();
+        assert!(text().contains("ai_mode = \"auto\"") && text().contains("start_with_app = true"), "{}", text());
+
+        // Drawing the pages changes nothing and records nothing.
+        let mut page = PrivacyPage { new_root: String::new() };
+        let ctx = egui::Context::default();
+        let first = text();
+        ctx.run_ui(egui::RawInput::default(), |ui| page.ui(ui, &mut state)).textures_delta.clear();
+        assert!(!state.runtime.settings_sync.seen.tick(&state.settings));
+        assert_eq!(text(), first);
+
+        // "Reset this page" is the user's click.
+        page.reset(&mut state);
+        assert!(state.runtime.settings_sync.seen.tick(&state.settings), "recorded and saved at once");
+        assert!(text().contains("ai_mode = \"levels\"") && text().contains("run_programs = \"ask\""), "{}", text());
+        assert!(text().contains("start_with_app = true"), "the other page's setting is as it was");
+        for mut mcp in crate::settings_dialog::mcp::pages() {
+            mcp.reset(&mut state);
+        }
+        assert!(state.runtime.settings_sync.seen.tick(&state.settings));
+        assert!(text().contains("start_with_app = false"), "{}", text());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 pub(crate) const TR: TrTable = &[
     ("shell.privacy.title", "Privacy and network", "Confidentialité et réseau"),

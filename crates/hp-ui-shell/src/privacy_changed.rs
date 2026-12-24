@@ -227,6 +227,7 @@ mod tests {
     /// A state whose (temporary) settings file was edited behind the user's back.
     fn changed_state(dir: &Dir) -> AppState {
         let mut state = hp_app::testing::test_state();
+        crate::register_translations();
         let path = dir.file();
         let mut s = Settings { language_chosen: true, ..Settings::default() };
         s.save(&path).unwrap();
@@ -242,6 +243,80 @@ mod tests {
         state.settings = Settings::load_or_default(&path);
         state.runtime.settings_sync.seen = SeenRuntime::start(&path, &state.settings, Mode::Window);
         state
+    }
+
+    /// The Offline only box of Settings and of the first-run wizard, clicked by a person and by an AI app.
+    #[test]
+    fn a_click_in_settings_is_recorded_but_not_one_an_ai_app_made() {
+        let _lang = hp_app::testing::lang_lock();
+        let dir = Dir::new("uiclick");
+        let mut state = hp_app::testing::test_state();
+        crate::register_translations();
+        let s = Settings { language_chosen: true, ..Settings::default() };
+        s.save(&dir.file()).unwrap();
+        state.settings = Settings::load_or_default(&dir.file());
+        state.runtime.settings_sync.seen = SeenRuntime::start(&dir.file(), &state.settings, Mode::Window);
+        let record = dir.0.join("settings.privacy-seen.toml");
+        let first = std::fs::read_to_string(&record).unwrap();
+        assert!(first.contains("offline_only = false"), "{first}");
+
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
+        let run = |state: &mut AppState, events: Vec<egui::Event>| {
+            let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+            ctx.run_ui(input, |ui| crate::settings_dialog::offline_checkbox(ui, state)).textures_delta.clear();
+        };
+        let click = |state: &mut AppState, pos: egui::Pos2, ai: bool| {
+            let button = egui::PointerButton::Primary;
+            let modifiers = egui::Modifiers::NONE;
+            for events in [
+                vec![egui::Event::PointerMoved(pos)],
+                vec![egui::Event::PointerButton { pos, button, pressed: true, modifiers }],
+                vec![egui::Event::PointerButton { pos, button, pressed: false, modifiers }],
+                Vec::new(),
+            ] {
+                if ai {
+                    // What the editor does in every frame in which an AI app's input is waiting or settling.
+                    state.runtime.settings_sync.seen.ai_drives();
+                }
+                run(state, events);
+            }
+        };
+        run(&mut state, Vec::new());
+        // A frame without a click records nothing.
+        assert!(!state.runtime.settings_sync.seen.tick(&state.settings));
+
+        // An AI app (ui_click) ticks the box: the setting changes in this window, but not the record.
+        let spot = (0..12)
+            .flat_map(|dy| (0..24).map(move |dx| egui::pos2(6.0 + dx as f32 * 8.0, 6.0 + dy as f32 * 4.0)))
+            .find(|pos| {
+                click(&mut state, *pos, true);
+                state.settings.privacy.offline_only
+            })
+            .expect("the box is somewhere near the top left");
+        assert!(state.settings_dirty, "the window saves it as always");
+        assert!(!state.runtime.settings_sync.seen.tick(&state.settings), "not the user's own choice");
+        assert_eq!(std::fs::read_to_string(&record).unwrap(), first);
+        // So the next start would ask about it.
+        let mut next = Settings::load_or_default(&dir.file());
+        next.privacy.offline_only = true;
+        assert_eq!(SeenRuntime::start(&dir.file(), &Settings::default(), Mode::ReadOnly).pending().len(), 0);
+        next.save(&dir.file()).unwrap();
+        let asked = SeenRuntime::start(&dir.file(), &next, Mode::ReadOnly);
+        assert_eq!(asked.pending().len(), 1);
+        assert_eq!(asked.pending()[0].key, "privacy.offline_only");
+
+        // The user clicks the same box (off, then on again): recorded each time.
+        std::thread::sleep(std::time::Duration::from_millis(650));
+        click(&mut state, spot, false);
+        assert!(!state.settings.privacy.offline_only);
+        assert!(state.runtime.settings_sync.seen.tick(&state.settings), "saved and recorded at once");
+        click(&mut state, spot, false);
+        assert!(state.settings.privacy.offline_only);
+        assert!(state.runtime.settings_sync.seen.tick(&state.settings));
+        let now = std::fs::read_to_string(&record).unwrap();
+        assert!(now.contains("offline_only = true"), "{now}");
+        assert!(!SeenRuntime::start(&dir.file(), &next, Mode::Window).asks(), "the user's own choice: nothing to ask");
     }
 
     fn frame(ctx: &egui::Context, state: &mut AppState) -> Shown {
