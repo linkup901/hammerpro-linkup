@@ -425,6 +425,7 @@ mod tests {
         use hp_editor::{ObjRef, SelectOp};
         use hp_ui_mapping::WorldStamp;
         let mut state = hp_app::testing::test_state();
+        state.doc = Document::new_empty();
         let mut tabs = crate::tabs::Tabs::default();
         for (i, name) in ["west", "east", "center"].into_iter().enumerate() {
             if i != 0 {
