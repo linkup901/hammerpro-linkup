@@ -64,6 +64,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("find_floating_objects", r#"{"include":"all"}"#),
     ("review_visgroup", r#"{"code":"nodraw_sliver"}"#),
     ("model_inventory", r#"{"only":"missing"}"#),
+    ("world_stamp", r#"{"tabs":[2,3],"landmark":"door","apply":false}"#),
     ("world_graph", r#"{"start":"map01","include":["map02","map03"]}"#),
     ("world_retarget", r#"{"id":42,"map":"map02","landmark":"seam_landmark","apply":false}"#),
     ("transition_compare", r#"{"landmark":"seam_landmark","radius":1024}"#),

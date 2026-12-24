@@ -12,6 +12,16 @@ use super::semantic::*;
 use super::tools::{Args, MAX_NAME, R, edit, obj_json, v3};
 
 domain! { "transitions";
+    world_stamp: Edit, "Copy selection to open aligned maps",
+        "Preview copying the active selection to confirmed destination tabs using matching landmarks from live maps. Set apply true to copy. No files are saved. Use world_stamp_undo for grouped undo.",
+        {
+            "tabs": {"type":"array","items":{"type":"integer","minimum":1},"minItems":1,"maxItems":128,"description":"Destination tab IDs from list_tabs."},
+            "landmark": string("Shared unique landmark name."),
+            "apply": boolean("Commit the copy (default false)."),
+        }, ["tabs", "landmark"];
+    world_stamp_undo: Edit, "Undo a World Mode copy",
+        "Undo the last World Mode copy on all its tabs if each is still open and its latest change is the copy.",
+        {}, [];
     world_graph: Read, "Black Stasis World Mode",
         "Scan the live map, active map order, explicit pairs, extra map names and their directed trigger_changelevel targets. \
         Saved maps come from explicit local VMFs or siblings of the active VMF, up to 128 maps. Nodes include read errors, landmarks, hops and \
@@ -82,6 +92,43 @@ domain! { "transitions";
             "answer": choice("Answer for the pair first/second.", &["yes", "no", "never", "forget"]),
             "import_folder": boolean("Build the order from the changelevel targets found in the map folder."),
         }, [];
+}
+
+fn stamp_request(state: &AppState, mut req: hp_ui_mapping::WorldStamp) -> super::tools::Outcome {
+    use super::tools::{AppFn, Outcome};
+    req.source = state.runtime.workflow.active_tab;
+    req.revision = state.doc.revision();
+    Outcome::AppFn(AppFn(Box::new(move |app, _| {
+        let changed = req.apply || req.undo;
+        match app.run_world_stamp(req) {
+            Ok(message) => ToolResult::json(json!({"changed":changed,"saved":false,"message":message})),
+            Err(e) => ToolResult::error(e),
+        }
+    })))
+}
+
+fn world_stamp(state: &mut AppState, a: &Args<'_>) -> R<super::tools::Outcome> {
+    let targets = a
+        .get("tabs")
+        .and_then(Value::as_array)
+        .ok_or("Expected tab IDs")?
+        .iter()
+        .map(Value::as_u64)
+        .collect::<Option<Vec<_>>>()
+        .ok_or("Invalid tab IDs")?;
+    Ok(stamp_request(
+        state,
+        hp_ui_mapping::WorldStamp {
+            targets,
+            landmark: a.str("landmark", MAX_NAME)?.trim().to_owned(),
+            apply: a.opt_bool("apply")?.unwrap_or(false),
+            ..Default::default()
+        },
+    ))
+}
+
+fn world_stamp_undo(state: &mut AppState, _a: &Args<'_>) -> R<super::tools::Outcome> {
+    Ok(stamp_request(state, hp_ui_mapping::WorldStamp { undo: true, ..Default::default() }))
 }
 
 fn world_files(a: &Args<'_>) -> R<Vec<std::path::PathBuf>> {
@@ -371,6 +418,74 @@ mod tests {
     use super::*;
     use glam::DVec3;
     use hp_editor::Document;
+
+    #[test]
+    fn world_stamp_live_geometry_and_guarded_undo() {
+        use hp_app::sidecar::Sidecar;
+        use hp_editor::{ObjRef, SelectOp};
+        use hp_ui_mapping::WorldStamp;
+        let mut state = hp_app::testing::test_state();
+        let mut tabs = crate::tabs::Tabs::default();
+        for (i, name) in ["west", "east", "center"].into_iter().enumerate() {
+            if i != 0 {
+                tabs.open_new(&mut state, Sidecar::in_memory());
+            }
+            state.doc.set_path(Some(format!("{name}.vmf").into()));
+            state
+                .doc
+                .create_point_entity(
+                    "info_landmark",
+                    DVec3::X * (100.0 * i as f64),
+                    &[("targetname".into(), "join".into())],
+                )
+                .unwrap();
+        }
+        let brush = ok(&mut state, "create_brush", json!({"min":[200,0,0],"max":[232,32,32]}));
+        let solid = brush["solid_ids"][0].as_u64().unwrap() as u32;
+        let light = state.doc.create_point_entity("light", DVec3::X * 205.0, &[]).unwrap();
+        state.doc.select(&[ObjRef::Solid(solid), ObjRef::Entity(light)], SelectOp::Replace);
+        let source = state.doc.to_vmf_string();
+        let mut req = WorldStamp {
+            source: 3,
+            revision: state.doc.revision(),
+            targets: vec![1, 2],
+            landmark: "join".into(),
+            ..Default::default()
+        };
+        ts::order_mut(&mut state).set_maps(vec!["west".into(), "center".into(), "east".into()]);
+        assert!(tabs.world_stamp(&mut state, req.clone()).is_ok());
+        assert_eq!(tabs.doc(&state, 1).unwrap().scene().solids().len(), 0);
+        req.apply = true;
+        req.targets.push(99);
+        assert!(tabs.world_stamp(&mut state, req.clone()).is_err());
+        assert_eq!(tabs.doc(&state, 1).unwrap().scene().solids().len(), 0);
+        req.targets.pop();
+        tabs.world_stamp(&mut state, req.clone()).unwrap();
+        for (id, x) in [(1, 0.0), (2, 100.0)] {
+            let doc = tabs.doc(&state, id).unwrap();
+            let brush = doc.scene().solids().values().next().unwrap();
+            assert!((brush.bounds.min.x - x).abs() < 0.01);
+            let e = doc.scene().entities().values().find(|e| e.entity.classname == "light").unwrap();
+            assert_eq!(e.entity.origin().unwrap().x, x + 5.0);
+        }
+        req.apply = false;
+        req.undo = true;
+        tabs.with_document(&mut state, 2, |s| {
+            s.doc.set_world_key("message", "later").unwrap();
+        });
+        assert!(tabs.world_stamp(&mut state, req.clone()).is_err());
+        assert_eq!(tabs.doc(&state, 1).unwrap().scene().solids().len(), 1);
+        tabs.with_document(&mut state, 2, |s| {
+            assert!(s.doc.undo());
+        });
+        tabs.world_stamp(&mut state, req).unwrap();
+        for id in [1, 2] {
+            let scene = tabs.doc(&state, id).unwrap().scene();
+            assert_eq!(scene.solids().len(), 0);
+            assert_eq!(scene.entities().len(), 1);
+        }
+        assert_eq!(source, state.doc.to_vmf_string());
+    }
 
     const NEIGHBOUR: &str = r#"
 world
