@@ -338,6 +338,14 @@ fn keys_of_another_build_survive_a_save() {
     b.transitions.suggest_pairs = true;
     sb.save(&mut b).unwrap();
     assert!(kept(&path) && on_disk(&path).transitions.suggest_pairs);
+    // The table with the unknown key gets its first known value from this build: the unknown key stays in it.
+    b.render.light_preview_match_compile = false;
+    sb.save(&mut b).unwrap();
+    assert!(kept(&path) && !on_disk(&path).render.light_preview_match_compile, "{}", text(&path));
+    b.render.light_preview_match_compile = true;
+    sb.save(&mut b).unwrap();
+    assert!(kept(&path) && on_disk(&path).render == b.render);
+    assert_eq!(sb.save(&mut b).unwrap(), Saved::default());
 }
 
 #[test]
@@ -538,4 +546,35 @@ fn every_unsaved_field_is_kept() {
     assert_eq!(b.game.map_game.as_deref(), Some("ep2"));
     assert_eq!((b.compile.target.clone(), b.compile.target_dir.clone()), (target, target_dir));
     assert!(b.mod_profiles.backup_pending);
+}
+#[test]
+fn a_key_each_window_works_out_for_itself_is_not_handed_back_and_forth_for_ever() {
+    // Stand-in for where a tool window stands: each window writes its own value again whenever it sees another.
+    let dir = Dir::with("bounce", |_| {});
+    let path = dir.file();
+    let (mut a, mut sa) = open(&path);
+    let (mut b, mut sb) = open(&path);
+    let mut writes = 0;
+    for round in 0..8u8 {
+        sa.poll(&mut a);
+        a.view.fov_deg = 100.0;
+        a.edit.grid_size = 4.0 + f64::from(round); // an ordinary change beside it
+        writes += usize::from(sa.save(&mut a).unwrap().written);
+        sb.poll(&mut b);
+        assert_eq!(b.edit.grid_size, 4.0 + f64::from(round), "ordinary keys still arrive");
+        b.view.fov_deg = 110.0;
+        let before = text(&path);
+        sb.save(&mut b).unwrap();
+        writes += usize::from(text(&path) != before);
+    }
+    assert!((a.view.fov_deg, b.view.fov_deg) == (100.0, 110.0));
+    assert!(writes <= 8 + 4, "{writes} writes: the key kept going back and forth");
+    // A key that was simply changed twice elsewhere keeps arriving.
+    let (mut c, mut sc) = open(&path);
+    c.view.camera_speed = 500.0;
+    sc.save(&mut c).unwrap();
+    assert!(sa.poll(&mut a) && a.view.camera_speed == 500.0);
+    c.view.camera_speed = 600.0;
+    sc.save(&mut c).unwrap();
+    assert!(sa.poll(&mut a) && a.view.camera_speed == 600.0);
 }

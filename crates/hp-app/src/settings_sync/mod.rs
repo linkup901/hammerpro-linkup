@@ -122,6 +122,13 @@ pub struct SettingsSync {
     base: Table,
     stamp: Stamp,
     watch: Option<Arc<Watch>>,
+    /// Keys taken in a moment ago, with the value this window had before.
+    taken: Vec<(merge::KeyPath, Option<Value>, Instant)>,
+    /// Keys this window put straight back after taking them in, and how often.
+    bounced: Vec<(merge::KeyPath, u8)>,
+    /// Keys that follow something only this window has (where one of its windows stands, say): it writes them,
+    /// it no longer takes them in. Without this two windows would hand such a key back and forth for ever.
+    own: Vec<merge::KeyPath>,
 }
 
 macro_rules! settings_fields {
@@ -198,7 +205,13 @@ impl SettingsSync {
         let stamp = stamp_of(path);
         let text = std::fs::read_to_string(path).ok();
         let (settings, _) = Settings::from_text(text.as_deref(), path);
-        let sync = SettingsSync { path: path.to_path_buf(), base: full_table(&settings), stamp, watch: None };
+        let sync = SettingsSync { path: path.to_path_buf(), base: full_table(&settings),
+            stamp,
+            watch: None,
+            taken: Vec::new(),
+            bounced: Vec::new(),
+            own: Vec::new(),
+        };
         (settings, sync)
     }
 
@@ -271,7 +284,11 @@ impl SettingsSync {
             .map(|t| Settings::from_text(Some(t), &self.path))
             .and_then(|(d, valid)| valid.then_some(d));
         let merged = match &disk {
-            Some(disk) => self.merged(cur, disk),
+            Some(disk) => {
+                let cur_full = full_table(cur);
+                self.note_bounces(&cur_full);
+                self.merged(cur, &cur_full, disk)
+            }
             None => cur.clone(),
         };
         let out = render(&merged, disk.as_ref().and(text.as_deref()))?;
@@ -294,8 +311,8 @@ impl SettingsSync {
     }
 
     /// The file's settings with this window's own changes put in.
-    fn merged(&self, cur: &Settings, disk: &Settings) -> Settings {
-        let mine = merge::diff(&self.base, &full_table(cur));
+    fn merged(&self, cur: &Settings, cur_full: &Table, disk: &Settings) -> Settings {
+        let mine = merge::diff(&self.base, cur_full);
         if mine.is_empty() {
             return disk.clone();
         }
@@ -321,6 +338,36 @@ impl SettingsSync {
         m.mod_profiles.backup_pending |= cur.mod_profiles.backup_pending;
         self.merge_mod_block(&mut m, cur, disk);
         m
+    }
+
+    /// A key that was taken in and is back at this window's old value a moment later is not a choice somebody
+    /// made here: the window works it out from its own state. The second time it becomes this window's own.
+    fn note_bounces(&mut self, cur_full: &Table) {
+        let taken = std::mem::take(&mut self.taken);
+        for (path, before, at) in taken {
+            if at.elapsed() > BOUNCE {
+                continue;
+            }
+            let now = merge::get(cur_full, &path);
+            if now == merge::get(&self.base, &path) {
+                self.taken.push((path, before, at));
+            } else if now == before.as_ref() {
+                let n = match self.bounced.iter_mut().find(|(p, _)| *p == path) {
+                    Some((_, n)) => {
+                        *n += 1;
+                        *n
+                    }
+                    None => {
+                        self.bounced.push((path.clone(), 1));
+                        1
+                    }
+                };
+                if n >= 2 && !self.own.contains(&path) {
+                    log::info!("settings sync: {} follows this window, it is no longer taken in", path.join("."));
+                    self.own.push(path);
+                }
+            }
+        }
     }
 
     /// The live settings of the active mod are one block: they follow `mod_profiles.active`.
@@ -354,7 +401,13 @@ impl SettingsSync {
         let cur_full = full_table(cur);
         let mine = merge::diff(&self.base, &cur_full);
         let other_mod = !same_mod(disk, cur);
-        let held = |p: &[String]| merge::touches(p, HELD) || (other_mod && merge::touches(p, MOD_BLOCK));
+        let own = &self.own;
+        let held = |p: &[String]| {
+            merge::touches(p, HELD)
+                || (other_mod && merge::touches(p, MOD_BLOCK))
+                || own.iter().any(|o| merge::related(o, p))
+        };
+        let mut taken = Vec::new();
         let mut base = self.base.clone();
         let mut live = cur_full.clone();
         let mut changed = false;
@@ -375,6 +428,7 @@ impl SettingsSync {
                     merge::apply(&mut live, &Op::Set(p.to_vec(), both));
                 }
             } else if !held(p) {
+                taken.push((p.to_vec(), merge::get(&cur_full, p).cloned(), Instant::now()));
                 merge::apply(&mut base, op);
                 merge::apply(&mut live, op);
                 changed = true;
@@ -388,6 +442,7 @@ impl SettingsSync {
             Ok(mut new) => {
                 keep_unsaved(&mut new, cur);
                 self.base = base;
+                self.taken.extend(taken);
                 *cur = new;
                 true
             }
@@ -400,6 +455,8 @@ impl SettingsSync {
 }
 const WATCH_EVERY: Duration = Duration::from_millis(700);
 const LOCK_WAIT: Duration = Duration::from_secs(3);
+/// How soon after taking a key in a window must have put its old value back for it to count as a bounce.
+const BOUNCE: Duration = Duration::from_secs(10);
 
 /// `settings.toml.lock` beside the file, locked by the system while one window reads, merges and writes. The
 /// system drops the lock when the process ends, so a crashed window never blocks the others.
@@ -489,25 +546,27 @@ impl Carry<'_> {
     fn walk(&mut self, raw: &Table, known: &Table, out: &mut Table, path: &mut Vec<String>) {
         for (k, rv) in raw {
             path.push(k.clone());
-            match (known.get(k), rv) {
-                (None, _) => {
-                    if !out.contains_key(k) && self.unread(path) {
+            let none = Table::new();
+            match (known.get(k), rv, out.get_mut(k)) {
+                // A table on both sides: look inside. (`known` has none when the file's table held defaults.)
+                (Some(Value::Table(_)) | None, Value::Table(rt), Some(Value::Table(ot))) => {
+                    let kt = known.get(k).and_then(Value::as_table).unwrap_or(&none);
+                    self.walk(rt, kt, ot, path);
+                }
+                (None, _, None) => {
+                    if self.unread(path) {
                         out.insert(k.clone(), rv.clone());
                         self.carried += 1;
                     }
                 }
-                (Some(Value::Table(kt)), Value::Table(rt)) => match out.get_mut(k) {
-                    Some(Value::Table(ot)) => self.walk(rt, kt, ot, path),
-                    Some(_) => {}
-                    None => {
-                        // The table is back at its defaults and no longer written: its unknown keys still are.
-                        let mut ot = Table::new();
-                        self.walk(rt, kt, &mut ot, path);
-                        if !ot.is_empty() {
-                            out.insert(k.clone(), Value::Table(ot));
-                        }
+                (Some(Value::Table(kt)), Value::Table(rt), None) => {
+                    // The table is back at its defaults and no longer written: its unknown keys still are.
+                    let mut ot = Table::new();
+                    self.walk(rt, kt, &mut ot, path);
+                    if !ot.is_empty() {
+                        out.insert(k.clone(), Value::Table(ot));
                     }
-                },
+                }
                 _ => {}
             }
             path.pop();

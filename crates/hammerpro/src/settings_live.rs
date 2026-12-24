@@ -9,6 +9,7 @@ use hp_app::settings_sync::{NoSave, SettingsSync};
 use hp_app::{AppState, Severity, t};
 
 static CTX: OnceLock<egui::Context> = OnceLock::new();
+static NOTED: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 /// The settings of the file. The sync is kept for [`install`], except with `--no-save-settings`: that run is a
 /// copy of the settings that never writes and takes nothing in.
@@ -98,7 +99,13 @@ fn applied(state: &mut AppState, ctx: Option<&egui::Context>, old: &Settings) {
     }
     state.apply_selection_undo_setting();
     crate::files::apply_doc_options(state);
-    state.log(Severity::Info, t!("settings_sync.taken_in"));
+    // One line a minute at most: another window may be saving every two seconds while a slider is dragged.
+    let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
+    if noted.is_none_or(|at| at.elapsed().as_secs() >= 60) {
+        *noted = Some(std::time::Instant::now());
+        state.log(Severity::Info, t!("settings_sync.taken_in"));
+    }
+    drop(noted);
     if let Some(ctx) = ctx {
         ctx.request_repaint();
     }

@@ -1043,4 +1043,21 @@ mod tests {
                 .contains("not both")
         );
     }
+
+    /// CSEET: a run that never writes settings.toml does not claim it saved.
+    #[test]
+    fn set_setting_says_when_the_change_is_not_saved() {
+        use hp_app::settings_sync::NoSave;
+        let _lang = hp_app::testing::lang_lock();
+        let mut state = hp_app::testing::test_state();
+        let r = set(&mut state, "edit.snap_to_grid", json!(false));
+        assert!(r["saved"] == true && r.get("not_saved").is_none(), "{r}");
+        for (why, word) in [(NoSave::Automated, "--script"), (NoSave::NoSaveSettings, "--no-save-settings")] {
+            state.runtime.settings_sync.no_save = Some(why);
+            let r = set(&mut state, "edit.snap_to_grid", json!(true));
+            assert_eq!(r["value"], true, "the change is still applied");
+            assert!(r["saved"] == false && r["not_saved"].as_str().unwrap().contains(word), "{r}");
+            assert!(state.settings.edit.snap_to_grid);
+        }
+    }
 }
