@@ -1,5 +1,6 @@
 //! Deterministic dry runs use their own F6 simulation. Never advance the user's player.
 use super::{Doors, IoSim};
+use crate::player::{self, Collider, DocCollider};
 use glam::DVec3;
 use hp_app::AppState;
 use hp_vmf::Id;
@@ -81,12 +82,114 @@ pub struct Replay {
     pub pending: usize,
     pub feet: DVec3,
     pub watched: Vec<Watched>,
+    pub blocked_step: Option<usize>,
+    pub observers: Vec<Observer>,
+}
+
+#[derive(Debug)]
+pub struct Observer {
+    pub id: Id,
+    pub visible: bool,
+    pub last_seen: Option<DVec3>,
+    pub alert: bool,
+    origin: DVec3,
+    facing: DVec3,
+    until: f64,
+}
+
+fn travel(c: &dyn Collider, feet: DVec3, goal: DVec3, height: f64) -> (DVec3, bool) {
+    let delta = goal - feet;
+    let length = delta.length();
+    if length <= 1e-8 {
+        return (goal, false);
+    }
+    let dir = delta / length;
+    let mut limit = player::sweep(c, feet, height, dir, length).map_or(length, |hit| hit.0);
+    if delta.z != 0.0 {
+        let cap = if delta.z > 0.0 { height - 0.1 } else { 0.1 };
+        let r = player::HALF_WIDTH - 1.0;
+        for (x, y) in [(0.0, 0.0), (r, r), (-r, r), (r, -r), (-r, -r)] {
+            if let Some(t) = c.trace(feet + DVec3::new(x, y, cap), dir, length) {
+                limit = limit.min(t);
+            }
+        }
+    }
+    if limit + 1e-6 < length { (feet + dir * (limit - 0.01).max(0.0), true) } else { (goal, false) }
+}
+
+impl Observer {
+    fn sense(
+        &mut self,
+        world: &DocCollider<'_>,
+        eye: DVec3,
+        time: f64,
+        range: f64,
+        enabled: bool,
+    ) -> Option<&'static str> {
+        let delta = eye - self.origin;
+        let dist = delta.length();
+        let dir = delta.normalize_or_zero();
+        let sees = enabled
+            && dist <= range
+            && (dist < 0.01 || (self.facing.dot(dir) >= 0.5 && world.trace(self.origin, dir, dist).is_none()));
+        let before = self.visible;
+        self.visible = sees;
+        if sees {
+            self.last_seen = Some(eye);
+            self.until = time + 2.0;
+            self.alert = true;
+            if !before {
+                return Some("OnFoundEnemy");
+            }
+        } else if before {
+            return Some("OnLostEnemyLOS");
+        } else if self.alert && time + 1e-6 >= self.until {
+            self.alert = false;
+            return Some("OnLostEnemy");
+        }
+        None
+    }
 }
 
 /// Each waypoint supplies an explicit position. Traversal samples a line at 20 Hz,
 /// without collision response or pathfinding. A teleport overrides the current position
 /// until the next waypoint. Use targets are deliberate test injections.
 pub fn replay(state: &AppState, steps: &[ReplayStep], startup: &str, watch: &[Id]) -> Result<Replay, String> {
+    replay_with(state, steps, startup, watch, false, &[], 1024.0)
+}
+
+pub fn replay_with(
+    state: &AppState,
+    steps: &[ReplayStep],
+    startup: &str,
+    watch: &[Id],
+    collision: bool,
+    npcs: &[Id],
+    range: f64,
+) -> Result<Replay, String> {
+    if npcs.len() > 8 || !(1.0..=8192.0).contains(&range) {
+        return Err("Supply up to 8 NPCs and sight range 1 to 8192".into());
+    }
+    let mut blocked_step = None;
+    let mut observers = Vec::<Observer>::new();
+    for &id in npcs {
+        let e = &state.doc.scene().entity(id).ok_or_else(|| format!("Unknown NPC {id}"))?.entity;
+        let class = super::class(e);
+        if !class.starts_with("npc_") || class.ends_with("maker") || observers.iter().any(|o| o.id == id) {
+            return Err(format!("Expected distinct placed NPCs, got {id}"));
+        }
+        let origin = e.origin().filter(|v| v.is_finite()).ok_or("Missing NPC origin")? + DVec3::Z * player::EYE;
+        let yaw = e.angles().unwrap_or_default().y.to_radians();
+        observers.push(Observer {
+            id,
+            origin,
+            facing: DVec3::new(yaw.cos(), yaw.sin(), 0.0),
+            visible: false,
+            alert: false,
+            until: 0.0,
+            last_seen: None,
+        });
+    }
     if steps.is_empty() || steps.len() > 64 || watch.len() > 64 {
         return Err("Supply 1–64 steps and at most 64 watched entities".into());
     }
@@ -116,12 +219,13 @@ pub fn replay(state: &AppState, steps: &[ReplayStep], startup: &str, watch: &[Id
     let mut doors = Doors::default();
     let mut trains = crate::trains::Trains::new(state);
     let mut feet = steps[0].feet;
-    'route: for step in steps {
+    'route: for (index, step) in steps.iter().enumerate() {
         let start = feet;
         let height = if step.crouch { crate::player::CROUCH_HEIGHT } else { crate::player::HEIGHT };
         // A zero-travel step jumps and samples at the current simulation time.
         for tick in u32::from(step.travel_ticks != 0)..=step.travel_ticks + step.hold_ticks {
             let dt = if tick == 0 { 0.0 } else { TICK };
+            let previous = feet;
             if tick <= step.travel_ticks {
                 feet = if tick == step.travel_ticks {
                     step.feet
@@ -130,8 +234,24 @@ pub fn replay(state: &AppState, steps: &[ReplayStep], startup: &str, watch: &[Id
                 };
             }
             doors.animate(dt);
+            if collision && previous != feet {
+                let world = DocCollider {
+                    state,
+                    props: None,
+                    except: None,
+                    doors: Some(&doors),
+                    hidden: Some(sim.hidden()),
+                    trains: Some(&trains),
+                };
+                let (at, blocked) = travel(&world, previous, feet, height);
+                feet = at;
+                if blocked {
+                    blocked_step = Some(index);
+                }
+            }
             sim.step(state, &mut doors, feet, height, dt);
-            if tick == step.travel_ticks
+            if blocked_step.is_none()
+                && tick == step.travel_ticks
                 && let Some(id) = step.use_id
             {
                 sim.use_entity(state, &mut doors, id, feet);
@@ -139,6 +259,24 @@ pub fn replay(state: &AppState, steps: &[ReplayStep], startup: &str, watch: &[Id
             }
             if let Some((to, _)) = sim.teleport.take() {
                 feet = to;
+            }
+            let eye = feet + DVec3::Z * if step.crouch { player::CROUCH_EYE } else { player::EYE };
+            for observer in &mut observers {
+                let world = DocCollider {
+                    state,
+                    props: None,
+                    except: None,
+                    doors: Some(&doors),
+                    hidden: Some(sim.hidden()),
+                    trains: Some(&trains),
+                };
+                let enabled = !sim.disabled.contains(&observer.id) && !sim.hidden.contains(&observer.id);
+                if let Some(output) = observer.sense(&world, eye, sim.time, range, enabled) {
+                    sim.fire(state, observer.id, output);
+                }
+            }
+            if !observers.is_empty() {
+                sim.dispatch_due(state, &mut doors, feet);
             }
             for (id, input, param) in sim.take_train_inputs() {
                 trains.input(id, &input, &param);
@@ -150,7 +288,7 @@ pub fn replay(state: &AppState, steps: &[ReplayStep], startup: &str, watch: &[Id
                 sim.fire(state, id, output);
             }
             sim.set_moved(&trains.transforms());
-            if sim.trace.as_ref().is_some_and(|t| t.limited) {
+            if blocked_step.is_some() || sim.trace.as_ref().is_some_and(|t| t.limited) {
                 break 'route;
             }
         }
@@ -171,7 +309,16 @@ pub fn replay(state: &AppState, steps: &[ReplayStep], startup: &str, watch: &[Id
         })
         .collect();
     let trace = sim.trace.unwrap();
-    Ok(Replay { events: trace.events, limited: trace.limited, time: sim.time, pending: sim.queue.len(), feet, watched })
+    Ok(Replay {
+        observers,
+        blocked_step,
+        events: trace.events,
+        limited: trace.limited,
+        time: sim.time,
+        pending: sim.queue.len(),
+        feet,
+        watched,
+    })
 }
 
 #[cfg(test)]

@@ -48,7 +48,7 @@ pub fn eye(p: &PlayerState) -> DVec3 {
     p.feet + DVec3::Z * (EYE + (CROUCH_EYE - EYE) * s)
 }
 
-fn sweep(c: &dyn Collider, feet: DVec3, height: f64, dir: DVec3, max: f64) -> Option<(f64, Option<hp_vmf::Id>)> {
+pub(crate) fn sweep(c: &dyn Collider, feet: DVec3, height: f64, dir: DVec3, max: f64) -> Option<(f64, Option<hp_vmf::Id>)> {
     let across = DVec3::new(-dir.y, dir.x, 0.0);
     let mut best: Option<(f64, Option<hp_vmf::Id>)> = None;
     for z in [STEP + 1.0, height * 0.5, height - 2.0] {

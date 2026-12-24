@@ -181,7 +181,7 @@ const SPECS: &[ToolSpec] = &[
     ToolSpec {
         name: "play_replay",
         title: "Replay a gameplay route",
-        description: "Run the open map's player-view trigger and entity I/O simulation in isolation. Supply steps with absolute feet coordinates, optional travel_ticks from the previous point, hold_ticks at arrival, crouch and use_id. One tick is 50 ms, up to 600 ticks per run. Each run starts fresh. Returns an ordered trace, pending input count and final state for watch IDs. Check limited before trusting the result. Motion samples a straight line and trigger bounds, ignoring walls, reach, filters and NPC AI. No map changes or console execution.",
+        description: "Run the open map's player-view trigger and entity I/O simulation in isolation. Supply steps with absolute feet coordinates, optional travel_ticks from the previous point, hold_ticks at arrival, crouch and use_id. One tick is 50 ms, up to 600 ticks per run. Each run starts fresh. Returns an ordered trace, pending input count and final state for watch IDs. Check limited before trusting the result. Enable collision to stop at the first F6 brush sweep hit. npc_ids selects stationary hostile observers with a 120 degree cone and two seconds of enemy memory. Ignores prop models, reach, filters and AI navigation. No map changes or console execution.",
         kind: ToolKind::Read,
         schema: || {
             let step = object(
@@ -197,6 +197,9 @@ const SPECS: &[ToolSpec] = &[
             object(
                 json!({
                     "steps": { "type":"array", "items":step, "minItems":1, "maxItems":64 },
+                    "collision": boolean("Stop on a blocked route segment. The first point is the spawn."),
+                    "npc_ids": { "type":"array", "items":integer("Placed NPC ID",1,i64::from(u32::MAX)), "maxItems":8, "uniqueItems":true },
+                    "sight_range": number("NPC visibility range in world units. Default 1024.",1.0,8192.0),
                     "startup": one_of("Fire logic_auto for a new game (default), transition, or skip it.", STARTUP),
                     "watch": { "type":"array", "items":integer("Entity ID", 1, i64::from(u32::MAX)), "maxItems":64 },
                 }),
@@ -523,8 +526,8 @@ const WIREFRAME_LEVELS: [&str; 4] = [
 const STARTUP: &[&str] = &["new_game", "transition", "none"];
 
 fn play_replay(state: &AppState, v: &Value) -> R<ToolResult> {
-    use hp_ui_viewports::io::{ReplayStep, replay};
-    let a = args(v, &["startup", "steps", "watch"])?;
+    use hp_ui_viewports::io::{ReplayStep, replay_with};
+    let a = args(v, &["startup", "steps", "watch", "collision", "npc_ids", "sight_range"])?;
     let startup = a.opt_enum("startup", STARTUP)?.unwrap_or_else(|| "new_game".into());
     let route = a.get("steps").and_then(Value::as_array).ok_or("steps must be an array")?;
     if !(1..=64).contains(&route.len()) {
@@ -542,7 +545,25 @@ fn play_replay(state: &AppState, v: &Value) -> R<ToolResult> {
         });
     }
     let watch = a.ids("watch")?;
-    let r = replay(state, &steps, &startup, &watch)?;
+    let collision = a.opt_bool("collision")?.unwrap_or(false);
+    let r = replay_with(
+        state,
+        &steps,
+        &startup,
+        &watch,
+        collision,
+        &a.ids("npc_ids")?,
+        a.opt_f64("sight_range", 1.0, 8192.0)?.unwrap_or(1024.0),
+    )?;
+    let observers: Vec<_> = r
+        .observers
+        .iter()
+        .map(|o| {
+            json!({
+                "id":o.id, "visible":o.visible, "alert":o.alert, "last_seen_eye":o.last_seen.map(|v| v.to_array()),
+            })
+        })
+        .collect();
     let events: Vec<_> = r
         .events
         .iter()
@@ -564,7 +585,7 @@ fn play_replay(state: &AppState, v: &Value) -> R<ToolResult> {
         })
         .collect();
     Ok(ToolResult::json(json!({
-        "tick_ms": 50, "ticks": (r.time * 20.0).round() as u32, "startup": startup,
+        "collision":collision,"blocked_step":r.blocked_step,"observers":observers,"tick_ms": 50, "ticks": (r.time * 20.0).round() as u32, "startup": startup,
         "feet": r.feet.to_array(), "limited": r.limited, "pending": r.pending,
         "events": events, "watched": watched,
     })))
@@ -984,6 +1005,37 @@ mod tests {
     }
 
     #[test]
+    fn play_replay_collision_and_npc_memory() {
+        let mut s = hp_app::testing::test_state();
+        let mut map = hp_vmf::parse(hp_app::testing::TEST_VMF).unwrap();
+        let mut npc = hp_vmf::Entity { id: 100, classname: "npc_combine_s".into(), ..Default::default() };
+        npc.set("origin", "0 0 0");
+        npc.set("angles", "0 90 0");
+        npc.connections.push(hp_vmf::Connection::parse("OnFoundEnemy", "main_light,TurnOff,,0,-1"));
+        map.entities.push(npc);
+        s.doc = hp_editor::Document::from_map(map);
+        let hit = ok(
+            &mut s,
+            "play_replay",
+            json!({"collision":true,"npc_ids":[100],"steps":[{"feet":[0,32,0]},{"feet":[0,320,0],"travel_ticks":20,"use_id":5}]}),
+        );
+        assert_eq!(hit["blocked_step"], 1);
+        assert!(hit["feet"][1].as_f64().unwrap() < 256.0);
+        assert!(hit["events"].as_array().unwrap().iter().any(|e| e["name"] == "TurnOff" && e["caller"] == 100));
+        assert!(!hit["events"].as_array().unwrap().iter().any(|e| e["name"] == "OnPlayerUse"));
+        let gone = ok(
+            &mut s,
+            "play_replay",
+            json!({"npc_ids":[100],"steps":[{"feet":[0,32,0]},{"feet":[0,320,0],"hold_ticks":41}]}),
+        );
+        assert_eq!(gone["observers"][0]["alert"], false);
+        for name in ["OnFoundEnemy", "OnLostEnemyLOS", "OnLostEnemy"] {
+            assert!(gone["events"].as_array().unwrap().iter().any(|e| e["name"] == name), "{gone}");
+        }
+        assert!(err(&mut s, "play_replay", json!({"npc_ids":[5],"steps":[{"feet":[0,0,0]}]})).contains("NPC"));
+    }
+
+    #[test]
     fn play_replay_rejects_bad_routes() {
         let mut s = hp_app::testing::test_state();
         for bad in [
@@ -1026,6 +1078,22 @@ mod tests {
             })
             .min_by_key(|item| item.0)
             .expect("enabled trigger with a touch or trigger output");
+        let npc = scene
+            .entities()
+            .values()
+            .map(|n| &n.entity)
+            .filter(|e| e.classname.starts_with("npc_") && !e.classname.ends_with("maker") && e.origin().is_some())
+            .min_by_key(|e| e.id)
+            .unwrap();
+        let npc_id = npc.id;
+        let origin = npc.origin().unwrap();
+        let yaw = npc.angles().unwrap_or_default().y.to_radians();
+        let start = origin + DVec3::new(yaw.cos(), yaw.sin(), 0.0) * 32.0;
+        let path_test = json!({"startup":"none","collision":true,"npc_ids":[npc_id],"steps":[{"feet":start.to_array()},{"feet":(start+DVec3::Y*512.0).to_array(),"travel_ticks":32}]});
+        let observer = ok(&mut s, "play_replay", path_test.clone());
+        assert_eq!(observer, ok(&mut s, "play_replay", path_test.clone()));
+        assert_eq!(observer["observers"][0]["id"], npc_id);
+        println!("NPC route {path_test} blocked={} observed={}", observer["blocked_step"], observer["observers"]);
         let route = json!({"startup":"none","steps":[{"feet":center.to_array(),"hold_ticks":25}],"watch":[id]});
         let r = ok(&mut s, "play_replay", route.clone());
         assert_eq!(r, ok(&mut s, "play_replay", route.clone()));
