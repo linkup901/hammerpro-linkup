@@ -10,7 +10,7 @@ use hp_app::runtime::helpers::fire;
 use crate::player::{self, Doors};
 
 mod replay;
-pub use replay::{Replay, ReplayEvent, ReplayStep, replay};
+pub use replay::{Replay, ReplayEvent, ReplayStep, replay, replay_with};
 
 const MAX_PER_FRAME: usize = 256;
 const LOG_LINES: usize = 6;
