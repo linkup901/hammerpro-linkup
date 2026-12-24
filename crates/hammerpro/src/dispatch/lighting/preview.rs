@@ -576,7 +576,7 @@ impl Preview {
         let lost = std::mem::take(&mut self.needs_map);
         self.models_for = None;
         let s = state.settings.lighting.sanitized();
-        let options = state.doc.light_plus();
+        let (options, rad_quality) = super::rad_preview_options(state);
         let (layer_size, max_layers) = state.gfx.as_ref().map_or((super::LAYER_SIZE, 16), |g| {
             let limits = g.device.limits();
             let device = limits.max_texture_array_layers.clamp(1, 64);
@@ -659,16 +659,18 @@ impl Preview {
             solids,
             fs: state.assets.fs().cloned(),
             hdr,
-            quality: super::rad_quality(s.quality),
+            quality: super::rad_quality(rad_quality),
             bounces: if options.bounced {
                 options.bounce_count.min(super::bounces(true))
             } else {
                 super::bounces(false)
             },
-            prop_shadows: state.settings.compile.static_prop_shadows,
+            prop_shadows: super::final_rad(state) || state.settings.compile.static_prop_shadows,
             // Probe-only jobs discard prop vertex colors. Keep prop occluders
             // in the scene, but publish probes without waiting for vertex lighting.
-            prop_lighting: !lit && state.settings.compile.static_prop_lighting,
+            prop_lighting: !lit && (super::final_rad(state) || state.settings.compile.static_prop_lighting),
+            fast_props: state.settings.render.lit_fast_props
+                && state.settings.view.render_mode == hp_app::settings::RenderModeSetting::Lit,
             threads: super::bake_threads(s.threads),
             layer_size,
             max_layers,
@@ -748,7 +750,7 @@ impl Preview {
         let id = self.next_id;
         self.next_id += 1;
         self.costs_job = Some(id);
-        let options = state.doc.light_plus();
+        let (options, rad_quality) = super::rad_preview_options(state);
         let quick = self.host_quick.unwrap_or(true);
         let base = child::Tuning::of(&options).skybox_recurse(&state.settings.compile);
         let tuning = if quick { base.quick() } else { base };
@@ -757,11 +759,12 @@ impl Preview {
             id,
             super::host::LightOptions {
                 hdr: Self::light_hdr(state, false),
-                quality: child::quality_arg(super::rad_quality(s.quality)).to_owned(),
+                quality: child::quality_arg(super::rad_quality(rad_quality)).to_owned(),
                 bounces: if options.bounced { options.bounce_count.min(100) } else { 0 },
-                prop_shadows: state.settings.compile.static_prop_shadows,
-                prop_lighting: state.settings.compile.static_prop_lighting,
+                prop_shadows: super::final_rad(state) || state.settings.compile.static_prop_shadows,
+                prop_lighting: super::final_rad(state) || state.settings.compile.static_prop_lighting,
                 tuning: tuning.arg(),
+                fast_props: state.settings.render.lit_fast_props,
                 threads: super::bake_threads(s.threads).1,
                 raytracing: None,
                 rad: super::rad_files(state),

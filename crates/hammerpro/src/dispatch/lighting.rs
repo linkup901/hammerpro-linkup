@@ -96,6 +96,23 @@ enum Scope {
     Around { center: DVec3, radius: f64 },
 }
 
+pub(super) fn final_rad(state: &AppState) -> bool {
+    state.settings.view.render_mode == RenderModeSetting::Lit && state.settings.render.lit_final_rad
+}
+
+// Override a copy only. Do not write preview policy to the VMF or compile preset.
+fn rad_preview_options(state: &AppState) -> (hp_editor::luxels::LightPlus, LightingQuality) {
+    let mut options = state.doc.light_plus();
+    if final_rad(state) {
+        options.prop_polys = true;
+        options.texture_shadows = true;
+        options.fast_ambient = false;
+        (options, LightingQuality::Final)
+    } else {
+        (options, state.settings.lighting.sanitized().quality)
+    }
+}
+
 fn rad_quality(q: LightingQuality) -> hp_bspc::rad::RadQuality {
     match q {
         LightingQuality::Draft => hp_bspc::rad::RadQuality::Draft,
@@ -1257,6 +1274,22 @@ mod tests {
     #[test]
     fn table_is_clean() {
         assert!(hp_app::i18n::lint_table(TR).is_empty());
+    }
+
+    #[test]
+    fn lit_final_rad_is_local_to_lit_and_preserves_the_map() {
+        let mut state = hp_app::testing::test_state();
+        state.settings.lighting.quality = LightingQuality::Draft;
+        let before = state.doc.light_plus();
+        state.settings.render.lit_final_rad = true;
+        state.settings.view.render_mode = RenderModeSetting::Lit;
+        let (options, quality) = rad_preview_options(&state);
+        assert!(options.prop_polys && options.texture_shadows && !options.fast_ambient);
+        assert_eq!(quality, LightingQuality::Final);
+        assert_eq!(before.bounce_count, options.bounce_count);
+        assert_eq!(before.prop_polys, state.doc.light_plus().prop_polys);
+        state.settings.render.lit_final_rad = false;
+        assert_eq!(rad_preview_options(&state).1, LightingQuality::Draft);
     }
 
     #[test]

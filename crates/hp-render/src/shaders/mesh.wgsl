@@ -488,6 +488,12 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
     }
     // Attenuate thin model cutouts before reflections and atmospheric scattering.
     if ALPHA_TEST && in.state.z != 0u && !unlit && all(glow == vec3<f32>(0.0)) {
+        // Preserve the leaf texture in deep shade. Use only a lower bound,
+        // so sunlit fragments never get a second contribution.
+        if view.lit_response.y > 0.0 {
+            let fill = albedo.rgb * view.ambient.rgb * view.lit_response.y;
+            rgb = max(rgb, fill);
+        }
         if view.lit_material.w != 1.0 {
             let luma = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
             rgb = max(mix(vec3<f32>(luma), rgb, view.lit_material.w), vec3<f32>(0.0));
@@ -495,6 +501,10 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
         rgb *= view.lit_material.x;
     }
     if (material.flags & M_SST_TERRAIN) != 0u && !unlit {
+        if view.lit_response.z != 1.0 {
+            let grey = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+            rgb = max(mix(vec3<f32>(grey), rgb, view.lit_response.z), vec3<f32>(0.0));
+        }
         rgb *= view.lit_material.z;
     }
     if reflects {

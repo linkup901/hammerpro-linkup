@@ -99,6 +99,10 @@ impl RenderConfig {
             lit_haze_density: finite(r.lit_haze_density, 1.0).clamp(0.0, 4.0),
             bs2_alpha_coverage: r.bs2_alpha_coverage,
             bs2_terrain_blend: r.bs2_terrain_blend,
+            lit_probe_gain: finite(r.lit_probe_gain, 1.0).clamp(0.0, 2.0),
+            lit_leaf_fill: finite(r.lit_leaf_fill, 0.0).clamp(0.0, 2.0),
+            lit_sst_saturation: finite(r.lit_sst_saturation, 1.0).clamp(0.0, 2.0),
+            lit_meter_trim: r.lit_meter_trim,
             lit_sky_floor: r.lit_sky_floor,
             lit_exposure_ev: if v.render_mode == hp_app::settings::RenderModeSetting::Lit {
                 finite(r.lit_exposure_ev, 0.0).clamp(-3.0, 3.0)

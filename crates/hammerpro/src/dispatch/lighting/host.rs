@@ -30,6 +30,8 @@ pub(crate) struct LightOptions {
     pub prop_shadows: bool,
     pub prop_lighting: bool,
     pub tuning: String,
+    #[serde(default)]
+    pub fast_props: bool,
     pub threads: usize,
     #[serde(default)]
     pub raytracing: Option<RayOptions>,
@@ -466,6 +468,7 @@ mod tests {
                 prop_shadows: true,
                 prop_lighting: false,
                 tuning: "6,40,0,1,0,0,0,0".into(),
+                fast_props: true,
                 threads: 4,
                 raytracing: Some(RayOptions { args: vec!["-raytracing".into(), "-rtbounces".into(), "9".into()] }),
                 rad: RadFiles { lights: Some("E:/x/my.rad".into()), map: Some("E:/x/map.vmf".into()) },

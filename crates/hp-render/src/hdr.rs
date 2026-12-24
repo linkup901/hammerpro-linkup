@@ -139,6 +139,23 @@ pub(crate) fn location(bins: &[u32; BUCKETS], percent: f32, snap: Option<f32>) -
     None
 }
 
+// Small exposure latitude at the controller bounds. Meter a previously
+// completed frame to avoid blocking on GPU readback or accumulating bias.
+pub fn lit_meter_ev(bins: &[u32; BUCKETS]) -> f32 {
+    let Some(mid) = location(bins, 50.0, None) else { return 0.0 };
+    ((0.15 - mid) * 1.2).clamp(-0.12, 0.12)
+}
+
+#[test]
+fn meter_is_bounded_and_ignores_empty_frames() {
+    let mut bins = [0; BUCKETS];
+    assert_eq!(lit_meter_ev(&bins), 0.0);
+    bins[0] = 100;
+    assert_eq!(lit_meter_ev(&bins), 0.12);
+    bins.reverse();
+    assert_eq!(lit_meter_ev(&bins), -0.12);
+}
+
 fn lit_bias(ev: f32) -> f32 {
     if ev.is_finite() { ev.clamp(-3.0, 3.0).exp2() } else { 1.0 }
 }
@@ -767,7 +784,13 @@ impl Renderer {
         // The histogram measures exposed pixels. Bias its target and the
         // controller bounds together, without accumulating EV each frame.
         let bias = if mode == Some(crate::RenderMode::Lit) {
-            lit_bias(self.view_options(view_id).lit_exposure_ev)
+            let opts = self.view_options(view_id);
+            let trim = if opts.lit_meter_trim {
+                self.tone_histogram(view_id).as_ref().map_or(0.0, lit_meter_ev)
+            } else {
+                0.0
+            };
+            lit_bias(opts.lit_exposure_ev + trim)
         } else {
             1.0
         };

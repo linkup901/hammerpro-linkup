@@ -1587,6 +1587,13 @@ fn get_lighting_status(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
             "bs2_terrain_blend": state.settings.render.bs2_terrain_blend,
             "problem_faces_visible": state.settings.overlays.problem_faces
                 && (state.settings.view.show_helpers || state.settings.helpers.show_editor_objects),
+            "lit_probe_gain": state.settings.render.lit_probe_gain,
+            "lit_leaf_fill": state.settings.render.lit_leaf_fill,
+            "lit_sst_saturation": state.settings.render.lit_sst_saturation,
+            "lit_meter_trim": state.settings.render.lit_meter_trim,
+            "lit_final_rad": state.settings.render.lit_final_rad,
+            "lit_rad_quality": if lit && state.settings.render.lit_final_rad { "final" } else { quality_name(state.settings.lighting.quality) },
+            "lit_fast_props": state.settings.render.lit_fast_props,
             "lit_sky_floor": state.settings.render.lit_sky_floor,
             "lit_surface_refine": state.settings.render.lit_surface_refine,
             "lit_sst_light": state.settings.render.lit_sst_light,
@@ -1620,13 +1627,20 @@ fn get_lighting_status(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
             let (settings, env) = (r.tone_settings(), r.tone_env());
             let (min, max) = settings.range(&env);
             let hdr = state.settings.render.lighting_hdr(state.settings.view.render_mode, state.settings.compile.lighting);
-            let bias = if lit && hdr && settings.mode == hp_render::ToneMode::Auto {
-                state.settings.render.lit_exposure_ev.clamp(-3.0, 3.0).exp2()
+            let auto = lit && hdr && settings.mode == hp_render::ToneMode::Auto;
+            let trim = if auto && state.settings.render.lit_meter_trim {
+                r.tone_histogram(view).as_ref().map_or(0.0, hp_render::hdr::lit_meter_ev)
+            } else {
+                0.0
+            };
+            let bias = if auto {
+                (state.settings.render.lit_exposure_ev + trim).clamp(-3.0, 3.0).exp2()
             } else {
                 1.0
             };
             json!({
                 "hdr": hdr,
+                "meter_trim_ev": trim,
                 "effective_exposure_range": [(min * bias).clamp(0.001, 64.0), (max * bias).clamp(0.001, 64.0)],
                 "mode": lower(format!("{:?}", settings.mode)),
                 "scale": r.tone_scale(view),

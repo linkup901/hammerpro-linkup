@@ -510,7 +510,7 @@ impl Engine {
             opts.raytracing = Some(super::raytrace::settings_of(ray)?);
             let warm = self.ray.as_ref().ok_or_else(|| Stop::Failed("no ray traced lighting".into()))?;
             let snapshot = warm.progressive.models_job();
-            return self.spawn_models(job, opts, fs, snapshot, shared, started);
+            return self.spawn_models(job, opts, fs, snapshot, shared, started, options.fast_props);
         }
         let warm = self.warm.as_mut().ok_or_else(|| Stop::Failed("no lighting session".into()))?;
         let last = Mutex::new(Instant::now());
@@ -530,7 +530,7 @@ impl Engine {
             out(Reply::Partial { job, pass: 0 }, super::encode_faces(&converted));
         }
         let snapshot = warm.session.models_job().ok_or_else(|| Stop::Failed("no lighting to write".into()))?;
-        self.spawn_models(job, opts, fs, snapshot, shared, started)
+        self.spawn_models(job, opts, fs, snapshot, shared, started, options.fast_props)
     }
 
     fn spawn_models(
@@ -541,11 +541,12 @@ impl Engine {
         snapshot: hp_bspc::rad::session::ModelsJob,
         shared: &Shared,
         started: Instant,
+        fast_props: bool,
     ) -> Result<(), Stop> {
         let flag = Arc::new(AtomicBool::new(false));
         self.models = Some(flag.clone());
         let shared = shared.clone();
-        let workers = (self.threads / 2).max(1);
+        let workers = if fast_props { self.threads } else { self.threads / 2 }.max(1);
         let spawned =
             std::thread::Builder::new().name("hp-light-models".to_owned()).stack_size(64 << 20).spawn(move || {
                 super::server::idle_priority();

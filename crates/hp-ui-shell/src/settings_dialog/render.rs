@@ -136,6 +136,13 @@ impl SettingsPage for RenderPage {
         changed |=
             check(ui, &mut r.sky_occlusion, t!("shell.render.sky_occlusion"), t!("shell.render.sky_occlusion_tip"));
         changed |= check(ui, &mut r.lit_indirect, t!("shell.render.lit_indirect"), t!("shell.render.lit_indirect_tip"));
+        changed |= ui.add(egui::Slider::new(&mut r.lit_probe_gain, 0.0..=2.0).text("Indirect probe strength")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_fill, 0.0..=2.0).text("Foliage shadow fill")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_sst_saturation, 0.0..=2.0).text("SST terrain saturation")).changed();
+        changed |= ui.checkbox(&mut r.lit_meter_trim, "Adapt Lit exposure to midtones").changed();
+        changed |= ui.checkbox(&mut r.lit_final_rad, "Lit final RAD sampling (slower)")
+            .on_hover_text("Use Final quality, static prop lighting, polygon and texture shadows in Lit. Keeps the quick first pass and the map's bounce settings.").changed();
+        changed |= ui.checkbox(&mut r.lit_fast_props, "Use full preview thread budget for props").changed();
         changed |= check(ui, &mut r.lit_sky_floor, t!("shell.render.sky_floor"), t!("shell.render.sky_floor_tip"));
         changed |= check(ui, &mut r.lit_surface_refine, t!("shell.render.lit_refine"), t!("shell.render.lit_refine_tip"));
         changed |= ui.add(egui::Slider::new(&mut r.lit_sst_light, 0.0..=2.0).text("Lit SST terrain light")).changed();

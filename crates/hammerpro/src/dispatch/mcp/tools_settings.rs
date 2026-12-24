@@ -799,6 +799,12 @@ mod tests {
         set(&mut state, "render.bs2_ssao", json!(false));
         for (path, value) in [
             ("render.lit_surface_refine", json!(true)),
+            ("render.lit_probe_gain", json!(0.75)),
+            ("render.lit_leaf_fill", json!(0.75)),
+            ("render.lit_sst_saturation", json!(0.75)),
+            ("render.lit_meter_trim", json!(true)),
+            ("render.lit_final_rad", json!(true)),
+            ("render.lit_fast_props", json!(true)),
             ("render.lit_sky_floor", json!(true)),
             ("render.bs2_range_fog", json!(true)),
             ("render.bs2_prop_diffuse", json!(true)),
@@ -816,6 +822,10 @@ mod tests {
         }
         state.settings.view.render_mode = hp_app::settings::RenderModeSetting::Lit;
         let cfg = hp_ui_viewports::params::RenderConfig::from_state(&state);
+        assert_eq!(cfg.options_3d.lit_probe_gain, 0.75);
+        assert_eq!(cfg.options_3d.lit_leaf_fill, 0.75);
+        assert_eq!(cfg.options_3d.lit_sst_saturation, 0.75);
+        assert_eq!(cfg.options_3d.lit_meter_trim, true);
         assert!(cfg.options_3d.lit_sky_floor);
         assert!(cfg.options_3d.bs2_terrain_blend && !cfg.options_2d.bs2_terrain_blend);
         assert!(cfg.options_3d.bs2_range_fog && cfg.options_3d.bs2_prop_diffuse && cfg.options_3d.bs2_alpha_coverage);

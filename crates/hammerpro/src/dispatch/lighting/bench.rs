@@ -252,6 +252,7 @@ fn job(doc: &Document, gfx: &Gfx, fs: Option<hp_fs::GameFs>, around: Option<(DVe
         bounces: super::bounces(options.bounced),
         prop_shadows: true,
         prop_lighting: true,
+        fast_props: false,
         threads,
         layer_size: super::LAYER_SIZE,
         max_layers: 64,
