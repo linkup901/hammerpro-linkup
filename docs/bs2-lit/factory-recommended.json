@@ -1,0 +1,237 @@
+[
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.performance_mode",
+      "value": "Off"
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "view.msaa",
+      "value": true
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.prop_shadows",
+      "value": "Auto"
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.model_lods",
+      "value": true
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_jeep_drop",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_sst_light",
+      "value": 0.12
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_cutout_saturation",
+      "value": 1
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_haze_density",
+      "value": 2.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_cutout_light",
+      "value": 1
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.bs2_ssao",
+      "value": true
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_indirect",
+      "value": true
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_sky_floor",
+      "value": true
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_surface_refine",
+      "value": true
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.tone_mapping",
+      "value": "Auto"
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_exposure_ev",
+      "value": 0.12
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.fog_preview",
+      "value": true
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.bs2_range_fog",
+      "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.bs2_alpha_coverage",
+      "value": true
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.bs2_prop_diffuse",
+      "value": true
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.bs2_terrain_blend",
+      "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "lab.color_correction_preview",
+      "value": true
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "view.show_helpers",
+      "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "helpers.show_editor_objects",
+      "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "view.show_tool_textures",
+      "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "helpers.show_entity_icons",
+      "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_fill",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_sst_saturation",
+      "value": 0.4
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_meter_trim",
+      "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_final_rad",
+      "value": true
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_fast_props",
+      "value": true
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_probe_gain",
+      "value": 1.0
+    }
+  },
+  {
+    "name": "set_render_mode",
+    "arguments": {
+      "mode": "lit"
+    }
+  },
+  {
+    "name": "get_lighting_status",
+    "arguments": {}
+  },
+  {
+    "name": "list_fog",
+    "arguments": {}
+  },
+  {
+    "name": "color_correction_zones",
+    "arguments": {}
+  }
+]
