@@ -450,6 +450,8 @@ impl TransitionPrompt {
             });
         if let Some(a) = answer {
             self.choose(state, &s, a);
+            // The settings are saved by a frame a moment later: make sure one comes, also in an idle editor.
+            ctx.request_repaint_after(std::time::Duration::from_millis(2200));
         }
     }
 

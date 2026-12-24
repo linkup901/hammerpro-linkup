@@ -59,6 +59,8 @@ impl SettingsPage for TransitionsPage {
         if changed {
             state.settings_dirty = true;
             state.runtime.health.recheck = true;
+            // The settings are saved by a frame a moment later: make sure one comes, also in an idle editor.
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(2200));
         }
         ui.add_space(8.0);
         ui.label(RichText::new(t!("shell.transitions.copies_note")).small().weak());
@@ -144,7 +146,10 @@ mod tests {
         }
         assert_eq!(page.label(), "Transitions");
         assert_eq!(super::super::page_section(page.id()), super::super::PageSection::Compile);
-        assert!(super::super::page_tables(page.id()).iter().any(|t| std::ptr::eq(*t, TR)), "the page search finds its texts");
+        assert!(
+            super::super::page_tables(page.id()).iter().any(|t| t.iter().any(|(k, _, _)| *k == "shell.transitions.suggest")),
+            "the page search finds its texts"
+        );
         for (key, _, _) in TR {
             assert!(hp_app::i18n::has_translation(key, hp_app::i18n::Lang::Ru), "missing Russian text {key}");
         }
