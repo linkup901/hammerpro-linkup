@@ -19,7 +19,11 @@ domain! { "transitions";
         changelevel_no_reverse, changelevel_landmark_angles), the map order of the active game (maps, pairs, \
         answers) and the guessed neighbours not answered yet (numbered or lettered names, changelevel links). \
         Transition sync only runs for confirmed pairs: neighbours in the map order, explicit pairs, or guessed \
-        pairs answered yes (map_order).",
+        pairs answered yes (map_order). Guesses are never made for working copies (review copies, backups, \
+        autosaves, compile folders: the mods.new_maps_ignore patterns) or for maps in a test copy of a mod \
+        (mods.ignore_paths). The switches are settings (get_settings / set_setting): transitions.suggest_pairs \
+        (false: the \"looks like it follows\" prompt never shows) and transitions.live_pair_checks (false: the \
+        pair problems are not checked live).",
         {}, [];
     transition_compare: Read, "Compare a transition",
         "Compares the area around an info_landmark in the open map and in the map a trigger_changelevel names \
@@ -308,4 +312,42 @@ fn map_order(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         "order": order_json(state),
         "suggestions": suggestions_json(state),
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::super::semantic_tests::ok;
+    use super::super::tools_settings::script_set;
+
+    #[test]
+    fn both_transition_switches_are_read_and_set_over_mcp() {
+        let _lang = hp_app::testing::lang_lock();
+        let mut s = hp_app::testing::test_state();
+        let ctx = egui::Context::default();
+        let table = ok(&mut s, "get_settings", json!({ "path": "transitions" }));
+        assert_eq!(table["value"]["suggest_pairs"], true);
+        assert_eq!(table["value"]["live_pair_checks"], true);
+        let all = ok(&mut s, "get_settings", json!({}));
+        assert!(
+            !all["read_only"].as_array().unwrap().iter().any(|p| p.as_str().is_some_and(|p| p.starts_with("transitions"))),
+            "the transition settings can be set"
+        );
+        for key in ["suggest_pairs", "live_pair_checks"] {
+            let path = format!("transitions.{key}");
+            s.settings_dirty = false;
+            script_set(&mut s, &ctx, &path, "false").expect("set_setting");
+            assert_eq!(ok(&mut s, "get_settings", json!({ "path": path }))["value"], false);
+            assert!(s.settings_dirty, "{path} is saved with the settings");
+        }
+        assert!(!s.settings.transitions.suggest_pairs && !s.settings.transitions.live_pair_checks);
+        assert!(!hp_app::transition_sync::prompt_allowed(&s), "the prompt is off");
+        script_set(&mut s, &ctx, "transitions.suggest_pairs", "true").expect("set_setting");
+        assert!(s.settings.transitions.suggest_pairs);
+        assert!(!s.settings.transitions.live_pair_checks, "the other switch is left alone");
+        assert!(script_set(&mut s, &ctx, "transitions.suggest_pairs", "\"sometimes\"").is_err(), "not a boolean");
+        let pairs = ok(&mut s, "transition_pairs", json!({}));
+        assert!(pairs["suggestions"].as_array().unwrap().is_empty(), "an unsaved map has no guesses");
+    }
 }

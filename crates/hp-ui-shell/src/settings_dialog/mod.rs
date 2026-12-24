@@ -34,6 +34,7 @@ mod render;
 mod selection;
 mod startup;
 mod storage;
+mod transitions;
 mod update;
 mod viewport;
 mod visibility;
@@ -154,7 +155,7 @@ pub fn page_section(id: &str) -> PageSection {
         "game" | "entities" => PageSection::Game,
         "viewport" | "render" | "lighting" | "helpers" | "lab" => PageSection::Views,
         "editing" | "selection" | "brush" | "mesh" | "instances" | "visibility" | "placement" => PageSection::Editing,
-        "compile" | "health" | "automation" => PageSection::Compile,
+        "compile" | "health" | "automation" | "transitions" => PageSection::Compile,
         "mcp" | "discord" | "blender" | "vtf" => PageSection::Integrations,
         _ => PageSection::Other,
     }
@@ -181,6 +182,7 @@ fn page_tables(id: &str) -> &'static [TrTable] {
         "placement" => &[placement::TR],
         "health" => &[health::TR],
         "automation" => &[automation::TR],
+        "transitions" => &[transitions::TR],
         "lab" => &[lab::TR],
         "mcp" => &[mcp::TR],
         "privacy" => &[privacy::TR],
@@ -277,6 +279,7 @@ fn package_pages() -> Vec<Box<dyn SettingsPage>> {
     pages.extend(content::pages());
     pages.extend(health::pages());
     pages.extend(automation::pages());
+    pages.extend(transitions::pages());
     pages.extend(lab::pages());
     pages.extend(mcp::pages());
     pages.extend(privacy::pages());
@@ -314,6 +317,7 @@ pub(crate) const TABLES: &[TrTable] = &[
     content::TR,
     health::TR,
     automation::TR,
+    transitions::TR,
     lab::TR,
     mcp::TR,
     privacy::TR,

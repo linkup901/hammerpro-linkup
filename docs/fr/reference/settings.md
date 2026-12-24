@@ -776,7 +776,7 @@ réglages sans cette table prend les valeurs par défaut.
 | `mods.ignore_paths` | `["*\\testgame\\*", "*-staging\\*", "*\\review*\\*", "*\\compile-*\\*", "*\\AppData\\Local\\Temp\\*", "*\\Temp\\*", "*\\tmp\\*"]` | Dossiers jamais proposés comme mods, et dont les FGD ne sont pas proposés par la détection des nouveaux FGD. Motifs avec `*` et `?`, sans casse, avec l'une ou l'autre barre ; un simple dossier fonctionne aussi. |
 | `mods.new_maps` | `true` | Compter les VMF jamais vus dans les dossiers de maps de chaque profil de mod (un badge sur le sélecteur de mod et dans **Fichier > Maps récentes** ; aucune fenêtre). Les maps vues sont gardées dans `%APPDATA%\HammerPro\mod_profiles\<profil>\seen_maps.json`. |
 | `mods.new_maps_toast` | `false` | Afficher aussi une notification quand de nouvelles maps apparaissent. |
-| `mods.new_maps_ignore` | `["*_review*", "*_ws_review*", "compile-*\\", "autosave*", "*.before-*", "*.bak*", "*_backup*"]` | Maps écartées du compte : le motif est essayé sur le nom du fichier et sur chaque dossier du chemin ; un motif terminé par `\` ne désigne que des dossiers. Un profil peut avoir sa propre liste (`new_maps_ignore` du profil). |
+| `mods.new_maps_ignore` | `["*_review*", "*_ws_review*", "compile-*\\", "autosave*", "*.before-*", "*.bak*", "*_backup*", "*-review*"]` | Maps écartées du compte : le motif est essayé sur le nom du fichier et sur chaque dossier du chemin ; un motif terminé par `\` ne désigne que des dossiers. Un profil peut avoir sa propre liste (`new_maps_ignore` du profil). |
 
 ## Pages liées
 

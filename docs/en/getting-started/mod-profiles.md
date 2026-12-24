@@ -71,7 +71,8 @@ There is no dialog, and a notification only if you turn on `mods.new_maps_toast`
 - The first look at a folder counts everything in it as seen: after the update, or when you add a map folder,
   nothing floods. Maps you open, and the recent maps, are seen.
 - Left out by default (`mods.new_maps_ignore`): `*_review*`, `*_ws_review*`, `compile-*\`, `autosave*`,
-  `*.before-*`, `*.bak*`, `*_backup*`. A pattern is tried on the file name and on every folder of the path; one
+  `*.before-*`, `*.bak*`, `*_backup*`, `*-review*`. Transition sync uses the same list to never suggest a pair for a
+  working copy. A pattern is tried on the file name and on every folder of the path; one
   ending with `\` names folders only. A mod can have its own list (the list window, or MCP `update_mod_profile`
   `new_maps_ignore`).
 - A background thread at idle priority does the reading and sleeps on the folders' change notifications; the

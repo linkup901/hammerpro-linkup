@@ -177,6 +177,26 @@ pub const TR: TrTable = &[
         "Ne plus jamais proposer cette paire",
     ),
     (
+        "transitions.stop_asking",
+        "Don't ask again",
+        "Ne plus demander",
+    ),
+    (
+        "transitions.stop_asking_tip",
+        "Stops these suggestions for every map. Turn them back on in Settings > Transitions.",
+        "Arrête ces propositions pour toutes les maps. Réactivez-les dans Paramètres > Transitions.",
+    ),
+    (
+        "transitions.stop_asking_where",
+        "Back on: Settings > Transitions",
+        "Réactiver : Paramètres > Transitions",
+    ),
+    (
+        "transitions.stopped",
+        "Transition sync suggestions are off. Turn them back on in Settings > Transitions.",
+        "Les propositions de synchro de transition sont désactivées. Réactivez-les dans Paramètres > Transitions.",
+    ),
+    (
         "transitions.forget",
         "Forget",
         "Oublier",

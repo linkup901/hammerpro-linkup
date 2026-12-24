@@ -309,33 +309,59 @@ impl TransitionsTab {
 #[derive(Default)]
 pub(crate) struct TransitionPrompt {
     for_map: Option<std::path::PathBuf>,
-    job: Option<Receiver<(Vec<String>, Vec<(String, String)>)>>,
+    job: Option<Receiver<Guess>>,
     pub(crate) pending: Vec<Suggestion>,
     /// CSEET: shown now (Checks and automation decides when it may show: interval, Quiet mode).
-    showing: bool,
+    pub(crate) showing: bool,
+}
+
+/// What the background thread found in the folder of the open map. The filter is None when no pair may be
+/// suggested for this map at all (a working copy, a test copy of a mod, an ignored folder).
+type Guess = (Vec<String>, Vec<(String, String)>, Option<ts::SuggestFilter>);
+
+/// What a click in the prompt does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PromptChoice {
+    Answer(PairAnswer),
+    /// "Don't ask again": `transitions.suggest_pairs` off, for every map.
+    StopAsking,
 }
 
 impl TransitionPrompt {
+    fn clear(&mut self) {
+        self.for_map = None;
+        self.job = None;
+        self.pending.clear();
+        self.showing = false;
+    }
+
     fn refresh(&mut self, state: &AppState) {
         if !state.settings.transitions.suggest_pairs {
-            self.pending.clear();
+            // Forgets the map too, so turning the suggestions back on looks again.
+            self.clear();
             return;
         }
         let Some((dir, me)) = ts::current_map(&state.doc) else {
-            self.for_map = None;
-            self.pending.clear();
+            self.clear();
             return;
         };
         let key = dir.join(&me);
         if self.for_map.as_ref() == Some(&key) {
             return;
         }
+        self.clear();
         self.for_map = Some(key);
-        self.pending.clear();
+        let filter = ts::SuggestFilter::from_settings(&state.settings);
         let (tx, rx) = std::sync::mpsc::channel();
         let spawned = std::thread::Builder::new().name("hp-transition-guess".into()).spawn(move || {
             hp_sched::lower_current_thread(hp_sched::Level::BelowNormal);
-            let _ = tx.send((maps_in_folder(&dir), changelevel_links(&dir)));
+            // Working copies and test copies of a mod are never offered a pair: nothing is read for them.
+            let guess = if filter.skips_map(&dir, &me) {
+                (Vec::new(), Vec::new(), None)
+            } else {
+                (maps_in_folder(&dir), changelevel_links(&dir), Some(filter))
+            };
+            let _ = tx.send(guess);
         });
         if spawned.is_ok() {
             self.job = Some(rx);
@@ -345,14 +371,14 @@ impl TransitionPrompt {
     fn poll(&mut self, state: &AppState) {
         let Some(rx) = &self.job else { return };
         match rx.try_recv() {
-            Ok((maps, mut links)) => {
-                if let Some((_, me)) = ts::current_map(&state.doc) {
+            Ok((maps, mut links, filter)) => {
+                if let (Some((_, me)), Some(filter)) = (ts::current_map(&state.doc), filter) {
                     for c in MapSummary::of_document(&state.doc).changelevels {
                         if !c.map.is_empty() {
                             links.push((me.clone(), tr::map_key(&c.map)));
                         }
                     }
-                    self.pending = suggestions(ts::order(state), &me, &maps, &links);
+                    self.pending = filter.keep(suggestions(ts::order(state), &me, &maps, &links));
                 }
                 self.job = None;
             }
@@ -376,15 +402,24 @@ impl TransitionPrompt {
         if self.job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }
-        let Some(s) = self.pending.first().cloned() else { return };
+        let Some(s) = self.pending.first().cloned() else {
+            self.showing = false;
+            return;
+        };
+        // Turned off while it was on screen (Quiet mode, the task set to Off, the setting): it goes away at
+        // once, and a prompt left open on one map never carries over to the next.
+        if !ts::prompt_allowed(state) {
+            self.showing = false;
+            return;
+        }
         if !self.showing {
-            if !hp_app::automation::task_due(state, "transition_sync") {
+            if !hp_app::automation::task_due(state, ts::PROMPT_TASK) {
                 return;
             }
-            hp_app::automation::task_ran(state, "transition_sync");
+            hp_app::automation::task_ran(state, ts::PROMPT_TASK);
             self.showing = true;
         }
-        let mut answer: Option<PairAnswer> = None;
+        let mut answer: Option<PromptChoice> = None;
         hp_app::chrome::Window::new(t!("transitions.prompt_title"))
             .id(egui::Id::unique("hp_transition_prompt"))
             .collapsible(false)
@@ -396,22 +431,45 @@ impl TransitionPrompt {
                 ui.label(RichText::new(why).weak().small());
                 ui.horizontal(|ui| {
                     if ui.button(t!("transitions.yes")).clicked() {
-                        answer = Some(PairAnswer::Yes);
+                        answer = Some(PromptChoice::Answer(PairAnswer::Yes));
                     }
                     if ui.button(t!("transitions.no")).clicked() {
-                        answer = Some(PairAnswer::No);
+                        answer = Some(PromptChoice::Answer(PairAnswer::No));
                     }
                     if ui.button(t!("transitions.never")).on_hover_text(t!("transitions.never_tip")).clicked() {
-                        answer = Some(PairAnswer::Never);
+                        answer = Some(PromptChoice::Answer(PairAnswer::Never));
                     }
+                });
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui.button(t!("transitions.stop_asking")).on_hover_text(t!("transitions.stop_asking_tip")).clicked() {
+                        answer = Some(PromptChoice::StopAsking);
+                    }
+                    ui.label(RichText::new(t!("transitions.stop_asking_where")).weak().small());
                 });
             });
         if let Some(a) = answer {
-            ts::answer(state, &s.first, &s.second, a);
-            state.runtime.health.recheck = true;
-            self.pending.remove(0);
-            self.showing = false;
+            self.choose(state, &s, a);
         }
+    }
+
+    /// A click in the prompt: the answer for the pair on screen, or "Don't ask again" for every pair.
+    pub(crate) fn choose(&mut self, state: &mut AppState, s: &Suggestion, choice: PromptChoice) {
+        match choice {
+            PromptChoice::Answer(a) => {
+                ts::answer(state, &s.first, &s.second, a);
+                state.runtime.health.recheck = true;
+                if !self.pending.is_empty() {
+                    self.pending.remove(0);
+                }
+            }
+            PromptChoice::StopAsking => {
+                ts::stop_suggesting(state);
+                state.notify(hp_app::Severity::Info, t!("transitions.stopped"));
+                self.clear();
+            }
+        }
+        self.showing = false;
     }
 }
 
@@ -435,6 +493,8 @@ mod tests {
             .expect("prop");
         other.save(&dir.join("hill02.vmf")).expect("save");
         let mut state = hp_app::testing::test_state();
+        // The temp folder is one of the default `mods.ignore_paths`: nothing would be suggested there.
+        state.settings.mods.ignore_paths.clear();
         state.doc = Document::new_empty();
         state.doc.create_point_entity("info_landmark", DVec3::ZERO, &[kv("targetname", "lm")]).expect("lm");
         state
@@ -461,6 +521,92 @@ mod tests {
         let (_, other, cmp) = tab.compared.take().expect("compared");
         let r = state.doc.copy_from_other(&other, &cmp, &[0]).expect("copy");
         assert_eq!(r.added, 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn save_map(dir: &std::path::Path, name: &str, target: &str) -> Document {
+        let kv = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        let mut doc = Document::new_empty();
+        doc.create_point_entity("info_landmark", DVec3::ZERO, &[kv("targetname", "lm")]).expect("lm");
+        doc.create_point_entity("trigger_changelevel", DVec3::ZERO, &[kv("map", target), kv("landmark", "lm")])
+            .expect("cl");
+        doc.save(&dir.join(format!("{name}.vmf"))).expect("save");
+        doc
+    }
+
+    #[test]
+    fn prompt_stops_asking_and_never_offers_working_copies() {
+        use hp_app::i18n::{Lang, has_translation, set_lang};
+        let _lang = crate::lang_lock();
+        crate::register_translations();
+        let dir = std::env::temp_dir().join(format!("hp_trans_prompt_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        save_map(&dir, "hill02", "hill01");
+        save_map(&dir, "hill02_review", "hill01");
+        save_map(&dir, "hill02.acoustic_probes-review", "hill01");
+        let mut state = hp_app::testing::test_state();
+        state.settings.mods.ignore_paths.clear();
+        state.doc = save_map(&dir, "hill01", "hill02");
+        let mut prompt = TransitionPrompt::default();
+        prompt.wait(&state);
+        let pairs: Vec<(&str, &str)> = prompt.pending.iter().map(|s| (s.first.as_str(), s.second.as_str())).collect();
+        assert_eq!(pairs, [("hill01", "hill02")], "the review copies beside the map are not offered");
+        let s = prompt.pending[0].clone();
+        hp_app::testing::run_ctx(&mut state, |ctx, state| prompt.show(ctx, state));
+        assert!(prompt.showing);
+        for lang in [Lang::Fr, Lang::Ru, Lang::En] {
+            set_lang(lang);
+            hp_app::testing::run_ctx(&mut state, |ctx, state| prompt.show(ctx, state));
+        }
+        for key in
+            ["transitions.stop_asking", "transitions.stop_asking_tip", "transitions.stop_asking_where", "transitions.stopped"]
+        {
+            assert!(crate::tr::transitions::TR.iter().any(|(k, _, _)| *k == key), "missing English/French text {key}");
+            assert!(has_translation(key, Lang::Ru), "missing Russian text {key}");
+        }
+        assert!(t!("transitions.stop_asking_tip").contains("Settings > Transitions"));
+        assert!(t!("transitions.stopped").contains("Settings > Transitions"));
+
+        // Quiet mode or the task set to Off takes the prompt off the screen at once.
+        hp_app::automation::apply_command(&mut state, "global quiet on").expect("quiet");
+        hp_app::testing::run_ctx(&mut state, |ctx, state| prompt.show(ctx, state));
+        assert!(!prompt.showing, "Quiet mode hides a prompt that is on screen");
+        hp_app::automation::apply_command(&mut state, "global quiet off").expect("quiet");
+        prompt.showing = true;
+        hp_app::automation::apply_command(&mut state, "transition_sync interval off").expect("off");
+        hp_app::testing::run_ctx(&mut state, |ctx, state| prompt.show(ctx, state));
+        assert!(!prompt.showing, "the task set to Off hides a prompt that is on screen");
+        hp_app::automation::apply_command(&mut state, "transition_sync interval 5").expect("on");
+
+        // "Don't ask again": the setting goes off, is marked for saving, and no pair is answered.
+        state.settings_dirty = false;
+        prompt.choose(&mut state, &s, PromptChoice::StopAsking);
+        assert!(!state.settings.transitions.suggest_pairs);
+        assert!(state.settings_dirty);
+        assert!(prompt.pending.is_empty() && !prompt.showing);
+        assert!(ts::order(&state).is_none_or(|o| o.answers.is_empty()), "no pair was answered");
+        let mut again = TransitionPrompt::default();
+        again.wait(&state);
+        hp_app::testing::run_ctx(&mut state, |ctx, state| again.show(ctx, state));
+        assert!(again.pending.is_empty() && !again.showing, "nothing is offered while the setting is off");
+
+        // Settings > Transitions turns it back on: the same map is looked at again.
+        state.settings.transitions.suggest_pairs = true;
+        prompt.wait(&state);
+        assert_eq!(prompt.pending.len(), 1);
+        // The answers for one pair still work.
+        prompt.choose(&mut state, &s, PromptChoice::Answer(PairAnswer::No));
+        assert_eq!(ts::order(&state).and_then(|o| o.answer("hill01", "hill02")), Some(PairAnswer::No));
+        assert!(prompt.pending.is_empty());
+
+        // A working copy open in the editor is never offered a pair.
+        state.doc = save_map(&dir, "hill01_review", "hill02");
+        prompt.wait(&state);
+        assert!(prompt.pending.is_empty(), "{:?}", prompt.pending);
+        state.doc = save_map(&dir, "hill03.acoustic_probes-review", "hill02");
+        prompt.wait(&state);
+        assert!(prompt.pending.is_empty(), "{:?}", prompt.pending);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

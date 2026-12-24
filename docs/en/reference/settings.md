@@ -777,7 +777,19 @@ See [Updates](../features/updates.md).
 | `mods.ignore_paths` | `["*\\testgame\\*", "*-staging\\*", "*\\review*\\*", "*\\compile-*\\*", "*\\AppData\\Local\\Temp\\*", "*\\Temp\\*", "*\\tmp\\*"]` | Folders never offered as mods, and whose FGDs the new FGD detection does not offer. Patterns with `*` and `?`, no case, either slash; a plain folder also works. |
 | `mods.new_maps` | `true` | Count the VMFs not seen before in the map folders of each mod profile (a badge on the mod switcher and in **File > Recent maps**; no dialog). Seen maps are kept in `%APPDATA%\HammerPro\mod_profiles\<profile>\seen_maps.json`. |
 | `mods.new_maps_toast` | `false` | Also show a notification when new maps appear. |
-| `mods.new_maps_ignore` | `["*_review*", "*_ws_review*", "compile-*\\", "autosave*", "*.before-*", "*.bak*", "*_backup*"]` | Maps the count leaves out: tried on the file name and on every folder of the path; a pattern ending with `\` names folders only. A profile can have its own list (`new_maps_ignore` of the profile). |
+| `mods.new_maps_ignore` | `["*_review*", "*_ws_review*", "compile-*\\", "autosave*", "*.before-*", "*.bak*", "*_backup*", "*-review*"]` | Transition sync never suggests a pair for these maps either. Maps the count leaves out: tried on the file name and on every folder of the path; a pattern ending with `\` names folders only. A profile can have its own list (`new_maps_ignore` of the profile). |
+
+## `[transitions]`: transition sync
+
+**Settings > Transitions**. See [Transition sync](../features/transition-sync.md). MCP reads and changes these with
+`get_settings` / `set_setting`. The map order of each game (`transitions.games`) is edited in **Map information >
+Transitions** or with the `map_order` MCP tool.
+
+| Key | Default | What it does |
+|---|---|---|
+| `transitions.suggest_pairs` | `true` | Offer guessed neighbour maps in the "looks like it follows" prompt. **Don't ask again** in the prompt sets it to `false`. Working copies and test copies of a mod are never offered. |
+| `transitions.live_pair_checks` | `true` | Read the next map of each confirmed pair in the background and list the changelevel pair problems in **Check for problems**. |
+| `transitions.radius` | `1024.0` | 64 to 32768: how far around the landmark **Compare** looks, in units. |
 
 ## Related pages
 

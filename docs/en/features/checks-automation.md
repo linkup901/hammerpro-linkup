@@ -40,7 +40,7 @@ Each task has an interval: **Off**, **5**, **15**, **30** or **60 min**. The int
 | --- | --- | --- |
 | Budget near-limit popup | 15 min | The popup that tells when an edit raised a limit close to its maximum. Its per-map **Don't show again** and **Snooze** stay. |
 | Smart ground | 15 min | Kept for the smart ground feature; marked **Not in this build yet** until it is merged. |
-| Transition sync prompt | 5 min | The "map B looks like it follows map A: turn on transition sync?" prompt (Map information > Transitions). A pending question waits until the interval passed. |
+| Transition sync prompt | 5 min | The "map B looks like it follows map A: turn on transition sync?" prompt (Map information > Transitions). A pending question waits until the interval passed; **Off** or Quiet mode also takes a prompt that is on screen away. **Don't ask again** in the prompt and **Settings > Transitions** turn the suggestions off for good. |
 | Look for new FGDs at start-up | on (60 min) | A start-up task, not a timer: any interval means the [new FGD detection](fgd-detection.md) scan runs once in the background when Hammer Pro starts; **Off** turns it off. |
 
 ## Default levels of tools

@@ -27,7 +27,23 @@ When there is no list, or the open map is not in it, Hammer Pro guesses likely n
 - mixed suffixes: `town_b1` then `town_b2`, `town_b3` then `town_c1` (or `town_c`), `town_b` then `town_b2`;
 - `trigger_changelevel` targets in the open map and in the VMFs and BSPs of the same folder.
 
-A small window at the bottom right then asks, for example, "hill02 looks like it follows hill01: turn on transition sync between them?" with **Yes**, **No** and **Never**. The answer is remembered for that pair. Answers are listed under the order, with **Forget** to ask again. Turn the question off with `suggest_pairs = false` under `[transitions]` in the settings file.
+A small window at the bottom right then asks, for example, "hill02 looks like it follows hill01: turn on transition sync between them?" with **Yes**, **No** and **Never**. The answer is remembered for that pair. Answers are listed under the order, with **Forget** to ask again.
+
+Working copies are never offered. No pair is suggested when either map looks like a working copy, and nothing at all is suggested while the open map is one:
+
+- a name or a folder that matches the new maps ignore patterns (`mods.new_maps_ignore`, or the active mod profile's own list, plus the built-in ones): `*_review*`, `*-review*`, `*_ws_review*`, `*.before-*`, `*.bak*`, `*_backup*`, `autosave*`, and maps under a `compile-*` folder. `hill01_review`, `hill01.acoustic_probes-review` and `hill01.before-fix` are working copies; for folders, the three folders just above the map count;
+- a map inside a test copy of a mod that has a profile, or under one of the `mods.ignore_paths` folders (see [Mod profiles](../getting-started/mod-profiles.md)).
+
+You can still confirm such a pair by hand with **Turn on sync** in the Transitions tab or with `map_order`.
+
+### Turning the question off
+
+- **Don't ask again** in the prompt stops the suggestions for every map (it answers no pair). It is the same switch as **Settings > Transitions > Suggest map pairs**, where you turn it back on.
+- **Settings > Transitions** has both switches: **Suggest map pairs** (`transitions.suggest_pairs`) and **Check confirmed pairs against the next map** (`transitions.live_pair_checks`, the live pair problems in **Check for problems**; it never opens a window), and the compare radius.
+- The prompt also follows **Settings > Checks and automation**: the **Transition sync prompt** task (its interval, or **Off**) and **Quiet mode**. Turning either off takes a prompt that is on screen away at once. A choice made there for **This map** only counts for that map.
+- Over MCP: `set_setting` with `transitions.suggest_pairs` or `transitions.live_pair_checks` and `false`.
+
+A changed setting is written to the settings file within a few seconds, not only when Hammer Pro closes. Each running Hammer Pro keeps its own copy of the settings and writes the whole file when it saves, so with several windows open the last one to save wins: a window that still has the switch on puts it back on in the file the next time it saves anything. Change the switch in every open window, or close the others first.
 
 ## Changelevel pairs
 

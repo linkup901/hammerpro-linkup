@@ -21,9 +21,10 @@ pub fn default_ignore_paths() -> Vec<String> {
         .collect()
 }
 
-/// The maps the new maps indicator leaves out (a pattern ending with a slash names folders only).
+/// The maps the new maps indicator leaves out (a pattern ending with a slash names folders only). The
+/// transition sync suggestions use the same list to tell working copies (`transition_sync::SuggestFilter`).
 pub fn default_new_maps_ignore() -> Vec<String> {
-    ["*_review*", "*_ws_review*", r"compile-*\", "autosave*", "*.before-*", "*.bak*", "*_backup*"]
+    ["*_review*", "*_ws_review*", r"compile-*\", "autosave*", "*.before-*", "*.bak*", "*_backup*", "*-review*"]
         .iter()
         .map(|s| (*s).to_owned())
         .collect()
