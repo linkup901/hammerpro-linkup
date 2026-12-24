@@ -528,6 +528,9 @@ impl StaticProps {
     ) -> (Vec<Triangle>, Occluders) {
         let mut tris = Vec::new();
         let mut occ = Occluders::default();
+        // Every instance of a dictionary entry traverses the same LOD0 UVs.
+        // Keep only the alpha decisions, scoped to this scene and its materials.
+        let mut alpha_masks = vec![Vec::<bool>::new(); self.dicts.len()];
         let mut holders = 0usize;
         for d in &mut self.dicts {
             if let (Some(list), Some(s)) = (d.alpha_of_texture.as_mut(), d.studio.as_ref()) {
@@ -571,6 +574,8 @@ impl StaticProps {
                 ));
                 break;
             };
+            let mask = &mut alpha_masks[prop.model];
+            let mut alpha_index = 0;
             for (mi, sub) in s.models.iter().enumerate() {
                 let Some(lod0) = vtx.models.get(mi).and_then(|l| l.first()) else { continue };
                 for (k, mesh) in sub.meshes.iter().enumerate() {
@@ -600,7 +605,12 @@ impl StaticProps {
                             let mut payload = id;
                             if let Some(tex) = alpha_tex {
                                 let uv = [v[0].uv, v[2].uv, v[1].uv];
-                                if occ.textures.coverage_for_triangle(tex, &uv) < 1.0 {
+                                if alpha_index == mask.len() {
+                                    mask.push(occ.textures.needs_alpha(tex, &uv));
+                                }
+                                let masked = mask[alpha_index];
+                                alpha_index += 1;
+                                if masked {
                                     payload = PROP_BIT | ALPHA_BIT | (occ.alpha.len() as u32 & INDEX_MASK);
                                     occ.alpha.push(AlphaTri { prop: pi as u32, texture: tex, uv });
                                 }

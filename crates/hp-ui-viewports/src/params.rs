@@ -100,6 +100,7 @@ impl RenderConfig {
             bs2_alpha_coverage: r.bs2_alpha_coverage,
             bs2_terrain_blend: r.bs2_terrain_blend,
             lit_probe_gain: finite(r.lit_probe_gain, 1.0).clamp(0.0, 2.0),
+            lit_leaf_rolloff: finite(r.lit_leaf_rolloff, 0.0).clamp(0.0, 1.0),
             lit_leaf_fill: finite(r.lit_leaf_fill, 0.0).clamp(0.0, 2.0),
             lit_sst_saturation: finite(r.lit_sst_saturation, 1.0).clamp(0.0, 2.0),
             lit_meter_trim: r.lit_meter_trim,

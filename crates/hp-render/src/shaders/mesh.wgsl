@@ -499,6 +499,13 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
             rgb = max(mix(vec3<f32>(luma), rgb, view.lit_material.w), vec3<f32>(0.0));
         }
         rgb *= view.lit_material.x;
+        // Compress only the bright end of shaded cutouts. A shared RGB
+        // multiplier keeps the hue intact and leaves deep shadows alone.
+        if view.lit_response.w > 0.0 {
+            let peak = max(rgb.r, max(rgb.g, rgb.b));
+            let excess = max(peak - 0.14, 0.0);
+            rgb /= 1.0 + view.lit_response.w * excess * 2.0;
+        }
     }
     if (material.flags & M_SST_TERRAIN) != 0u && !unlit {
         if view.lit_response.z != 1.0 {

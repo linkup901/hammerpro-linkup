@@ -1588,6 +1588,7 @@ fn get_lighting_status(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
             "problem_faces_visible": state.settings.overlays.problem_faces
                 && (state.settings.view.show_helpers || state.settings.helpers.show_editor_objects),
             "lit_probe_gain": state.settings.render.lit_probe_gain,
+            "lit_leaf_rolloff": state.settings.render.lit_leaf_rolloff,
             "lit_leaf_fill": state.settings.render.lit_leaf_fill,
             "lit_sst_saturation": state.settings.render.lit_sst_saturation,
             "lit_meter_trim": state.settings.render.lit_meter_trim,

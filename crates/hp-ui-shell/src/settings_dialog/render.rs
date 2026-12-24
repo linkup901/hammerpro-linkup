@@ -137,6 +137,7 @@ impl SettingsPage for RenderPage {
             check(ui, &mut r.sky_occlusion, t!("shell.render.sky_occlusion"), t!("shell.render.sky_occlusion_tip"));
         changed |= check(ui, &mut r.lit_indirect, t!("shell.render.lit_indirect"), t!("shell.render.lit_indirect_tip"));
         changed |= ui.add(egui::Slider::new(&mut r.lit_probe_gain, 0.0..=2.0).text("Indirect probe strength")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_rolloff, 0.0..=1.0).text("Foliage highlight rolloff")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_fill, 0.0..=2.0).text("Foliage shadow fill")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_sst_saturation, 0.0..=2.0).text("SST terrain saturation")).changed();
         changed |= ui.checkbox(&mut r.lit_meter_trim, "Adapt Lit exposure to midtones").changed();

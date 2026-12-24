@@ -143,7 +143,12 @@ pub(crate) fn location(bins: &[u32; BUCKETS], percent: f32, snap: Option<f32>) -
 // completed frame to avoid blocking on GPU readback or accumulating bias.
 pub fn lit_meter_ev(bins: &[u32; BUCKETS]) -> f32 {
     let Some(mid) = location(bins, 50.0, None) else { return 0.0 };
-    ((0.15 - mid) * 1.2).clamp(-0.12, 0.12)
+    // A dark median can mean either a dim room or a bright window over
+    // shadowed ground. Suppress the lift when bright areas occupy the frame.
+    let upper = location(bins, 10.0, None).unwrap_or(mid);
+    let lift = ((0.055 - mid) * 3.2).clamp(0.0, 0.12);
+    let protect = ((upper - 0.12) * 0.75).clamp(0.0, 0.24);
+    (lift - protect).clamp(-0.12, 0.12)
 }
 
 #[test]
@@ -152,6 +157,9 @@ fn meter_is_bounded_and_ignores_empty_frames() {
     assert_eq!(lit_meter_ev(&bins), 0.0);
     bins[0] = 100;
     assert_eq!(lit_meter_ev(&bins), 0.12);
+    bins[BUCKETS - 1] = 25;
+    assert_eq!(lit_meter_ev(&bins), -0.12, "do not lift backlit scenes");
+    bins[BUCKETS - 1] = 0;
     bins.reverse();
     assert_eq!(lit_meter_ev(&bins), -0.12);
 }

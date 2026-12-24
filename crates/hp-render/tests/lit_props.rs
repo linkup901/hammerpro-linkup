@@ -1098,6 +1098,9 @@ fn bs2_prop_material_and_range_fog_are_independent() {
     r.set_view_options(1, ViewOptions { lit_cutout_light: 0.25, ..Default::default() });
     close(sample(&mut r, &view, "cutout_light"), srgb(linear(200) * 0.25), 3.0, "cutout attenuation");
     r.set_view_options(1, ViewOptions { bs2_alpha_coverage: true, ..Default::default() });
+    r.set_view_options(1, ViewOptions { lit_leaf_rolloff: 1.0, ..Default::default() });
+    let compressed = sample(&mut r, &view, "cutout_highlights");
+    assert!((120..195).contains(&compressed), "highlight shoulder: {compressed}");
     r.set_view_options(1, ViewOptions { lit_leaf_fill: 0.5, ..Default::default() });
     close(sample(&mut r, &view, "cutout_floor"), 200.0, 3.0, "do not brighten sunlit leaves");
     r.set_view_options(1, ViewOptions { bs2_alpha_coverage: true, ..Default::default() });
