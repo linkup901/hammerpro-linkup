@@ -70,6 +70,20 @@ pub(crate) struct State {
 }
 
 impl State {
+    fn map_changed(&mut self, revision: u64, now: f64) {
+        // Jobs, deferred restarts and model replies belong to exactly one document.
+        // Dropping the worker also disconnects queued results with reused job IDs.
+        self.preview = None;
+        self.lit_surface_started = false;
+        self.failed = false;
+        self.rebake_after_reset = false;
+        self.inactive_since = None;
+        self.last_cam = None;
+        self.prepare_started = None;
+        self.prepare_revision = revision;
+        self.prepare_changed = now;
+    }
+
     fn note_lightmap_changes(&mut self, changed: Vec<u32>) {
         self.lightmap_changes.extend(changed.iter().copied());
         self.grid.note_changes(changed);
@@ -826,6 +840,7 @@ fn forget(app: &mut HammerProApp) {
     rt.progress = None;
     rt.last = None;
     rt.has_bake = false;
+    rt.model_lighting_pending = false;
     rt.stale = false;
     rt.no_lights = false;
     rt.stats = PreviewStats::default();
@@ -1060,6 +1075,7 @@ impl Package for Lighting {
             }
             let prepared = p.holds_prepared() && p.prepared_current(&app.state);
             app.state.runtime.lighting.prepared.ready = prepared;
+            app.state.runtime.lighting.model_lighting_pending = p.models_for.as_ref().is_some_and(|m| !m.2);
             p.note_indirect(&mut app.state);
             app.pkg.lighting.preview = Some(p);
         }
@@ -1070,16 +1086,9 @@ impl Package for Lighting {
 
     fn map_loaded(&self, app: &mut HammerProApp) {
         forget(app);
-        let pkg = &mut app.pkg.lighting;
-        pkg.prepare_started = None;
-        pkg.prepare_revision = app.state.doc.revision();
-        pkg.prepare_changed = app.state.frame.time;
+        app.pkg.lighting.map_changed(app.state.doc.revision(), app.state.frame.time);
         if let Some(gfx) = app.state.gfx.as_mut() {
             gfx.renderer.set_indirect_volume(None);
-        }
-        if let Some(p) = app.pkg.lighting.preview.as_mut() {
-            p.indirect_serial = None;
-            p.indirect_scene = None;
         }
         app.state.runtime.lighting.indirect = IndirectStatus::default();
     }
@@ -1224,6 +1233,26 @@ const TR: TrTable = &[
 mod tests {
     use super::preview::{Running, Upload, dragged_lights, points_of};
     use super::*;
+
+    #[test]
+    fn refinement_rearms_on_every_map_even_with_equal_revisions() {
+        let state = hp_app::testing::test_state();
+        let mut pkg = State::default();
+        for now in [3.0, 6.0] {
+            pkg.lit_surface_started = true;
+            pkg.failed = true;
+            pkg.rebake_after_reset = true;
+            let mut p = shown(&state);
+            p.models_for = Some((1, Scope::All, false, 1));
+            p.no_lights = true;
+            pkg.preview = Some(p);
+            pkg.map_changed(state.doc.revision(), now);
+            assert!(!pkg.lit_surface_started && !pkg.failed && !pkg.rebake_after_reset);
+            assert!(pkg.preview.is_none());
+            assert_eq!(pkg.prepare_changed, now);
+            assert_eq!(pkg.prepare_revision, state.doc.revision());
+        }
+    }
 
     #[test]
     fn table_is_clean() {

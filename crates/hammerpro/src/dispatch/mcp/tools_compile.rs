@@ -1573,6 +1573,7 @@ fn get_lighting_status(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
             "models": {
                 "world_lights": l.stats.world_lights, "static_props": l.stats.static_props,
                 "vertex_lit_props": l.stats.vertex_lit_props,
+                "pending": l.model_lighting_pending,
             },
         },
         "realtime": state.assets.light_preview().map(|r| json!({

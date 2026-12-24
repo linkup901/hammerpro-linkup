@@ -181,6 +181,7 @@ pub struct LightingRuntime {
     pub progress: Option<BakeProgress>,
     pub last: Option<BakeSummary>,
     pub has_bake: bool,
+    pub model_lighting_pending: bool,
     pub stale: bool,
     pub stats: PreviewStats,
     pub budget: Option<BudgetSummary>,
