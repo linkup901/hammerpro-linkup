@@ -23,6 +23,11 @@ Use Python 3 on Windows with the MCP server enabled. Extract lit-ready.py alongs
 
 Supply the actual PID, current VMF filename and a new output file. Omit --output for status only. The helper is for populated, refined HDR maps with vertex-lit props. Wait for surface completion, no stale bake, actual vertex-lit props, pending false and steady camera and exposure. The helper intentionally times out for probe-only mode or maps without vertex lighting.
 
-## Map choices
+## Exposure and foliage calibration
 
-Recommended uses Final RAD on Estate and Factory. Survey's recommended and quick files are identical. Use survey-rock-optional for the darker rock viewpoint, or survey-final-rad to compare sampling. The rock profile changes color grading for the whole viewport. These profiles use Auto HDR with fixed bias and leave the additional histogram trim off. HammerPro can ask for approval for set_setting. Approve only changes you intend.
+
+* render.lit_leaf_rolloff (0 to 1, default 0) softens bright cutout model highlights. It affects alpha-tested model materials, including some fences. Use it with lit_leaf_fill for leaves in mixed light.
+* render.lit_meter_trim now uses both the median and the brightest tenth of the HDR histogram. It can lift dim interiors while protecting bright backgrounds. Read the resulting adjustment from get_lighting_status.tone.meter_trim_ev. The manual bias is still applied.
+* Geometry updates reuse texture transparency classifications within each shadow scene. No quality switch is required. The cache is rebuilt from current model and material data whenever the shadow scene is constructed.
+
+Recommended files use one configuration per map. Auto files test the meter with zero manual bias. Previous files restore the prior calibration with highlight rolloff disabled. Quick files omit Final RAD. The optional Estate tree settings favor the tree view over the entry. HammerPro may request approval before set_setting is applied.

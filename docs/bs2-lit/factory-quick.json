@@ -2,6 +2,13 @@
   {
     "name": "set_setting",
     "arguments": {
+      "path": "render.lit_leaf_rolloff",
+      "value": 0.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
       "path": "render.performance_mode",
       "value": "Off"
     }

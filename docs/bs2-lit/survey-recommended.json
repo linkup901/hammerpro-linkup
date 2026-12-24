@@ -101,7 +101,7 @@
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_exposure_ev",
-      "value": -0.12
+      "value": -0.2
     }
   },
   {
@@ -214,6 +214,13 @@
     "arguments": {
       "path": "render.lit_probe_gain",
       "value": 1.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_rolloff",
+      "value": 0
     }
   },
   {
