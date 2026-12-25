@@ -18,6 +18,8 @@ use crate::app::HammerProApp;
 const VIEWS: [u32; 2] = [0x43_43, 0x43_44];
 const LENS_DEG: f64 = 1.0;
 const MIN_HALF: f64 = 0.35;
+/// The camera is a second look at the scene: 30 pictures per second are enough and keep the drag quick.
+const PACE: std::time::Duration = std::time::Duration::from_millis(33);
 
 pub(crate) const TR: TrTable = &[
     ("contact.camera.title", "Contact camera", "Cam\u{e9}ra de contact"),
@@ -62,6 +64,7 @@ pub(crate) struct ContactCamera {
     frozen: Option<[Side; 2]>,
     half: f64,
     shots: [Option<Shot>; 2],
+    drawn: [Option<std::time::Instant>; 2],
     open: bool,
 }
 
@@ -242,7 +245,12 @@ fn picture(
     let distance = r.distance.unwrap_or(0.0);
     let textures = gfx.renderer.texture_generation();
     let shot = Shot { eye, side, half: cam.half, size, distance, revision, textures };
-    if cam.shots[i].as_ref() != Some(&shot) {
+    let early = cam.shots[i].is_some() && cam.drawn[i].is_some_and(|t| t.elapsed() < PACE);
+    let changed = cam.shots[i].as_ref() != Some(&shot);
+    if changed && early {
+        ui.ctx().request_repaint_after(PACE);
+    }
+    if changed && !early {
         let mut cam3d = Camera3d { pos: eye, fov_y_deg: LENS_DEG, near: 0.1, far: away * 2.0, ..Camera3d::default() };
         cam3d.look_at(center);
         let info = ViewInfo {
@@ -286,6 +294,7 @@ fn picture(
         if gfx.renderer.pipelines_ready(params.msaa) {
             gfx.renderer.render_view(VIEWS[i], &params, &overlay);
             cam.shots[i] = Some(shot);
+            cam.drawn[i] = Some(std::time::Instant::now());
         }
     }
     let painter = ui.painter_at(rect);
