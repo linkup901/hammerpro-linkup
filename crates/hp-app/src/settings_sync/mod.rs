@@ -100,11 +100,18 @@ impl SyncRuntime {
     }
 }
 
-type Stamp = Option<(SystemTime, u64)>;
+type Stamp = Option<(SystemTime, u64, u64)>;
 
 fn stamp_of(path: &Path) -> Stamp {
     let m = std::fs::metadata(path).ok()?;
-    Some((m.modified().ok()?, m.len()))
+    // Two saves in one clock tick can leave the same time and length (75.0 -> 70.0), so the text counts too.
+    let text = std::fs::read(path).map_or(0, |b| {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        b.hash(&mut h);
+        h.finish()
+    });
+    Some((m.modified().ok()?, m.len(), text))
 }
 
 #[derive(Debug, Default)]

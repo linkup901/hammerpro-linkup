@@ -595,3 +595,25 @@ fn a_file_that_is_locked_for_a_moment_is_read_at_the_next_try() {
     assert!(sb.poll(&mut b), "the change is not lost");
     assert_eq!(b.view.fov_deg, 101.5);
 }
+
+#[test]
+fn a_change_with_the_same_time_and_length_is_still_seen() {
+    let dir = Dir::with("tick", |s| s.view.fov_deg = 75.0);
+    let path = dir.file();
+    let before = std::fs::metadata(&path).unwrap();
+    let (mut b, mut sb) = open(&path);
+    let changed = text(&path).replace("fov_deg = 75.0", "fov_deg = 70.0");
+    let other = if changed == text(&path) {
+        let (mut a, mut sa) = open(&path);
+        a.view.fov_deg = 70.0;
+        sa.save(&mut a).unwrap();
+        text(&path)
+    } else {
+        changed
+    };
+    std::fs::write(&path, &other).unwrap();
+    std::fs::File::options().write(true).open(&path).unwrap().set_modified(before.modified().unwrap()).unwrap();
+    let after = std::fs::metadata(&path).unwrap();
+    assert_eq!((after.modified().unwrap(), after.len()), (before.modified().unwrap(), before.len()), "the case under test");
+    assert!(sb.poll(&mut b) && b.view.fov_deg == 70.0);
+}
