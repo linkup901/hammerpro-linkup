@@ -924,6 +924,13 @@ fn options_uniform(cam: &Camera, o: &ViewOptions, env: &Environment, sky_pass: b
         if let Some(f) = fog.filter(|_| o.show_fog) {
             let start = finite_or(f.start, 0.0).clamp(-1.0e6, 1.0e6);
             let end = finite_or(f.end, start + 1.0).max(start + 1.0);
+            // CSEET: the fog keys of a sky_camera are world units; the game divides them by its scale
+            // (viewrender.cpp, Enable3dSkyboxFog).
+            let scale = match env.sky_3d {
+                Some(s) if sky_pass && s.scale.is_finite() && s.scale >= 1.0 => s.scale,
+                _ => 1.0,
+            };
+            let (start, end) = (start / scale, (end / scale).max(start / scale + 1.0 / scale));
             let (gamma, dir) = fog_view_color(&f, cam.forward);
             let [r, g, b] = gamma.map(srgb_to_linear);
             bits |= OPT_FOG;
@@ -3363,6 +3370,8 @@ impl Renderer {
         let in_place = opts.sky_in_place && sky_cam.is_some();
         let sky_uniform = sky_cam.as_ref().map(|sc| {
             let mut u = self.view_uniform(sc, &params, &opts, None, None, true, tone);
+            // CSEET: the 3D skybox blends its fog as the world does (`bs2_range_fog`), or the seam shows.
+            u.bs2[0] = uniform.bs2[0];
             if in_place {
                 let t = opts.sky_in_place_tint.map(|v| finite_or(v, 0.0).clamp(0.0, 1.0));
                 u.sky_tint = [srgb_to_linear(t[0]), srgb_to_linear(t[1]), srgb_to_linear(t[2]), t[3]];
