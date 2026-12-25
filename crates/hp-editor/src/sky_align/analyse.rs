@@ -786,7 +786,7 @@ impl Analysis<'_> {
         let bank = |p: DVec3| {
             self.samples.iter().any(|s| {
                 let d = s.world_pos.truncate().distance(p.truncate());
-                d < 1536.0 && p.z <= s.world_pos.z - d * BANK + 32.0
+                d < 1536.0 && p.z <= s.world_pos.z - (d - 96.0).max(0.0) * BANK + 32.0
             })
         };
         let (banks, hills): (Vec<_>, Vec<_>) = found.into_iter().partition(|h| bank(h.at));

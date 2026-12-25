@@ -160,6 +160,14 @@ impl Net {
         out
     }
 
+    fn follow(&mut self, chords: &[(usize, usize, usize, f64)]) {
+        for (v, a, b, t) in chords {
+            if self.changed(*a) || self.changed(*b) || self.changed(*v) {
+                self.z[*v] = self.z[*a] * (1.0 - t) + self.z[*b] * t;
+            }
+        }
+    }
+
     /// Slope at every vertex in degrees, with the heights `z`.
     fn slopes(&self, scene: &SkyScene, z: &[f64]) -> Vec<f64> {
         let mut sum = vec![DVec3::ZERO; z.len()];
@@ -214,11 +222,8 @@ impl Net {
 
     /// Writes the changed tiles into `plan` and takes the props that stand on them along.
     pub fn commit(mut self, doc: &Document, scene: &SkyScene, w: &Work, plan: &mut SkyFixPlan) {
-        for (v, a, b, t) in self.chords(scene) {
-            if self.changed(a) || self.changed(b) || self.changed(v) {
-                self.z[v] = self.z[a] * (1.0 - t) + self.z[b] * t;
-            }
-        }
+        let chords = self.chords(scene);
+        self.follow(&chords);
         let (was, now) = (self.slopes(scene, &self.old), self.slopes(scene, &self.z));
         let blends = self.blends(doc, scene, &was);
         for (t, ids) in scene.sky.tiles.iter().zip(&self.tiles) {
@@ -417,14 +422,24 @@ pub(super) fn match_edge(
     let river: Vec<f64> = ashore.iter().map(|d| fade((d - SHORE * 0.25) / (SHORE * 1.75))).collect();
     // Sky ground between a player and another part of the map stays below what shows of that part.
     let front = super::front::Front::new(w, &scene.starts, SkyAlignOptions::default().eye_height);
+    // Under the rim there is always a bank: the highest of those that go down from every point of it, so that it is
+    // nowhere steeper than one of them.
+    let bank: Vec<f64> = n
+        .xy
+        .par_iter()
+        .map(|q| {
+            open.iter()
+                .map(|s| edge_z(s) - UNDER - (s.world_pos.truncate().distance(*q) - RIM).max(0.0) * BANK)
+                .fold(f64::NEG_INFINITY, f64::max)
+        })
+        .collect();
     let roof: Vec<f64> = (0..count)
         .into_par_iter()
         .map(|i| {
             if inside[i] || pulls[i].d < RIM {
                 return f64::INFINITY;
             }
-            // Under the rim there is always a bank.
-            (front.roof(n.xy[i]) - 12.0).max(pulls[i].target - pulls[i].d * BANK)
+            (front.roof(n.xy[i]) - 12.0).max(bank[i])
         })
         .collect();
     let old = n.old.clone();
@@ -461,6 +476,7 @@ pub(super) fn match_edge(
             }
         }
     }
+    let at_cliff = shore(&n, |i| in_cliff[i], 192.0);
     let by_cliff = shore(&n, |i| in_cliff[i], 512.0);
     let border: Vec<bool> = (0..count).map(|i| inside[i] && n.next[i].iter().any(|j| !inside[*j])).collect();
     for i in 0..count {
@@ -483,11 +499,9 @@ pub(super) fn match_edge(
         .filter(|v| v.iter().any(|i| roof[*i].is_finite()) && v.iter().all(|i| !inside[*i]))
         .flat_map_iter(|v| {
             let at = |b: [f64; 3]| n.xy[v[0]] * b[0] + n.xy[v[1]] * b[1] + n.xy[v[2]] * b[2];
-            // The bank under the rim, from corner to corner.
-            let bank = v.map(|i| pulls[i].target - if pulls[i].d < RIM { 0.0 } else { pulls[i].d * BANK });
             let third = 1.0 / 3.0;
             [[third; 3], [0.5, 0.5, 0.0], [0.0, 0.5, 0.5], [0.5, 0.0, 0.5]]
-                .map(|b| (v, b, (front.roof(at(b)) - 12.0).max((0..3).map(|k| bank[k] * b[k]).sum()), true))
+                .map(|b| (v, b, (front.roof(at(b)) - 12.0).max((0..3).map(|k| bank[v[k]] * b[k]).sum()), true))
         })
         .filter(|t| t.2.is_finite())
         .collect();
@@ -500,7 +514,7 @@ pub(super) fn match_edge(
     }
     for i in 0..count {
         loose[i] |= hill[i] < 2048.0;
-        loose[i] &= !inside[i] && pulls[i].d >= RIM && (river[i] >= 1.0 || in_cliff[i]);
+        loose[i] &= !inside[i] && pulls[i].d >= RIM && (river[i] >= 1.0 || at_cliff[i] < 192.0);
     }
     // Laid new, not moved: there is no change to spread.
     let fresh: Vec<bool> = (0..count).map(|i| sunk[i] || under_roof[i] || inside[i]).collect();
@@ -522,6 +536,12 @@ pub(super) fn match_edge(
         keep_wet(&mut n);
     }
     settle(&mut n, &spots, &cap, &held);
+    // A fine tile follows its coarse neighbour in the end; the rim has to hold with that as well.
+    let chords = n.chords(scene);
+    for _ in 0..4 {
+        settle(&mut n, &below, &cap, &none);
+        n.follow(&chords);
+    }
     settle(&mut n, &below, &cap, &none);
     keep_wet(&mut n);
     n.commit(doc, scene, w, plan);
