@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 use glam::{DVec2, DVec3};
 
 use super::analyse::{clusters, misplaced};
-use super::level::{match_edge, match_water};
+use super::level::{extend_map_water, match_edge, match_water};
 use super::scene::{SkyScene, Tile};
 use super::work::{Body, Work};
 use super::{
@@ -51,12 +51,14 @@ pub fn plan_fix(
         | SkyFixKind::MatchEdge
         | SkyFixKind::MatchWater
         | SkyFixKind::FillHoles
+        | SkyFixKind::ExtendMapWater
         | SkyFixKind::PlantProps => {
             // The outline has to be the one of the report.
             let opts = SkyAlignOptions { edge_step: report.stats.edge_step.max(8.0), ..SkyAlignOptions::default() };
             let Ok(w) = Work::build(scene, &opts, shapes, &AtomicBool::new(false)) else { return plan };
             match req.kind {
                 SkyFixKind::DropProps => drop_props(doc, scene, report, &w, &wanted, &mut plan),
+                SkyFixKind::ExtendMapWater => extend_map_water(doc, scene, report, &w, &mut plan),
                 SkyFixKind::PlantProps => plant(doc, scene, &w, &req.only, &mut plan),
                 SkyFixKind::MatchWater => match_water(doc, scene, report, &w, &mut plan),
                 SkyFixKind::MatchEdge => match_edge(doc, scene, report, &w, req, &mut plan),

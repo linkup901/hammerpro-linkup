@@ -167,6 +167,8 @@ pub(super) fn airborne(model: &str) -> bool {
     AIRBORNE.iter().any(|w| name.contains(w)) || model.contains("cloud")
 }
 
+/// Props of the map from this height on are looked at behind sky ground (trees, not bushes).
+const TALL: f64 = 192.0;
 /// The largest side of the outline grid, in cells.
 const MAX_CELLS: f64 = 640.0;
 /// A hole in the playable ground from this size on is "outside" (a lake or a mountain left to the 3D sky).
@@ -232,6 +234,8 @@ pub(super) struct Work {
     pub bodies: Vec<Option<Body>>,
     /// Props that are ground themselves (mountain models).
     pub is_ground: Vec<bool>,
+    /// Per cell of the grid: the top of a tall prop of the map that stands there.
+    pub tops: Vec<Option<f64>>,
 }
 
 fn shapes_of(props: &[SkyProp], shapes: ShapeFn<'_>) -> HashMap<(String, u32), Option<Arc<Shape>>> {
@@ -342,8 +346,29 @@ impl Work {
         let grid = outline(&world, shell, opts);
         check(cancel)?;
         let ceiling = world.bounds.max.z;
+        let mut tops: Vec<Option<f64>> = vec![None; grid.inside.len()];
+        if opts.props {
+            let map = shapes_of(&scene.world_props, shapes);
+            let sizes: HashMap<&(String, u32), Aabb> = map
+                .iter()
+                .filter_map(|(k, s)| Some((k, Aabb::from_points(s.as_ref()?.verts.iter().copied()))))
+                .collect();
+            for p in &scene.world_props {
+                let Some(b) = sizes.get(&(p.model.clone(), p.body)) else { continue };
+                let corners = (0..8).map(|k| {
+                    let c = |a: usize| if k >> a & 1 == 0 { b.min[a] } else { b.max[a] };
+                    p.origin + p.rot * (DVec3::new(c(0), c(1), c(2)) * p.scale)
+                });
+                let b = Aabb::from_points(corners);
+                let Some(i) = grid.index(p.origin.truncate()).filter(|i| grid.inside[*i]) else { continue };
+                if b.size().z >= TALL && b.max.z > grid.ground[i] && !airborne(&p.model) {
+                    tops[i] = Some(tops[i].map_or(b.max.z, |z| z.max(b.max.z)));
+                }
+            }
+        }
+        check(cancel)?;
         let bodies = bodies.into_iter().map(|b| b.map(|(b, _)| b)).collect();
-        Ok(Self { world, sky, grid, shell, ceiling, bodies, is_ground })
+        Ok(Self { world, sky, grid, shell, ceiling, bodies, is_ground, tops })
     }
 
     /// The playable ground at `q`.

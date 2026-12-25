@@ -45,6 +45,8 @@ pub(super) struct Mouth {
     pub axis: usize,
     pub sign: f64,
     pub visible: bool,
+    /// The map's water ends this far inside the edge (0: it reaches it).
+    pub short: f64,
 }
 
 /// A piece of water that is missing between two sheets.
@@ -114,7 +116,7 @@ pub(super) fn rivers(strips: &[Strip]) -> Vec<usize> {
 
 /// Where the map's water leaves over the edge.
 pub(super) fn mouths(w: &Work, samples: &[EdgeSample]) -> Vec<Mouth> {
-    let mut wet: Vec<(usize, f64)> = Vec::new();
+    let mut wet: Vec<(usize, f64, f64)> = Vec::new();
     for (i, s) in samples.iter().enumerate() {
         if s.status == EdgeStatus::Closed {
             continue;
@@ -126,7 +128,7 @@ pub(super) fn mouths(w: &Work, samples: &[EdgeSample]) -> Vec<Mouth> {
             if let Some(g) = w.world.water(q) {
                 let bed = w.world_ground(e).map_or(f64::NEG_INFINITY, |x| x.z);
                 if d == 0.0 || bed < g.z - 1.0 {
-                    wet.push((i, g.z));
+                    wet.push((i, g.z, d));
                 }
                 break;
             }
@@ -135,12 +137,12 @@ pub(super) fn mouths(w: &Work, samples: &[EdgeSample]) -> Vec<Mouth> {
         }
     }
     let mut out: Vec<Mouth> = Vec::new();
-    let pts: Vec<DVec2> = wet.iter().map(|(i, _)| samples[*i].world_pos.truncate()).collect();
+    let pts: Vec<DVec2> = wet.iter().map(|(i, _, _)| samples[*i].world_pos.truncate()).collect();
     for part in super::analyse::clusters(&pts, w.grid.cell * 1.6) {
         // One mouth per water height.
         let mut levels: Vec<(f64, Vec<usize>)> = Vec::new();
         for k in part {
-            let (i, z) = wet[k];
+            let (i, z, _) = wet[k];
             match levels.iter_mut().find(|l| (l.0 - z).abs() < 4.0) {
                 Some(l) => l.1.push(i),
                 None => levels.push((z, vec![i])),
@@ -158,8 +160,9 @@ pub(super) fn mouths(w: &Work, samples: &[EdgeSample]) -> Vec<Mouth> {
             let k = 1 - axis;
             sheet.lo[k] -= w.grid.cell * 0.5;
             sheet.hi[k] += w.grid.cell * 0.5;
+            let short = wet.iter().filter(|x| list.contains(&x.0)).map(|x| x.2).fold(f64::INFINITY, f64::min);
             let visible = list.iter().any(|i| samples[*i].visible);
-            out.push(Mouth { sheet, axis, sign: dir[axis].signum(), visible });
+            out.push(Mouth { sheet, axis, sign: dir[axis].signum(), visible, short });
         }
     }
     out

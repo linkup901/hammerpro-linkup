@@ -15,6 +15,7 @@
 mod analyse;
 mod field;
 mod fix;
+mod front;
 mod level;
 mod scene;
 #[cfg(test)]
@@ -124,7 +125,8 @@ pub struct EdgeSample {
     pub world_z: Option<f64>,
     /// Height of the sky ground just outside the edge, in world units.
     pub sky_z: Option<f64>,
-    /// `sky_z - world_z`: positive = the sky ground is too high.
+    /// `sky_z - world_z`: positive = the sky ground is too high. None as well where the edge drops into sky water
+    /// right behind it: that is a bank, not a step.
     pub delta: Option<f64>,
     pub status: EdgeStatus,
     /// A player standing on the map's ground can probably see this point (a cheap estimate).
@@ -167,12 +169,15 @@ pub enum FindingKind {
     WaterBreak,
     /// The view of the 2D sky below the horizon through a narrow slot in the ground. `value` = its width in degrees.
     SkyBelowHorizon,
+    /// Sky ground stands between a player and another part of the map. The map is drawn over the sky room, so that part
+    /// shows through the sky hill. `value` = how much too high the hill is.
+    SkyInFrontOfMap,
     /// The sky room is not closed, or something that belongs to it lies outside.
     OutsideRoom,
 }
 
 impl FindingKind {
-    pub const ALL: [FindingKind; 15] = [
+    pub const ALL: [FindingKind; 16] = [
         FindingKind::WrongScaleOrCamera,
         FindingKind::Gap,
         FindingKind::HoleInSky,
@@ -187,6 +192,7 @@ impl FindingKind {
         FindingKind::SkyPropInsideMap,
         FindingKind::WaterBreak,
         FindingKind::SkyBelowHorizon,
+        FindingKind::SkyInFrontOfMap,
         FindingKind::OutsideRoom,
     ];
 
@@ -207,6 +213,7 @@ impl FindingKind {
             FindingKind::SkyPropInsideMap => "sky_prop_inside_map",
             FindingKind::WaterBreak => "water_break",
             FindingKind::SkyBelowHorizon => "sky_below_horizon",
+            FindingKind::SkyInFrontOfMap => "sky_in_front_of_map",
             FindingKind::OutsideRoom => "outside_room",
         }
     }
@@ -252,6 +259,8 @@ pub enum FindingNote {
     InWater,
     /// On the rim of the map: the sky ground looks over it, or the prop stands across it.
     AtTheEdge,
+    /// The map's own water stops short of its edge (`value` = the gap): the sky room cannot repair that.
+    MapWaterEnds,
     /// Sky ground crosses the river (`value` = its height above the water).
     GroundOverWater,
     /// No sky ground under the prop at all.
@@ -271,6 +280,7 @@ impl FindingNote {
             FindingNote::ContinuesTheEdge => "continues_the_edge",
             FindingNote::InWater => "in_water",
             FindingNote::AtTheEdge => "at_the_edge",
+            FindingNote::MapWaterEnds => "map_water_ends",
             FindingNote::GroundOverWater => "ground_over_water",
             FindingNote::NoGroundBelow => "no_ground_below",
             FindingNote::CameraAnglesIgnored => "camera_angles_ignored",
@@ -386,13 +396,16 @@ pub enum SkyFixKind {
     RemoveInsideProps,
     /// Fill holes and gaps with new sky displacement tiles.
     FillHoles,
+    /// Carry the map's own river on to the edge of the map with copies of its last water brushes. It adds brushes
+    /// to the playable map, so it is never part of any "repair everything" and only runs when it is asked for.
+    ExtendMapWater,
     /// Plant the sky tiles in `only` like the ground around them: copies of the props there, as dense. Never part of
     /// the other repairs.
     PlantProps,
 }
 
 impl SkyFixKind {
-    pub const ALL: [SkyFixKind; 8] = [
+    pub const ALL: [SkyFixKind; 9] = [
         SkyFixKind::OffsetGround,
         SkyFixKind::OffsetCamera,
         SkyFixKind::MatchEdge,
@@ -400,6 +413,7 @@ impl SkyFixKind {
         SkyFixKind::DropProps,
         SkyFixKind::RemoveInsideProps,
         SkyFixKind::FillHoles,
+        SkyFixKind::ExtendMapWater,
         SkyFixKind::PlantProps,
     ];
 
@@ -412,6 +426,7 @@ impl SkyFixKind {
             SkyFixKind::DropProps => "drop_props",
             SkyFixKind::RemoveInsideProps => "remove_inside_props",
             SkyFixKind::FillHoles => "fill_holes",
+            SkyFixKind::ExtendMapWater => "extend_map_water",
             SkyFixKind::PlantProps => "plant_props",
         }
     }
