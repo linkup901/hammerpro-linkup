@@ -239,8 +239,10 @@ impl ContactScene {
         let mut m = *matrix;
         for _ in 0..4 {
             let mut lift = 0.0f64;
-            for c in self.probe(&m).contacts.iter().filter(|c| c.distance < -tol.min(1e-3) && c.normal.dot(d) < -0.5) {
-                if let Some(t) = self.exit_way(&m, c.receiver, -d) {
+            for c in self.probe_near(&m, 1).contacts.iter().filter(|c| c.distance < -tol.min(1e-3)) {
+                // What carries it, and a hair of overlap with anything else.
+                let carries = c.normal.dot(d) < -0.5;
+                if let Some(t) = self.exit_way(&m, c.receiver, -d).filter(|t| carries || *t <= 0.25) {
                     lift = lift.max(t);
                 }
             }

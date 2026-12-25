@@ -2,7 +2,7 @@
 
 # Precision Placement
 
-Puts models and brushes in exact contact with what is around them, on their real shapes, and extends beams so they meet a surface with no gap. **Tools > Placement and props > Precision placement**.
+Puts models and brushes in exact contact with what is around them, on their real shapes, and extends beams so they meet a surface with no gap. **Tools > Placement and props > Precision Placement...** opens the panel; the single commands and the switches of Contact Assist are in **Tools > Arrange**.
 
 The assistant says precisely what is happening and leaves the decision to you: an overlap you want stays, and nothing moves unless you press a command. The receiving object never moves.
 
