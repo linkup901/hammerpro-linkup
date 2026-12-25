@@ -42,6 +42,10 @@ impl Default for InspectOptions {
 }
 
 const TOLERANCE: f64 = 0.01;
+/// A wall or a ceiling this close can hold a picture, a curtain or a hood.
+const HOLD: f64 = 3.0;
+/// Smaller lips come from the rounding of brush planes and cannot be seen.
+const MIN_LIP: f64 = 0.05;
 /// Faces that overlap less than this are not worth a line.
 const MIN_AREA: f64 = 4.0;
 const MAX_FINDINGS: usize = 5000;
@@ -110,7 +114,8 @@ pub(crate) fn prepare(state: &AppState, opts: InspectOptions) -> InspectJob {
             Owner::World => "worldspawn".to_owned(),
             Owner::Entity(e) => scene.entity(e).map(|x| x.entity.classname.clone()).unwrap_or_default(),
         };
-        if pw::non_solid_class(&class) || n.solid.sides.iter().any(|s| sky_material(&s.material)) {
+        // Water, light shafts and other sheets without a body.
+        if pw::non_solid_class(&class) || class.eq_ignore_ascii_case("func_illusionary") || n.solid.sides.iter().any(|s| sky_material(&s.material)) {
             continue;
         }
         let Some(o) = pw::solid_obj(state, *id, false) else { continue };
@@ -176,7 +181,7 @@ pub(crate) fn prepare(state: &AppState, opts: InspectOptions) -> InspectJob {
             props.push(Prop {
                 id: *id,
                 wild: super::place_extend::natural(&name) || super::place_extend::natural(model) || name.contains("ragdoll"),
-                loose: class.starts_with("prop_physics") && n.entity.get("spawnflags").and_then(|f| f.parse::<u32>().ok()).unwrap_or(0) & 8 == 0,
+                loose: class.starts_with("prop_vehicle") || class.starts_with("prop_physics") && n.entity.get("spawnflags").and_then(|f| f.parse::<u32>().ok()).unwrap_or(0) & 8 == 0,
                 name,
                 pieces,
                 forward: o.rotation().x_axis,
@@ -192,7 +197,7 @@ pub(crate) fn prepare(state: &AppState, opts: InspectOptions) -> InspectJob {
         .then(|| place_scan::prepare_map_scan(state));
     InspectJob {
         serial: doc.content_serial(),
-        scene: ContactScene::new(empty, receivers, all, opts.max_gap.max(1.0), ContactLevels::default()),
+        scene: ContactScene::new(empty, receivers, all, opts.max_gap.max(HOLD), ContactLevels::default()),
         opts,
         brushes,
         props,
@@ -230,7 +235,7 @@ pub(crate) fn run(job: InspectJob, fs: Option<&hp_fs::GameFs>, cancel: &AtomicBo
             leave_out_habits(&mut first);
             first.retain(|f| {
                 f.kind != InspectKind::Floating
-                    || f.objects.first().and_then(|o| ids.get(&o.id())).is_none_or(|p| !hangs(&scene, p))
+                    || f.objects.first().and_then(|o| ids.get(&o.id())).is_none_or(|p| !held(&scene, p, f.value))
             });
         }
         out.extend(first);
@@ -368,8 +373,9 @@ fn leave_out_habits(list: &mut Vec<InspectFinding>) {
     list.retain(|f| count[&key(f)] < 3);
 }
 
-/// Held by a wall beside it or a ceiling above it.
-fn hangs(scene: &ContactScene, p: &Prop) -> bool {
+/// Held by a wall beside it or a ceiling above it that is closer than the ground (`drop`), or
+/// touching something it stands on after all.
+fn held(scene: &ContactScene, p: &Prop, drop: f64) -> bool {
     let shape = MovingShape::new(&p.pieces);
     let size = shape.bounds().size().max_element();
     let s = scene.with_moving(shape, vec![ReceiverId::Entity(p.id)]);
@@ -377,7 +383,7 @@ fn hangs(scene: &ContactScene, p: &Prop) -> bool {
         let holds = s.receiver(c.receiver).is_some_and(|r| {
             r.kind != ReceiverKind::Model || r.bounds().size().max_element() > size * 1.5
         });
-        holds && c.distance <= 3.0 && c.normal.z < 0.3
+        (holds && c.distance <= HOLD.min(drop) && c.normal.z < 0.3) || c.distance.abs() <= TOLERANCE * 2.0
     })
 }
 
@@ -615,7 +621,7 @@ fn pair_findings(scene: &ContactScene, a: &Brush, b: &Brush, o: &InspectOptions)
                             add(InspectKind::Coplanar, a, b, f.side, mid(&poly), f.n, area, false);
                         }
                     }
-                } else if parallel && d.abs() <= o.max_gap {
+                } else if parallel && d.abs() >= MIN_LIP && d.abs() <= o.max_gap {
                     // Side by side with a small lip between them.
                     let (_, inner) = common(f, g, 0.0);
                     let (poly, wide) = common(f, g, 0.5);
