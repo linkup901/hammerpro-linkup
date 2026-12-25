@@ -113,9 +113,9 @@ impl SkyAlignDialog {
         let mut open = true;
         let response = hp_app::chrome::Window::new(icon_title("\u{26F0}", t!("skyalign.title")))
             .id(egui::Id::unique("hp_sky_align_window"))
-            .default_pos(crate::util::centered_pos(ctx, egui::vec2(460.0, 620.0)))
+            .default_pos(ctx.content_rect().center_top() + egui::vec2(24.0, 150.0))
             .open(&mut open)
-            .default_size([460.0, 620.0])
+            .default_size([500.0, 620.0])
             .resizable(true)
             .collapsible(true)
             .show(ctx, |ui| self.ui(ui, state));
@@ -126,6 +126,7 @@ impl SkyAlignDialog {
         }
         if !open {
             sky_view::cancel_fix(state);
+            state.runtime.render.game_look = false;
             state.ui.show_sky_align = false;
         }
     }
@@ -137,6 +138,13 @@ impl SkyAlignDialog {
         view_switches(ui, state);
         walk(ui, state);
         ui.separator();
+        if state.runtime.sky_align.preview.is_none()
+            && report.as_ref().is_some_and(|r| !r.findings.is_empty())
+            && ui.button(RichText::new(t!("skywin.repair_all")).strong()).on_hover_text(t!("skywin.repair_all_tip")).clicked()
+            && let Err(e) = sky_view::preview_all(state)
+        {
+            state.notify(Severity::Error, tf!("skywin.failed", e));
+        }
         fix_bar(ui, state);
         let Some(report) = report else { return };
         ui.horizontal_wrapped(|ui| {
@@ -267,6 +275,7 @@ fn row(ui: &mut Ui, state: &mut AppState, f: &Finding, index: usize, chosen: boo
 }
 
 fn view_switches(ui: &mut Ui, state: &mut AppState) {
+    ui.checkbox(&mut state.runtime.render.game_look, t!("skywin.game_look")).on_hover_text(t!("skywin.game_look_tip"));
     let s = &mut state.settings.sky_align;
     let mut changed = false;
     ui.horizontal_wrapped(|ui| {
@@ -320,9 +329,17 @@ fn fix_bar(ui: &mut Ui, state: &mut AppState) {
     let Some(p) = state.runtime.sky_align.preview.clone() else { return };
     let mut done = false;
     egui::Frame::group(ui.style()).show(ui, |ui| {
-        ui.label(RichText::new(fix_name(p.request.kind)).strong());
-        if p.plan.is_empty() {
+        let title = if p.all.is_some() { t!("skywin.repair_all") } else { fix_name(p.request.kind) };
+        ui.label(RichText::new(title).strong());
+        if p.changes() == 0 {
             ui.label(t!("skywin.nothing"));
+        } else if let Some(all) = &p.all {
+            for (kind, n) in &all.steps {
+                ui.label(RichText::new(format!("{} {n}", fix_name(*kind).trim_end_matches('.'))).weak().small());
+            }
+            if let (Some(b), Some(a)) = (&all.before, &all.after) {
+                ui.label(tf!("skywin.all_result", sky_view::visible_count(b), sky_view::visible_count(a)));
+            }
         } else {
             ui.label(tf!("skywin.plan", p.plan.moves.len(), p.plan.tiles.len(), p.plan.create.len(), p.plan.remove.len()));
         }
@@ -336,7 +353,7 @@ fn fix_bar(ui: &mut Ui, state: &mut AppState) {
         for (s, n) in why {
             ui.label(RichText::new(tf!("skywin.skipped", n, skip_text(s))).weak().small());
         }
-        if !p.plan.is_empty() {
+        if p.changes() > 0 {
             ui.horizontal(|ui| {
                 let shown = sky_view::fix_shown(state);
                 for (on, label) in [(false, t!("skywin.before")), (true, t!("skywin.with_fix"))] {
@@ -349,7 +366,7 @@ fn fix_bar(ui: &mut Ui, state: &mut AppState) {
             });
         }
         ui.horizontal(|ui| {
-            if !p.plan.is_empty() && ui.button(RichText::new(t!("skywin.apply")).strong()).on_hover_text(t!("skywin.apply_tip")).clicked() {
+            if p.changes() > 0 && ui.button(RichText::new(t!("skywin.apply")).strong()).on_hover_text(t!("skywin.apply_tip")).clicked() {
                 apply(state);
             }
             done = ui.button(t!("common.cancel")).clicked();
@@ -475,6 +492,7 @@ mod tests {
             SkyFixSkip::NoModel,
             SkyFixSkip::InInstance,
             SkyFixSkip::NoTileFits,
+            SkyFixSkip::NotABox,
         ] {
             keys.push(format!("skywin.skip.{}", s.name()));
         }

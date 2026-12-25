@@ -1910,6 +1910,22 @@ impl HammerProApp {
                             "before" => sky_view::show_fix(&mut self.state, false).is_ok(),
                             "after" => sky_view::show_fix(&mut self.state, true) == Ok(true),
                             "keep" => sky_view::apply_preview(&mut self.state).is_ok(),
+                            "look" | "nolook" => {
+                                self.state.runtime.render.game_look = what == "look";
+                                true
+                            }
+                            "fix:all" => {
+                                self.state.ui.show_sky_align |= !self.state.settings.sky_align.overlay;
+                                let done = sky_view::preview_all(&mut self.state);
+                                eprintln!("script: sky_align fix:all: {done:?} changes");
+                                if let Some(a) = self.state.runtime.sky_align.preview.as_ref().and_then(|p| p.all.clone()) {
+                                    eprintln!("script: sky_align steps {:?}, left alone {}", a.steps, a.skipped.len());
+                                    if let Some(after) = &a.after {
+                                        eprintln!("script: sky_align after: {}", sky_view::summary(after));
+                                    }
+                                }
+                                done.is_ok()
+                            }
                             w if w.starts_with("fix:") => {
                                 let kind = hp_editor::sky_align::SkyFixKind::parse(&w[4..]);
                                 self.state.ui.show_sky_align |= !self.state.settings.sky_align.overlay;

@@ -68,6 +68,7 @@ impl RenderConfig {
             (Reflections::World, _) | (_, hp_render::WaterDetail::ReflectWorld) => hp_render::WaterDetail::ReflectWorld,
             _ => hp_render::WaterDetail::ReflectAll,
         };
+        let look = state.runtime.render.game_look;
         let finite = |x: f32, d: f32| if x.is_finite() { x } else { d };
         let options_3d = ViewOptions {
             shadow_control: if light { None } else { hp_app::runtime::shadow::preview(state) },
@@ -80,9 +81,9 @@ impl RenderConfig {
                 opacity: finite(r.grid_3d_opacity, 0.45).clamp(0.0, 1.0),
             }),
             model_distance: plan.model_distance_for(finite(r.model_distance, 0.0).max(0.0)),
-            show_sky: r.sky_preview,
-            show_sky_3d: r.skybox_3d && !light,
-            sky_see_through: r.sky_see_through,
+            show_sky: r.sky_preview || look,
+            show_sky_3d: (r.skybox_3d && !light) || look,
+            sky_see_through: r.sky_see_through || look,
             sky_in_place: state.sky_in_place(),
             sky_in_place_tint: hp_app::sky_view::in_place_tint(state),
             sky_in_place_opacity: state.settings.sky_align.opacity(),
@@ -114,7 +115,7 @@ impl RenderConfig {
             } else {
                 0.0
             },
-            show_fog: r.fog_preview,
+            show_fog: r.fog_preview || look,
             fog_volumes: r.fog_volume_preview && plan.fog_volumes,
             occlusion_culling: r.occlusion_culling,
             force_opaque: r.force_opaque,
@@ -173,7 +174,7 @@ impl RenderConfig {
             selection_fill_3d: v.selection_fill(),
             tool_selection_fill: state.tool == hp_app::ToolId::Displacement,
             mode: state.render_mode(),
-            show_sprites: v.show_helpers,
+            show_sprites: v.show_helpers && !look,
             show_models: v.show_models,
             msaa: v.msaa && plan.msaa,
             game_pixel_grid: r.game_pixel_grid,

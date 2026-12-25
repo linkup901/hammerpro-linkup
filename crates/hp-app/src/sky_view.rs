@@ -69,7 +69,7 @@ fn find_shown_sky(state: &AppState) -> Option<ShownSky> {
 impl AppState {
     /// "Sky in place" is on in the editor's 3D views. The player view keeps the game's own look.
     pub fn sky_in_place(&self) -> bool {
-        self.settings.sky_align.in_place && !self.runtime.lab.player.active
+        self.settings.sky_align.in_place && !self.runtime.lab.player.active && !self.runtime.render.game_look
     }
 
     pub fn shown_sky(&self) -> Option<Arc<ShownSky>> {
@@ -286,16 +286,22 @@ pub fn ensure(state: &mut AppState) -> Result<Arc<SkyAlignReport>, SkyAlignError
     rt.report.clone().ok_or(rt.error.unwrap_or(SkyAlignError::Cancelled))
 }
 
-/// Stops about `spacing` units apart along the open edge.
+/// Stops about `spacing` units apart along the open edge, walked from the nearest to the nearest: the edge of a map
+/// with rivers and cliffs comes as many short pieces.
 pub fn walk_stops(samples: &[EdgeSample], spacing: f64) -> Vec<usize> {
-    let mut out: Vec<usize> = Vec::new();
+    let far = |a: usize, b: usize| samples[a].world_pos.truncate().distance(samples[b].world_pos.truncate());
+    let mut kept: Vec<usize> = Vec::new();
     for (i, s) in samples.iter().enumerate() {
-        if s.status == EdgeStatus::Closed {
-            continue;
+        let twice = |k: &usize| far(*k, i) < spacing * 0.9 && samples[*k].outward.dot(s.outward) > 0.0;
+        if s.status != EdgeStatus::Closed && !kept.iter().any(twice) {
+            kept.push(i);
         }
-        if out.last().is_none_or(|l| samples[*l].world_pos.truncate().distance(s.world_pos.truncate()) >= spacing) {
-            out.push(i);
-        }
+    }
+    let mut out = Vec::with_capacity(kept.len());
+    while let Some(k) = out.last().map_or((!kept.is_empty()).then_some(0), |l| {
+        (0..kept.len()).min_by(|a, b| far(kept[*a], *l).total_cmp(&far(kept[*b], *l)))
+    }) {
+        out.push(kept.remove(k));
     }
     out
 }
@@ -435,6 +441,8 @@ pub fn fixes_for(kind: FindingKind) -> &'static [SkyFixKind] {
         FindingKind::Gap | FindingKind::HoleInSky => &[SkyFixKind::FillHoles],
         FindingKind::FloatingSkyProp | FindingKind::SunkSkyProp => &[SkyFixKind::DropProps],
         FindingKind::SkyPropInsideMap => &[SkyFixKind::RemoveInsideProps],
+        FindingKind::WaterBreak => &[SkyFixKind::MatchWater],
+        FindingKind::SkyCliff => &[SkyFixKind::MatchEdge],
         _ => &[],
     }
 }
@@ -451,7 +459,7 @@ pub fn preview_fix(state: &mut AppState, request: SkyFixRequest) -> Option<usize
     let n = plan.len();
     let (revision, map) = (state.doc.scene_revision(), state.sidecar.serial());
     let rt = &mut state.runtime.sky_align;
-    rt.preview = Some(FixPreview { request, plan, revision, map, shown: None });
+    rt.preview = Some(FixPreview { request, plan, revision, map, shown: None, tried: false, all: None });
     rt.version += 1;
     Some(n)
 }
@@ -478,7 +486,14 @@ pub fn show_fix(state: &mut AppState, on: bool) -> Result<bool, String> {
             state.runtime.sky_align.refresh = true;
             return Err(t!("skyalign.changed_meanwhile").to_owned());
         }
-        state.doc.apply_sky_fix(&p.plan, FIX_LABEL, Some(VISGROUP)).map_err(|e| e.to_string())?;
+        if state.doc.redo_label() == Some(FIX_LABEL) && p.tried {
+            state.doc.redo();
+        } else if p.all.is_some() {
+            let opts = options(state);
+            crate::sky_align::repair_all(state, &opts, Some(VISGROUP), FIX_LABEL, true, true)?;
+        } else {
+            state.doc.apply_sky_fix(&p.plan, FIX_LABEL, Some(VISGROUP)).map_err(|e| e.to_string())?;
+        }
     } else {
         // Selection steps made meanwhile lie on top of the fix (the scene itself has not changed since).
         for _ in 0..256 {
@@ -493,6 +508,7 @@ pub fn show_fix(state: &mut AppState, on: bool) -> Result<bool, String> {
     rt.version += 1;
     if let Some(q) = rt.preview.as_mut() {
         q.shown = on.then_some(now);
+        q.tried = true;
         if !on {
             // The map is the one the plan and the report were made for, only its revision went on.
             q.revision = now;
@@ -502,6 +518,45 @@ pub fn show_fix(state: &mut AppState, on: bool) -> Result<bool, String> {
         }
     }
     Ok(on)
+}
+
+/// Runs every repair and shows the map with all of them, to be compared, kept or dropped like one fix.
+/// Returns the number of changed objects.
+pub fn preview_all(state: &mut AppState) -> Result<usize, String> {
+    cancel_fix(state);
+    if state.runtime.sky_align.report.is_none() || out_of_date(state) {
+        ensure(state).map_err(|e| error_text(e).to_owned())?;
+    }
+    let opts = options(state);
+    let revision = state.doc.scene_revision();
+    let done = crate::sky_align::repair_all(state, &opts, Some(VISGROUP), FIX_LABEL, true, true)?;
+    let n = done.steps.iter().map(|(_, n)| n).sum();
+    let now = state.doc.scene_revision();
+    let mut plan = hp_editor::sky_align::SkyFixPlan { skipped: done.skipped.clone(), ..Default::default() };
+    plan.preview.clear();
+    let map = state.sidecar.serial();
+    let rt = &mut state.runtime.sky_align;
+    rt.preview = Some(FixPreview {
+        request: SkyFixRequest::new(SkyFixKind::MatchEdge),
+        plan,
+        revision,
+        map,
+        shown: (n > 0).then_some(now),
+        tried: true,
+        all: Some(Arc::new(done)),
+    });
+    if n == 0
+        && let Some(p) = rt.preview.as_mut()
+    {
+        p.revision = now;
+    }
+    rt.version += 1;
+    Ok(n)
+}
+
+/// Findings a player can probably see.
+pub fn visible_count(r: &SkyAlignReport) -> usize {
+    r.findings.iter().filter(|f| f.severity > hp_editor::sky_align::FindingSeverity::Low).count()
 }
 
 /// Drops the previewed fix and takes it out of the map when it was shown.
@@ -522,7 +577,7 @@ pub fn apply_preview(state: &mut AppState) -> Result<usize, String> {
         state.runtime.sky_align.version += 1;
         state.runtime.sky_align.refresh = true;
         state.runtime.health.recheck = true;
-        return Ok(state.runtime.sky_align.preview.take().map_or(0, |p| p.plan.len()));
+        return Ok(state.runtime.sky_align.preview.take().map_or(0, |p| p.changes()));
     }
     show_fix(state, false)?;
     let Some(p) = state.runtime.sky_align.preview.take() else { return Ok(0) };
@@ -536,11 +591,18 @@ pub fn apply_preview(state: &mut AppState) -> Result<usize, String> {
         crate::review::Source::SmartSeamless,
         "sky_alignment_fix",
         t!("skyalign.title"),
-        |s| s.doc.apply_sky_fix(&p.plan, FIX_LABEL, Some(VISGROUP)),
+        |s| {
+            if p.all.is_none() {
+                return s.doc.apply_sky_fix(&p.plan, FIX_LABEL, Some(VISGROUP)).map_err(|e| e.to_string());
+            }
+            let opts = options(s);
+            crate::sky_align::repair_all(s, &opts, Some(VISGROUP), FIX_LABEL, true, true)
+                .map(|a| a.steps.iter().map(|(_, n)| n).sum())
+        },
     );
     state.runtime.health.recheck = true;
     state.runtime.sky_align.refresh = true;
-    r.map_err(|e| e.to_string())
+    r
 }
 
 /// `210`, `4,200` stays short: heights are shown as whole units.
@@ -598,6 +660,7 @@ pub fn summary(report: &SkyAlignReport) -> String {
         parts.extend(step_sentence(report, EdgeStatus::StepUp));
         parts.extend(step_sentence(report, EdgeStatus::StepDown));
     }
+    let steps = parts.len();
     let open = report.samples.iter().filter(|s| s.status != EdgeStatus::Closed).count();
     let bare = report.samples.iter().filter(|s| matches!(s.status, EdgeStatus::NoSky | EdgeStatus::Gap)).count();
     if bare > 0 {
@@ -605,6 +668,7 @@ pub fn summary(report: &SkyAlignReport) -> String {
     }
     for (kind, key) in [
         (FindingKind::HoleInSky, "skyalign.sum.holes"),
+        (FindingKind::WaterBreak, "skyalign.sum.water"),
         (FindingKind::SkyCliff, "skyalign.sum.cliffs"),
         (FindingKind::SkyAboveWorld, "skyalign.sum.above"),
         (FindingKind::UnsewnSkySeam, "skyalign.sum.unsewn"),
@@ -620,7 +684,13 @@ pub fn summary(report: &SkyAlignReport) -> String {
     if report.count(FindingKind::OutsideRoom) > 0 {
         parts.push(t!("skyalign.sum.room").to_owned());
     }
-    if parts.is_empty() { t!("skyalign.sum.good").to_owned() } else { format!("{}.", parts.join("; ")) }
+    let rest = parts.split_off(steps);
+    let mut counts = rest.join("; ");
+    if let Some(first) = counts.chars().next() {
+        counts.replace_range(..first.len_utf8(), &first.to_uppercase().to_string());
+        parts.push(counts);
+    }
+    if parts.is_empty() { t!("skyalign.sum.good").to_owned() } else { format!("{}.", parts.join(". ")) }
 }
 
 fn model_name(state: &AppState, f: &Finding) -> String {
@@ -653,6 +723,7 @@ pub fn describe(state: &AppState, f: &Finding) -> String {
         FindingKind::FloatingSkyProp => tf!("skyalign.say.floating", model_name(state, f), v),
         FindingKind::SunkSkyProp => tf!("skyalign.say.sunk", model_name(state, f), v),
         FindingKind::SkyPropInsideMap => tf!("skyalign.say.inside", model_name(state, f)),
+        FindingKind::WaterBreak => tf!("skyalign.say.water", v),
         FindingKind::OutsideRoom => t!("skyalign.say.room").to_owned(),
     }
 }
@@ -744,6 +815,9 @@ pub const TR: TrTable = &[
     ("skyalign.sum.down_part", "The sky ground is {0} units too low along {1}% of the {2} edge", "Le sol du ciel est {0} unités trop bas sur {1} % du bord {2}"),
     ("skyalign.sum.bare", "no sky ground beyond {0}% of the edge", "pas de sol du ciel au-delà de {0} % du bord"),
     ("skyalign.sum.holes", "missing tiles: {0}", "tuiles manquantes : {0}"),
+    ("skyalign.sum.water", "rivers that break off or change height: {0}", "rivières interrompues ou à une autre hauteur : {0}"),
+    ("skyalign.say.water", "Water that leaves the map does not go on in the sky: {0} units", "L'eau qui quitte la map ne continue pas dans le ciel : {0} unités"),
+    ("skyalign.kind.water_break", "Water breaks off at the edge", "Eau interrompue au bord"),
     ("skyalign.sum.cliffs", "steep sky cliffs: {0}", "falaises abruptes du ciel : {0}"),
     ("skyalign.sum.above", "places where the sky ground covers the map: {0}", "endroits où le sol du ciel couvre la map : {0}"),
     ("skyalign.sum.unsewn", "open joins between sky tiles: {0}", "jonctions ouvertes entre tuiles du ciel : {0}"),
@@ -751,10 +825,10 @@ pub const TR: TrTable = &[
     ("skyalign.sum.sunk", "sunk trees and props: {0}", "arbres et props enfoncés : {0}"),
     ("skyalign.sum.inside", "sky props inside the map: {0}", "props du ciel dans la map : {0}"),
     ("skyalign.sum.room", "the sky room is not closed", "la salle du ciel n'est pas fermée"),
-    ("skyalign.say.gap", "No sky ground for {0} units beyond the edge, along {1} units", "Pas de sol du ciel sur {0} unités au-delà du bord, sur {1} unités de long"),
+    ("skyalign.say.gap", "No sky ground, {1} units long and {0} wide", "Pas de sol du ciel, {1} unités de long et {0} de large"),
     ("skyalign.say.hole", "Missing sky ground, {0} x {1} units", "Sol du ciel manquant, {0} x {1} unités"),
-    ("skyalign.say.step_up", "Sky ground {0} units too high, along {1} units", "Sol du ciel {0} unités trop haut, sur {1} unités de long"),
-    ("skyalign.say.step_down", "Sky ground {0} units too low, along {1} units", "Sol du ciel {0} unités trop bas, sur {1} unités de long"),
+    ("skyalign.say.step_up", "{0} units too high, {1} units long", "{0} unités trop haut, sur {1} unités de long"),
+    ("skyalign.say.step_down", "{0} units too low, {1} units long", "{0} unités trop bas, sur {1} unités de long"),
     ("skyalign.say.cliff", "Steep sky ground, {0} units high", "Sol du ciel abrupt, {0} unités de haut"),
     ("skyalign.say.above", "Sky ground {0} units above the map's ground: the map is baked black there", "Sol du ciel {0} unités au-dessus du sol de la map : la map y est calculée en noir"),
     ("skyalign.say.unsewn", "Two sky tiles do not meet: {0} units open", "Deux tuiles du ciel ne se touchent pas : {0} unités d'écart"),
@@ -889,7 +963,7 @@ pub(crate) mod tests {
             let r = hand_made();
             let text = summary(&r);
             assert!(text.starts_with("The sky ground is 210 units too high all along the north edge"), "{text}");
-            assert!(text.contains("no sky ground beyond 33% of the edge") && text.contains("missing tiles: 1"), "{text}");
+            assert!(text.contains("No sky ground beyond 33% of the edge") && text.contains("missing tiles: 1"), "{text}");
             let good = SkyAlignReport { samples: r.samples[16..].to_vec(), findings: Vec::new(), ..r };
             assert_eq!(summary(&good), t!("skyalign.sum.good"));
         });
@@ -954,6 +1028,8 @@ pub(crate) mod tests {
             revision: state.doc.scene_revision(),
             map: state.sidecar.serial(),
             shown: None,
+            tried: false,
+            all: None,
         });
         ground
     }

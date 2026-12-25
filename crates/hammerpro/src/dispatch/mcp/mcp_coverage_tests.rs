@@ -188,7 +188,7 @@ fn leaves(v: &Value, path: &str, out: &mut Vec<String>) {
 
 #[test]
 fn cseet_settings_without_files_are_settable() {
-    for p in ["overlays.path_lines", "compile.parallel_jobs", "placement.drop_mode", "health.fixed_visgroup"] {
+    for p in ["sky_align.in_place", "sky_align.tolerance", "overlays.path_lines", "compile.parallel_jobs", "placement.drop_mode", "health.fixed_visgroup"] {
         assert!(super::tools_settings::read_only(p).is_none(), "{p}");
     }
     assert!(super::tools_settings::read_only("compile.workers.password_file").unwrap().contains("set_workers"));

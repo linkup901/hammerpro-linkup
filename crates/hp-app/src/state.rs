@@ -877,8 +877,9 @@ impl AppState {
         }
         SceneOptions {
             show_models: self.settings.view.show_models,
-            show_helpers: self.settings.view.show_helpers,
+            show_helpers: self.settings.view.show_helpers && !self.runtime.render.game_look,
             show_tool_textures: self.settings.view.show_tool_textures
+                && !self.runtime.render.game_look
                 && !(self.runtime.lab.player.active && self.runtime.lab.player.hide_tools),
             lighting_preview: self.runtime.lab.player.active
                 || matches!(

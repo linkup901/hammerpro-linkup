@@ -2,6 +2,8 @@
 
 # Sky alignment on screen
 
+What the check finds and how the repairs work: [3D skybox alignment](sky-alignment.md). This page is about seeing it.
+
 Does the 3D skybox continue the map? A sky ground that is too high, missing sky tiles and trees that float above
 the sky ground are easy to see in the game and hard to see in the editor, because the sky room is 16 times smaller
 and stands somewhere else. These views put both in one place.
@@ -17,6 +19,9 @@ opacity and tint are in the Sky alignment window. Below full opacity the sky is 
   and its properties are those of the small one. Tools other than Select work on the map only.
 - Where the sky ground lies under the map it is hidden by the map. That is how it must be: sky ground higher than
   the map there makes the compiler bake the map black.
+- It is the same picture as in the game from every eye point, with one difference: the game always draws the map over
+  the sky, also where sky ground stands in front of the map. To judge how the seam will look, use **As in the game**;
+  to find out why, use the sky in place.
 - The player view (F6), water reflections and cubemaps keep the game's own look.
 - The view draws at least 262144 units far while this is on.
 
@@ -30,6 +35,8 @@ sentence what is wrong. Below it:
 | **Refresh** | Checks again now. |
 | **Keep checking while I edit** | Checks again half a second after each change, in the background. |
 | **Allowed step** | A height difference up to this many world units counts as seamless. |
+| **As in the game** | The 3D views as a player sees them, to judge the seam: no tool brushes, helpers or marks, the 3D skybox behind the world, the fog of the map and of the `sky_camera`. |
+| **Repair everything...** | Runs every repair and shows the result, to compare with **Before**. Nothing is kept until **Apply**. |
 | **3D skybox in place**, **Opacity**, **Blue tint** | The view above. |
 | **Keep the marks when this window is closed** | The same switch as **View > Show / hide > Sky alignment marks**. |
 | **Walk the edge** | Steps the camera round the map's edge at player height, looking out; play goes on by itself. |
@@ -56,6 +63,7 @@ They are on while the window is open. Each colour also has a shape or a number.
 | Orange triangle up, line to the ground | A sky prop floats, with its height. |
 | Blue triangle down | A sky prop is sunk. |
 | Pink box | A sky prop stands inside the map. |
+| Blue box | A river breaks off or changes height here. |
 | Thin grey line | A wall closes the map here; not compared. |
 
 They are drawn in the 3D and the Top view, and never in the player view.

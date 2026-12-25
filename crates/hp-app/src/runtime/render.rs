@@ -107,9 +107,9 @@ impl RenderDisplay {
             disp_walkable: r.disp_walkable,
             disp_walk_mode: r.disp_walk_mode,
             disp_walk_limit: walk_limit(r.disp_walk_angle),
-            sky: r.sky_preview,
-            sky_3d: r.skybox_3d || s.sky_align.in_place,
-            fog: r.fog_preview.then_some(rt.fog_controller.unwrap_or(0)),
+            sky: r.sky_preview || rt.game_look,
+            sky_3d: r.skybox_3d || s.sky_align.in_place || rt.game_look,
+            fog: (r.fog_preview || rt.game_look).then_some(rt.fog_controller.unwrap_or(0)),
             fog_volumes: r.fog_volume_preview,
             fog_volume_texture: r.fog_volume_texture,
             fish: r.fish_preview,
@@ -236,6 +236,9 @@ pub struct DetailPreviewReport {
 
 #[derive(Debug, Default)]
 pub struct RenderRuntime {
+    /// CSEET: "As in the game" of the Sky alignment window: the 3D views without tool brushes, helpers and marks,
+    /// with the 3D skybox behind the world and the fog of the map and of its sky_camera.
+    pub game_look: bool,
     pub time_of_day_clock: f64,
     pub detail_preview: DetailPreviewReport,
     pub detail_split: Option<std::sync::Arc<DetailSplit>>,

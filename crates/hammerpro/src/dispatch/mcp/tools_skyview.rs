@@ -11,8 +11,8 @@ use super::semantic::*;
 use super::tools::{Args, R, v3};
 
 const MAX_INDEX: i64 = 1_000_000;
-const PREVIEWS: [&str; 7] =
-    ["none", "offset_ground", "offset_camera", "match_edge", "drop_props", "remove_inside_props", "fill_holes"];
+const PREVIEWS: [&str; 9] =
+    ["none", "all", "match_water", "offset_ground", "offset_camera", "match_edge", "drop_props", "remove_inside_props", "fill_holes"];
 
 domain! { "sky alignment view";
     show_sky_alignment: Editor, "Show the sky alignment check",
@@ -25,11 +25,12 @@ domain! { "sky alignment view";
         {
             "open": boolean("Open or close the window (left out: as it is, opened when nothing else is given)."),
             "overlay": boolean("Keep the marks on without the window."),
+            "game_look": boolean("Show the 3D views as in the game, to judge the seam: no tool brushes, helpers or marks, the 3D skybox behind the world, map and sky_camera fog."),
             "sky_in_place": boolean("Draw the 3D skybox at its real size around the map instead of as a background."),
             "finding": integer("Fly to this finding.", 0, MAX_INDEX),
             "close_up": boolean("With finding: fly close to it with the 3D skybox in place (default false: from the map's edge at player height)."),
             "edge_position": integer("Fly to this stop of the walk around the edge.", 0, MAX_INDEX),
-            "preview_fix": choice("Plan this repair and draw it as green lines; nothing is kept (none: drop the planned repair).", &PREVIEWS),
+            "preview_fix": choice("Plan this repair and draw it as green lines (all: run every repair and show the result); nothing is kept (none: drop the planned repair).", &PREVIEWS),
             "with_fix": boolean("Compare: show the map with the planned repair (true) or as it was (false), from the same camera. Nothing is kept: closing the window or none takes it out."),
         }, [];
 }
@@ -55,7 +56,7 @@ fn show_sky_alignment(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     if stop.is_some_and(|i| i >= stops) {
         return Err(format!("the walk has {stops} stops (0 is the first)"));
     }
-    let nothing_else = fix.is_none() && with_fix.is_none() && overlay.is_none() && in_place.is_none() && finding.is_none() && stop.is_none();
+    let nothing_else = a.get("game_look").is_none() && fix.is_none() && with_fix.is_none() && overlay.is_none() && in_place.is_none() && finding.is_none() && stop.is_none();
     if let Some(on) = open.or(nothing_else.then_some(true)) {
         state.ui.show_sky_align = on;
     }
@@ -65,6 +66,9 @@ fn show_sky_alignment(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     s.in_place = in_place.unwrap_or(s.in_place);
     state.settings_dirty |= state.settings.sky_align != before;
     state.runtime.sky_align.playing = false;
+    if let Some(on) = a.opt_bool("game_look")? {
+        state.runtime.render.game_look = on;
+    }
     let mut out = json!({
         "summary": sky_view::summary(&report),
         "findings": report.findings.len(),
@@ -90,6 +94,10 @@ fn show_sky_alignment(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         state.ui.show_sky_align |= !state.settings.sky_align.overlay;
         sky_view::preview_fix(state, SkyFixRequest::new(kind));
     }
+    if fix.as_deref() == Some("all") {
+        state.ui.show_sky_align |= !state.settings.sky_align.overlay;
+        sky_view::preview_all(state)?;
+    }
     if let Some(on) = with_fix {
         if state.runtime.sky_align.preview.is_none() {
             return Err("plan a repair first with preview_fix".to_owned());
@@ -98,7 +106,7 @@ fn show_sky_alignment(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     }
     if let Some(p) = &state.runtime.sky_align.preview {
         out["planned_fix"] = json!({
-            "kind": p.request.kind.name(), "changes": p.plan.len(), "skipped": p.plan.skipped.len(),
+            "kind": if p.all.is_some() { "all" } else { p.request.kind.name() }, "changes": p.changes(), "skipped": p.plan.skipped.len(),
             "shown": sky_view::fix_shown(state),
         });
     }
@@ -106,6 +114,7 @@ fn show_sky_alignment(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     out["camera_3d"] = json!({ "position": v3(c.pos), "yaw": c.yaw_deg, "pitch": c.pitch_deg });
     out["open"] = json!(state.ui.show_sky_align);
     out["overlay"] = json!(sky_view::overlay_on(state));
+    out["game_look"] = json!(state.runtime.render.game_look);
     out["sky_in_place"] = json!(state.settings.sky_align.in_place);
     Ok(ToolResult::json(out))
 }

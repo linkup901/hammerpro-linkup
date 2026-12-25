@@ -242,7 +242,7 @@ pub fn parse(text: &str) -> Result<Vec<Command>, String> {
                 Command::Player { eye: glam::DVec3::new(n[0], n[1], n[2]), yaw: n[3], pitch: n[4] }
             }
             "sky_align" => Command::SkyAlign {
-                what: arg(0).filter(|w| matches!(*w, "check" | "finding" | "closeup" | "edge" | "before" | "after" | "keep") || w.starts_with("fix:")).ok_or_else(err)?.to_owned(),
+                what: arg(0).filter(|w| matches!(*w, "check" | "finding" | "closeup" | "edge" | "before" | "after" | "keep" | "look" | "nolook") || w.starts_with("fix:")).ok_or_else(err)?.to_owned(),
                 index: arg(1).map_or(Ok(0), |n| n.parse().map_err(|_| err()))?,
             },
             "view_problem" => Command::ViewProblem {

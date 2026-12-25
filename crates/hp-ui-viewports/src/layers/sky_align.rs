@@ -279,6 +279,7 @@ fn marks(pen: &mut Pen<'_>, r: &SkyAlignReport) {
                 }
             }
             FindingKind::SkyPropInsideMap => outline_box(pen, lo, hi, NO_SKY),
+            FindingKind::WaterBreak => outline_box(pen, lo, hi, SUNK),
             FindingKind::StepUp | FindingKind::StepDown => {}
             FindingKind::WrongScaleOrCamera | FindingKind::OutsideRoom => {}
         }

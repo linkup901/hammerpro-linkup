@@ -27,6 +27,17 @@ pub struct FixPreview {
     /// The fix is in the map for a look ("With the fix"): the revision it made. Taken out again by "Before" and
     /// Cancel; an edit made on top of it keeps it as the ordinary undo step it is.
     pub shown: Option<u64>,
+    /// It was in the map before: showing it again is a redo.
+    pub tried: bool,
+    /// "Repair everything": what it did (then `plan` only lists what was left alone).
+    pub all: Option<Arc<crate::sky_align::RepairAll>>,
+}
+
+impl FixPreview {
+    /// How many objects it changes.
+    pub fn changes(&self) -> usize {
+        self.all.as_ref().map_or(self.plan.len(), |a| a.steps.iter().map(|(_, n)| n).sum())
+    }
 }
 
 #[derive(Default)]
