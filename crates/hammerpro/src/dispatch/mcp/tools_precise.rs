@@ -107,16 +107,17 @@ domain! { "precision placement";
         beams that stop just before a surface (beam_gap), brushes (brush_gap) and big modular models (model_gap) \
         that nearly touch, brushes side by side that are not quite in one plane (misaligned), and overlapping \
         coplanar faces that can flicker (coplanar; between world and func_detail only with all_coplanar, because \
-        the compiler cuts those itself). Props sunk into terrain are left out unless natural is true: trees and rocks \
-        are embedded on purpose. Tool textures, hidden objects and the 3D skybox room are left out. The \
+        the compiler cuts those itself). Left out unless natural is true: trees, plants and rocks, posts and signs in \
+        the ground, loose physics props, things held by a wall or ceiling, and a model that stands equally high or \
+        deep three times or more (a habit of the map, not a slip). Tool textures, hidden objects and the 3D skybox room are left out. The \
         places marked as accepted are counted, not listed, unless show_accepted. Runs in the background; on a \
         very big map it can answer running: ask again with rescan false. The list also shows in the Precision Placement panel. Each finding has an index for contact_inspector_fix.",
         {
             "kinds": strings("Only these kinds: floating, buried, unsupported, beam_gap, brush_gap, model_gap, misaligned, coplanar (default all).", 8),
             "max_gap": number("Largest gap between brushes or models reported (default 0.25; floor boards are often laid 0.5 or 1 apart on purpose).", 0.02, 16.0),
-            "beam_gap": number("Largest distance a beam may stop short (default 8).", 0.05, 64.0),
+            "beam_gap": number("Largest distance a beam may stop short (default 2).", 0.05, 64.0),
             "all_coplanar": boolean("Also coplanar faces of world and detail brushes (default false)."),
-            "natural": boolean("Also props sunk into terrain, like trees and rocks (default false)."),
+            "natural": boolean("Also what is left out as intended: trees, rocks, posts, wall items, repeated heights (default false)."),
             "show_accepted": boolean("List the accepted places too (default false)."),
             "rescan": boolean("false lists the last result again when the map did not change, or waits for a run that answered running (default true)."),
             "limit": integer("Most findings listed (default 50).", 1, 500),

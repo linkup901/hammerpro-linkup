@@ -673,6 +673,9 @@ fn assist(ui: &mut egui::Ui, state: &mut AppState, points: &mut Points) {
         ui.checkbox(&mut c.camera, t!("precise.camera"));
         ui.checkbox(&mut c.xray, t!("precise.xray"));
         ui.checkbox(&mut c.projection, t!("precise.landing"));
+        ui.checkbox(&mut c.xray_at_rest, t!("precise.xray_rest")).on_hover_text(t!("precise.xray_rest_tip"));
+        ui.checkbox(&mut c.magnet_align, t!("precise.magnet_turn")).on_hover_text(t!("precise.magnet_turn_tip"));
+        ui.checkbox(&mut c.follow_align, t!("precise.follow_turn")).on_hover_text(t!("precise.follow_turn_tip"));
     });
     ui.horizontal(|ui| {
         ui.label(t!("precise.shapes"));

@@ -37,11 +37,15 @@ pub(crate) struct InspectOptions {
 
 impl Default for InspectOptions {
     fn default() -> Self {
-        Self { kinds: InspectKind::ALL.to_vec(), max_gap: 0.25, beam_gap: 8.0, all_coplanar: false, natural: false }
+        Self { kinds: InspectKind::ALL.to_vec(), max_gap: 0.25, beam_gap: 2.0, all_coplanar: false, natural: false }
     }
 }
 
 const TOLERANCE: f64 = 0.01;
+/// A wall or a ceiling this close can hold a picture, a curtain or a hood.
+const HOLD: f64 = 3.0;
+/// Smaller lips come from the rounding of brush planes and cannot be seen.
+const MIN_LIP: f64 = 0.05;
 /// Faces that overlap less than this are not worth a line.
 const MIN_AREA: f64 = 4.0;
 const MAX_FINDINGS: usize = 5000;
@@ -68,6 +72,10 @@ struct Brush {
 
 struct Prop {
     id: u32,
+    /// A tree, plant or rock, by the name of its model or of the folder it is in.
+    wild: bool,
+    /// Falls by itself in the game.
+    loose: bool,
     name: String,
     pieces: Vec<Piece>,
     forward: DVec3,
@@ -106,7 +114,8 @@ pub(crate) fn prepare(state: &AppState, opts: InspectOptions) -> InspectJob {
             Owner::World => "worldspawn".to_owned(),
             Owner::Entity(e) => scene.entity(e).map(|x| x.entity.classname.clone()).unwrap_or_default(),
         };
-        if pw::non_solid_class(&class) || n.solid.sides.iter().any(|s| sky_material(&s.material)) {
+        // Water, light shafts and other sheets without a body.
+        if pw::non_solid_class(&class) || class.eq_ignore_ascii_case("func_illusionary") || n.solid.sides.iter().any(|s| sky_material(&s.material)) {
             continue;
         }
         let Some(o) = pw::solid_obj(state, *id, false) else { continue };
@@ -167,7 +176,16 @@ pub(crate) fn prepare(state: &AppState, opts: InspectOptions) -> InspectJob {
         }
         // Parented props and ragdolls are placed by something else.
         if n.entity.get("parentname").is_none_or(str::is_empty) {
-            props.push(Prop { id: *id, name, pieces, forward: o.rotation().x_axis });
+            let model = n.entity.get("model").unwrap_or_default();
+            let class = n.entity.classname.to_ascii_lowercase();
+            props.push(Prop {
+                id: *id,
+                wild: super::place_extend::natural(&name) || super::place_extend::natural(model) || name.contains("ragdoll"),
+                loose: class.starts_with("prop_vehicle") || class.starts_with("prop_physics") && n.entity.get("spawnflags").and_then(|f| f.parse::<u32>().ok()).unwrap_or(0) & 8 == 0,
+                name,
+                pieces,
+                forward: o.rotation().x_axis,
+            });
         }
     }
     let all = Aabb::new(DVec3::splat(-1.0e6), DVec3::splat(1.0e6));
@@ -179,7 +197,7 @@ pub(crate) fn prepare(state: &AppState, opts: InspectOptions) -> InspectJob {
         .then(|| place_scan::prepare_map_scan(state));
     InspectJob {
         serial: doc.content_serial(),
-        scene: ContactScene::new(empty, receivers, all, opts.max_gap.max(1.0), ContactLevels::default()),
+        scene: ContactScene::new(empty, receivers, all, opts.max_gap.max(HOLD), ContactLevels::default()),
         opts,
         brushes,
         props,
@@ -198,6 +216,7 @@ pub(crate) fn run(job: InspectJob, fs: Option<&hp_fs::GameFs>, cancel: &AtomicBo
     let ids: HashMap<u32, &Prop> = props.iter().map(|p| (p.id, p)).collect();
     if let Some(g) = ground {
         let (problems, _) = place_scan::run_map_scan_since(g, fs, cancel, known.as_deref())?;
+        let mut first = Vec::new();
         for p in problems {
             let kind = match p.code {
                 "floating_object" => InspectKind::Floating,
@@ -206,8 +225,20 @@ pub(crate) fn run(job: InspectJob, fs: Option<&hp_fs::GameFs>, cancel: &AtomicBo
             };
             let Some(ObjRef::Entity(id)) = p.objects.first().copied() else { continue };
             let Some(prop) = ids.get(&id).filter(|_| wants(kind)) else { continue };
-            out.extend(ground_finding(prop, &p, kind, &terrain, opts.natural));
+            let wild = |o: &ObjRef| ids.get(&o.id()).is_some_and(|q| matches!(o, ObjRef::Entity(_)) && q.wild);
+            if !opts.natural && p.objects.iter().any(wild) {
+                continue;
+            }
+            first.extend(ground_finding(prop, &p, kind, &terrain, opts.natural));
         }
+        if !opts.natural {
+            leave_out_habits(&mut first);
+            first.retain(|f| {
+                f.kind != InspectKind::Floating
+                    || f.objects.first().and_then(|o| ids.get(&o.id())).is_none_or(|p| !held(&scene, p, f.value))
+            });
+        }
+        out.extend(first);
     }
     if cancel.load(Ordering::Relaxed) {
         return None;
@@ -292,8 +323,12 @@ fn ground_finding(
     if buried && in_terrain && !natural && d < b.size().z * 0.6 {
         return None;
     }
-    let wild = super::place_extend::natural(&p.name) || p.name.contains("ragdoll");
-    if wild && !natural {
+    if p.loose && !natural {
+        return None;
+    }
+    // Posts and signs stand in the ground.
+    let post = ["post", "sign", "delineator", "bollard", "fence", "pole", "pier", "pylon"];
+    if buried && !natural && post.iter().any(|w| p.name.to_ascii_lowercase().contains(w)) {
         return None;
     }
     // A pine cone in a tree, a lantern on a rope: far up for its size is not a slip.
@@ -324,6 +359,34 @@ fn ground_finding(
     })
 }
 
+/// The same model as high or as deep three times or more is how it is meant to stand in this
+/// map, not a slip of the hand.
+fn leave_out_habits(list: &mut Vec<InspectFinding>) {
+    let key = |f: &InspectFinding| {
+        let model = f.name.rsplit_once('(').map_or(f.name.as_str(), |x| x.1).to_owned();
+        (f.kind, model, (f.value * 50.0).round() as i64)
+    };
+    let mut count: HashMap<_, usize> = HashMap::new();
+    for f in list.iter() {
+        *count.entry(key(f)).or_insert(0) += 1;
+    }
+    list.retain(|f| count[&key(f)] < 3);
+}
+
+/// Held by a wall beside it or a ceiling above it that is closer than the ground (`drop`), or
+/// touching something it stands on after all.
+fn held(scene: &ContactScene, p: &Prop, drop: f64) -> bool {
+    let shape = MovingShape::new(&p.pieces);
+    let size = shape.bounds().size().max_element();
+    let s = scene.with_moving(shape, vec![ReceiverId::Entity(p.id)]);
+    s.probe(&DMat4::IDENTITY).contacts.iter().any(|c| {
+        let holds = s.receiver(c.receiver).is_some_and(|r| {
+            r.kind != ReceiverKind::Model || r.bounds().size().max_element() > size * 1.5
+        });
+        (holds && c.distance <= HOLD.min(drop) && c.normal.z < 0.3) || c.distance.abs() <= TOLERANCE * 2.0
+    })
+}
+
 fn obj_of(id: ReceiverId) -> ObjRef {
     match id {
         ReceiverId::Solid(i) => ObjRef::Solid(i),
@@ -350,7 +413,7 @@ fn prop_findings(scene: &ContactScene, p: &Prop, o: &InspectOptions) -> Vec<Insp
         fixable: true,
     };
     let made = |n: &str| !super::place_extend::natural(n);
-    if o.kinds.contains(&InspectKind::ModelGap) && size.max_element() >= 64.0 && made(&p.name) {
+    if o.kinds.contains(&InspectKind::ModelGap) && size.max_element() >= 64.0 && !p.wild {
         // Every pair once.
         let want = |r: &Receiver| {
             r.kind == ReceiverKind::Model
@@ -366,8 +429,7 @@ fn prop_findings(scene: &ContactScene, p: &Prop, o: &InspectOptions) -> Vec<Insp
     }
     if o.kinds.contains(&InspectKind::Unsupported)
         && size.max_element() <= 256.0
-        && !p.name.contains("ragdoll")
-        && !super::place_extend::natural(&p.name)
+        && !p.wild
     {
         let feet = s.feet(DVec3::NEG_Z, p.forward);
         if feet.len() < 3 {
@@ -549,6 +611,8 @@ fn pair_findings(scene: &ContactScene, a: &Brush, b: &Brush, o: &InspectOptions)
                     }
                 }
             } else if dot > 1.0 - 1e-6 && f.shown && g.shown {
+                // Nearly parallel is a bend (a curved road), not a lip.
+                let parallel = f.n.distance(g.n) < 1e-5;
                 let d = g.d - f.d;
                 if d.abs() <= TOLERANCE {
                     if o.all_coplanar || a.group != b.group {
@@ -557,7 +621,7 @@ fn pair_findings(scene: &ContactScene, a: &Brush, b: &Brush, o: &InspectOptions)
                             add(InspectKind::Coplanar, a, b, f.side, mid(&poly), f.n, area, false);
                         }
                     }
-                } else if d.abs() <= o.max_gap {
+                } else if parallel && d.abs() >= MIN_LIP && d.abs() <= o.max_gap {
                     // Side by side with a small lip between them.
                     let (_, inner) = common(f, g, 0.0);
                     let (poly, wide) = common(f, g, 0.5);
@@ -687,7 +751,7 @@ mod tests {
     }
 
     fn scan(s: &AppState) -> Vec<InspectFinding> {
-        let job = prepare(s, InspectOptions { all_coplanar: true, ..InspectOptions::default() });
+        let job = prepare(s, InspectOptions { all_coplanar: true, beam_gap: 8.0, ..InspectOptions::default() });
         let mut f = run(job, None, &AtomicBool::new(false)).expect("not cancelled");
         f.retain(|x| x.at.x > 3000.0);
         f

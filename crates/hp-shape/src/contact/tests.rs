@@ -402,3 +402,14 @@ fn embedding_over_a_corner_reaches_the_depth_asked() {
     let d = s.probe(&m).contacts[0].distance;
     assert!((d - 0.5).abs() < 1e-5, "{d}");
 }
+
+#[test]
+fn a_lamp_with_a_felt_disc_is_lifted_onto_the_disc() {
+    // The disc under the base looks out by 0.02; with the base exactly in the surface it cuts nothing.
+    let mut lamp = TriMesh::convex_box(v(-5.0, -5.0, 29.82), v(5.0, 5.0, 40.0), 0);
+    lamp.append(&TriMesh::convex_box(v(-4.0, -4.0, 29.8), v(4.0, 4.0, 29.82), 0));
+    let desk = TriMesh::convex_box(v(-40.0, -40.0, 0.0), v(40.0, 40.0, 30.0), 0);
+    let desk = Receiver::new(ReceiverId::Entity(1), ReceiverKind::Model, "desk".into(), Piece::Mesh(std::sync::Arc::new(desk)));
+    let m = scene(lamp, vec![desk]).settle(&I, DVec3::NEG_Z, 10.0).expect("settled");
+    assert!((m.w_axis.z - 0.2).abs() < 1e-9, "{}", m.w_axis.z);
+}
