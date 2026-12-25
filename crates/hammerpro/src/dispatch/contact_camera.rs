@@ -2,13 +2,16 @@
 //! contact, so the gap is seen in profile. A 1 degree lens from far away: flat like an orthographic view.
 
 use egui::{Align2, Color32, FontId, Rect, Sense, Vec2, pos2, vec2};
-use glam::DVec3;
+use glam::{DMat4, DVec3};
 use hp_app::i18n::TrTable;
-use hp_app::runtime::contact_live::{LiveReport, distance_text};
+use hp_app::runtime::contact_live::{LiveReport, LiveScene, distance_text};
 use hp_app::view::{Camera2d, Camera3d, ViewInfo};
 use hp_app::{AppState, ViewKind, t};
-use hp_render::{Overlay, RenderMode, ViewOptions, ViewParams};
+use hp_render::{Overlay, OverlayTri, RenderMode, ViewOptions, ViewParams};
+use hp_shape::TriMesh;
+use hp_shape::contact::ContactScene;
 use hp_ui_viewports::layers::contact_live as draw;
+use hp_ui_viewports::overlay::thick_line_on_top;
 
 use crate::app::HammerProApp;
 
@@ -101,7 +104,9 @@ pub(crate) fn dialog(app: &mut HammerProApp, ctx: &egui::Context) {
     let shared = state.runtime.contact_live.lock();
     let report = shared.report.clone().filter(|r| r.distance.is_some());
     let object = shared.scene.as_ref().map_or(16.0, |l| l.scene.moving().bounds().size().max_element());
+    let scene = shared.scene.clone();
     drop(shared);
+    let drag = state.runtime.contact_live.drag.as_ref().map_or(DMat4::IDENTITY, |d| d.matrix);
     let area = ctx.content_rect();
     egui::Window::new(t!("contact.camera.title"))
         .id(egui::Id::new("contact_camera"))
@@ -142,7 +147,7 @@ pub(crate) fn dialog(app: &mut HammerProApp, ctx: &egui::Context) {
             let each = vec2(space.x, (space.y - 4.0 * (count - 1) as f32) / count as f32);
             for i in 0..count {
                 let (rect, _) = ui.allocate_exact_size(each, Sense::hover());
-                picture(ui, state, cam, i, rect, sides[i], &r, object);
+                picture(ui, state, cam, i, rect, sides[i], &r, object, scene.as_ref().map(|l| (l, l.pose(&drag))));
             }
         });
     let s = &mut state.settings.placement.contact;
@@ -150,6 +155,67 @@ pub(crate) fn dialog(app: &mut HammerProApp, ctx: &egui::Context) {
         s.camera = open;
         s.camera_second = second;
         state.settings_dirty = true;
+    }
+}
+
+/// Where a plane cuts a mesh.
+pub(crate) fn section(m: &TriMesh, pose: Option<&DMat4>, at: DVec3, n: DVec3, radius: f64) -> Vec<[DVec3; 2]> {
+    let mut out = Vec::new();
+    for i in 0..m.tris.len() {
+        let t = m.tri(i).map(|p| pose.map_or(p, |x| x.transform_point3(p)));
+        let d = t.map(|p| (p - at).dot(n));
+        let mut ends = Vec::with_capacity(3);
+        for k in 0..3 {
+            let (a, b) = (k, (k + 1) % 3);
+            if (d[a] < 0.0) != (d[b] < 0.0) {
+                ends.push(t[a].lerp(t[b], d[a] / (d[a] - d[b])));
+            }
+        }
+        if let [a, b] = ends[..] {
+            let near = (at - a).dot(b - a) / (b - a).length_squared().max(1e-12);
+            if a.lerp(b, near.clamp(0.0, 1.0)).distance_squared(at) <= radius * radius {
+                out.push([a, b]);
+                if out.len() >= 4000 {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Both surfaces cut through the contact point, so the gap has two clear edges.
+#[allow(clippy::too_many_arguments)]
+fn profile(
+    scene: &ContactScene,
+    pose: &DMat4,
+    r: &LiveReport,
+    at: DVec3,
+    look: DVec3,
+    half: f64,
+    view: &ViewInfo,
+    out: &mut Overlay,
+) {
+    let radius = half * 4.0;
+    for receiver in scene.receivers().iter().filter(|x| Some(x.id) == r.receiver) {
+        let m = receiver.mesh();
+        for i in 0..m.tris.len() {
+            let t = m.tri(i);
+            // The inside of a cut body: drawn dark, so it reads as solid.
+            if m.normals[i].dot(look) > 0.0 && t.iter().any(|p| (*p - at).dot(look) > 0.0) {
+                let shade = 0.2 + 0.12 * m.normals[i].z.abs() as f32;
+                out.triangles.push(OverlayTri { p: t.map(|p| p.as_vec3().to_array()), color: [shade, shade, shade * 1.1, 1.0] });
+            }
+            if out.triangles.len() > 8000 {
+                break;
+            }
+        }
+        for [a, b] in section(m, None, at, look, radius) {
+            thick_line_on_top(out, view, a, b, [0.92, 0.95, 1.0, 1.0]);
+        }
+    }
+    for [a, b] in section(scene.moving().mesh(), Some(pose), at, look, radius) {
+        thick_line_on_top(out, view, a, b, [1.0, 0.62, 0.2, 1.0]);
     }
 }
 
@@ -163,6 +229,7 @@ fn picture(
     side: Side,
     r: &LiveReport,
     object: f64,
+    scene: Option<(&LiveScene, DMat4)>,
 ) {
     let ppp = ui.ctx().pixels_per_point();
     let size = [(rect.width() * ppp).round().max(8.0) as u32, (rect.height() * ppp).round().max(8.0) as u32];
@@ -188,6 +255,9 @@ fn picture(
             grid: 1.0,
         };
         let mut overlay = Overlay::default();
+        if let Some((live, pose)) = scene {
+            profile(&live.scene, &pose, r, center, side.look, cam.half, &info, &mut overlay);
+        }
         draw::draw_report(&LiveReport { landing: None, ..r.clone() }, xray, &info, &mut overlay);
         let f = |v: DVec3| v.as_vec3().to_array();
         // What stands farther in front than the object itself is cut away.
@@ -200,7 +270,7 @@ fn picture(
                 up: f(side.up),
                 fov_y_deg: LENS_DEG as f32,
                 near: near as f32,
-                far: (away + (object * 4.0).max(256.0)) as f32,
+                far: (away + object * 1.1 + 1.0) as f32,
             },
             mode: RenderMode::Textured,
             grid: None,
@@ -246,6 +316,16 @@ mod tests {
             }
             assert!(a.look.dot(b.look).abs() < 1e-9, "at right angles");
         }
+    }
+
+    #[test]
+    fn a_cut_box_gives_its_outline() {
+        let m = TriMesh::convex_box(DVec3::ZERO, DVec3::splat(8.0), 0);
+        let at = DVec3::new(4.0, 4.0, 8.0);
+        let cut = section(&m, None, at, DVec3::Y, 100.0);
+        let length: f64 = cut.iter().map(|[a, b]| a.distance(*b)).sum();
+        assert!((length - 32.0).abs() < 1e-9, "{length}");
+        assert!(section(&m, None, at, DVec3::Y, 1.0).len() < cut.len());
     }
 
     #[test]

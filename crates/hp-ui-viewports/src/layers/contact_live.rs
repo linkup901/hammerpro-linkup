@@ -157,7 +157,7 @@ pub fn paint_report(state: &AppState, view: &ViewInfo, painter: &egui::Painter) 
     let Some(text) = label(r) else { return };
     let pointer = painter.ctx().input(|i| i.pointer.latest_pos()).filter(|p| view.rect.contains(*p));
     if let Some(p) = pointer.filter(|_| state.runtime.selection.drag.is_some()) {
-        paint::text_pill(painter, p + vec2(18.0, 20.0), Align2::LEFT_TOP, text, color32(r.state));
+        paint::text_pill(painter, p + vec2(24.0, -14.0), Align2::LEFT_BOTTOM, text, color32(r.state));
     } else if state.runtime.selection.drag.is_none()
         && !view.is_2d()
         && let Some(p) = view.world_to_screen(r.on_receiver).filter(|p| view.rect.contains(*p))
