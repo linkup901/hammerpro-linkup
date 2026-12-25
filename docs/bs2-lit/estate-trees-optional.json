@@ -45,7 +45,7 @@
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_cutout_saturation",
-      "value": 0.85
+      "value": 0.8
     }
   },
   {
@@ -101,7 +101,7 @@
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_exposure_ev",
-      "value": -0.14
+      "value": -0.13
     }
   },
   {
@@ -178,7 +178,7 @@
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_leaf_fill",
-      "value": 1.5
+      "value": 1.48
     }
   },
   {
@@ -241,14 +241,42 @@
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_leaf_indirect",
-      "value": 0.5
+      "value": 0
     }
   },
   {
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_probe_confidence",
-      "value": 0.5
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_vertex",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_ambient",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_prop_falloff",
+      "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_ambient_luxels",
+      "value": true
     }
   },
   {

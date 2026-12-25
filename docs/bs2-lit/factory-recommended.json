@@ -252,6 +252,34 @@
     }
   },
   {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_vertex",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_ambient",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_prop_falloff",
+      "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_ambient_luxels",
+      "value": false
+    }
+  },
+  {
     "name": "set_render_mode",
     "arguments": {
       "mode": "lit"

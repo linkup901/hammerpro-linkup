@@ -46,4 +46,16 @@ Recommended files use one configuration per map. Auto files test the meter with 
 * Set render.lit_incremental_props true before the initial Lit bake to cache decoded model meshes and collision shapes for subsequent geometry edits. The preview checks the current MDL, VVD, VTX, PHY and collision requirement before reuse. Shadow texture indices, placement, visibility and bounce lighting are rebuilt independently. The cache belongs to one worker and has a 96 MiB estimated data budget separate from vertex lighting.
 * Read get_lighting_status.preview.models.reused_geometry_models after pending clears. This counts decoded model definitions reused when the current scene was built. It can stay unchanged on subsequent light edits. Null means the scene did not use this cache. Zero means no matches. The separate reused_vertex_props counter tracks reuse of final vertex lighting.
 
-The current eight-camera comparison retains the earlier map-wide settings. The optional Estate tree profile uses half indirect blend and half sparse probe rejection, fill 1.5, cutout saturation 0.85, light 0.45 and fixed bias -0.14 EV with automatic trim disabled. It improves the tree view at a cost to the entrance and lake. The previous map-wide settings are also provided for easy reset.
+## BS2 prop vertex lighting and ambient cubes
+
+All four options are local to Lit. Use set_setting with path and value. Check the same field names without the render prefix in get_lighting_status.realtime. In a shared session, use use_instance and check get_map_info first. Leave automatic refinement active and wait for both the surfaces and preview.models.pending to settle.
+
+* render.lit_prop_falloff defaults to false. With this enabled, reflected light hitting static prop vertices falls to half at 128 units and one fifth at 256 units, with the cosine normalization used by the local BS2 VRAD source. This requires bounced lighting and vertex-lit props.
+* render.lit_ambient_luxels defaults to false. It selects the integer part of each lightmap coordinate when sampling baked leaf ambient cubes. Here a leaf is a BSP space partition. These cubes light models without baked vertex colors.
+* Both switches affect a refined bake. Apply them before opening a map for timing comparisons. Their values do not change the command-line compiler.
+* render.lit_leaf_vertex ranges from 0 to 1. It blends from the existing cutout adjustments to the shaded result with original baked per-vertex lighting.
+* render.lit_leaf_ambient ranges from 0 to 1. It provides the same blend for models using baked ambient cubes and local lights. The sliders default to zero and update without a bake. Both apply to alpha-tested model surfaces, including non-foliage cutouts. These controls do not force vertex lighting on a model that disables it.
+
+The recommended Estate profile enables the two BS2 bake switches. Its mean error was marginally lower in this run and varied across repeats. Use estate-previous.json to return to the prior calculation. Factory and Survey retain the previous settings. Each map also has a bs2-bake profile to exercise both switches with the old material settings. For Estate this is equivalent to the recommendation.
+
+The optional Estate tree profile enables truncated ambient samples, disables prop falloff, sets fill to 1.48, cutout saturation to 0.8, cutout light to 0.45 and bias to -0.13 EV with trim off. This favors the tree shot over the entrance and lake. The raw vertex and ambient sliders stay at zero in the profiles because full preservation increased error on Estate.
