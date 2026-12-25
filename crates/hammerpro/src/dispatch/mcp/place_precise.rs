@@ -542,15 +542,18 @@ pub(crate) fn flush(
     let want = if a.normal.dot(b.normal) >= 0.0 { b.normal } else { -b.normal };
     let angle = a.normal.dot(want).clamp(-1.0, 1.0).acos().to_degrees();
     let mut m = DMat4::IDENTITY;
-    if angle > 1e-4 {
+    // Brushes off the grid are stored with rounded points: a hair of a degree is parallel, and
+    // what is left of it is in the answer.
+    let parallel = angle <= if rotate { 1e-4 } else { 0.1 };
+    if !parallel {
         if !rotate {
-            return Err(format!("the faces are not parallel ({angle:.2} degrees apart); allow turning the object"));
+            return Err(format!("the faces are not parallel ({angle:.3} degrees apart); allow turning the object"));
         }
         m = hp_shape::contact::turn_about(ca, DQuat::from_rotation_arc(a.normal, want));
     }
     let d = b.normal * (b.dist - ca.dot(b.normal) + gap);
     m = DMat4::from_translation(d) * m;
-    if d.length() < 1e-9 && angle <= 1e-4 {
+    if d.length() < 1e-9 && parallel {
         return Err("the faces are already flush".to_owned());
     }
     let moves = vec![(refs, m)];
