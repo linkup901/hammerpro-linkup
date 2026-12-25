@@ -19,6 +19,7 @@ mod describe;
 pub(crate) mod netsec;
 #[cfg(test)]
 mod harness;
+mod place_contact;
 mod place_feedback;
 mod place_ops;
 mod place_scan;
@@ -108,6 +109,7 @@ pub(crate) use place_smart::{
 };
 pub(crate) use place_smart::params as smart_params;
 pub(crate) use place_smart::vec_text as smart_vec_text;
+pub(crate) use place_contact::{ContactOptions, contact_scene, moving_shape};
 pub(crate) use tools_place::mesh_drop;
 mod tools_road;
 mod tools_spline;

@@ -35,7 +35,7 @@ fn edge_cross(a: DVec3, b: DVec3, t: &[DVec3; 3], n: DVec3, tol: f64) -> Option<
     inside_tri(p, t, n).then_some(p)
 }
 
-fn tri_cross(x: &[DVec3; 3], nx: DVec3, y: &[DVec3; 3], ny: DVec3, tol: f64) -> Option<DVec3> {
+pub(crate) fn tri_cross(x: &[DVec3; 3], nx: DVec3, y: &[DVec3; 3], ny: DVec3, tol: f64) -> Option<DVec3> {
     for k in 0..3 {
         if let Some(p) = edge_cross(x[k], x[(k + 1) % 3], y, ny, tol) {
             return Some(p);

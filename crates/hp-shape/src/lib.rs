@@ -1,4 +1,6 @@
 mod analyze;
+// CSEET: Precision Placement.
+pub mod contact;
 mod font;
 mod grid;
 mod intersect;
