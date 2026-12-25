@@ -578,3 +578,20 @@ fn a_key_each_window_works_out_for_itself_is_not_handed_back_and_forth_for_ever(
     sc.save(&mut c).unwrap();
     assert!(sa.poll(&mut a) && a.view.camera_speed == 600.0);
 }
+
+#[cfg(windows)]
+#[test]
+fn a_file_that_is_locked_for_a_moment_is_read_at_the_next_try() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = Dir::with("locked", |_| {});
+    let path = dir.file();
+    let (mut b, mut sb) = open(&path);
+    let (mut a, mut sa) = open(&path);
+    a.view.fov_deg = 101.5;
+    sa.save(&mut a).unwrap();
+    let lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+    assert!(!sb.poll(&mut b), "nothing can be read while it is locked");
+    drop(lock);
+    assert!(sb.poll(&mut b), "the change is not lost");
+    assert_eq!(b.view.fov_deg, 101.5);
+}

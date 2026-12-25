@@ -267,8 +267,22 @@ impl SettingsSync {
         if stamp == self.stamp {
             return false;
         }
+        let text = match std::fs::read_to_string(&self.path) {
+            Ok(text) => text,
+            Err(_) if stamp.is_some() => {
+                // Locked for a moment (another window replacing it, a virus scanner): this change is not seen yet,
+                // so the stamp stays and the next frame tries again.
+                if let Some(w) = &self.watch {
+                    w.changed.store(true, Ordering::Relaxed);
+                }
+                return false;
+            }
+            Err(_) => {
+                self.stamp = stamp;
+                return false;
+            }
+        };
         self.stamp = stamp;
-        let Ok(text) = std::fs::read_to_string(&self.path) else { return false };
         if text.trim().is_empty() {
             return false;
         }
