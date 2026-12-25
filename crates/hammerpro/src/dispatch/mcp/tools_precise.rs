@@ -492,12 +492,13 @@ fn contact_inspector(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
         return Ok(ToolResult::json(list_findings(state, show, offset, limit)).into());
     }
     // A long run that is still going is waited for, not started again.
-    let running = LATE.lock().ok().and_then(|mut l| l.take()).filter(|l| !rescan && l.serial == serial && l.map == map);
+    let running = LATE.lock().ok().and_then(|mut l| l.take())
+        .filter(|l| (!rescan || l.opts == o) && l.serial == serial && l.map == map);
     let late = match running {
         Some(l) => l,
         None => {
             let start = std::time::Instant::now();
-            let job = super::place_inspect::prepare(state, o);
+            let job = super::place_inspect::prepare(state, o.clone());
             let fs = state.assets.fs().cloned();
             let (tx, rx) = std::sync::mpsc::channel();
             let work = move || {
@@ -509,7 +510,7 @@ fn contact_inspector(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
                 .name("mcp-contact-inspector-run".to_owned())
                 .spawn(work)
                 .map_err(|e| format!("cannot start a worker thread: {e}"))?;
-            LateInspect { map, serial, rx }
+            LateInspect { map, serial, opts: o, rx }
         }
     };
     Ok(Worker::spawn_then("contact_inspector", move || {
@@ -540,6 +541,7 @@ fn contact_inspector(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
 struct LateInspect {
     map: Option<std::path::PathBuf>,
     serial: u64,
+    opts: super::place_inspect::InspectOptions,
     rx: std::sync::mpsc::Receiver<(Vec<hp_app::runtime::InspectFinding>, u64)>,
 }
 
