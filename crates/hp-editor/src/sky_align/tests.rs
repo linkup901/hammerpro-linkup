@@ -478,6 +478,39 @@ fn a_river_ends_behind_a_hill_and_a_lip_in_it_is_dug_out() {
 }
 
 #[test]
+fn smoothing_the_banks_does_not_close_the_river() {
+    // A gorge with walls of 70 degrees, open to the end of the sky ground, and a step at the edge beside it.
+    let s = Setup {
+        bump: |x, y| {
+            if x < 2000.0 {
+                return 0.0;
+            }
+            let side = y.abs() - 260.0;
+            if side < 0.0 { -140.0 } else { (side * 2.7 - 140.0).min(700.0) }
+        },
+        ..Setup::default()
+    };
+    let mut doc = build(&s);
+    let v = DVec3::new;
+    let water = |doc: &mut Document, lo: DVec3, hi: DVec3| {
+        let mut sides = box_sides(lo, hi, "tools/toolsnodraw");
+        sides[0].material = "nature/water_river".to_owned();
+        doc.create_solid(sides, Owner::World).expect("water")
+    };
+    water(&mut doc, v(0.0, -256.0, -8.0), v(2048.0, 256.0, 8.0));
+    let c = s.camera;
+    water(&mut doc, c + v(2060.0, -512.0, -90.0) / 16.0, c + v(8000.0, 512.0, 8.0) / 16.0);
+    doc.clear_history();
+    let (_, after) = fixed(&mut doc, &SkyFixRequest::new(SkyFixKind::MatchEdge));
+    assert_eq!(after.count(FindingKind::WaterBreak), 0, "{}", brief(&after));
+    let (scene, _) = report(&doc);
+    let w = work::Work::build(&scene, &SkyAlignOptions::default(), &tree, &AtomicBool::new(false)).unwrap();
+    for x in 0..40 {
+        assert!(w.wet(glam::DVec2::new(2100.0 + f64::from(x) * 100.0, 0.0)), "open at {x}");
+    }
+}
+
+#[test]
 fn a_slot_through_the_hills_shows_the_sky() {
     // A wall of hills in the east with one tile cell cut through it, down to the end of the ground.
     let hills: fn(f64, f64) -> f64 = |x, _| if x > 5000.0 { 900.0 } else { 0.0 };

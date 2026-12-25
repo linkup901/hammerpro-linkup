@@ -1,5 +1,8 @@
 //! Rivers: where the map's water reaches the edge, and the water sheets of the sky room that carry it on.
 
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
+
 use glam::{DVec2, DVec3};
 
 use super::field::Kind;
@@ -16,8 +19,8 @@ const LONGEST: f64 = 2048.0;
 
 /// Ground this much above the water is a hill the river ends behind, not something lying in it.
 pub(super) const HILL: f64 = 160.0;
-/// ... and so is ground that covers it for longer than this.
-const LONG_LIP: f64 = 1024.0;
+/// A river that ends sooner than this outside the map ends in plain view.
+const SOON: f64 = 1024.0;
 
 /// A rectangle in the world, seen from above.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -216,56 +219,112 @@ fn under_a_hill(w: &Work, a: &Sheet, b: &Sheet, axis: usize, mid: DVec2) -> bool
     })
 }
 
-/// Sky ground that lies across the water of a river.
+/// How a river goes on outside the map.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Lips {
-    /// Points of it, with the height of the water there.
-    pub points: Vec<DVec3>,
-    /// Highest point above the water.
+pub(super) struct Course {
+    /// Sky ground that lies across the river, with the height of the water there. Empty: open.
+    pub lip: Vec<DVec3>,
+    /// The highest point in the way above the water.
     pub rise: f64,
     pub worst: DVec3,
+    /// No way on at all: a hill closes the valley in plain view.
+    pub closed: bool,
 }
 
-/// Follows the river out of the map from `m`: ground that comes out of the water in the middle of it and goes under
-/// again. Where a hill closes the valley the river ends.
-pub(super) fn lips(w: &Work, m: &Mouth) -> Lips {
-    let mut out = Lips::default();
-    let k = 1 - m.axis;
-    let wide = m.sheet.hi[k] - m.sheet.lo[k];
-    let start = if m.sign > 0.0 { m.sheet.hi[m.axis] } else { m.sheet.lo[m.axis] };
-    for c in 0..9 {
-        let mut q = DVec2::ZERO;
-        q[k] = m.sheet.lo[k] + wide * (0.2 + 0.6 * f64::from(c) / 8.0);
-        let mut dry: Vec<(DVec3, f64)> = Vec::new();
-        let mut d = 8.0;
-        while d < 16384.0 {
-            q[m.axis] = start + m.sign * d;
-            d += 32.0;
-            if w.world_ground(q).is_some() {
-                continue;
-            }
-            let water = w.sky.water(q).map(|g| g.z);
-            let ground = w
-                .sky
-                .column(q)
-                .filter(|g| g.kind == Kind::Disp && g.z <= w.ceiling)
-                .map(|g| g.z)
-                .reduce(f64::max);
-            let Some(ground) = ground else { break };
-            let z = water.unwrap_or(m.sheet.z);
-            if ground >= z {
-                dry.push((q.extend(z), ground - z));
-                if ground - z > HILL || dry.len() as f64 * 32.0 > LONG_LIP {
-                    break;
-                }
-            } else if water.is_some() {
-                for (p, up) in dry.drain(..) {
-                    out.points.push(p);
+/// Follows the water out of the map from `m`, round its bends, to where it is [`SOON`] away. None: there is no sky
+/// water right outside.
+pub(super) fn course(w: &Work, m: &Mouth) -> Option<Course> {
+    const CELL: f64 = 48.0;
+    /// Crossing dry ground is worse than any way round.
+    const DRY: u32 = 400;
+    let (axis, k) = (m.axis, 1 - m.axis);
+    let start = if m.sign > 0.0 { m.sheet.hi[axis] } else { m.sheet.lo[axis] };
+    let org = {
+        let mut q = (m.sheet.lo + m.sheet.hi) * 0.5;
+        q[axis] = start + m.sign * CELL * 0.5;
+        q
+    };
+    let at = |c: (i32, i32)| org + DVec2::new(f64::from(c.0), f64::from(c.1)) * CELL;
+    // Height of the sky ground above the water of a cell.
+    let look = |c: (i32, i32)| -> Option<(f64, f64)> {
+        let q = at(c);
+        let z = w.sky.water(q)?.z;
+        let ground = w.sky.column(q).filter(|g| g.kind == Kind::Disp && g.z <= w.ceiling).map(|g| g.z);
+        Some((z, ground.reduce(f64::max)? - z))
+    };
+    let mut cells: HashMap<(i32, i32), Option<(f64, f64)>> = HashMap::new();
+    let mut best: HashMap<(i32, i32), (u32, (i32, i32))> = HashMap::new();
+    let mut queue = BinaryHeap::new();
+    let half = ((m.sheet.hi[k] - m.sheet.lo[k]) * 0.5 / CELL) as i32;
+    for i in -half..=half {
+        let c = if axis == 0 { (0, i) } else { (i, 0) };
+        let Some((_, up)) = *cells.entry(c).or_insert_with(|| look(c)) else { continue };
+        if up <= HILL {
+            let cost = if up < 0.0 { 0 } else { DRY + up as u32 };
+            best.insert(c, (cost, c));
+            queue.push(Reverse((cost, c)));
+        }
+    }
+    let any = cells.values().flatten().next().is_some();
+    while let Some(Reverse((cost, c))) = queue.pop() {
+        if best.get(&c).is_none_or(|b| b.0 < cost) {
+            continue;
+        }
+        let wet = cells.get(&c).copied().flatten().is_some_and(|x| x.1 < 0.0);
+        if wet && at(c).distance(org) >= SOON {
+            let mut out = Course::default();
+            let mut c = c;
+            loop {
+                if let Some((z, up)) = cells.get(&c).copied().flatten().filter(|x| x.1 >= 0.0) {
+                    let p = at(c).extend(z);
+                    out.lip.push(p);
                     if up >= out.rise {
                         out.rise = up;
                         out.worst = p;
                     }
                 }
+                let from = best[&c].1;
+                if from == c {
+                    return Some(out);
+                }
+                c = from;
+            }
+        }
+        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let n = (c.0 + dx, c.1 + dy);
+            // Not back into the map, nor for miles.
+            if n.0.abs().max(n.1.abs()) > 64 || w.world_ground(at(n)).is_some() {
+                continue;
+            }
+            let Some((_, up)) = *cells.entry(n).or_insert_with(|| look(n)) else { continue };
+            if up > HILL {
+                continue;
+            }
+            let next = cost + 1 + if up < 0.0 { 0 } else { DRY + up as u32 };
+            if best.get(&n).is_none_or(|b| next < b.0) {
+                best.insert(n, (next, c));
+                queue.push(Reverse((next, n)));
+            }
+        }
+    }
+    any.then(|| Course { closed: true, worst: org.extend(m.sheet.z), ..Course::default() })
+}
+
+/// Where the river is open across the near end of the strip it goes on in. None: a hill covers it.
+pub(super) fn opening(w: &Work, s: &Sheet, axis: usize, sign: f64) -> Option<(f64, f64)> {
+    let k = 1 - axis;
+    let n = ((s.hi[k] - s.lo[k]) / 32.0).ceil().max(1.0) as usize;
+    let step = (s.hi[k] - s.lo[k]) / n as f64;
+    let mut out: Option<(f64, f64)> = None;
+    for d in 0..8 {
+        for c in 0..n {
+            let mut q = DVec2::ZERO;
+            q[axis] = if sign > 0.0 { s.lo[axis] } else { s.hi[axis] } + sign * (24.0 + 48.0 * f64::from(d));
+            q[k] = s.lo[k] + (c as f64 + 0.5) * step;
+            let mut ground = w.sky.column(q).filter(|g| g.kind == Kind::Disp && g.z <= w.ceiling).peekable();
+            if ground.peek().is_some() && ground.all(|g| g.z < s.z) {
+                let (a, b) = out.unwrap_or((q[k], q[k]));
+                out = Some((a.min(q[k] - step * 0.5), b.max(q[k] + step * 0.5)));
             }
         }
     }

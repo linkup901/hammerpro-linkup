@@ -399,6 +399,14 @@ pub(super) fn match_edge(
         })
         .collect();
     let cap = caps(&n, w, &inside);
+    // The bed of a river stays under its water, whatever the banks do.
+    let lid: Vec<f64> = (0..count)
+        .into_par_iter()
+        .map(|i| match w.sky.water(n.xy[i]) {
+            Some(g) if !inside[i] && n.old[i] < g.z => g.z - (g.z - n.old[i]).min(8.0),
+            _ => f64::INFINITY,
+        })
+        .collect();
     let old = n.old.clone();
     for i in 0..count {
         let p = &pulls[i];
@@ -443,14 +451,20 @@ pub(super) fn match_edge(
         }
     }
     for i in 0..count {
-        loose[i] &= !inside[i] && pulls[i].d >= RIM;
+        loose[i] &= !inside[i] && pulls[i].d >= RIM && lid[i].is_infinite();
     }
+    let keep_wet = |n: &mut Net| n.z.iter_mut().zip(&lid).for_each(|(z, l)| *z = z.min(*l));
+    keep_wet(&mut n);
     for _ in 0..4 {
         flatten(&mut n, &loose, &cap);
         settle(&mut n, &ties, &cap);
+        keep_wet(&mut n);
     }
     // Never over the rim, even where the edge then lies a little deeper.
-    settle(&mut n, &below, &cap);
+    for _ in 0..4 {
+        settle(&mut n, &below, &cap);
+    }
+    keep_wet(&mut n);
     n.commit(doc, scene, w, plan);
     super::fix::brush_notes(scene, w, report, plan);
 }
@@ -642,6 +656,32 @@ fn flatten(n: &mut Net, loose: &[bool], cap: &[f64]) {
     }
 }
 
+/// A river bed to lay under a sheet of water.
+struct Bed {
+    sheet: Sheet,
+    axis: usize,
+    /// The old height of the sheet (None: a new one).
+    was: Option<f64>,
+    /// The part of the sheet that is river; without it, wherever no hill covers the water.
+    channel: Option<Channel>,
+}
+
+/// A channel that narrows or widens from one end to the other.
+struct Channel {
+    start: f64,
+    end: f64,
+    from: (f64, f64),
+    to: (f64, f64),
+}
+
+impl Channel {
+    fn at(&self, along: f64) -> (f64, f64) {
+        let t = fade((along - self.start) / (self.end - self.start));
+        let mix = |a: f64, b: f64| a + (b - a) * t;
+        (mix(self.from.0, self.to.0), mix(self.from.1, self.to.1))
+    }
+}
+
 /// Rivers: the sky water at the height of the map's water, gaps closed, and the bed under it.
 pub(super) fn match_water(
     doc: &Document,
@@ -658,13 +698,18 @@ pub(super) fn match_water(
     let mut shift: HashMap<usize, f64> = HashMap::new();
     // Sheets to add: (from, to, axis, sign, strip to copy).
     let mut add: Vec<(Sheet, Sheet, usize, f64, usize)> = Vec::new();
+    // Strip a river goes on in: where it is open across its near end.
+    let mut open_river: HashMap<usize, (f64, f64)> = HashMap::new();
     let mut lips: Vec<DVec3> = Vec::new();
     for m in water::mouths(w, &report.samples) {
-        lips.extend(water::lips(w, &m).points);
+        lips.extend(water::course(w, &m).into_iter().flat_map(|c| c.lip));
         let Some((i, gap)) = water::next_strip(&m, &strips) else { continue };
         let off = m.sheet.z - strips[i].sheet.z;
         if off.abs() > 1.0 {
             shift.entry(river[i]).or_insert(off);
+        }
+        if let Some(o) = water::opening(w, &strips[i].sheet, m.axis, m.sign) {
+            open_river.insert(i, o);
         }
         if gap > water::TOUCH {
             add.push((m.sheet, strips[i].sheet, m.axis, m.sign, i));
@@ -679,8 +724,7 @@ pub(super) fn match_water(
         return;
     }
     let at = |i: usize| strips[i].sheet.z + shift.get(&river[i]).copied().unwrap_or(0.0);
-    // Sheets with their old height (None: new), to lay the bed under.
-    let mut beds: Vec<(Sheet, usize, Option<f64>)> = Vec::new();
+    let mut beds: Vec<Bed> = Vec::new();
     let mut moved = HashSet::new();
     for (i, s) in strips.iter().enumerate() {
         let Some(off) = shift.get(&river[i]) else { continue };
@@ -693,7 +737,7 @@ pub(super) fn match_water(
             plan.moves.push((obj, DVec3::Z * (off / scene.space.scale)));
         }
         let long = usize::from(s.sheet.hi.y - s.sheet.lo.y >= s.sheet.hi.x - s.sheet.lo.x);
-        beds.push((Sheet { z: at(i), ..s.sheet }, long, Some(s.sheet.z)));
+        beds.push(Bed { sheet: Sheet { z: at(i), ..s.sheet }, axis: long, was: Some(s.sheet.z), channel: None });
     }
     for (from, to, axis, sign, i) in add {
         let z = at(i);
@@ -720,7 +764,9 @@ pub(super) fn match_water(
                         plan.preview.push([q[e], q[(e + 1) % 4]]);
                     }
                     plan.create.push(solid);
-                    beds.push((s, axis, None));
+                    // From the whole mouth to where the old bed is open.
+                    let channel = open_river.get(&i).map(|o| Channel { start, end, from: (from.lo[k], from.hi[k]), to: *o });
+                    beds.push(Bed { sheet: s, axis, was: None, channel });
                 }
                 None => plan.skipped.push((Some(scene.sky.brushes[strips[i].brush].obj), SkyFixSkip::NotABox)),
             }
@@ -736,18 +782,23 @@ pub(super) fn match_water(
         }
         let mut bank: Option<f64> = None;
         let mut bed = f64::INFINITY;
-        for (s, axis, was) in &beds {
+        for Bed { sheet: s, axis, was, channel } in &beds {
             let k = 1 - axis;
             if q[*axis] < s.lo[*axis] - 1.0 || q[*axis] > s.hi[*axis] + 1.0 {
                 continue;
             }
-            let side = (q[k] - s.lo[k]).min(s.hi[k] - q[k]);
-            let channel = was.map_or(n.old[i] < s.z + water::HILL, |z| n.old[i] < z);
+            let (lo, hi) = channel.as_ref().map_or((s.lo[k], s.hi[k]), |c| c.at(q[*axis]));
+            let side = (q[k] - lo).min(hi - q[k]);
+            let dig = channel.is_some() || was.map_or(n.old[i] < s.z + water::HILL, |z| n.old[i] < z);
             if side >= 0.0 {
-                if !channel {
+                if !dig {
                     continue;
                 }
-                bed = bed.min(s.z - (8.0 + side * 0.5).min(96.0));
+                bed = bed.min(match was {
+                    // The bed goes down with its water, no deeper than it was.
+                    Some(z) => n.old[i] + (s.z - z).min(0.0),
+                    None => s.z - (8.0 + side * 0.5).min(96.0),
+                });
             } else if was.is_none() && side > -384.0 {
                 let up = s.z + (6.0 - side * 0.1).min(24.0);
                 bank = Some(bank.map_or(up, |b: f64| b.max(up)));
