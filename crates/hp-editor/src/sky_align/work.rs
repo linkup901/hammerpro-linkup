@@ -364,21 +364,30 @@ impl Work {
         self.world_ground(q).or_else(|| self.sky_ground(q)).map(|g| g.z)
     }
 
-    /// Points on the rim of the map, just inside the open edge, with the height of what is seen there.
+    /// Points on the rim of the map, inside the open edge, on it and a step outside, each with the height of the map
+    /// there (outside: of the edge next to it).
     pub fn rim(&self, samples: &[EdgeSample]) -> Vec<DVec3> {
+        let seen = |q: DVec2| {
+            let g = self.world_ground(q)?;
+            Some(self.world.water(q).map_or(g.z, |w| w.z.max(g.z)))
+        };
         samples
             .par_iter()
             .filter(|s| s.status != EdgeStatus::Closed)
             .flat_map_iter(|s| {
                 let out = s.outward.truncate();
                 let along = out.perp();
-                (-2..=2).flat_map(move |a| {
-                    [4.0, 24.0, 48.0, 80.0, 112.0].map(|d| s.world_pos.truncate() + along * f64::from(a) * 28.0 - out * d)
+                (-4..=4).flat_map(move |a| {
+                    let e = s.world_pos.truncate() + along * f64::from(a) * 16.0;
+                    [-6.0, 0.0, 4.0, 24.0, 48.0, 80.0, 112.0].map(|d| (e, out, d))
                 })
             })
-            .filter_map(|q| {
-                let g = self.world_ground(q)?;
-                Some(q.extend(self.world.water(q).map_or(g.z, |w| w.z.max(g.z))))
+            .filter_map(|(e, out, d)| {
+                let q = e - out * d;
+                if let Some(z) = seen(q) {
+                    return Some(q.extend(z));
+                }
+                (d <= 0.0).then(|| seen(e - out * 2.0)).flatten().map(|z| q.extend(z))
             })
             .collect()
     }

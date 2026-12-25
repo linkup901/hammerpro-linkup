@@ -286,12 +286,19 @@ fn beside(w: &Work, b: &Body, limit: f64, taken: &[DVec2]) -> Option<DVec2> {
     }
     let mid = b.bounds.center().truncate();
     let wide = b.bounds.size().truncate().max_element();
-    for ring in 1..=24 {
+    let cluster = b.base.iter().any(|v| v.truncate().distance(mid) > 256.0);
+    for ring in 1..=if cluster { 40 } else { 24 } {
         let r = f64::from(ring) * 64.0;
         let n = 8 + ring * 4;
         let spot =
             (0..n).map(|k| DVec2::from_angle(f64::from(k) * std::f64::consts::TAU / f64::from(n)) * r).find(|d| {
                 let feet = || b.base.iter().map(|v| v.truncate() + *d);
+                if cluster {
+                    // Many trees: all of them dry and outside the map, most of them on ground that is not steep.
+                    let steep = feet().filter(|q| w.slope(*q).is_none_or(|s| s > limit - 10.0)).count();
+                    return feet().all(|q| !w.near_map(q) && w.sky_ground(q).is_some() && !w.wet(q))
+                        && steep * 4 <= b.base.len();
+                }
                 // A little drier and flatter than the limit, and clear of the bank.
                 feet().all(|q| !w.near_map(q) && w.sky_ground(q).is_some() && w.bad_ground(q, limit - 10.0).is_none())
                     && (0..8).all(|k| {

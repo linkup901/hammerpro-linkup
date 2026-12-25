@@ -961,22 +961,21 @@ impl Analysis<'_> {
         }
         let tol = self.opts.height_tolerance;
         for m in super::water::mouths(self.w, &self.samples) {
-            let lips = super::water::lips(self.w, &m);
-            if !lips.points.is_empty() {
+            let Some((i, gap)) = super::water::next_strip(&m, &strips) else { continue };
+            if let Some(c) = super::water::course(self.w, &m).filter(|c| c.closed || !c.lip.is_empty()) {
                 let mut objects = BTreeSet::new();
-                for p in &lips.points {
+                let mut extent = Aabb::new(c.worst, c.worst);
+                for p in &c.lip {
+                    extent.extend(*p);
                     objects.extend(self.w.sky_ground(p.truncate()).and_then(|g| self.sky_object(&g)));
                 }
-                let severity = if lips.rise < 1.0 {
-                    FindingSeverity::Low
-                } else {
-                    graded(m.visible, lips.rise > tol)
-                };
-                let extent = Aabb::from_points(lips.points.iter().copied());
-                let notes = vec![FindingNote::GroundOverWater, FindingNote::VisibilityGuess];
-                self.push(FindingKind::WaterBreak, severity, lips.worst, extent, lips.rise, objects, notes);
+                let mut notes = vec![FindingNote::GroundOverWater, FindingNote::VisibilityGuess];
+                if c.closed {
+                    notes.push(FindingNote::MayBeOnPurpose);
+                }
+                let severity = graded(m.visible, c.rise > tol);
+                self.push(FindingKind::WaterBreak, severity, c.worst, extent, c.rise, objects, notes);
             }
-            let Some((i, gap)) = super::water::next_strip(&m, &strips) else { continue };
             let off = strips[i].sheet.z - m.sheet.z;
             if off.abs() <= tol && gap <= AT_EDGE {
                 continue;
@@ -1213,11 +1212,20 @@ pub(super) enum Bad {
     Steep(f64),
 }
 
-/// Judged at the feet of a prop: a quarter of them in water, or half of them on the map's own rim or a steep slope.
+/// Judged at the feet of a prop: one of them in water (a tree of a cluster), or half of them on the map's own rim or
+/// a steep slope.
 pub(super) fn misplaced(w: &Work, body: &Body, limit: f64) -> Option<Bad> {
     let feet = body.base.len();
     let share = |f: &dyn Fn(DVec2) -> bool| body.base.iter().filter(|v| f(v.truncate())).count();
-    if share(&|q| w.wet(q)) * 4 >= feet {
+    if share(&|q| w.wet(q)) > 0 {
+        return Some(Bad::Water);
+    }
+    // A single trunk also keeps off the waterline.
+    let mid = body.base.iter().map(|v| v.truncate()).sum::<DVec2>() / feet.max(1) as f64;
+    let near = |q: DVec2| {
+        (0..8).any(|k| w.wet(q + DVec2::from_angle(f64::from(k) * std::f64::consts::TAU / 8.0) * 56.0))
+    };
+    if body.base.iter().all(|v| v.truncate().distance(mid) < 128.0) && near(mid) {
         return Some(Bad::Water);
     }
     let on_map = |q: DVec2| {
