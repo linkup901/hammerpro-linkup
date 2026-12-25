@@ -126,6 +126,34 @@ fn an_overlap_from_before_the_drag_never_makes_the_object_jump() {
 }
 
 #[test]
+fn a_surface_it_was_embedded_in_holds_it_again_once_it_has_left_it() {
+    let floor = |b: Aabb| {
+        vec![block(91, DVec3::new(-4096.0, -4096.0, b.min.z - 64.0), DVec3::new(4096.0, 4096.0, b.min.z + 5.0))]
+    };
+    let (mut state, mut tool, b) = setup(floor);
+    let hand = Hand::press(&mut tool, &mut state, view(ViewKind::Front), b);
+    hand.to(&mut tool, &mut state, 0.0, 40.0);
+    state.runtime.contact_live.magnet = true;
+    hand.to(&mut tool, &mut state, 0.0, 39.0);
+    hand.to(&mut tool, &mut state, 0.0, -20.0);
+    let now = bounds(&state);
+    assert!((now.min.z - b.min.z - 5.0).abs() < 0.01, "on the floor now: {}", now.min.z - b.min.z);
+}
+
+#[test]
+fn a_hair_of_overlap_is_put_right_by_the_held_key() {
+    let floor = |b: Aabb| {
+        vec![block(91, DVec3::new(-4096.0, -4096.0, b.min.z - 64.0), DVec3::new(4096.0, 4096.0, b.min.z + 0.02))]
+    };
+    let (mut state, mut tool, b) = setup(floor);
+    let hand = Hand::press(&mut tool, &mut state, view(ViewKind::Front), b);
+    state.runtime.contact_live.magnet = true;
+    hand.to(&mut tool, &mut state, 0.0, -30.0);
+    let now = bounds(&state);
+    assert!((now.min.z - b.min.z - 0.02).abs() < 0.01, "{}", now.min.z - b.min.z);
+}
+
+#[test]
 fn following_climbs_a_step_and_comes_down_again() {
     let stairs = |b: Aabb| {
         let step = |id, y0: f64, y1: f64, top: f64| {

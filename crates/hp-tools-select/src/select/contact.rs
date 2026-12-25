@@ -139,6 +139,18 @@ impl Probe<'_> {
         if touching && clean { (p, touched) } else { (start, None) }
     }
 
+    /// Out of what it is inside of (a cast does not see surfaces it starts in).
+    fn clear(&self, start: Placed) -> Placed {
+        let mut p = start;
+        for _ in 0..PASSES {
+            let list = self.contacts(&p);
+            let deep = list.iter().find(|c| c.distance < -self.tolerance * 0.1);
+            let Some(step) = deep.and_then(|c| self.freedom.step(c.normal, -c.distance)) else { break };
+            p = p.moved(step);
+        }
+        p
+    }
+
     /// Goes from one place toward another, sliding along what it meets.
     fn slide(&self, from: Placed, to: DVec3, held: &mut Option<Held>) -> Placed {
         let mut p = from;
@@ -195,7 +207,7 @@ fn magnetic(
         return Some(p);
     }
     let mut met = None;
-    let p = probe.slide(from, raw, &mut met);
+    let p = probe.slide(probe.clear(from), raw, &mut met);
     let (mut p, now) = probe.settle(p, limit);
     *held = now.or(met);
     if let (Some(axes), Some(h)) = (align, *held) {
@@ -289,10 +301,17 @@ impl Drag {
         }
         let Some(scene) = state.runtime.contact_live.scene_of(&self.objs) else { return };
         let tolerance = scene.scene.levels().tolerance;
-        let before = self.contact.before.take().unwrap_or_else(|| {
+        let mut before = self.contact.before.take().unwrap_or_else(|| {
             let start = scene.scene.probe(&scene.pose(&DMat4::IDENTITY));
-            start.contacts.iter().filter(|c| c.distance < -tolerance).map(|c| c.id).collect()
+            // A hair of overlap is put right by the held key, anything deeper was meant.
+            let meant = scene.scene.levels().almost.max(tolerance);
+            start.contacts.iter().filter(|c| c.distance < -meant).map(|c| c.id).collect::<Vec<_>>()
         });
+        if let Some(p) = was.filter(|_| !before.is_empty()) {
+            // Once the object has left something it was embedded in, that surface holds it like any other.
+            let there = scene.scene.probe(&scene.pose(&p.matrix(self.pivot)));
+            before.retain(|id| there.of(*id).is_some_and(|c| c.distance < -tolerance));
+        }
         let probe = Probe { scene: &scene, pivot: self.pivot, freedom, before: &before, tolerance };
         let mut held = self.contact.held;
         let placed = if magnet {

@@ -59,13 +59,18 @@ pub(crate) fn cost_line(state: &AppState) -> String {
     let mut l = state.runtime.contact_live.lock();
     let c = std::mem::take(&mut l.cost);
     let mean = c.total_us as f64 / 1000.0 / c.probes.max(1) as f64;
+    let per = |i: usize| c.parts_us[i] as f64 / 1000.0 / c.probes.max(1) as f64;
     let shown = l.report.as_ref().and_then(|r| {
         r.distance.map(|d| format!("{} {d:.4} on {:?}, parts {}", r.state.id(), r.receiver, r.parts.len()))
     });
     format!(
-        "contact measures={} mean_ms={mean:.3} worst_ms={:.3} scenes={} worst_scene_ms={:.1} receivers={} shown={}",
+        "contact measures={} mean_ms={mean:.3} worst_ms={:.3} (distance {:.3} area {:.3} buried {:.3} landing {:.3}) scenes={} worst_scene_ms={:.1} receivers={} shown={}",
         c.probes,
         c.worst_us as f64 / 1000.0,
+        per(0),
+        per(1),
+        per(2),
+        per(3),
         c.builds,
         c.build_worst_us as f64 / 1000.0,
         l.scene.as_ref().map_or(0, |s| s.scene.receivers().len()),
@@ -203,11 +208,15 @@ impl Driver {
             }
         };
         let started = Instant::now();
-        let report = self.measure(state, &scene, &now);
+        let mut parts_us = [0; 4];
+        let report = self.measure(state, &scene, &now, &mut parts_us);
         let us = started.elapsed().as_micros() as u64;
         {
             let mut l = shared.lock();
             l.cost.probe(us);
+            for (sum, us) in l.cost.parts_us.iter_mut().zip(parts_us) {
+                *sum += us;
+            }
             l.report = Some(report);
         }
         self.seen = Some(seen);
@@ -266,14 +275,14 @@ impl Driver {
         Some(live)
     }
 
-    fn measure(&self, state: &AppState, live: &LiveScene, now: &Now) -> LiveReport {
+    fn measure(&self, state: &AppState, live: &LiveScene, now: &Now, us: &mut [u64; 4]) -> LiveReport {
         let s = &state.settings.placement.contact;
         let scene = &*live.scene;
         let pose = live.pose(&now.matrix);
-        let probe = scene.probe(&pose);
+        let probe = timed(&mut us[0], || scene.probe(&pose));
         let state_of = |c: &ReceiverContact| ContactState::of(scene.levels().status(c.distance));
         let mut out = LiveReport { mode: s.mode.clone(), ..LiveReport::default() };
-        if let Some(c) = self.primary(&probe.contacts, now) {
+        if let Some(c) = self.primary(scene, &probe.contacts, now) {
             out.distance = Some(c.distance);
             out.state = state_of(c);
             if now.locked && out.state == ContactState::Contact {
@@ -288,12 +297,12 @@ impl Driver {
                 let others = probe.contacts.iter().filter(near).take(PARTS - 1);
                 for (i, x) in std::iter::once(c).chain(others).enumerate() {
                     let state = if i == 0 { out.state } else { state_of(x) };
-                    out.parts.push(part(scene, &pose, x, state, s.xray));
+                    out.parts.push(part(scene, &pose, x, state, s.xray, us));
                 }
             }
         }
         if s.projection {
-            out.landing = landing(scene, &pose, out.distance.map(|_| out.normal), &out);
+            out.landing = timed(&mut us[3], || landing(scene, &pose, out.distance.map(|_| out.normal), &out));
         }
         if !s.enabled {
             out.distance = out.distance.filter(|_| now.locked);
@@ -303,14 +312,16 @@ impl Driver {
 
     /// The contact the number is about: the surface the object moves toward, not the floor it already
     /// slides on or something it was embedded in before the drag.
-    fn primary<'a>(&self, list: &'a [ReceiverContact], now: &Now) -> Option<&'a ReceiverContact> {
+    fn primary<'a>(&self, scene: &ContactScene, list: &'a [ReceiverContact], now: &Now) -> Option<&'a ReceiverContact> {
         let first = list.first()?;
         let way = now.matrix.w_axis.truncate();
         if !now.dragging || way.length_squared() < 1e-9 {
             return Some(first);
         }
         let way = way.normalize();
-        let mut fresh = list.iter().filter(|c| !self.before.contains(&c.id));
+        let tolerance = scene.levels().tolerance;
+        let old = |c: &&ReceiverContact| self.before.contains(&c.id) && c.distance < -tolerance;
+        let mut fresh = list.iter().filter(|c| !old(c));
         fresh.clone().find(|c| c.normal.dot(way).abs() > 0.2).or_else(|| fresh.next()).or(Some(first))
     }
 }
@@ -366,7 +377,21 @@ fn cut_to_square(tris: &[Tri], center: DVec3, normal: DVec3, half: f64) -> Vec<T
     out
 }
 
-fn part(scene: &ContactScene, pose: &DMat4, c: &ReceiverContact, state: ContactState, xray: bool) -> LivePart {
+fn timed<T>(us: &mut u64, f: impl FnOnce() -> T) -> T {
+    let started = Instant::now();
+    let out = f();
+    *us += started.elapsed().as_micros() as u64;
+    out
+}
+
+fn part(
+    scene: &ContactScene,
+    pose: &DMat4,
+    c: &ReceiverContact,
+    state: ContactState,
+    xray: bool,
+    us: &mut [u64; 4],
+) -> LivePart {
     let mut out = LivePart { state, receiver: Some(c.id), distance: c.distance, ..LivePart::default() };
     if state == ContactState::Separated {
         return out;
@@ -385,14 +410,14 @@ fn part(scene: &ContactScene, pose: &DMat4, c: &ReceiverContact, state: ContactS
         .map(|t| t.map(|p| pose.transform_point3(p)))
         .collect();
     if matches!(state, ContactState::Contact | ContactState::Locked) {
-        for poly in scene.contact_area(pose, c.receiver).polygons {
+        for poly in timed(&mut us[1], || scene.contact_area(pose, c.receiver)).polygons {
             for i in 1..poly.len().saturating_sub(1) {
                 out.patch.push([poly[0], poly[i], poly[i + 1]]);
             }
         }
     }
     if xray && state.overlaps() {
-        let b = scene.buried(pose, c.receiver);
+        let b = timed(&mut us[2], || scene.buried(pose, c.receiver));
         out.buried = b.triangles;
         out.crossing = b.outline;
     }

@@ -166,6 +166,8 @@ pub struct LiveCost {
     pub worst_us: u64,
     pub builds: u64,
     pub build_worst_us: u64,
+    /// Where the time went: distances, touching area, buried part, landing.
+    pub parts_us: [u64; 4],
 }
 
 impl LiveCost {
