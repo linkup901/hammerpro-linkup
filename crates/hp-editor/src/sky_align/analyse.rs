@@ -589,6 +589,18 @@ impl Analysis<'_> {
                 })
             })
             .collect();
+        // ... and the last bit of the edge on either side of the bank.
+        let bank: Vec<bool> = self
+            .samples
+            .par_iter()
+            .enumerate()
+            .map(|(i, a)| {
+                bank[i]
+                    || self.samples.iter().zip(&bank).any(|(b, steep)| {
+                        *steep && a.world_pos.truncate().distance(b.world_pos.truncate()) < g.cell * 1.5
+                    })
+            })
+            .collect();
         let beside = (256.0 / g.cell).ceil() as u32;
         let steep: Vec<(usize, u32, bool)> = self
             .w

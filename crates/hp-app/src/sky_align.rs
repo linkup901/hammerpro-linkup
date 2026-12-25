@@ -205,6 +205,8 @@ fn repair_steps(
         out.skipped.clear();
         for kind in [
             SkyFixKind::OffsetCamera,
+            // Sunk ground beside the map first: new tiles take their height from the ground around them.
+            SkyFixKind::MatchEdge,
             SkyFixKind::FillHoles,
             SkyFixKind::MatchWater,
             SkyFixKind::MatchEdge,
