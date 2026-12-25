@@ -38,6 +38,7 @@ pub mod transitions;
 pub mod world;
 pub mod seamless;
 pub mod lighting_audit;
+pub mod sky_align;
 pub mod valve_flags;
 pub mod visgroups;
 pub mod workshop;
@@ -81,6 +82,7 @@ pub const TABLES: &[(&str, TrTable)] = &[
     ("world", world::TR),
     ("seamless", seamless::TR),
     ("lightaudit", lighting_audit::TR),
+    ("skywin", sky_align::TR),
     ("audio", audio::TR),
     ("review", review::TR),
     ("cpresets", cpresets::TR),

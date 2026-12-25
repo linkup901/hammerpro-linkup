@@ -350,6 +350,7 @@ toggle_render_effects
 toggle_ropes
 toggle_sky_preview
 toggle_skybox_3d
+toggle_sky_in_place
 toggle_snap
 toggle_soundscape_hearing
 toggle_soundscape_view

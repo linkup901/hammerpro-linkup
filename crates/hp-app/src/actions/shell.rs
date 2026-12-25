@@ -113,6 +113,7 @@ action_list! { shell_actions {
     SmartSeamless => "smart_seamless", Map, MapInfo, None, Ready;
     AudioAudit => "audio_audit", Map, MapInfo, None, Ready;
     LightingAudit => "lighting_audit", Map, MapLights, None, Ready;
+    SkyAlignment => "sky_alignment", Map, MapLights, None, Ready;
 }}
 
 pub(super) const REPEATS: &[Action] = &[Action::Undo, Action::Redo, Action::GridSmaller, Action::GridLarger];

@@ -39,6 +39,7 @@ mod shell;
 mod startup;
 pub mod transitions;
 pub mod seamless;
+mod sky_align;
 pub mod budget;
 mod update;
 mod visibility;
@@ -81,6 +82,7 @@ pub use lighting::{BakePriority, LightingQuality, LightingSettings};
 pub use livelink::LiveLinkSettings;
 pub use mcp::McpSettings;
 pub use seamless::SeamlessSettings;
+pub use sky_align::{SkyAlignSettings, TOLERANCE_MAX, TOLERANCE_MIN};
 pub use mesh::{MergePrompt, MeshSettings, VertexSettings};
 pub use nav::{NavEffect, NavInput};
 pub use overlays::{OverlaySettings, TourSettings};
@@ -231,6 +233,9 @@ pub struct Settings {
     /// CSEET: finding mods (never at start-up unless asked), test copies, the new maps indicator.
     #[serde(skip_serializing_if = "is_default")]
     pub mods: crate::mod_profiles::mods::ModsSettings,
+    /// CSEET: the 3D skybox alignment check (Sky in place, the overlay, the Sky alignment window).
+    #[serde(skip_serializing_if = "is_default")]
+    pub sky_align: SkyAlignSettings,
 }
 
 impl Default for Settings {
@@ -285,6 +290,7 @@ impl Default for Settings {
             budget: budget::BudgetSettings::default(),
             mod_profiles: crate::mod_profiles::ModProfilesSettings::default(),
             mods: crate::mod_profiles::mods::ModsSettings::default(),
+            sky_align: SkyAlignSettings::default(),
         }
     }
 }

@@ -155,6 +155,7 @@ pub(crate) const DOMAINS: &[&Domain] = &[
     &super::tools_cinematic::DOMAIN,
     &super::tools_cinematic_ws::DOMAIN,
     &super::tools_lightaudit::DOMAIN,
+    &super::tools_skyview::DOMAIN,
     &super::tools_audio::DOMAIN,
     &super::tools_modelfix::DOMAIN,
     &super::tools_optimize::DOMAIN,
@@ -166,6 +167,7 @@ pub(crate) const DOMAINS: &[&Domain] = &[
     &super::tools_particles::DOMAIN,
     &super::tools_paths::DOMAIN,
     &super::tools_sky::DOMAIN,
+    &super::tools_sky_align::DOMAIN,
     &super::tools_fog::DOMAIN,
     &super::tools_transitions::DOMAIN,
     &super::tools_workshop::DOMAIN,
@@ -1422,6 +1424,7 @@ fn screenshot_view(state: &mut AppState, v: &Value) -> R<ToolResult> {
     let tone_from = perspective_tone_view(state);
     let mut overlay = hp_ui_viewports::layers::optimize::screenshot_overlay(state);
     hp_ui_viewports::layers::cubemaps::screenshot_overlay(state, kind != ViewKind::Perspective, &mut overlay);
+    hp_ui_viewports::layers::sky_align::screenshot_overlay(state, kind, view.cam2d.zoom, &mut overlay);
     let AppState { assets, doc, gfx, .. } = state;
     let gfx = gfx.as_mut().ok_or("the 3D renderer is not ready yet")?;
     assets.sync_scene(doc, gfx, &opts);

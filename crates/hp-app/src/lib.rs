@@ -26,6 +26,7 @@ pub mod model_compiler;
 pub mod mod_profiles;
 /// CSEET: shared by the Lighting audit window and the lighting audit MCP tools.
 pub mod lighting_audit;
+pub mod sky_align;
 pub mod model_inventory;
 pub mod native_window;
 pub mod os;
@@ -38,6 +39,8 @@ pub mod settings;
 /// CSEET: several windows share one settings.toml (save only what changed, take in the others' changes).
 pub mod settings_sync;
 pub mod sidecar;
+/// CSEET: the 3D skybox alignment check on screen (Sky in place, overlay, walk).
+pub mod sky_view;
 pub mod source_filter;
 pub mod state;
 pub mod storage;
@@ -67,6 +70,7 @@ pub fn register_translations() {
     i18n::register(runtime::fog::TR);
     i18n::register(runtime::update::TR);
     i18n::register(storage::TR);
+    i18n::register(sky_view::TR); // CSEET
     for table in actions::TABLES {
         i18n::register(table);
     }

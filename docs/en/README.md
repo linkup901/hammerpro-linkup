@@ -127,12 +127,14 @@ New to Hammer Pro? Read [Installation](getting-started/installation.md), [Game s
 | [Check for problems](features/check-problems.md) | Problems and fixes, live checks, limits, map information, func_detail suggestions. |
 | [Budget panel and performance budget](features/budget.md) | Live engine limit bars, in-game cost of a view, performance heatmap. |
 | [Cinematic Mode](features/cinematic-mode.md) | Camera shots with keyframed paths, clean captures, scouting, deterministic offline renders to PNG and MP4. |
+| [3D skybox alignment](features/sky-alignment.md) | Does the 3D skybox carry the map on without a seam: gaps, steps, missing tiles, cliffs, floating trees, rivers, and their repairs, without compiling. |
 | [Smart Seamless](features/smart-seamless.md) | Displacement joins vbsp will not link (survey, snap, re-patch, fillers, smart sew) and texture tiling with stock shaders (variants, road solver, overlays). |
 | [Checks and automation](features/checks-automation.md) | Turn each check on or off, its severity and when it runs, background task intervals, Quiet mode, default tool levels. |
 | [New FGD detection](features/fgd-detection.md) | At start-up, find new or changed FGD files around the game and mod and offer to use them. |
 | [Transition sync](features/transition-sync.md) | Changelevel pairs, compare and copy the landmark area with the next map, mod map order, full fog visibility. |
 | [Audio audit](features/audio-audit.md) | Audio QA, footstep surfaceprops, acoustic probes and dsp presets, sounds heard through walls, soundscape zoning, ambient sound suggestions, loudness. |
 | [Lighting audit](features/lighting-audit.md) | Lightmap cost and budget, coarser lightmap scales, light consistency and usage, compile logs, tonemap, glow sprites, lightmap top-down, visgroup check. |
+| [Sky alignment on screen](features/sky-alignment-view.md) | The 3D skybox drawn in its real place around the map, coloured marks on the map's edge (steps, gaps, floating trees), the Sky alignment window, walking the edge. |
 | [Leaks and pointfiles](features/leaks-pointfiles.md) | Leak checks, leak path, portal files, visibility, areaportals. |
 | [Cubemaps](features/cubemaps.md) | Cubemap placement assistant: reflective rooms, which face takes which env_cubemap, missing, misplaced and wasteful cubemaps, suggestions at eye height and sides fixes you accept, and a cubemap assignment view. |
 | [BSP tools](features/bsp-tools.md) | The BSP Decompiler, archives (BSP, GMA, VPK), OBJ export, comparing maps. |
@@ -229,6 +231,7 @@ Every CSEET feature can be driven by an AI app through MCP ([setup](guides/mcp-w
 | Model inventory, review visgroups | `model_inventory`, `review_visgroup` |
 | Integrity checks, Repair ids, terrain tiling | `get_problems`, `fix_problems`, `fix_terrain_tiling` |
 | Transitions and map order | `transition_pairs`, `transition_compare`, `transition_copy_from_other`, `map_order` |
+| 3D skybox alignment | `sky_alignment`, `sky_alignment_fix` |
 | Smart Seamless | `seamless_survey`, `smart_sew`, `seamless_tiling`, `fix_terrain_tiling`, `seamless_settings` |
 | Lighting audit | `lightmap_cost`, `suggest_lightmap_scales`, `light_consistency`, `light_usage`, `compile_log_report`, `tonemap_report`, `glow_sprites`, `lightmap_topdown`, `lighting_audit_settings`, `visgroup_check` |
 | Model fixer, Hammer UV, edict optimizer | `model_fix_problems`, `model_fix_apply`, `fit_face_texture`, `continue_texture` |

@@ -861,7 +861,7 @@ impl SelectTool {
         }
         self.hover.key = Some(key);
         let (o, d) = view.ray(pos);
-        let hit = state.view_pick(&Ray::new(o, d), &PickOptions::default());
+        let hit = state.select_pick(&Ray::new(o, d));
         self.hover.objects = hit.map(|h| state.doc.resolve(h.obj, state.select_mode())).unwrap_or_default();
     }
 
@@ -1871,7 +1871,7 @@ impl SelectTool {
                 None => {
                     let (o, d) = view.ray(pos);
                     state
-                        .view_pick(&Ray::new(o, d), &PickOptions::default())
+                        .select_pick(&Ray::new(o, d))
                         .map(|h| state.doc.resolve(h.obj, mode))
                         .unwrap_or_default()
                 }
@@ -1959,7 +1959,7 @@ pub(crate) fn click_select_3d(
 
 fn candidates_3d(state: &AppState, view: &ViewInfo, pos: Pos2) -> Vec<Vec<ObjRef>> {
     let (o, d) = view.ray(pos);
-    let hits = state.view_pick_all(&Ray::new(o, d), &PickOptions::default());
+    let hits = state.select_pick_all(&Ray::new(o, d));
     let mode = state.select_mode();
     let mut cands: Vec<Vec<ObjRef>> = Vec::new();
     for h in hits {

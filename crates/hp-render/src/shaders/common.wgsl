@@ -38,6 +38,8 @@ struct View {
     bs2: vec4<u32>,
     lit_response: vec4<f32>,
     lit_material: vec4<f32>,
+    sky_tint: vec4<f32>,
+    sky_place: vec4<f32>,
 };
 
 struct ObjState {

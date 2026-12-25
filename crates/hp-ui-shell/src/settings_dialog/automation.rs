@@ -410,6 +410,7 @@ pub(crate) const TR: TrTable = &[
     ("shell.automation.item.check_edict_savings", "Edict optimizer", "Optimiseur d'edicts"),
     ("shell.automation.item.engine_limits", "Engine limits exceeded at compile", "Limites du moteur dépassées à la compilation"),
     ("shell.automation.item.edicts", "Entity (edict) budget", "Budget d'entités (edicts)"),
+    ("shell.automation.item.sky_alignment", "3D skybox alignment", "Alignement de la skybox 3D"),
     ("shell.automation.item.leak", "Leaks", "Fuites"),
     ("shell.automation.item.budget_popup", "Budget near-limit popup", "Fenêtre de budget proche de la limite"),
     ("shell.automation.item.smart_ground", "Smart ground", "Sol intelligent"),

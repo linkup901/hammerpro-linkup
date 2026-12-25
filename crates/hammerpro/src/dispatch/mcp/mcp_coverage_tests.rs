@@ -40,6 +40,7 @@ const ACTION_TOOLS: &[(&str, &[&str])] = &[
     ("precise_remove_intersection", &["precise_place"]),
     ("precise_seat", &["precise_place"]),
     ("extend_to_meet", &["extend_to_meet"]),
+    ("sky_alignment", &["show_sky_alignment"]),
 ];
 
 /// The CSEET features and the MCP tools that cover them (read, change, act, answer prompts, results).
@@ -124,6 +125,9 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
     ("World Mode live copies", &["world_stamp", "world_stamp_undo"]),
     ("Precision Placement: contacts, commands, beams, inspector", &["contact_report", "precise_place", "flush_faces",
         "extend_to_meet", "contact_inspector", "contact_inspector_fix", "contact_points"]),
+    ("Sky alignment on screen: window, overlay, 3D skybox in place, walk the edge", &["show_sky_alignment", "preview_sky_camera",
+        "set_view_overlay", "set_setting"]),
+    ("3D skybox alignment", &["sky_alignment", "sky_alignment_fix", "get_problems", "get_automation", "set_automation"]),
 ];
 
 /// Setting tables only the user may change (AI permissions, the MCP server, game paths...).
@@ -135,7 +139,7 @@ const CSEET_TABLES: &[&str] = &["automation", "transitions", "layout", "overlays
     "compile.parallel_jobs", "compile.parallel_ram_cap_mb", "compile.named_presets", "compile.named_preset",
     "compile.preset_step_args", "compile.lighting_auto_order", "placement.smart_ground_interval", "placement.drop_mode",
     "placement.smart_ground_visgroup", "placement.smart_tall_ratio", "placement.ground_tolerance", "health.fixed_visgroup",
-    "mod_profiles", "budget"];
+    "mod_profiles", "budget", "sky_align"];
 
 fn under(path: &str, prefix: &str) -> bool {
     path == prefix || path.starts_with(&format!("{prefix}."))
@@ -191,7 +195,7 @@ fn leaves(v: &Value, path: &str, out: &mut Vec<String>) {
 
 #[test]
 fn cseet_settings_without_files_are_settable() {
-    for p in ["overlays.path_lines", "compile.parallel_jobs", "placement.drop_mode", "health.fixed_visgroup"] {
+    for p in ["sky_align.in_place", "sky_align.tolerance", "overlays.path_lines", "compile.parallel_jobs", "placement.drop_mode", "health.fixed_visgroup"] {
         assert!(super::tools_settings::read_only(p).is_none(), "{p}");
     }
     assert!(super::tools_settings::read_only("compile.workers.password_file").unwrap().contains("set_workers"));

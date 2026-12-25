@@ -327,6 +327,7 @@ pub fn items() -> &'static [OverlayItem] {
                 ..item("problem_faces", G::Diagnostics, setting!(overlays.problem_faces), None, Some(false), false)
             },
             item("invalid_brushes", G::Diagnostics, Backing::Action(Action::ToggleInvalidBrushes), None, None, false),
+            item("sky_alignment", G::Diagnostics, setting!(sky_align.overlay), None, Some(false), false),
             item("nav_mesh", G::Diagnostics, Backing::Action(Action::ToggleNavMesh), None, Some(false), false),
             item("walkable", G::Diagnostics, Backing::Action(Action::ToggleWalkable), None, Some(false), false),
             item("pvs", G::Diagnostics, Backing::Action(Action::TogglePvs), None, Some(false), false),
@@ -349,6 +350,7 @@ pub fn items() -> &'static [OverlayItem] {
             item("perf_budget", G::Diagnostics, Backing::Action(Action::TogglePerfOverlay), None, Some(false), false),
             item("budget_heatmap", G::Diagnostics, setting!(budget.heat_view), None, Some(false), false),
             item("skybox_3d", G::Environment, Backing::Action(Action::ToggleSkybox3d), None, None, true),
+            item("sky_in_place", G::Environment, Backing::Action(Action::ToggleSkyInPlace), None, Some(false), false),
             item("sky_preview", G::Environment, Backing::Action(Action::ToggleSkyPreview), None, None, false),
             item("fog_preview", G::Environment, Backing::Action(Action::ToggleFogPreview), None, None, false),
             item("entity_fx", G::Environment, Backing::Action(Action::ToggleEntityFx), None, Some(false), false),
@@ -651,6 +653,18 @@ pub const TR: TrTable = &[
         "overlays.compiled_triangles.tip",
         "The triangle split of the last compile",
         "Le découpage en triangles de la dernière compilation",
+    ),
+    ("overlays.sky_alignment", "Sky alignment marks", "Repères d'alignement du ciel"),
+    (
+        "overlays.sky_alignment.tip",
+        "The map's edge coloured by how well the 3D skybox continues it, with steps, gaps and floating props (Map > Lighting > Sky alignment)",
+        "Le bord de la map coloré selon son raccord avec la skybox 3D, avec marches, trous et props flottants (Map > Éclairage > Alignement du ciel)",
+    ),
+    ("overlays.sky_in_place", "3D skybox in place", "Skybox 3D en place"),
+    (
+        "overlays.sky_in_place.tip",
+        "The 3D skybox at its real size around the map, tinted blue, so you can fly to the seam",
+        "La skybox 3D à sa taille réelle autour de la map, teintée en bleu, pour voler jusqu'à la jonction",
     ),
     ("overlays.skybox_3d", "3D skybox", "Skybox 3D"),
     (

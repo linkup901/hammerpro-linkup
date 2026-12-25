@@ -654,6 +654,8 @@ pub struct UiState {
     pub show_seamless: bool,
     /// CSEET: the Lighting audit window.
     pub show_lighting_audit: bool,
+    /// CSEET: the Sky alignment window.
+    pub show_sky_align: bool,
     pub show_find_entities: bool,
     pub show_replace_textures: bool,
     pub show_texture_window: bool,
@@ -875,8 +877,9 @@ impl AppState {
         }
         SceneOptions {
             show_models: self.settings.view.show_models,
-            show_helpers: self.settings.view.show_helpers,
+            show_helpers: self.settings.view.show_helpers && !self.runtime.render.game_look,
             show_tool_textures: self.settings.view.show_tool_textures
+                && !self.runtime.render.game_look
                 && !(self.runtime.lab.player.active && self.runtime.lab.player.hide_tools),
             lighting_preview: self.runtime.lab.player.active
                 || matches!(

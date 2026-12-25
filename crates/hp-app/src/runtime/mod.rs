@@ -36,6 +36,7 @@ mod roadside;
 mod selection;
 mod shader;
 pub mod shadow;
+mod sky_align;
 mod startup;
 pub mod update;
 mod visibility;
@@ -92,6 +93,7 @@ pub use render::RenderRuntime;
 pub use roadside::{PreviewLine, PreviewTri, RoadPreview, RoadsideRuntime};
 pub use selection::{DragTransform, LiftedFace, SelectionRuntime};
 pub use shader::{LiveGraph, ShaderRequest, ShaderRuntime};
+pub use sky_align::{CheckKey, FixPreview, SkyAlignRuntime};
 pub use startup::{OpeningStatus, PreloadMaterial, PreloadResource, PreloadResult, ResourceLoading, StartupRuntime};
 pub use update::{UpdateFailure, UpdateInfo, UpdateRuntime, UpdateStatus};
 pub use visibility::VisibilityRuntime;
@@ -147,4 +149,6 @@ pub struct Runtime {
     pub fgd_scan: crate::fgd_scan::FgdScanRuntime,
     /// CSEET: several windows share one settings.toml.
     pub settings_sync: crate::settings_sync::SyncRuntime,
+    /// CSEET: the 3D skybox alignment check.
+    pub sky_align: SkyAlignRuntime,
 }

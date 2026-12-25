@@ -77,6 +77,7 @@ const HANDLED: &[Action] = &[
     Action::ToggleRenderEffects,
     Action::ToggleSkyPreview,
     Action::ToggleSkybox3d,
+    Action::ToggleSkyInPlace,
     Action::ToggleFogPreview,
     Action::ToggleWaterPreview,
     Action::ToggleFogVolumes,
@@ -138,6 +139,12 @@ impl Package for Render {
                 r.skybox_3d = !r.skybox_3d;
                 let on = r.skybox_3d;
                 state.notify(Severity::Info, t!(if on { "render.skybox_3d_on" } else { "render.skybox_3d_off" }));
+            }
+            Action::ToggleSkyInPlace => {
+                let s = &mut state.settings.sky_align;
+                s.in_place = !s.in_place;
+                let on = s.in_place;
+                state.notify(Severity::Info, t!(if on { "render.sky_in_place_on" } else { "render.sky_in_place_off" }));
             }
             Action::ToggleFogPreview => r.fog_preview = !r.fog_preview,
             Action::ToggleWaterPreview => r.water_preview = !r.water_preview,
@@ -612,6 +619,12 @@ const TR: TrTable = &[
     ),
     ("render.draw_distance", "Draw distance: {0} units", "Distance d'affichage : {0} unités"),
     ("render.skybox_3d_on", "3D skybox shown", "Skybox 3D affichée"),
+    (
+        "render.sky_in_place_on",
+        "3D skybox in place: drawn at its real size around the map (blue tint)",
+        "Skybox 3D en place : dessinée à sa taille réelle autour de la map (teinte bleue)",
+    ),
+    ("render.sky_in_place_off", "3D skybox back in the background", "Skybox 3D de nouveau en arrière-plan"),
     (
         "render.cubemaps_no_map",
         "No compiled map: compile the map, then open the player view",

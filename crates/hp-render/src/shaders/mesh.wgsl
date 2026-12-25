@@ -348,6 +348,9 @@ const M_ALPHA_COVERAGE: u32 = 524288u;
 @fragment
 fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
     var mask = 0xffffffffu;
+    if view.sky_place.x > 0.0 && bayer4(in.clip.xy) < view.sky_place.x {
+        discard;
+    }
     let wrap = view.bs2.y != 0u && in.state.z != 0u && (material.flags & M_HALF_LAMBERT) != 0u;
     let uv = in.uv * material.inv_tex_size;
     var albedo = textureSample(tex, samp, base_uv_of(uv));
@@ -559,6 +562,10 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
         rgb = apply_fog_black(rgb, in.world);
     } else {
         rgb = apply_fog(rgb, in.world);
+    }
+    if BLEND_MODE != 2u && view.sky_tint.w > 0.0 {
+        let luma = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+        rgb = mix(rgb, view.sky_tint.rgb * (0.15 + luma), view.sky_tint.w);
     }
     if BLEND_MODE == 0u {
         return MeshPixel(vec4<f32>(rgb, 1.0), mask);

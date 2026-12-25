@@ -391,6 +391,7 @@ fn probe_options(o: &ViewOptions, sky: bool) -> ViewOptions {
         grid_3d: None,
         show_sky: true,
         show_sky_3d: o.show_sky_3d && !sky,
+        sky_in_place: false,
         sky_see_through: true,
         occlusion_culling: false,
         walkable: false,

@@ -178,6 +178,9 @@ pub struct HealthRuntime {
     pub placement_serial: Option<u64>,
     pub placement_checking: bool,
     pub placement_ms: u64,
+    /// CSEET: the rows of the 3D skybox alignment check (crate::sky_align) and the content they belong to.
+    pub sky_align: Vec<Problem>,
+    pub sky_align_serial: Option<u64>,
     /// CSEET: limits the last edit raised while near their maximum (shown as a popup).
     pub budget_popup: Vec<BudgetRise>,
     pub budget_mute: BudgetMute,
@@ -439,6 +442,9 @@ impl HealthRuntime {
             all.extend(c.problems.iter().cloned());
         }
         all.extend(self.placement.iter().cloned());
+        let mut sky = self.sky_align.clone();
+        self.extra_plan.severity_of(crate::sky_align::CHECK_ID).apply(&mut sky);
+        all.extend(sky);
         all.sort_by_key(|p| std::cmp::Reverse(p.severity));
         self.problems = all;
         self.recount();
@@ -448,6 +454,12 @@ impl HealthRuntime {
         self.placement = problems;
         self.placement_serial = serial;
         self.placement_ms = ms;
+        self.merge();
+    }
+
+    pub fn set_sky_align(&mut self, problems: Vec<Problem>, serial: Option<u64>) {
+        self.sky_align = problems;
+        self.sky_align_serial = serial;
         self.merge();
     }
 

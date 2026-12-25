@@ -147,6 +147,7 @@ Keys that are not actions (flying the 3D camera with `W A S D`, mouse gestures, 
 | Lighting > Stop baking | `stop_bake` |  |  |  |
 | Lighting > Select faces with a tiny lightmap scale | `select_tiny_lightmap_faces` |  |  |  |
 | Lighting > Lighting audit... | `lighting_audit` |  |  |  |
+| Lighting > Sky alignment... | `sky_alignment` |  |  |  |
 
 ## View menu
 
@@ -190,6 +191,7 @@ Keys that are not actions (flying the 3D camera with `W A S D`, mouse gestures, 
 | Display options > Render effects | `toggle_render_effects` |  |  |  |
 | Display options > Sky preview | `toggle_sky_preview` |  |  |  |
 | Display options > 3D skybox | `toggle_skybox_3d` | `Alt+V` |  |  |
+| Display options > 3D skybox in place (around the map) | `toggle_sky_in_place` |  |  |  |
 | Display options > Collision models | `toggle_collision_models` |  |  |  |
 | Display options > Fog preview | `toggle_fog_preview` |  |  |  |
 | Display options > Animated materials | `toggle_animated_materials` |  |  |  |

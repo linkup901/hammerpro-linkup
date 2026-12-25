@@ -1717,7 +1717,9 @@ impl Viewports {
         let costs = std::time::Instant::now();
         let overlay_span = hp_app::runtime::Span::new(if view.is_2d() { "overlay_2d" } else { "overlay_3d" });
         self.overlay.clear();
-        for layer in &self.layers {
+        // CSEET: "As in the game" of the Sky alignment window keeps the 3D views free of marks.
+        let clean = !view.is_2d() && state.runtime.render.game_look;
+        for layer in self.layers.iter().filter(|_| !clean) {
             layer.add(state, &view, &mut self.overlay);
         }
         self.picker.add_overlay(state, &view, &mut self.overlay);
@@ -1994,7 +1996,8 @@ impl Viewports {
         let tool_part = tool.retained_overlay_version(state, view).map(|version| (tool.id(), version));
         let parts = &mut self.layer_version_scratch;
         parts.clear();
-        parts.extend(self.layers.iter().map(|l| l.retained_version(state, view)));
+        let clean = !view.is_2d() && state.runtime.render.game_look;
+        parts.extend(self.layers.iter().map(|l| if clean { None } else { l.retained_version(state, view) }));
         let wanted = tool_part.is_some() || parts.iter().any(Option::is_some);
         if (!wanted && slot.is_none())
             || (wanted
@@ -2068,7 +2071,8 @@ impl Viewports {
             let text = cached.as_ref().map(|(_, _, t)| t.clone()).unwrap_or_default();
             paint::text_pill(painter, rect.right_top() + vec2(-6.0, 6.0), Align2::RIGHT_TOP, text, paint::TEXT);
         }
-        for layer in &self.layers {
+        let clean = !view.is_2d() && state.runtime.render.game_look;
+        for layer in self.layers.iter().filter(|_| !clean) {
             layer.paint(state, view, painter);
         }
         tool.paint(state, view, painter);

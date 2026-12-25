@@ -489,7 +489,7 @@ fn every_key_is_compared_and_the_tables_read_back() {
     s.add_recent(Path::new("C:/maps/a.vmf"));
     s.view.fov_deg = 101.5;
     let full = full_table(&s);
-    assert_eq!(full.len(), 49, "every field of Settings");
+    assert_eq!(full.len(), 50, "every field of Settings");
     for key in ["revision", "recent_files", "privacy", "mcp", "selection", "transitions", "mods", "mod_profiles"] {
         assert!(full.contains_key(key), "{key}");
     }

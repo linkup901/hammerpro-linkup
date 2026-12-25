@@ -277,13 +277,13 @@ fn nothing_is_drawn_past_farz_and_the_sky_or_the_fog_color_shows() {
 }
 
 #[test]
-fn the_3d_skybox_uses_the_sky_camera_fog_in_skybox_units() {
+fn the_3d_skybox_uses_the_sky_camera_fog_in_world_units() {
     let (device, queue) = gpu_or_skip!();
     let mut r = Renderer::new(&device, &queue);
     material(&mut r, 1, [100, 100, 100, 255]);
     r.upsert_object(2, slab([40.0, 20_000.0 - 400.0, -400.0], [48.0, 20_000.0 + 400.0, 400.0], 1));
     r.set_object_flags(2, ObjectFlags::SKY_3D);
-    let blue = Fog { color: [0.0, 0.0, 200.0 / 255.0], color2: [0.0, 0.0, 200.0 / 255.0], end: 80.0, ..RED };
+    let blue = Fog { color: [0.0, 0.0, 200.0 / 255.0], color2: [0.0, 0.0, 200.0 / 255.0], end: 80.0 * 16.0, ..RED };
     let sky_3d = Some(Sky3d { origin: [0.0, 20_000.0, 0.0], scale: 16.0 });
     let main = Fog { end: 10.0, ..RED };
     r.set_view_options(
@@ -298,6 +298,49 @@ fn the_3d_skybox_uses_the_sky_camera_fog_in_skybox_units() {
     r.render_view(1, &look([1.0, 0.0, 0.0], RenderMode::Unshaded), &Overlay::default());
     let c = center(&grab(&r, "sky3d_nofog"));
     assert!(near(c, [100, 100, 100], 3), "a sky_camera with fogenable off leaves the skybox clear: {c:?}");
+}
+
+/// The engine fogs the 3D skybox with the sky_camera's fog keys divided by its scale (SDK 2013, viewrender.cpp,
+/// `CSkyboxView::Enable3dSkyboxFog`: `scale = 1.0f / local->m_skybox3d.scale; FogStart( GetSkyboxFogStart() * scale );
+/// FogEnd( GetSkyboxFogEnd() * scale )`), so with the same keys a wall of the sky room is exactly as hazy as a world
+/// wall where it stands. Once, not twice: also in Lit with the BS2 range fog.
+#[test]
+fn the_3d_skybox_is_as_hazy_as_the_world_at_the_same_place() {
+    let (device, queue) = gpu_or_skip!();
+    let fog = Fog { start: 100.0, end: 1100.0, ..RED };
+    for mode in [RenderMode::Unshaded, RenderMode::Textured, RenderMode::Lit] {
+        for bs2_range_fog in [false, true] {
+            let mut r = Renderer::new(&device, &queue);
+            material(&mut r, 1, [100, 100, 100, 255]);
+            let options = ViewOptions {
+                show_fog: true,
+                show_sky: true,
+                show_sky_3d: true,
+                sky_see_through: true,
+                bs2_range_fog,
+                ..Default::default()
+            };
+            r.set_view_options(1, options);
+            let shot = |r: &mut Renderer, sky_3d: Option<Sky3d>, name: &str| {
+                r.set_environment(Environment { sky_3d, fog: Some(fog), sky_fog: Some(fog), ..Default::default() });
+                r.render_view(1, &look([1.0, 0.0, 0.0], mode), &Overlay::default());
+                center(&grab(r, name))
+            };
+            wall_at(&mut r, 600.0);
+            let world = shot(&mut r, None, "haze_world");
+            r.remove_object(1);
+            if mode == RenderMode::Unshaded && !bs2_range_fog {
+                assert!(near(world, [150, 50, 50], 4), "half way through the fog: {world:?}");
+            }
+            for scale in [4.0f32, 16.0] {
+                let x = 600.0 / scale;
+                r.upsert_object(2, slab([x, 20_000.0 - 4000.0, -4000.0], [x + 1.0, 20_000.0 + 4000.0, 4000.0], 1));
+                r.set_object_flags(2, ObjectFlags::SKY_3D);
+                let sky = shot(&mut r, Some(Sky3d { origin: [0.0, 20_000.0, 0.0], scale }), "haze_sky");
+                assert!(near(sky, world, 4), "{mode:?}, range fog {bs2_range_fog}, scale {scale}: {sky:?}, world {world:?}");
+            }
+        }
+    }
 }
 
 fn texel(r: f32, g: f32, b: f32) -> u32 {
