@@ -2,7 +2,7 @@
 
 # Precision Placement
 
-Puts models and brushes in exact contact with what is around them, on their real shapes, and extends beams so they meet a surface with no gap. **Tools > Placement and props > Precision Placement...** opens the panel; the single commands and the switches of Contact Assist are in **Tools > Arrange**.
+Puts models and brushes in exact contact with what is around them, on their real shapes, and extends beams so they meet a surface with no gap. **Tools > Placement and props > Precision Placement...** opens the panel; **Extend beam to meet surface** is also in **Tools > Vertices and edges**, the switches of Contact Assist in **View > Diagnostics**. Every command can be given a shortcut and is in the command palette.
 
 The assistant says precisely what is happening and leaves the decision to you: an overlap you want stays, and nothing moves unless you press a command. The receiving object never moves.
 
@@ -41,6 +41,8 @@ What is measured: the triangles of a model after its angles, `modelscale` and bo
 | **Small steps** | 0.01, 0.1, 0.5 or 1 unit, away from or closer to the nearest surface, or along an axis. |
 
 Best seat, Settle, Balance and Conform handle several selected objects one after the other, lowest first, so a book on a box follows the box. **Several objects as one** moves them as one rigid object instead.
+
+After Best seat the message says when an object would tip over or stands on a part of its base only. Best seat leaves a gauge, picture or shelf that hangs on a wall where it is, and anything with no surface within 48 units below it: use **Against wall** for those.
 
 Steps below 1 unit are meant for models. The compiler rounds brush planes, so a small step of a brush can open or close hairline gaps.
 
@@ -87,6 +89,7 @@ Select one or more beams (any brush, turned or not) and press **Extend to meet**
 - **Uneven surfaces** (terrain, models) are met by the best fitting flat cut, pushed in just far enough that no gap is left anywhere. The message says how far it goes in. **keep the end square** keeps the angle of the end instead.
 - **No texture stretching.** The long sides keep their planes and their texture exactly; the texture of the end turns with the end and keeps its scale.
 - An end that already goes into a surface stays as it is, because that may be intended. **also cut back** trims it to the surface.
+- Trees, plants, small and loose props are not something to build against: such an end stays and the message says it was skipped. Grass and leaves are passed.
 - An end joined to another selected brush stays, so a beam made of several brushes only grows at its outer ends.
 - Where only a part of the end has a surface ahead (the edge of a platform), it meets that surface and does not run on to something far behind it.
 
@@ -98,14 +101,14 @@ Select one or more beams (any brush, turned or not) and press **Extend to meet**
 | --- | --- | --- |
 | Floating, Buried | a prop above or sunk into the surface below (same check and tolerance as [Check for problems](check-problems.md)) | Settle |
 | Badly supported | a prop with a foot in the air whose weight is not over the feet that carry | Balance |
-| Beam stops short | the end of a beam up to 8 units before a surface | Extend to meet |
-| Brush gap, Model gap | faces of two brushes, or two big models, up to 1 unit apart | extend the face, or make contact |
-| Misaligned | two faces side by side with a lip of up to 0.5 unit | level the lower face |
+| Beam stops short | the end of a beam just before a surface (up to half its thickness, at least 2 units), touching nothing | Extend to meet |
+| Brush gap, Model gap | faces of two brushes, or two big models, up to 0.25 unit apart | extend the face, or make contact |
+| Misaligned | two faces side by side with a lip of up to 0.25 unit | level the lower face |
 | Coplanar overlap | two visible faces in one plane that overlap and can flicker | by hand |
 
 A click on a line selects the object and looks at the place from the side. **Fix** corrects it in one undo step. **Intended** marks it as accepted for this map (kept in the map's sidecar file, not in the VMF).
 
-Props sunk into terrain are not listed unless they are mostly gone: trees and rocks are embedded on purpose. World and `func_detail` brushes that overlap in one plane are not listed: the compiler cuts them against each other.
+The list is kept short on purpose: trees, plants, rocks, debris and ragdolls are left out, and so are props sunk into terrain and things that hang far above the ground. World and `func_detail` brushes that overlap in one plane are not listed: the compiler cuts them against each other.
 
 ## For the AI (MCP)
 

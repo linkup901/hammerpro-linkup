@@ -97,7 +97,24 @@ impl SupportPoint {
     }
 }
 
+/// What an object stands on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rest {
+    /// Receivers that carry it, the one with the largest contact first.
+    pub on: Vec<usize>,
+    /// Touching area on surfaces that look up, square units.
+    pub area: f64,
+    /// Its weight is over what it touches: it would not tip.
+    pub stable: bool,
+    /// Every foot is carried: the whole base stands on something.
+    pub whole_base: bool,
+    pub feet_carried: usize,
+    pub feet: usize,
+}
+
 const LOOK_ABOVE: f64 = 16.0;
+/// A foot this close to its surface is carried by it.
+const CARRIED: f64 = 0.1;
 
 impl ContactScene {
     /// Closes the gap to the nearest surface exactly, or moves out of the deepest overlap until
@@ -318,7 +335,7 @@ impl ContactScene {
         if feet.len() < 3 {
             return Err(MoveIssue::TooFewSupports);
         }
-        let weight = self.moving().bounds().center();
+        let weight = self.moving().weight_point();
         let mut best: Option<(f64, DMat4)> = None;
         let n = feet.len();
         for i in 0..n {
@@ -410,6 +427,79 @@ impl ContactScene {
             m = next;
         }
         Ok(m)
+    }
+
+    /// What carries the object where it is, and whether it would stay there.
+    pub fn rest(&self, matrix: &DMat4, feet: &[Foot], down: DVec3) -> Rest {
+        let d = down.try_normalize().unwrap_or(DVec3::NEG_Z);
+        let Some(f) = crate::sweep::Frame::new(d) else { return Rest::default() };
+        let mut points: Vec<DVec2> = Vec::new();
+        let mut on: Vec<(f64, usize)> = Vec::new();
+        for c in self.probe_near(matrix, 4).contacts {
+            if c.distance.abs() > CARRIED || c.normal.dot(d) > -0.5 {
+                continue;
+            }
+            let a = self.contact_area(matrix, c.receiver);
+            points.extend(a.polygons.iter().flatten().chain(&a.points).map(|p| f.p2(*p)));
+            on.push((a.area, c.receiver));
+        }
+        let mut out = Rest { feet: feet.len(), ..Rest::default() };
+        let mut worst = 0.0f64;
+        for s in self.supports(matrix, feet, d, 1.0) {
+            worst = worst.max(s.distance.map_or(f64::INFINITY, f64::abs));
+            if s.distance.is_some_and(|x| x.abs() <= CARRIED) {
+                out.feet_carried += 1;
+                points.push(f.p2(s.point));
+            }
+        }
+        on.sort_by(|a, b| b.0.total_cmp(&a.0));
+        out.area = on.iter().map(|x| x.0).sum();
+        out.on = on.into_iter().map(|x| x.1).collect();
+        out.whole_base = out.feet > 0 && out.feet_carried == out.feet;
+        let hull = crate::analyze::hull_2d(&points);
+        let weight = f.p2(matrix.transform_point3(self.moving().weight_point()));
+        // A thing made to stand on its base stands on it, however far a lamp's arm reaches.
+        // Nor does a hair under one corner tip it.
+        out.stable = out.whole_base
+            || (out.feet >= 3 && !out.on.is_empty() && worst <= 0.3)
+            || hull.len() >= 3
+            && (0..hull.len()).all(|i| {
+                let e = hull[(i + 1) % hull.len()] - hull[i];
+                e.perp_dot(weight - hull[i]) >= -0.01 * e.length()
+            });
+        out
+    }
+
+    /// The nearest place beside the object, at most `reach` away along the ground, where its
+    /// whole base stands level on one height with nothing in the way.
+    pub fn flat_spot(&self, matrix: &DMat4, feet: &[Foot], down: DVec3, reach: f64) -> Option<DMat4> {
+        let d = down.try_normalize().unwrap_or(DVec3::NEG_Z);
+        let f = crate::sweep::Frame::new(d)?;
+        if feet.len() < 3 {
+            return None;
+        }
+        let level = |m: &DMat4| {
+            let s = self.supports(m, feet, d, 8.0);
+            let g: Vec<f64> = s.iter().filter_map(|p| p.distance).collect();
+            let (lo, hi) = g.iter().fold((f64::MAX, f64::MIN), |a, x| (a.0.min(*x), a.1.max(*x)));
+            g.len() == feet.len() && hi - lo < CARRIED * 0.5
+        };
+        let rings = (reach / 0.5).ceil().max(1.0) as usize;
+        for r in 1..=rings {
+            let r = reach * r as f64 / rings as f64;
+            for k in 0..24 {
+                let a = f64::from(k) * std::f64::consts::TAU / 24.0;
+                let side = shift((f.e1 * a.cos() + f.e2 * a.sin()) * r) * *matrix;
+                if !level(&side) {
+                    continue;
+                }
+                let Ok(m) = self.settle(&side, d, 16.0) else { continue };
+                if self.deepest(&m) <= self.levels().tolerance && self.rest(&m, feet, d).whole_base {
+                    return Some(m);
+                }
+            }
+        }
+        None
     }
 
     /// The deepest overlap with anything, 0 when clear.
@@ -551,21 +641,46 @@ fn feet_of(mesh: &crate::TriMesh, down: DVec3, forward: DVec3) -> Vec<Foot> {
         }
         i
     }
-    if low.len() <= 3000 {
-        for i in 0..low.len() {
-            for j in i + 1..low.len() {
-                if flat[i].distance_squared(flat[j]) < join * join {
-                    let (x, y) = (root(&mut group, i), root(&mut group, j));
-                    group[x] = y;
+    {
+        // Points of one small cell are one foot; neighbouring cells join when two of their
+        // points are close enough.
+        let cell = join * 0.7;
+        let mut cells: std::collections::BTreeMap<(i64, i64), Vec<usize>> = std::collections::BTreeMap::new();
+        for (i, q) in flat.iter().enumerate() {
+            cells.entry(((q.x / cell).floor() as i64, (q.y / cell).floor() as i64)).or_default().push(i);
+        }
+        for list in cells.values() {
+            for w in list.windows(2) {
+                let (x, y) = (root(&mut group, w[0]), root(&mut group, w[1]));
+                group[x] = y;
+            }
+        }
+        for (&(x, y), list) in &cells {
+            for (dx, dy) in [(1, -1), (1, 0), (1, 1), (0, 1), (2, 0), (0, 2), (2, 1), (1, 2), (2, -1), (1, -2)] {
+                let Some(other) = cells.get(&(x + dx, y + dy)) else { continue };
+                if root(&mut group, list[0]) == root(&mut group, other[0]) {
+                    continue;
+                }
+                let close = list.iter().take(64).any(|i| {
+                    other.iter().take(64).any(|j| flat[*i].distance_squared(flat[*j]) < join * join)
+                });
+                if close {
+                    let (a, b) = (root(&mut group, list[0]), root(&mut group, other[0]));
+                    group[a] = b;
                 }
             }
         }
         // A flat base has few corners far apart: triangles low down join them.
-        let find = |p: DVec3| low.iter().position(|q| q.distance_squared(p) < 1e-4);
+        let key = |p: DVec3| {
+            let q = |v: f64| (v * 64.0).round() as i64;
+            (q(p.x), q(p.y), q(p.z))
+        };
+        let index: std::collections::HashMap<(i64, i64, i64), usize> =
+            low.iter().enumerate().map(|(i, p)| (key(*p), i)).collect();
         for t in 0..mesh.tris.len() {
             let tri = mesh.tri(t);
             if tri.iter().all(|p| depth(p) >= hi - band) {
-                let k: Vec<usize> = tri.iter().filter_map(|p| find(*p)).collect();
+                let k: Vec<usize> = tri.iter().filter_map(|p| index.get(&key(*p)).copied()).collect();
                 for w in k.windows(2) {
                     let (x, y) = (root(&mut group, w[0]), root(&mut group, w[1]));
                     group[x] = y;
@@ -575,7 +690,7 @@ fn feet_of(mesh: &crate::TriMesh, down: DVec3, forward: DVec3) -> Vec<Foot> {
     }
     let mut feet: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
     for i in 0..low.len() {
-        let r = if low.len() <= 3000 { root(&mut group, i) } else { 0 };
+        let r = root(&mut group, i);
         feet.entry(r).or_default().push(i);
     }
     let mut out: Vec<Vec<DVec3>> = Vec::new();

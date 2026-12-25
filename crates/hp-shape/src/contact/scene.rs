@@ -205,6 +205,18 @@ impl MovingShape {
         self.mesh.is_empty()
     }
 
+    /// Where its weight is, near enough: the centre of its surface.
+    pub fn weight_point(&self) -> DVec3 {
+        let (mut sum, mut area) = (DVec3::ZERO, 0.0);
+        for i in 0..self.mesh.tris.len() {
+            let [a, b, c] = self.mesh.tri(i);
+            let w = (b - a).cross(c - a).length();
+            sum += (a + b + c) / 3.0 * w;
+            area += w;
+        }
+        if area > 0.0 { sum / area } else { self.bounds.center() }
+    }
+
     pub fn mesh(&self) -> &TriMesh {
         &self.mesh
     }

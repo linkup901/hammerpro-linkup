@@ -131,10 +131,10 @@ pub fn surface_ahead(end: &BeamEnd, targets: &[Target], back: f64, max: f64) -> 
             found.push((Patch { points: poly, normal, id: t.id, kind: t.kind, face: t.mesh.tags[i as usize], area }, h));
         });
     }
-    // Keep what a ray from the beam meets first.
-    let first = |k: usize| {
-        let (p, h) = &found[k];
-        let c = p.points.iter().copied().sum::<DVec3>() / p.points.len() as f64;
+    // Keep what a ray from the beam meets first; pieces that are partly hidden are cut up, so
+    // the part in sight still counts.
+    let seen = |c: DVec3| {
+        let h = height(c);
         let start = c - a * (h + back);
         let ray = hp_geom::Ray::new(start, a);
         let way = Aabb::from_points([start, c]).expand(1e-3);
@@ -150,8 +150,39 @@ pub fn surface_ahead(end: &BeamEnd, targets: &[Target], back: f64, max: f64) -> 
             hidden
         })
     };
-    let keep: Vec<bool> = (0..found.len()).map(first).collect();
-    found.into_iter().zip(keep).filter(|(_, k)| *k).map(|(p, _)| p.0).collect()
+    let mut out = Vec::new();
+    for (p, _) in found {
+        let mut work: Vec<([DVec3; 3], u32)> =
+            (1..p.points.len() - 1).map(|k| ([p.points[0], p.points[k], p.points[k + 1]], 0)).collect();
+        let whole = {
+            let c = p.points.iter().copied().sum::<DVec3>() / p.points.len() as f64;
+            seen(c) && p.points.iter().all(|q| seen(q.lerp(c, 0.02)))
+        };
+        if whole {
+            out.push(p);
+            continue;
+        }
+        while let Some((t, depth)) = work.pop() {
+            let c = (t[0] + t[1] + t[2]) / 3.0;
+            let area = (t[1] - t[0]).cross(t[2] - t[0]).dot(a).abs() * 0.5;
+            if area < 1e-6 {
+                continue;
+            }
+            let mids = [t[0].midpoint(t[1]), t[1].midpoint(t[2]), t[2].midpoint(t[0])];
+            let n = [t[0], t[1], t[2], mids[0], mids[1], mids[2], c].iter().filter(|q| seen(q.lerp(c, 0.02))).count();
+            if n == 0 {
+                continue;
+            }
+            if n == 7 || depth >= 4 {
+                out.push(Patch { points: t.to_vec(), area, ..p.clone() });
+                continue;
+            }
+            for s in [[t[0], mids[0], mids[2]], [mids[0], t[1], mids[1]], [mids[2], mids[1], t[2]], mids] {
+                work.push((s, depth + 1));
+            }
+        }
+    }
+    out
 }
 
 fn hp_geom_clip(poly: &[DVec3], w: &Plane) -> Vec<DVec3> {
@@ -517,6 +548,21 @@ mod tests {
         assert!(texture_stretch(&made, &geom) < 1.0 + 1e-6);
         let square = plan_end(&end, &patches, EndStyle::Square).expect("plan");
         assert!(square.gap < 1e-9 && square.depth > plan.depth && square.plane.normal.z > 0.999_999);
+    }
+
+    #[test]
+    fn the_part_in_sight_behind_a_low_board_counts() {
+        // A thin board covers the middle of one big face, whose centre is hidden by it.
+        let (_, g) = beam(DQuat::IDENTITY, DVec3::ZERO);
+        let board = TriMesh::convex_box(v(-99.0, -2.0, 60.0), v(99.0, 2.0, 60.9), 5);
+        let slab = TriMesh::convex_box(v(-99.0, -99.0, 60.9), v(99.0, 99.0, 70.0), 6);
+        let (a, b) = (Bvh::build(&board), Bvh::build(&slab));
+        let t = |id, mesh, bvh| Target { id: ReceiverId::Solid(id), kind: ReceiverKind::Model, mesh, bvh };
+        let end = beam_ends(&g).into_iter().find(|e| e.axis.z > 0.99).expect("top");
+        let patches = first_layer(&end, surface_ahead(&end, &[t(1, &board, &a), t(2, &slab, &b)], 0.0, 512.0));
+        let plan = plan_end(&end, &patches, EndStyle::Match).expect("plan");
+        assert!(plan.gap < 1e-9 && (plan.depth - 0.9).abs() < 1e-6, "{plan:?}");
+        assert!((plan.covered - 1.0).abs() < 0.05, "{plan:?}");
     }
 
     #[test]

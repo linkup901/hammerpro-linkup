@@ -11892,7 +11892,6 @@
   "shell.privacy_changed.kept": "Настройки конфиденциальности: новые значения оставлены.",
   "shell.privacy_changed.restored": "Настройки конфиденциальности: прежние значения возвращены и сохранены.",
   "shell.privacy_changed.restore_failed": "Настройки конфиденциальности: не удалось вернуть прежние значения ({0}). Ничего не изменено.",
-  "menu.precision": "Точное размещение",
   "action.show_precision": "Точное размещение...",
   "action.precise_make_contact": "Привести в контакт",
   "action.precise_remove_intersection": "Убрать пересечение",
@@ -12047,5 +12046,9 @@
   "precise.points_from_feet_tip": "Использовать нижние точки модели как точки контакта",
   "precise.points_clear": "Очистить",
   "precise.points_count": "{0} точек для этой модели",
-  "precise.points_none": "У этой модели ещё нет точек контакта."
+  "precise.points_none": "У этой модели ещё нет точек контакта.",
+  "precise.wall": "К стене",
+  "precise.wall_tip": "Для приборов, картин и полок на стене: придвинуть к ближайшей стене",
+  "precise.would_tip": "; опрокинутся: {0}",
+  "precise.part_base": "; стоят только частью основания: {0}"
 }
