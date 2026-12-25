@@ -70,6 +70,8 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("transition_compare", r#"{"landmark":"seam_landmark","radius":1024}"#),
     ("transition_copy_from_other", r#"{"landmark":"seam_landmark","statuses":["only_other"],"kinds":["prop"]}"#),
     ("map_order", r#"{"first":"map01","second":"map02","answer":"yes"}"#),
+    ("sky_alignment", r#"{"kind":"gap","limit":20}"#),
+    ("sky_alignment_fix", r#"{"fix":"match_edge","apply":false}"#),
     ("smart_sew", r#"{"dry_run":true}"#),
     ("seamless_tiling", r#"{"fix":"roads","dry_run":true}"#),
     ("fix_terrain_tiling", r#"{"index":0,"fix":"variants","dry_run":true}"#),

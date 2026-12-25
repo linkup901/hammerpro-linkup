@@ -117,6 +117,7 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
         "update_mod_profile", "get_settings", "set_setting"]),
     ("privacy settings changed outside Settings (read only: only the user answers the start-up warning)", &["get_ai_permissions"]),
     ("World Mode live copies", &["world_stamp", "world_stamp_undo"]),
+    ("3D skybox alignment", &["sky_alignment", "sky_alignment_fix", "get_problems", "get_automation", "set_automation"]),
 ];
 
 /// Setting tables only the user may change (AI permissions, the MCP server, game paths...).

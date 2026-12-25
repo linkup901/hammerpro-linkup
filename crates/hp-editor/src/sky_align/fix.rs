@@ -86,27 +86,24 @@ fn offset(doc: &Document, scene: &SkyScene, report: &SkyAlignReport, camera: boo
     }
     let d = DVec3::Z * -up;
     let mut objs: Vec<ObjRef> = Vec::new();
-    if let Some(room) = crate::sky::find_sky_room(doc, cam) {
-        let s = doc.scene();
-        objs.extend(room.entities.iter().filter(|id| **id != scene.camera).map(|id| ObjRef::Entity(*id)));
-        objs.extend(room.solids.iter().filter(|id| {
-            s.solid(**id).is_some_and(|n| {
-                n.owner == Owner::World
-                    && !n.solid.sides.iter().any(|x| x.material.to_ascii_lowercase().contains("toolsskybox"))
-            })
-        }).map(|id| ObjRef::Solid(*id)));
-    } else {
-        let s = doc.scene();
-        objs.extend(scene.sky.tiles.iter().map(Tile::obj));
-        objs.extend(scene.sky.brushes.iter().filter(|b| !b.mats.contains(&super::scene::Mat::Sky)).map(|b| b.obj));
-        for o in &mut objs {
-            if let ObjRef::Solid(id) = *o
-                && let Some(Owner::Entity(e)) = s.solid(id).map(|n| n.owner)
-            {
-                *o = ObjRef::Entity(e);
-            }
-        }
-        objs.extend(scene.props.iter().map(|p| p.obj));
+    let s = doc.scene();
+    let owner = |o: ObjRef| match o {
+        ObjRef::Solid(id) => match s.solid(id).map(|n| n.owner) {
+            Some(Owner::Entity(e)) => ObjRef::Entity(e),
+            _ => o,
+        },
+        ObjRef::Entity(_) => o,
+    };
+    objs.extend(scene.sky.tiles.iter().map(|t| owner(t.obj())));
+    let shell = |b: &super::scene::Brush| b.mats.contains(&super::scene::Mat::Sky);
+    objs.extend(scene.sky.brushes.iter().filter(|b| !shell(b)).map(|b| owner(b.obj)));
+    objs.extend(scene.props.iter().map(|p| p.obj));
+    if let Some(room) = scene.room {
+        // Lights, sprites and the like.
+        let point = |id: &u32| *id != scene.camera && !s.is_brush_entity(*id);
+        objs.extend(s.entities().iter().filter(|(id, n)| {
+            point(id) && n.entity.origin().is_some_and(|o| room.contains_point(o))
+        }).map(|(id, _)| ObjRef::Entity(*id)));
     }
     objs.sort_unstable();
     objs.dedup();

@@ -34,8 +34,11 @@ pub use scene::{SkyScene, collect};
 pub struct SkyAlignOptions {
     /// The sky camera to check (None: the one the game uses, the last of the map).
     pub camera: Option<Id>,
-    /// A height difference up to this is fine.
+    /// Sky ground up to this much higher than the edge is fine.
     pub height_tolerance: f64,
+    /// The sky ground may lie this far under the edge: it is usually laid a little lower on purpose, and the
+    /// edge of the map hides it.
+    pub sink_tolerance: f64,
     /// Distance between two samples along the map's edge (raised by itself on huge maps).
     pub edge_step: f64,
     /// How far outside the edge sky ground is looked for before the spot counts as "no sky ground".
@@ -57,6 +60,7 @@ impl Default for SkyAlignOptions {
         Self {
             camera: None,
             height_tolerance: 16.0,
+            sink_tolerance: 32.0,
             edge_step: 128.0,
             reach: 1024.0,
             cliff_slope: 60.0,

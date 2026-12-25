@@ -187,6 +187,9 @@ pub(crate) fn current_problems(state: &mut AppState) -> (Vec<Problem>, &'static 
     if !placement_fresh {
         super::place_scan::scan_now(state);
     }
+    if state.runtime.health.sky_align_serial != Some(serial) {
+        hp_app::sky_align::check_now(state);
+    }
     if fresh {
         return (
             state.runtime.health.problems.clone(),
