@@ -336,6 +336,10 @@ fn prop_findings(scene: &ContactScene, p: &Prop, o: &InspectOptions) -> Vec<Insp
             return out;
         }
         let g = s.supports(&i, &feet, DVec3::NEG_Z, 64.0);
+        // Embedded on purpose: the ground around it carries it.
+        if g.iter().any(|x| x.distance.is_some_and(|d| d < -1.0)) {
+            return out;
+        }
         let holds: Vec<DVec2> = g
             .iter()
             .filter(|x| x.distance.is_some_and(|d| d < 0.25))

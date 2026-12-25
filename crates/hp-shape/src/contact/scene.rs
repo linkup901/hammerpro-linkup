@@ -839,8 +839,12 @@ impl ContactScene {
             } else if c.distance <= tol * 2.0 {
                 let along = c.normal.dot(d);
                 if along < -0.02 {
+                    let left = if c.distance > 1e-5 { c.distance / -along } else { 0.0 };
+                    if left > max {
+                        continue;
+                    }
                     return Some(CastHit {
-                        t: 0.0,
+                        t: left,
                         point: c.on_receiver,
                         normal: c.normal,
                         receiver: i,

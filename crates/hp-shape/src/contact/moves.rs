@@ -71,6 +71,8 @@ pub struct SupportPoint {
     /// + gap, - depth along the down direction; `None` without a surface under it.
     pub distance: Option<f64>,
     pub surface: Option<DVec3>,
+    /// Which way the surface looks there.
+    pub normal: Option<DVec3>,
     pub receiver: Option<ReceiverId>,
     /// -1 rear, +1 front along the object's own forward axis, 0 when there is no such split.
     pub front: i8,
@@ -277,6 +279,7 @@ impl ContactScene {
                             point: w,
                             distance: hit.map(|h| h.0 - above),
                             surface: hit.map(|h| h.1),
+                            normal: hit.map(|h| h.3),
                             receiver: hit.map(|h| h.2),
                             front: foot.front,
                             left: foot.left,
@@ -289,14 +292,14 @@ impl ContactScene {
             .collect()
     }
 
-    fn ray_down(&self, from: DVec3, d: DVec3, max: f64) -> Option<(f64, DVec3, ReceiverId)> {
+    fn ray_down(&self, from: DVec3, d: DVec3, max: f64) -> Option<(f64, DVec3, ReceiverId, DVec3)> {
         // The first surface that looks up: the inside of a table top above the foot does not count.
         let mut start = from;
         let mut gone = 0.0;
         for _ in 0..8 {
             let h = self.ray(start, d, max - gone)?;
             if h.normal.dot(d) < -0.05 {
-                return Some((gone + h.distance, h.point, h.id));
+                return Some((gone + h.distance, h.point, h.id, h.normal));
             }
             gone += h.distance + 1e-4;
             start = from + d * gone;
@@ -343,7 +346,14 @@ impl ContactScene {
             return Ok(base);
         }
         // The feet are points: let the real mesh touch.
-        self.settle(&m, d, max)
+        let done = self.settle(&m, d, max)?;
+        let c = self.moving().bounds().center();
+        let fell = (done.transform_point3(c) - base.transform_point3(c)).dot(d);
+        // Turned into something and dropped through it: the level pose is the better one.
+        if self.deepest(&done) > self.deepest(&base) + 0.02 || fell > self.moving().bounds().size().max_element() {
+            return Ok(base);
+        }
+        Ok(done)
     }
 
     fn stand_on(&self, base: &DMat4, feet: [&Foot; 3], d: DVec3, max: f64) -> Option<DMat4> {
@@ -380,6 +390,8 @@ impl ContactScene {
         let d = down.try_normalize().unwrap_or(DVec3::NEG_Z);
         let mut m = self.settle(matrix, d, max)?;
         let own = glam::DMat3::from_mat4(*matrix).inverse() * d;
+        // Turned a little above the ground, so it comes down on it and not from inside.
+        let lift = self.moving().bounds().size().max_element() * 0.5;
         for _ in 0..6 {
             let g: Vec<DVec3> = self.supports(&m, feet, d, max).iter().filter_map(|p| p.surface).collect();
             let n = fit_plane(&g, -d).ok_or(MoveIssue::TooFewSupports)?;
@@ -389,9 +401,18 @@ impl ContactScene {
                 break;
             }
             let pivot = m.transform_point3(self.moving().bounds().center());
-            m = self.settle(&(turn_about(pivot, q) * m), d, max)?;
+            let next = self.settle(&(turn_about(pivot, q) * shift(-d * lift) * m), d, max + lift)?;
+            if self.deepest(&next) > self.deepest(&m) + 0.02 {
+                break;
+            }
+            m = next;
         }
         Ok(m)
+    }
+
+    /// The deepest overlap with anything, 0 when clear.
+    pub fn deepest(&self, matrix: &DMat4) -> f64 {
+        self.probe_near(matrix, 1).contacts.iter().map(|c| -c.distance).fold(0.0, f64::max)
     }
 
     /// The best seat on whatever is under the object: flat when that touches with every foot,
@@ -410,12 +431,25 @@ impl ContactScene {
         if best.0 <= self.levels().tolerance * 2.0 || feet.len() < 3 {
             return Ok((best.1, best.2));
         }
+        // It leans as much as what carries it, not onto the things beside it.
+        let slope = self
+            .supports(&flat, feet, d, 8.0)
+            .iter()
+            .filter_map(|p| p.normal)
+            .map(|n| n.dot(-d).clamp(-1.0, 1.0).acos().to_degrees())
+            .fold(0.0, f64::max);
+        let most = max_tilt.min(slope + 1.5);
+        let inside = self.deepest(&flat);
         for (m, name) in [
-            (self.balance(matrix, feet, d, max, max_tilt), "balance"),
+            (self.balance(matrix, feet, d, max, most), "balance"),
             (self.conform(matrix, feet, d, max), "conform"),
         ] {
             let Ok(m) = m else { continue };
-            if tilt_degrees(matrix, &m) > max_tilt {
+            let drop = (m.transform_point3(self.moving().bounds().center())
+                - flat.transform_point3(self.moving().bounds().center()))
+            .dot(d);
+            // Not through the table to the floor, and not into a neighbour.
+            if tilt_degrees(matrix, &m) > most || drop > 4.0 || self.deepest(&m) > inside + 0.02 {
                 continue;
             }
             let w = worst(&m);
@@ -562,8 +596,9 @@ fn feet_of(mesh: &crate::TriMesh, down: DVec3, forward: DVec3) -> Vec<Foot> {
         // One base (or two rails): its four outermost corners in the object's own frame.
         let fw = f.p2(forward).try_normalize().unwrap_or(DVec2::X);
         let deep = low.iter().map(depth).fold(f64::MIN, f64::max);
-        let tight: Vec<usize> = (0..low.len()).filter(|i| depth(&low[*i]) >= deep - band.min(0.25)).collect();
-        let pick = if tight.len() >= 3 { tight } else { (0..low.len()).collect() };
+        let tight: Vec<usize> = (0..low.len()).filter(|i| depth(&low[*i]) >= deep - 0.05).collect();
+        let near: Vec<usize> = (0..low.len()).filter(|i| depth(&low[*i]) >= deep - band.min(0.25)).collect();
+        let pick = if tight.len() >= 3 { tight } else if near.len() >= 3 { near } else { (0..low.len()).collect() };
         for s in [fw + fw.perp(), fw - fw.perp(), -fw + fw.perp(), -fw - fw.perp()] {
             let i = pick.iter().copied().max_by(|x, y| flat[*x].dot(s).total_cmp(&flat[*y].dot(s)));
             if let Some(i) = i
