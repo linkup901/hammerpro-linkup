@@ -184,11 +184,11 @@ pub fn repair_all(
     cliffs: bool,
     apply: bool,
 ) -> Result<RepairAll, String> {
-    repair_all_with(state, opts, visgroup, label, RepairOptions { cliffs, plant: false }, apply)
+    repair_all_with(state, opts, visgroup, label, RepairOptions { cliffs, ..RepairOptions::default() }, apply)
 }
 
 /// Choices of [`repair_all_with`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RepairOptions {
     /// Also smooth steep sky ground near the map.
     pub cliffs: bool,
@@ -196,7 +196,8 @@ pub struct RepairOptions {
     pub plant: bool,
 }
 
-/// [`repair_all`] with every choice.
+/// [`repair_all`] with every choice. [`SkyFixKind::ExtendMapWater`] is no choice here: it adds brushes to the playable
+/// map, so it only ever runs when it is asked for by itself.
 pub fn repair_all_with(
     state: &mut AppState,
     opts: &SkyAlignOptions,
@@ -311,6 +312,7 @@ fn code(k: FindingKind) -> &'static str {
         FindingKind::SkyPropInsideMap => "sky_align_sky_prop_inside_map",
         FindingKind::WaterBreak => "sky_align_water_break",
         FindingKind::SkyBelowHorizon => "sky_align_sky_below_horizon",
+        FindingKind::SkyInFrontOfMap => "sky_align_sky_in_front_of_map",
         FindingKind::OutsideRoom => "sky_align_outside_room",
     }
 }

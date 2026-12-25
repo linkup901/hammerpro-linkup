@@ -100,7 +100,9 @@ pub struct SkyScene {
     pub(super) props: Vec<SkyProp>,
     /// Sky props (by model folder) just outside the room.
     pub(super) strays: Vec<(ObjRef, DVec3)>,
-    pub(super) world_props: usize,
+    /// Models of the map itself, and where its player starts.
+    pub(super) world_props: Vec<SkyProp>,
+    pub(super) starts: Vec<DVec3>,
 }
 
 struct SolidIn<'a> {
@@ -233,7 +235,8 @@ pub fn collect(
         sky: Part::default(),
         props: Vec::new(),
         strays: Vec::new(),
-        world_props: 0,
+        world_props: Vec::new(),
+        starts: Vec::new(),
     };
     let mut place = |s: &SolidIn<'_>, b: &Aabb| {
         if b.is_empty() {
@@ -285,7 +288,7 @@ pub fn collect(
         } else if room.is_some() && near.contains_point(p.origin) && looks_like_sky_model(&p.model) {
             out.strays.push((obj, p.origin));
         } else {
-            out.world_props += 1;
+            out.world_props.push(p);
         }
     };
     for (id, n) in scene.entities() {
@@ -300,5 +303,12 @@ pub fn collect(
             }
         }
     }
+    out.starts = scene
+        .entities()
+        .values()
+        .filter(|n| n.entity.classname.to_ascii_lowercase().starts_with("info_player_"))
+        .filter_map(|n| n.entity.origin())
+        .filter(|o| !area.contains_point(*o))
+        .collect();
     Ok(out)
 }

@@ -11426,6 +11426,8 @@
   "problems.sky_align_sky_prop_inside_map": "Пропы 3D-неба стоят на месте карты и видны сквозь её небо: {0}, до {1} юнитов над землёй, в точке {2}",
   "problems.kind.sky_align_misplaced_sky_prop": "проп 3D-неба в воде или на обрыве",
   "problems.sky_align_misplaced_sky_prop": "Пропы 3D-неба стоят в реке или на очень крутой земле: {0}, уклон до {1} градусов (0: вода), в точке {2}",
+  "problems.kind.sky_align_sky_in_front_of_map": "3D-небо перед картой",
+  "problems.sky_align_sky_in_front_of_map": "Холмы 3D-неба стоят перед другой частью карты, и она видна сквозь них: {0}, выше нужного до {1} единиц, в точке {2}",
   "problems.kind.sky_align_sky_below_horizon": "2D-небо ниже горизонта",
   "problems.sky_align_sky_below_horizon": "2D-небо видно ниже горизонта через щель в земле 3D-неба: {0}, ширина до {1} градусов, в точке {2}",
   "problems.kind.sky_align_water_break": "вода обрывается в 3D-небе",

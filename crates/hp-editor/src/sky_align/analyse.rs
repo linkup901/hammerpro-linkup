@@ -28,6 +28,10 @@ const WALL_CHECK: f64 = 96.0;
 const SEAM: f64 = 2.0;
 /// Sky ground this much above the rim of the map shows over it.
 const RIM_OVER: f64 = 2.0;
+/// Trees keep this far off a river.
+pub(super) const WATERSIDE: f64 = 96.0;
+/// Slope (rise over run) of a bank under the rim of the map.
+pub(super) const BANK: f64 = 0.84;
 /// Objects listed per finding.
 const MAX_OBJECTS: usize = 64;
 /// Base points of a prop this far under the ground (share of its height) make it sunk.
@@ -79,6 +83,8 @@ fn analyse_here(
         a.over_the_rim();
         stop(cancel)?;
         a.slots();
+        a.in_front();
+        stop(cancel)?;
         a.holes();
         a.seams();
         a.water();
@@ -216,6 +222,14 @@ fn sample(w: &Work, opts: &SkyAlignOptions, i: usize) -> Option<EdgeSample> {
     let delta = z - s.world_z.unwrap_or(e_ground.z);
     s.sky_z = Some(z);
     s.delta = Some(delta);
+    // The land drops into the river right behind the edge: a bank. Laying the ground up to it would bury the water.
+    let river = (1..=8).any(|k| w.wet(e + out * f64::from(k) * 8.0))
+        && w.sky.water(e + out * 8.0).or_else(|| w.sky.water(e + out * AT_EDGE)).is_some_and(|x| x.z <= e_ground.z);
+    if river && d <= AT_EDGE && delta < -opts.height_tolerance {
+        s.delta = None;
+        s.status = EdgeStatus::Ok;
+        return Some(s);
+    }
     s.status = if d > AT_EDGE {
         EdgeStatus::Gap
     } else if level(opts, delta) || (delta < 0.0 && recovers <= RECOVERS) {
@@ -764,6 +778,46 @@ impl Analysis<'_> {
         }
     }
 
+    /// Sky hills between a player and another part of the map: the map shows through them.
+    fn in_front(&mut self) {
+        let front = super::front::Front::new(self.w, &self.scene.starts, self.opts.eye_height);
+        let found = front.hides(self.w, self.opts.height_tolerance * 1.5);
+        // A bank under the rim of the map has to be there, however the player looks along it.
+        let bank = |p: DVec3| {
+            self.samples.iter().any(|s| {
+                let d = s.world_pos.truncate().distance(p.truncate());
+                d < 1536.0 && p.z <= s.world_pos.z - d * BANK + 32.0
+            })
+        };
+        let (banks, hills): (Vec<_>, Vec<_>) = found.into_iter().partition(|h| bank(h.at));
+        for (found, bank) in [(hills, false), (banks, true)] {
+        let pts: Vec<DVec2> = found.iter().map(|f| f.at.truncate()).collect();
+        for part in clusters(&pts, 1024.0) {
+            let mut extent = Aabb::EMPTY;
+            let mut objects = BTreeSet::new();
+            let mut eyes = BTreeSet::new();
+            for &k in &part {
+                extent.extend(found[k].at);
+                eyes.insert(found[k].eye);
+                if objects.len() < MAX_OBJECTS {
+                    objects.extend(self.w.sky_ground(pts[k]).and_then(|g| self.sky_object(&g)));
+                }
+            }
+            let Some(worst) = part.iter().map(|k| &found[*k]).max_by(|a, b| a.by.total_cmp(&b.by)) else { continue };
+            let severity = if bank || worst.by <= self.opts.height_tolerance * 3.0 {
+                FindingSeverity::Low
+            } else {
+                graded(true, eyes.len() > 2)
+            };
+            let mut notes = vec![FindingNote::VisibilityGuess];
+            if bank {
+                notes.push(FindingNote::ContinuesTheEdge);
+            }
+            self.push(FindingKind::SkyInFrontOfMap, severity, worst.at, extent, worst.by, objects, notes);
+        }
+        }
+    }
+
     /// Narrow slots in the ground through which the 2D sky shows below the horizon.
     fn slots(&mut self) {
         /// Directions looked in: two per degree.
@@ -962,6 +1016,14 @@ impl Analysis<'_> {
         let tol = self.opts.height_tolerance;
         for m in super::water::mouths(self.w, &self.samples) {
             let Some((i, gap)) = super::water::next_strip(&m, &strips) else { continue };
+            if m.short > AT_EDGE {
+                let mid = (m.sheet.lo + m.sheet.hi) * 0.5;
+                let extent = Aabb::new(m.sheet.lo.extend(m.sheet.z), m.sheet.hi.extend(m.sheet.z));
+                let severity = if m.visible { FindingSeverity::Medium } else { FindingSeverity::Low };
+                let notes = vec![FindingNote::MapWaterEnds, FindingNote::VisibilityGuess];
+                let at = mid.extend(m.sheet.z);
+                self.push(FindingKind::WaterBreak, severity, at, extent, m.short, BTreeSet::new(), notes);
+            }
             if let Some(c) = super::water::course(self.w, &m).filter(|c| c.closed || !c.lip.is_empty()) {
                 let mut objects = BTreeSet::new();
                 let mut extent = Aabb::new(c.worst, c.worst);
@@ -1217,21 +1279,17 @@ pub(super) enum Bad {
 pub(super) fn misplaced(w: &Work, body: &Body, limit: f64) -> Option<Bad> {
     let feet = body.base.len();
     let share = |f: &dyn Fn(DVec2) -> bool| body.base.iter().filter(|v| f(v.truncate())).count();
-    if share(&|q| w.wet(q)) > 0 {
-        return Some(Bad::Water);
-    }
-    // A single trunk also keeps off the waterline.
-    let mid = body.base.iter().map(|v| v.truncate()).sum::<DVec2>() / feet.max(1) as f64;
-    let near = |q: DVec2| {
-        (0..8).any(|k| w.wet(q + DVec2::from_angle(f64::from(k) * std::f64::consts::TAU / 8.0) * 56.0))
+    // Not one tree of a cluster in the water, nor leaning over it.
+    let shore = |q: DVec2| {
+        w.wet(q) || (0..8).any(|k| w.wet(q + DVec2::from_angle(f64::from(k) * std::f64::consts::TAU / 8.0) * WATERSIDE))
     };
-    if body.base.iter().all(|v| v.truncate().distance(mid) < 128.0) && near(mid) {
+    if share(&shore) > 0 {
         return Some(Bad::Water);
     }
     let on_map = |q: DVec2| {
         [DVec2::ZERO, DVec2::X, DVec2::NEG_X, DVec2::Y, DVec2::NEG_Y]
             .iter()
-            .any(|d| w.world_ground(q + *d * 24.0).is_some())
+            .any(|d| w.world_ground(q + *d * 64.0).is_some())
     };
     if share(&on_map) * 2 >= feet {
         return Some(Bad::Rim);

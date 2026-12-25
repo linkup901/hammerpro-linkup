@@ -21,6 +21,8 @@ struct Setup {
     under: f64,
     /// Sky tiles (column, row) left out.
     skip: Vec<(i32, i32)>,
+    /// Tiles (column, row) of the map itself left out.
+    cut: Vec<(i32, i32)>,
     /// Extra height by world position.
     bump: fn(f64, f64) -> f64,
 }
@@ -33,6 +35,7 @@ impl Default for Setup {
             outside: -4.0,
             under: -512.0,
             skip: Vec::new(),
+            cut: Vec::new(),
             bump: |_, _| 0.0,
         }
     }
@@ -78,6 +81,9 @@ fn build(s: &Setup) -> Document {
     shell(&mut doc, v(-2048.0, -2048.0, -1024.0), v(2048.0, 2048.0, 4096.0));
     for x in 0..4 {
         for y in 0..4 {
+            if s.cut.contains(&(x, y)) {
+                continue;
+            }
             let (x, y) = (f64::from(x) * 1024.0 - 2048.0, f64::from(y) * 1024.0 - 2048.0);
             tile(&mut doc, v(x, y, -64.0), v(x + 1024.0, y + 1024.0, 0.0), 3, "nature/grass", |_, _| 0.0);
         }
@@ -87,7 +93,13 @@ fn build(s: &Setup) -> Document {
     shell(&mut doc, c + v(-10240.0, -10240.0, -4096.0) * k, c + v(10240.0, 10240.0, 8192.0) * k);
     let height = |x: f64, y: f64| {
         let (wx, wy) = ((x - c.x) * s.scale, (y - c.y) * s.scale);
-        let z = if wx.abs().max(wy.abs()) < 2048.0 - 1.0 { s.under } else { s.outside };
+        // Under the map, not on its rim.
+        let on = |x: f64, y: f64| {
+            let c = (((x + 2048.0) / 1024.0).floor() as i32, ((y + 2048.0) / 1024.0).floor() as i32);
+            (0..4).contains(&c.0) && (0..4).contains(&c.1) && !s.cut.contains(&c)
+        };
+        let deep = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)].iter().all(|d| on(wx + d.0, wy + d.1));
+        let z = if deep { s.under } else { s.outside };
         c.z + (z + (s.bump)(wx, wy)) * k
     };
     for i in 0..8 {
@@ -562,6 +574,93 @@ fn a_ridge_on_the_edge_line_is_seen_and_laid_down() {
     assert!(!rim(&after), "{}", brief(&after));
 }
 
+fn river_box(doc: &mut Document, lo: DVec3, hi: DVec3) -> Id {
+    let mut sides = box_sides(lo, hi, "tools/toolsnodraw");
+    sides[0].material = "nature/water_river".to_owned();
+    doc.create_solid(sides, Owner::World).expect("water")
+}
+
+#[test]
+fn a_sky_hill_does_not_stand_in_front_of_another_part_of_the_map() {
+    // An L-shaped map; the notch in its south-east holds a sky hill that a player looks across.
+    let cut = vec![(2, 0), (2, 1), (3, 0), (3, 1)];
+    let hill: fn(f64, f64) -> f64 = |x, y| {
+        let d = ((x - 900.0).powi(2) + (y + 900.0).powi(2)).sqrt();
+        (420.0 - d * 0.7).max(0.0)
+    };
+    let mut doc = build(&Setup { cut: cut.clone(), bump: hill, ..Setup::default() });
+    let (_, r) = report(&doc);
+    let f = r.worst(FindingKind::SkyInFrontOfMap).unwrap_or_else(|| panic!("{}", brief(&r)));
+    assert!(f.world_pos.x > 0.0 && f.world_pos.y < 0.0 && f.value > 100.0, "{f:?}");
+    let (_, after) = fixed(&mut doc, &SkyFixRequest::new(SkyFixKind::MatchEdge));
+    assert!(after.findings.is_empty(), "{}", brief(&after));
+    // The same hill outside the outline, with no map behind it, is a hill.
+    let far: fn(f64, f64) -> f64 = |x, y| {
+        let d = ((x - 4200.0).powi(2) + (y - 900.0).powi(2)).sqrt();
+        (420.0 - d * 0.4).max(0.0)
+    };
+    let (_, r) = report(&build(&Setup { cut, bump: far, ..Setup::default() }));
+    assert_eq!(r.count(FindingKind::SkyInFrontOfMap), 0, "{}", brief(&r));
+}
+
+#[test]
+fn lowering_a_river_keeps_its_shoreline() {
+    // A river that bends, 40 too high, with sloping banks, and an edge beside it that has to be raised.
+    let s = Setup {
+        bump: |x, y| {
+            if x < 2040.0 {
+                return 0.0;
+            }
+            let mid = 500.0 * ((x - 2048.0) / 1500.0).sin();
+            let bank = ((y - mid).abs() - 420.0) * 0.6;
+            bank.clamp(-90.0, 60.0) - if y > 1000.0 && x < 3000.0 { 90.0 } else { 0.0 }
+        },
+        ..Setup::default()
+    };
+    let mut doc = build(&s);
+    river_box(&mut doc, DVec3::new(0.0, -384.0, -300.0), DVec3::new(2048.0, 384.0, -60.0));
+    let c = s.camera;
+    river_box(&mut doc, c + DVec3::new(2048.0, -1100.0, -300.0) / 16.0, c + DVec3::new(8000.0, 1100.0, -20.0) / 16.0);
+    doc.clear_history();
+    let opts = SkyAlignOptions::default();
+    let shore = |doc: &Document| -> Vec<bool> {
+        let (scene, _) = report(doc);
+        let w = work::Work::build(&scene, &opts, &tree, &AtomicBool::new(false)).unwrap();
+        (0..60)
+            .flat_map(|x| (0..60).map(move |y| glam::DVec2::new(2200.0 + f64::from(x) * 80.0, -1000.0 + f64::from(y) * 33.0)))
+            .map(|q| w.wet(q))
+            .collect()
+    };
+    let before = shore(&doc);
+    fixed(&mut doc, &SkyFixRequest::new(SkyFixKind::MatchWater));
+    let (_, r) = report(&doc);
+    assert_eq!(r.count(FindingKind::WaterBreak), 0, "{}", brief(&r));
+    if r.count(FindingKind::StepDown) > 0 {
+        fixed(&mut doc, &SkyFixRequest::new(SkyFixKind::MatchEdge));
+    }
+    let after = shore(&doc);
+    let moved = before.iter().zip(&after).filter(|(a, b)| a != b).count();
+    assert!(before.iter().filter(|w| **w).count() > 500);
+    assert!(moved * 50 < before.len(), "{moved} of {} points changed sides", before.len());
+}
+
+#[test]
+fn the_maps_own_river_is_carried_on_to_its_edge_only_on_request() {
+    let mut doc = build(&Setup::default());
+    let last = river_box(&mut doc, DVec3::new(1024.0, -256.0, -8.0), DVec3::new(1792.0, 256.0, 8.0));
+    let c = Setup::default().camera;
+    river_box(&mut doc, c + DVec3::new(2048.0, -256.0, -90.0) / 16.0, c + DVec3::new(8000.0, 256.0, 8.0) / 16.0);
+    doc.clear_history();
+    let ends = |r: &SkyAlignReport| r.findings.iter().any(|f| f.notes.contains(&FindingNote::MapWaterEnds));
+    let (_, r) = report(&doc);
+    assert!(ends(&r), "{}", brief(&r));
+    let (plan, after) = fixed(&mut doc, &SkyFixRequest::new(SkyFixKind::ExtendMapWater));
+    assert_eq!((plan.create.len(), plan.moves.len(), plan.tiles.len()), (1, 0, 0));
+    assert!(!ends(&after), "{}", brief(&after));
+    let new = doc.scene().solids().iter().filter(|(id, n)| **id > last && n.bounds.center().z > -100.0).last().unwrap().1;
+    assert_eq!((new.bounds.min.x, new.bounds.max.x, new.bounds.max.z), (1792.0, 2048.0, 8.0));
+}
+
 #[test]
 fn a_new_tile_is_planted_like_its_neighbours() {
     let s = Setup { skip: vec![(6, 3)], ..Setup::default() };
@@ -594,7 +693,7 @@ fn rock_painted_on_a_wall_does_not_stay_on_flat_ground() {
     // Steep faces of the sky ground are painted (255), flat ones are not; a wall stands at the east edge.
     let s = Setup {
         bump: |x, y| {
-            let wall = if x > 1700.0 && x < 3600.0 && y.abs() < 1200.0 { 900.0 } else { 0.0 };
+            let wall = if x > 1700.0 && x < 3600.0 && y.abs() < 1200.0 { 300.0 } else { 0.0 };
             wall + if x < -5000.0 && (y / 600.0).floor() as i64 % 2 == 0 { 900.0 } else { 0.0 }
         },
         ..Setup::default()

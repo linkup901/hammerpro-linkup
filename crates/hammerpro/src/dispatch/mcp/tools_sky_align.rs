@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::semantic::*;
 use super::tools::{Args, MAX_NAME, R, edit, obj_json, v3};
 
-const KINDS: [&str; 15] = [
+const KINDS: [&str; 16] = [
     "wrong_scale_or_camera",
     "gap",
     "hole_in_sky",
@@ -29,9 +29,10 @@ const KINDS: [&str; 15] = [
     "sky_prop_inside_map",
     "water_break",
     "sky_below_horizon",
+    "sky_in_front_of_map",
     "outside_room",
 ];
-const FIXES: [&str; 9] = [
+const FIXES: [&str; 10] = [
     "all",
     "offset_ground",
     "offset_camera",
@@ -41,6 +42,7 @@ const FIXES: [&str; 9] = [
     "remove_inside_props",
     "fill_holes",
     "plant_props",
+    "extend_map_water",
 ];
 
 domain! { "skybox";
@@ -50,7 +52,7 @@ domain! { "skybox";
         wrong_scale_or_camera (the same height error along the whole edge: value = how much too high), gap, \
         hole_in_sky (a missing tile), step_up, step_down, sky_cliff (sunk sky ground outside the map), \
         sky_above_world (bakes the map black), unsewn_sky_seam, floating_sky_prop, sunk_sky_prop, misplaced_sky_prop (in a river, across the rim of the map or on a cliff), sky_prop_inside_map, \
-        water_break (a river that leaves the map stops, changes height or is crossed by sky ground), sky_below_horizon (the 2D sky shows through a narrow slot in the ground; value = degrees) and outside_room. Sky ground that is lower than the map inside the map's outline is right and never listed. \
+        water_break (a river that leaves the map stops, changes height or is crossed by sky ground), sky_below_horizon (the 2D sky shows through a narrow slot in the ground; value = degrees), sky_in_front_of_map (a sky hill between the player and another part of the map, which shows through it because the map is drawn over the sky room) and outside_room. Sky ground that is lower than the map inside the map's outline is right and never listed. \
         Heights are in world units; world_pos is where it shows, sky_pos where the geometry is. severity: high (seen \
         from the playable ground, estimated from the ground's shape only), medium, low. Without kind: the counts, the \
         edge and the worst findings; with kind: that kind, paged.",
@@ -74,7 +76,7 @@ domain! { "skybox";
         river's height, gaps closed with copies, the bed laid under it), drop_props (floating and \
         sunk sky props onto the sky ground, by their real shape; out of rivers and off cliffs, beside them), remove_inside_props (delete the sky props inside the \
         map's outline), fill_holes (new sky displacement tiles in holes and gaps with the material, power and lightmap \
-        scale of the tile next to them, laid between their neighbours, in a visgroup), plant_props (never part of all unless plant is true: covers the new tiles of that visgroup with copies of the props around them, as dense as there). What cannot be repaired for \
+        scale of the tile next to them, laid between their neighbours, in a visgroup), plant_props (never part of all unless plant is true: covers the new tiles of that visgroup with copies of the props around them, as dense as there), extend_map_water (copies the last water brushes of the map to its edge where its river stops short; this adds brushes to the PLAYABLE map, so it is never part of all). What cannot be repaired for \
         certain is left alone and listed in skipped with the reason. Returns the changes and, after apply, the counts \
         before and after.",
         {

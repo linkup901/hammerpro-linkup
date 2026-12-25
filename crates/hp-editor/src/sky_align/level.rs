@@ -7,13 +7,13 @@ use std::collections::{HashMap, HashSet};
 use glam::{DVec2, DVec3};
 use rayon::prelude::*;
 
-use super::analyse::edge_line;
+use super::analyse::{BANK, edge_line};
 use super::field::{Field, Kind, Tri};
 use super::fix::tile_with;
 use super::scene::SkyScene;
 use super::water::{self, Sheet};
 use super::work::Work;
-use super::{EdgeSample, EdgeStatus, FindingKind, SkyAlignReport, SkyFixPlan, SkyFixRequest, SkyFixSkip};
+use super::{EdgeSample, EdgeStatus, FindingKind, SkyAlignOptions, SkyAlignReport, SkyFixPlan, SkyFixRequest, SkyFixSkip};
 use crate::{Document, ObjRef};
 
 /// The sky ground is laid this far under the map's edge, so the two never flicker.
@@ -24,10 +24,14 @@ const CLEAR: f64 = 8.0;
 const VOID: f64 = 32.0;
 /// ... and it is the size of a map's surroundings, not a landscape of its own.
 const VOID_REACH: f64 = 6000.0;
-/// The steepest slope (rise over run) that smoothing leaves.
-const STEEPEST: f64 = 0.84;
+/// The steepest slope (rise over run) that smoothing leaves; sunk ground that is laid new gets [`BANK`].
+const STEEPEST: f64 = 1.1;
+/// A face steeper than this (rise over run) is a cliff to smooth.
+const CLIFF: f64 = 1.5;
 /// Smoothing stays within this distance of the map.
 const NEAR_MAP: f64 = 6000.0;
+/// Within this distance of a river the land is the river's.
+const SHORE: f64 = 256.0;
 /// A vertex this close to the edge takes the edge's height as it is, however steep the edge runs.
 const RIM: f64 = 48.0;
 
@@ -343,7 +347,8 @@ pub(super) fn match_edge(
         .flat_map(|f| f.objects.iter().copied())
         .collect();
     let steps = open.iter().any(|s| is_faulty(s));
-    if open.is_empty() || !(steps || !cliffs.is_empty() || wrong(FindingKind::SkyAboveWorld)) {
+    let hides = wrong(FindingKind::SkyInFrontOfMap);
+    if open.is_empty() || !(steps || !cliffs.is_empty() || wrong(FindingKind::SkyAboveWorld) || hides) {
         return;
     }
     let base = if req.blend.is_finite() { req.blend.clamp(64.0, 16384.0) } else { 1600.0 };
@@ -407,6 +412,21 @@ pub(super) fn match_edge(
             _ => f64::INFINITY,
         })
         .collect();
+    // The shore of a river was right before: what is done to the land around fades out towards it.
+    let ashore = shore(&n, |i| !inside[i] && w.sky.water(n.xy[i]).is_some_and(|g| n.old[i] < g.z), SHORE * 2.0);
+    let river: Vec<f64> = ashore.iter().map(|d| fade((d - SHORE * 0.25) / (SHORE * 1.75))).collect();
+    // Sky ground between a player and another part of the map stays below what shows of that part.
+    let front = super::front::Front::new(w, &scene.starts, SkyAlignOptions::default().eye_height);
+    let roof: Vec<f64> = (0..count)
+        .into_par_iter()
+        .map(|i| {
+            if inside[i] || pulls[i].d < RIM {
+                return f64::INFINITY;
+            }
+            // Under the rim there is always a bank.
+            (front.roof(n.xy[i]) - 12.0).max(pulls[i].target - pulls[i].d * BANK)
+        })
+        .collect();
     let old = n.old.clone();
     for i in 0..count {
         let p = &pulls[i];
@@ -419,19 +439,29 @@ pub(super) fn match_edge(
         if p.d < RIM && p.fix {
             n.z[i] = p.target;
         } else if p.d < p.blend {
-            n.z[i] = old[i] + p.by * (1.0 - fade(p.d / p.blend));
+            n.z[i] = old[i] + p.by * (1.0 - fade(p.d / p.blend)) * river[i];
         }
     }
     lay_sunk(&mut n, &sunk, &inside, &pulls);
+    let under_roof: Vec<bool> = (0..count).map(|i| n.z[i] > roof[i]).collect();
+    // The hills around what was taken down come down with it, as slopes.
+    let hill = shore(&n, |i| under_roof[i], 2048.0);
     // Inner vertices: sunk stays sunk, what comes up through the map goes down; the ones a triangle over the edge
     // hangs on come up as far as the map allows.
     let mut in_cliff = vec![false; count];
     for (t, ids) in scene.sky.tiles.iter().zip(&n.tiles).filter(|(t, _)| cliffs.contains(&t.obj())) {
-        debug_assert_eq!(t.mesh.positions.len(), ids.len());
-        for i in ids {
-            in_cliff[*i] = true;
+        for k in t.mesh.indices.chunks_exact(3) {
+            let v = [ids[k[0] as usize], ids[k[1] as usize], ids[k[2] as usize]];
+            let p = v.map(|i| n.xy[i].extend(old[i]));
+            let c = (p[1] - p[0]).cross(p[2] - p[0]);
+            if c.truncate().length() > CLIFF * c.z.abs() {
+                for i in v {
+                    in_cliff[i] = true;
+                }
+            }
         }
     }
+    let by_cliff = shore(&n, |i| in_cliff[i], 512.0);
     let border: Vec<bool> = (0..count).map(|i| inside[i] && n.next[i].iter().any(|j| !inside[*j])).collect();
     for i in 0..count {
         if inside[i] {
@@ -443,32 +473,80 @@ pub(super) fn match_edge(
     // out of what was changed and of the cliffs.
     let ties = ties(scene, w, &n, &open, &fix, &w.rim(&report.samples));
     let below: Vec<Tie> = ties.iter().filter(|t| t.3).copied().collect();
+    // ... and between the vertices as well: the tiles are coarse.
+    let spots: Vec<Tie> = scene
+        .sky
+        .tiles
+        .par_iter()
+        .zip(&n.tiles)
+        .flat_map_iter(|(t, ids)| t.mesh.indices.chunks_exact(3).map(|k| [k[0], k[1], k[2]].map(|j| ids[j as usize])))
+        .filter(|v| v.iter().any(|i| roof[*i].is_finite()) && v.iter().all(|i| !inside[*i]))
+        .flat_map_iter(|v| {
+            let at = |b: [f64; 3]| n.xy[v[0]] * b[0] + n.xy[v[1]] * b[1] + n.xy[v[2]] * b[2];
+            // The bank under the rim, from corner to corner.
+            let bank = v.map(|i| pulls[i].target - if pulls[i].d < RIM { 0.0 } else { pulls[i].d * BANK });
+            let third = 1.0 / 3.0;
+            [[third; 3], [0.5, 0.5, 0.0], [0.0, 0.5, 0.5], [0.5, 0.0, 0.5]]
+                .map(|b| (v, b, (front.roof(at(b)) - 12.0).max((0..3).map(|k| bank[k] * b[k]).sum()), true))
+        })
+        .filter(|t| t.2.is_finite())
+        .collect();
+    // The joint to the rim comes first: these move only what lies further out.
+    let held: Vec<bool> = (0..count).map(|i| inside[i] || pulls[i].d < RIM).collect();
+    let none = vec![false; count];
     let mut loose = vec![false; count];
-    for (t, ids) in scene.sky.tiles.iter().zip(&n.tiles) {
-        let all = cliffs.contains(&t.obj());
-        for i in ids {
-            loose[*i] |= (all && pulls[*i].d < NEAR_MAP) || (n.changed(*i) && !inside[*i]);
-        }
+    for i in 0..count {
+        loose[i] = (by_cliff[i].is_finite() && pulls[i].d < NEAR_MAP) || (n.changed(i) && !inside[i]);
     }
     for i in 0..count {
-        loose[i] &= !inside[i] && pulls[i].d >= RIM && lid[i].is_infinite();
+        loose[i] |= hill[i] < 2048.0;
+        loose[i] &= !inside[i] && pulls[i].d >= RIM && (river[i] >= 1.0 || in_cliff[i]);
     }
-    let keep_wet = |n: &mut Net| n.z.iter_mut().zip(&lid).for_each(|(z, l)| *z = z.min(*l));
+    // Laid new, not moved: there is no change to spread.
+    let fresh: Vec<bool> = (0..count).map(|i| sunk[i] || under_roof[i] || inside[i]).collect();
+    let steepest: Vec<f64> = (0..count).map(|i| if sunk[i] || under_roof[i] { BANK } else { STEEPEST }).collect();
+    let keep_wet = |n: &mut Net| n.z.iter_mut().zip(lid.iter().zip(&roof)).for_each(|(z, (l, r))| *z = z.min(*l).min(*r));
     keep_wet(&mut n);
     for _ in 0..4 {
-        flatten(&mut n, &loose, &cap);
-        settle(&mut n, &ties, &cap);
+        flatten(&mut n, &loose, &cap, &steepest);
+        even_out(&mut n, &loose, &fresh);
+        settle(&mut n, &spots, &cap, &held);
+        settle(&mut n, &ties, &cap, &none);
         keep_wet(&mut n);
     }
     // Never over the rim, even where the edge then lies a little deeper.
     for _ in 0..4 {
-        settle(&mut n, &below, &cap);
-        flatten(&mut n, &loose, &cap);
+        settle(&mut n, &below, &cap, &none);
+        settle(&mut n, &spots, &cap, &held);
+        flatten(&mut n, &loose, &cap, &steepest);
+        keep_wet(&mut n);
     }
-    settle(&mut n, &below, &cap);
+    settle(&mut n, &spots, &cap, &held);
+    settle(&mut n, &below, &cap, &none);
     keep_wet(&mut n);
     n.commit(doc, scene, w, plan);
     super::fix::brush_notes(scene, w, report, plan);
+}
+
+/// Distance of every vertex to the nearest one `of` holds for, up to `max` (then infinite).
+fn shore(n: &Net, of: impl Fn(usize) -> bool, max: f64) -> Vec<f64> {
+    let key = |q: DVec2| ((q.x / max).floor() as i64, (q.y / max).floor() as i64);
+    let mut bins: HashMap<(i64, i64), Vec<DVec2>> = HashMap::new();
+    for i in (0..n.z.len()).filter(|i| of(*i)) {
+        bins.entry(key(n.xy[i])).or_default().push(n.xy[i]);
+    }
+    n.xy.par_iter()
+        .map(|q| {
+            let (x, y) = key(*q);
+            (-1..=1)
+                .flat_map(|dx| (-1..=1).map(move |dy| (x + dx, y + dy)))
+                .filter_map(|k| bins.get(&k))
+                .flatten()
+                .map(|p| p.distance(*q))
+                .filter(|d| *d < max)
+                .fold(f64::INFINITY, f64::min)
+        })
+        .collect()
 }
 
 /// The highest each inner vertex may be without its triangles coming up through the map.
@@ -585,7 +663,9 @@ fn ties(scene: &SkyScene, w: &Work, n: &Net, open: &[&EdgeSample], fix: &[bool],
     let mut out: Vec<Tie> = open
         .iter()
         .zip(fix)
-        .filter(|(s, _)| matches!(s.status, EdgeStatus::Ok | EdgeStatus::StepUp | EdgeStatus::StepDown))
+        .filter(|(s, _)| {
+            s.delta.is_some() && matches!(s.status, EdgeStatus::Ok | EdgeStatus::StepUp | EdgeStatus::StepDown)
+        })
         .filter_map(|(s, fix)| {
             let (v, b, _) = corners(scene, w, n, (s.world_pos + s.outward * 8.0).truncate())?;
             let tie = (v, b, s.world_z.unwrap_or(s.world_pos.z) - UNDER, false);
@@ -599,7 +679,8 @@ fn ties(scene: &SkyScene, w: &Work, n: &Net, open: &[&EdgeSample], fix: &[bool],
     out
 }
 
-fn settle(n: &mut Net, ties: &[Tie], cap: &[f64]) {
+/// Moves the corners of each tie until its point has its height; `held` corners stay where they are.
+fn settle(n: &mut Net, ties: &[Tie], cap: &[f64], held: &[bool]) {
     for _ in 0..80 {
         let mut worst: f64 = 0.0;
         for (v, b, target, lower) in ties {
@@ -613,9 +694,15 @@ fn settle(n: &mut Net, ties: &[Tie], cap: &[f64]) {
                 continue;
             }
             // Inner vertices only within what the map allows; the outer ones take the rest.
-            let sum: f64 = b.iter().map(|x| x * x).sum();
+            let sum: f64 = (0..3).filter(|k| !held[v[*k]]).map(|k| b[k] * b[k]).sum();
+            if sum < 0.01 {
+                continue;
+            }
             for k in 0..3 {
                 let i = v[k];
+                if held[i] {
+                    continue;
+                }
                 n.z[i] = (n.z[i] + 0.8 * err * b[k] / sum).min(cap[i]);
             }
         }
@@ -625,8 +712,28 @@ fn settle(n: &mut Net, ties: &[Tie], cap: &[f64]) {
     }
 }
 
-/// Takes slopes steeper than [`STEEPEST`] out of the loose vertices.
-fn flatten(n: &mut Net, loose: &[bool], cap: &[f64]) {
+/// Spreads the change of the loose vertices evenly, so that a smooth hillside stays one: it is the change that is
+/// smoothed, not the ground.
+fn even_out(n: &mut Net, loose: &[bool], fresh: &[bool]) {
+    let list: Vec<usize> =
+        (0..n.z.len()).filter(|i| loose[*i] && !fresh[*i] && n.next[*i].iter().any(|j| !fresh[*j])).collect();
+    for _ in 0..6 {
+        let by: Vec<f64> = list
+            .par_iter()
+            .map(|&i| {
+                let near = || n.next[i].iter().filter(|j| !fresh[**j]);
+                let around = near().map(|j| n.z[*j] - n.old[*j]).sum::<f64>() / near().count() as f64;
+                (n.z[i] - n.old[i] + around) * 0.5
+            })
+            .collect();
+        for (i, by) in list.iter().zip(by) {
+            n.z[*i] = n.old[*i] + by;
+        }
+    }
+}
+
+/// Takes slopes that are too steep out of the loose vertices.
+fn flatten(n: &mut Net, loose: &[bool], cap: &[f64], steepest: &[f64]) {
     let list: Vec<usize> = (0..n.z.len()).filter(|i| loose[*i]).collect();
     for _ in 0..200 {
         let mut worst: f64 = 0.0;
@@ -638,7 +745,7 @@ fn flatten(n: &mut Net, loose: &[bool], cap: &[f64]) {
                 }
                 let run = n.xy[i].distance(n.xy[j]);
                 let rise = n.z[j] - n.z[i];
-                let over = rise.abs() - run * STEEPEST;
+                let over = rise.abs() - run * steepest[i].min(steepest[j]);
                 if over <= 1.0 {
                     continue;
                 }
@@ -658,12 +765,10 @@ fn flatten(n: &mut Net, loose: &[bool], cap: &[f64]) {
     }
 }
 
-/// A river bed to lay under a sheet of water.
+/// A river bed to lay under a new sheet of water.
 struct Bed {
     sheet: Sheet,
     axis: usize,
-    /// The old height of the sheet (None: a new one).
-    was: Option<f64>,
     /// The part of the sheet that is river; without it, wherever no hill covers the water.
     channel: Option<Channel>,
 }
@@ -738,8 +843,6 @@ pub(super) fn match_water(
         if moved.insert(obj) {
             plan.moves.push((obj, DVec3::Z * (off / scene.space.scale)));
         }
-        let long = usize::from(s.sheet.hi.y - s.sheet.lo.y >= s.sheet.hi.x - s.sheet.lo.x);
-        beds.push(Bed { sheet: Sheet { z: at(i), ..s.sheet }, axis: long, was: Some(s.sheet.z), channel: None });
     }
     for (from, to, axis, sign, i) in add {
         let z = at(i);
@@ -768,7 +871,7 @@ pub(super) fn match_water(
                     plan.create.push(solid);
                     // From the whole mouth to where the old bed is open.
                     let channel = open_river.get(&i).map(|o| Channel { start, end, from: (from.lo[k], from.hi[k]), to: *o });
-                    beds.push(Bed { sheet: s, axis, was: None, channel });
+                    beds.push(Bed { sheet: s, axis, channel });
                 }
                 None => plan.skipped.push((Some(scene.sky.brushes[strips[i].brush].obj), SkyFixSkip::NotABox)),
             }
@@ -777,6 +880,21 @@ pub(super) fn match_water(
     // The bed: under the water in the channel, above it on the banks of new pieces. Ground that covers the water is a
     // hill the river ends behind: it stays, or the view goes through it.
     let mut n = Net::new(scene);
+    // Bed and banks go with the water, so that its shoreline stays what it was.
+    for r in river.iter().copied().collect::<HashSet<_>>() {
+        let Some(off) = shift.get(&r).copied() else { continue };
+        let sheets: Vec<&Sheet> = strips.iter().zip(&river).filter(|x| *x.1 == r).map(|x| &x.0.sheet).collect();
+        let in_it = |i: usize| {
+            let q = n.xy[i];
+            !w.grid.is_inside(q) && sheets.iter().any(|s| q.cmpge(s.lo).all() && q.cmple(s.hi).all() && n.old[i] < s.z)
+        };
+        let far = shore(&n, in_it, SHORE * 4.0);
+        for i in 0..n.z.len() {
+            if far[i].is_finite() && !w.grid.is_inside(n.xy[i]) {
+                n.z[i] += off * (1.0 - fade((far[i] - SHORE) / (SHORE * 3.0)));
+            }
+        }
+    }
     for i in 0..n.z.len() {
         let q = n.xy[i];
         if w.grid.is_inside(q) {
@@ -784,32 +902,39 @@ pub(super) fn match_water(
         }
         let mut bank: Option<f64> = None;
         let mut bed = f64::INFINITY;
-        for Bed { sheet: s, axis, was, channel } in &beds {
+        // The land slopes down to the new channel, instead of a trench with walls.
+        let mut slope = f64::INFINITY;
+        for Bed { sheet: s, axis, channel } in &beds {
             let k = 1 - axis;
+            if let Some(c) = channel {
+                let along = q[*axis].clamp(s.lo[*axis], s.hi[*axis]);
+                let (lo, hi) = c.at(along);
+                let away = DVec2::new(q[*axis] - along, (lo - q[k]).max(q[k] - hi).max(0.0)).length();
+                slope = slope.min(s.z + 24.0 + away * BANK);
+            }
             if q[*axis] < s.lo[*axis] - 1.0 || q[*axis] > s.hi[*axis] + 1.0 {
                 continue;
             }
             let (lo, hi) = channel.as_ref().map_or((s.lo[k], s.hi[k]), |c| c.at(q[*axis]));
             let side = (q[k] - lo).min(hi - q[k]);
-            let dig = channel.is_some() || was.map_or(n.old[i] < s.z + water::HILL, |z| n.old[i] < z);
+            let dig = channel.is_some() || n.old[i] < s.z + water::HILL;
             if side >= 0.0 {
                 if !dig {
                     continue;
                 }
-                bed = bed.min(match was {
-                    // The bed goes down with its water, no deeper than it was.
-                    Some(z) => n.old[i] + (s.z - z).min(0.0),
-                    None => s.z - (8.0 + side * 0.5).min(96.0),
-                });
-            } else if was.is_none() && side > -384.0 {
+                bed = bed.min(s.z - (8.0 + side * 0.5).min(96.0));
+            } else if side > -384.0 {
                 let up = s.z + (6.0 - side * 0.1).min(24.0);
                 bank = Some(bank.map_or(up, |b: f64| b.max(up)));
             }
         }
         if bed.is_finite() {
             n.z[i] = n.z[i].min(bed);
-        } else if let Some(b) = bank {
-            n.z[i] = n.z[i].max(b);
+        } else {
+            n.z[i] = n.z[i].min(slope);
+            if let Some(b) = bank {
+                n.z[i] = n.z[i].max(b);
+            }
         }
     }
     for p in lips {
@@ -823,17 +948,20 @@ pub(super) fn match_water(
 /// A copy of the water brush of `strip` with its outline and height at `s`. Only plain boxes.
 fn sheet_brush(doc: &Document, scene: &SkyScene, strip: &water::Strip, s: &Sheet) -> Option<hp_vmf::Solid> {
     let ObjRef::Solid(id) = scene.sky.brushes[strip.brush].obj else { return None };
-    let node = doc.scene().solid(id)?;
+    let (lo, hi) = (scene.space.to_sky(s.lo.extend(s.z)), scene.space.to_sky(s.hi.extend(s.z)));
+    let round = |v: f64| (v * 8.0).round() / 8.0;
+    let up = (s.z - strip.sheet.z) / scene.space.scale;
+    box_copy(doc.scene().solid(id)?, lo.truncate().map(round), hi.truncate().map(round), up)
+}
+
+/// A copy of a box brush with another outline, `up` higher.
+fn box_copy(node: &crate::SolidNode, lo: DVec2, hi: DVec2, up: f64) -> Option<hp_vmf::Solid> {
     let b = node.bounds;
     let near = |v: f64, a: f64| (v - a).abs() < 0.05;
     let on_box = |p: DVec3| (0..3).any(|k| near(p[k], b.min[k]) || near(p[k], b.max[k]));
     if node.geom.faces.len() != 6 || node.geom.faces.iter().any(|f| f.plane.normal.abs().max_element() < 0.999) {
         return None;
     }
-    let (lo, hi) = (scene.space.to_sky(s.lo.extend(s.z)), scene.space.to_sky(s.hi.extend(s.z)));
-    let round = |v: f64| (v * 8.0).round() / 8.0;
-    let (lo, hi) = (lo.truncate().map(round), hi.truncate().map(round));
-    let up = (s.z - strip.sheet.z) / scene.space.scale;
     let map = |p: DVec3| {
         let f = |v: f64, k: usize| {
             let size = (b.max[k] - b.min[k]).max(1e-6);
@@ -855,4 +983,51 @@ fn sheet_brush(doc: &Document, scene: &SkyScene, strip: &water::Strip, s: &Sheet
     }
     hp_geom::validate_solid(&solid.sides).ok()?;
     Some(solid)
+}
+
+/// Carries the map's own river on to the edge, where its last water brushes stop short of it.
+pub(super) fn extend_map_water(doc: &Document, scene: &SkyScene, report: &SkyAlignReport, w: &Work, plan: &mut SkyFixPlan) {
+    for m in water::mouths(w, &report.samples).into_iter().filter(|m| m.short > water::TOUCH) {
+        let (axis, k) = (m.axis, 1 - m.axis);
+        let edge = if m.sign > 0.0 { m.sheet.hi[axis] } else { m.sheet.lo[axis] };
+        // The water at the end of the river: nothing of it lies further out.
+        let tops: Vec<(ObjRef, Sheet)> = scene
+            .world
+            .brushes
+            .iter()
+            .filter(|b| b.mats.contains(&super::scene::Mat::Water))
+            .map(|b| (b.obj, Sheet { lo: b.geom.aabb.min.truncate(), hi: b.geom.aabb.max.truncate(), z: b.geom.aabb.max.z }))
+            .filter(|(_, s)| (s.z - m.sheet.z).abs() < 1.0)
+            .collect();
+        for (obj, s) in &tops {
+            let end = if m.sign > 0.0 { s.hi[axis] } else { s.lo[axis] };
+            let gap = (edge - end) * m.sign;
+            let over = s.hi[k].min(m.sheet.hi[k]) - s.lo[k].max(m.sheet.lo[k]);
+            let further = tops.iter().any(|(_, o)| {
+                let start = if m.sign > 0.0 { o.lo[axis] } else { o.hi[axis] };
+                (start - end) * m.sign > -1.0 && (start - end).abs() < 64.0 && o.hi[k].min(s.hi[k]) - o.lo[k].max(s.lo[k]) > 1.0
+            });
+            if gap <= water::TOUCH || gap > 1024.0 || over < 16.0 || further {
+                continue;
+            }
+            let ObjRef::Solid(id) = *obj else {
+                plan.skipped.push((Some(*obj), SkyFixSkip::InInstance));
+                continue;
+            };
+            let Some(node) = doc.scene().solid(id) else { continue };
+            let (mut lo, mut hi) = (s.lo, s.hi);
+            lo[axis] = end.min(edge).round();
+            hi[axis] = end.max(edge).round();
+            match box_copy(node, lo, hi, 0.0) {
+                Some(solid) => {
+                    let c = [lo, DVec2::new(hi.x, lo.y), hi, DVec2::new(lo.x, hi.y)].map(|q| q.extend(s.z));
+                    for e in 0..4 {
+                        plan.preview.push([c[e], c[(e + 1) % 4]]);
+                    }
+                    plan.create.push(solid);
+                }
+                None => plan.skipped.push((Some(*obj), SkyFixSkip::NotABox)),
+            }
+        }
+    }
 }

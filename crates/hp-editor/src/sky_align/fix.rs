@@ -5,8 +5,8 @@ use std::sync::atomic::AtomicBool;
 
 use glam::{DVec2, DVec3};
 
-use super::analyse::{clusters, misplaced};
-use super::level::{match_edge, match_water};
+use super::analyse::{WATERSIDE, clusters, misplaced};
+use super::level::{extend_map_water, match_edge, match_water};
 use super::scene::{SkyScene, Tile};
 use super::work::{Body, Work};
 use super::{
@@ -51,12 +51,14 @@ pub fn plan_fix(
         | SkyFixKind::MatchEdge
         | SkyFixKind::MatchWater
         | SkyFixKind::FillHoles
+        | SkyFixKind::ExtendMapWater
         | SkyFixKind::PlantProps => {
             // The outline has to be the one of the report.
             let opts = SkyAlignOptions { edge_step: report.stats.edge_step.max(8.0), ..SkyAlignOptions::default() };
             let Ok(w) = Work::build(scene, &opts, shapes, &AtomicBool::new(false)) else { return plan };
             match req.kind {
                 SkyFixKind::DropProps => drop_props(doc, scene, report, &w, &wanted, &mut plan),
+                SkyFixKind::ExtendMapWater => extend_map_water(doc, scene, report, &w, &mut plan),
                 SkyFixKind::PlantProps => plant(doc, scene, &w, &req.only, &mut plan),
                 SkyFixKind::MatchWater => match_water(doc, scene, report, &w, &mut plan),
                 SkyFixKind::MatchEdge => match_edge(doc, scene, report, &w, req, &mut plan),
@@ -286,6 +288,12 @@ fn beside(w: &Work, b: &Body, limit: f64, taken: &[DVec2]) -> Option<DVec2> {
     }
     let mid = b.bounds.center().truncate();
     let wide = b.bounds.size().truncate().max_element();
+    let dry = |q: DVec2| {
+        !w.wet(q)
+            && (0..8).all(|k| {
+                !w.wet(q + DVec2::from_angle(f64::from(k) * std::f64::consts::TAU / 8.0) * (WATERSIDE + 16.0))
+            })
+    };
     let cluster = b.base.iter().any(|v| v.truncate().distance(mid) > 256.0);
     for ring in 1..=if cluster { 40 } else { 24 } {
         let r = f64::from(ring) * 64.0;
@@ -296,15 +304,12 @@ fn beside(w: &Work, b: &Body, limit: f64, taken: &[DVec2]) -> Option<DVec2> {
                 if cluster {
                     // Many trees: all of them dry and outside the map, most of them on ground that is not steep.
                     let steep = feet().filter(|q| w.slope(*q).is_none_or(|s| s > limit - 10.0)).count();
-                    return feet().all(|q| !w.near_map(q) && w.sky_ground(q).is_some() && !w.wet(q))
+                    return feet().all(|q| !w.near_map(q) && w.sky_ground(q).is_some() && dry(q))
                         && steep * 4 <= b.base.len();
                 }
                 // A little drier and flatter than the limit, and clear of the bank.
                 feet().all(|q| !w.near_map(q) && w.sky_ground(q).is_some() && w.bad_ground(q, limit - 10.0).is_none())
-                    && (0..8).all(|k| {
-                        let edge = DVec2::from_angle(f64::from(k) * std::f64::consts::TAU / 8.0) * 64.0;
-                        !w.wet(mid + *d + edge)
-                    })
+                    && feet().all(dry)
                     && taken.iter().all(|t| t.distance(mid + *d) > (wide * 0.3).clamp(48.0, 400.0))
             });
         if spot.is_some() {
