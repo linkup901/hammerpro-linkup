@@ -357,3 +357,24 @@ fn a_lamp_half_on_a_record_player_says_so_and_knows_a_better_place() {
     let s = scene(lamp(3.0), vec![top, player]);
     assert!(!s.rest(&I, &s.feet(DVec3::NEG_Z, DVec3::X), DVec3::NEG_Z).stable);
 }
+
+#[test]
+fn the_quick_overlap_test_agrees_with_the_probe() {
+    let id = ReceiverId::Solid(1);
+    let wave = terrain(|x, y| (x * 0.05).sin() * 6.0 + (y * 0.07).cos() * 4.0);
+    let s = scene(crate_at(0.0), vec![wave]);
+    let base = s.probe(&I).contacts[0].distance;
+    for k in -60..60 {
+        let m = DMat4::from_translation(v(f64::from(k) * 0.7, 0.0, -base + f64::from(k) * 0.5));
+        let d = s.probe(&m).contacts.first().map_or(1.0, |c| c.distance);
+        if (d + 0.01).abs() > 0.01 {
+            assert_eq!(s.overlaps(&m, &[]).is_some(), d < -0.01, "{k}: {d}");
+        }
+    }
+    let s = scene(crate_at(0.0), vec![floor()]);
+    let at = |z: f64| s.overlaps(&DMat4::from_translation(v(0.0, 0.0, z)), &[]);
+    assert_eq!((at(0.0), at(-0.005), at(-0.5)), (None, None, Some(ReceiverKind::Brush)));
+    let big = block(9, v(-500.0, -500.0, -500.0), v(500.0, 500.0, 500.0));
+    assert!(scene(crate_at(0.0), vec![big]).overlaps(&I, &[]).is_some(), "swallowed");
+    assert_eq!(s.overlaps(&DMat4::from_translation(v(0.0, 0.0, -0.5)), &[id, s.receivers()[0].id]), None);
+}

@@ -274,13 +274,19 @@ fn cut(mesh: &TriMesh, bvh: &Bvh, region: &Aabb) -> (TriMesh, Vec<u32>) {
 }
 
 fn crossing(a: &MovingShape, r: &Ready) -> bool {
+    crossing_beyond(a, r, 0.0)
+}
+
+/// Do the surfaces still cut each other when the object is `tol` farther out of the receiver?
+fn crossing_beyond(a: &MovingShape, r: &Ready, tol: f64) -> bool {
     let mut hit = false;
     a.bvh.pairs(&r.bvh, 0.0, false, |i, j| {
         if hit {
             return -1.0;
         }
-        let (x, y) = (a.mesh.tri(i as usize), r.mesh.tri(j as usize));
-        if tri_cross(&x, a.mesh.normals[i as usize], &y, r.mesh.normals[j as usize], CROSS_EPS).is_some() {
+        let n = r.mesh.normals[j as usize];
+        let (x, y) = (a.mesh.tri(i as usize).map(|p| p + n * tol), r.mesh.tri(j as usize));
+        if tri_cross(&x, a.mesh.normals[i as usize], &y, n, CROSS_EPS).is_some() {
             hit = true;
             return -1.0;
         }
@@ -407,6 +413,32 @@ impl ContactScene {
             keep
         });
         ContactReport { contacts, bounds: Some(m.bounds) }
+    }
+
+    /// The first receiver the object goes into by more than the tolerance, without working out
+    /// how deep or which way is out: much cheaper than a probe for dense shapes in terrain.
+    pub fn overlaps(&self, matrix: &DMat4, ignore: &[ReceiverId]) -> Option<ReceiverKind> {
+        let m = self.moving.at(matrix);
+        let first = m.mesh.verts[m.mesh.tris.first()?[0] as usize];
+        let tol = self.levels.tolerance;
+        self.near(&m.bounds).filter(|(_, r)| !ignore.contains(&r.id)).find_map(|(_, r)| {
+            let w = r.ready();
+            let hit = if !w.planes.is_empty() {
+                self.brush_depth(&m, w).is_some_and(|d| d.iter().all(|x| x.0 > tol))
+            } else if crossing_beyond(&m, w, tol) {
+                true
+            } else if r.kind == ReceiverKind::Displacement {
+                // Under the surface without cutting it.
+                w.nearest(first, m.bounds.size().max_element() * 0.5).is_some_and(|x| x.3 < -tol)
+                    && !crossing(&m, w)
+                    && r.bounds.expand(1.0).contains_point(m.bounds.center())
+            } else {
+                r.bounds.contains_aabb(&m.bounds)
+                    && w.nearest(first, self.reach).is_some_and(|x| x.3 < -tol)
+                    && !crossing(&m, w)
+            };
+            hit.then_some(r.kind)
+        })
     }
 
     /// The signed distance to one receiver only.
