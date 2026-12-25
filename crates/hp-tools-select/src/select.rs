@@ -852,7 +852,7 @@ impl SelectTool {
         }
         self.hover.key = Some(key);
         let (o, d) = view.ray(pos);
-        let hit = state.select_pick_all(&Ray::new(o, d)).into_iter().next();
+        let hit = state.select_pick(&Ray::new(o, d));
         self.hover.objects = hit.map(|h| state.doc.resolve(h.obj, state.select_mode())).unwrap_or_default();
     }
 
@@ -1854,8 +1854,7 @@ impl SelectTool {
                 None => {
                     let (o, d) = view.ray(pos);
                     state
-                        .select_pick_all(&Ray::new(o, d))
-                        .first()
+                        .select_pick(&Ray::new(o, d))
                         .map(|h| state.doc.resolve(h.obj, mode))
                         .unwrap_or_default()
                 }

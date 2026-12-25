@@ -86,6 +86,15 @@ impl AppState {
         room
     }
 
+    /// The first of [`AppState::select_pick_all`] (the hover: one pick only while the sky is not in place).
+    pub fn select_pick(&self, ray: &Ray) -> Option<Hit> {
+        if self.sky_in_place() {
+            self.select_pick_all(ray).into_iter().next()
+        } else {
+            self.view_pick(ray, &PickOptions::default())
+        }
+    }
+
     /// What a click of the Select tool can take: the picks of the 3D view and, while the sky is in place, the real
     /// objects of the sky room behind what is drawn. Nearest first; at the same spot the world comes first.
     /// `t` and `point` are where the hit is seen, in world units.

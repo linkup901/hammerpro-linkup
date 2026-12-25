@@ -321,7 +321,7 @@ fn the_3d_skybox_is_as_hazy_as_the_world_at_the_same_place() {
                 ..Default::default()
             };
             r.set_view_options(1, options);
-            let mut shot = |r: &mut Renderer, sky_3d: Option<Sky3d>, name: &str| {
+            let shot = |r: &mut Renderer, sky_3d: Option<Sky3d>, name: &str| {
                 r.set_environment(Environment { sky_3d, fog: Some(fog), sky_fog: Some(fog), ..Default::default() });
                 r.render_view(1, &look([1.0, 0.0, 0.0], mode), &Overlay::default());
                 center(&grab(r, name))

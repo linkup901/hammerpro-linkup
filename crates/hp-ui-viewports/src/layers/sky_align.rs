@@ -35,6 +35,8 @@ const THROUGH: f32 = 0.30;
 const MAX_LABELS: usize = 40;
 const LABEL_REACH: f64 = 12_000.0;
 const MAX_MARKS: usize = 4096;
+/// A bar is drawn no higher than this (the number still says the whole step).
+const MAX_BAR: f64 = 1536.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EdgeClass {
@@ -172,7 +174,7 @@ fn edge(pen: &mut Pen<'_>, r: &SkyAlignReport, tolerance: f64) {
             }
             EdgeClass::Small | EdgeClass::Big => {
                 pen.thick(a, b, color);
-                let d = s.delta.unwrap_or(0.0);
+                let d = s.delta.unwrap_or(0.0).clamp(-MAX_BAR, MAX_BAR);
                 let p = s.world_pos;
                 if pen.flat {
                     let l = if class == EdgeClass::Big { 14.0 } else { 7.0 } * pen.px;
@@ -230,6 +232,13 @@ fn outline_box(pen: &mut Pen<'_>, lo: DVec3, hi: DVec3, color: [f32; 4]) {
     }
 }
 
+fn cross(pen: &mut Pen<'_>, at: DVec3, color: [f32; 4]) {
+    let s = if pen.flat { pen.px * 6.0 } else { 48.0 };
+    let up = if pen.flat { DVec3::Y } else { DVec3::Z };
+    pen.thick(at - DVec3::X * s - up * s, at + DVec3::X * s + up * s, color);
+    pen.thick(at - DVec3::X * s + up * s, at + DVec3::X * s - up * s, color);
+}
+
 /// A triangle pointing up or down: in a 2D view a symbol of fixed size, in 3D an arrow head at the prop's base.
 fn arrow(pen: &mut Pen<'_>, at: DVec3, size: f64, up: bool, color: [f32; 4]) {
     let k = if up { 1.0 } else { -1.0 };
@@ -259,9 +268,10 @@ fn marks(pen: &mut Pen<'_>, r: &SkyAlignReport) {
         match f.kind {
             FindingKind::Gap | FindingKind::HoleInSky => hatch(pen, f, NO_SKY),
             FindingKind::SkyAboveWorld => hatch(pen, f, STEP),
-            FindingKind::SkyCliff | FindingKind::UnsewnSkySeam => outline_box(pen, lo, hi, STEP),
+            // Often as large as the map: a cross here, the whole box only for the chosen one.
+            FindingKind::SkyCliff | FindingKind::UnsewnSkySeam => cross(pen, f.world_pos, STEP),
             FindingKind::FloatingSkyProp => {
-                let ground = f.world_pos - DVec3::Z * f.value.abs();
+                let ground = f.world_pos - DVec3::Z * f.value.abs().min(MAX_BAR);
                 let s = (f.value.abs() * 0.4).clamp(12.0, 96.0);
                 arrow(pen, f.world_pos, s, true, FLOATING);
                 if !pen.flat {
@@ -271,7 +281,7 @@ fn marks(pen: &mut Pen<'_>, r: &SkyAlignReport) {
                 }
             }
             FindingKind::SunkSkyProp => {
-                let ground = f.world_pos + DVec3::Z * f.value.abs();
+                let ground = f.world_pos + DVec3::Z * f.value.abs().min(MAX_BAR);
                 let s = (f.value.abs() * 0.4).clamp(12.0, 96.0);
                 arrow(pen, if pen.flat { f.world_pos } else { ground }, s, false, SUNK);
                 if !pen.flat {
