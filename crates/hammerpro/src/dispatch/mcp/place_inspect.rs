@@ -209,7 +209,7 @@ pub(crate) fn prepare(state: &AppState, opts: InspectOptions) -> InspectJob {
         .then(|| place_scan::prepare_map_scan(state));
     InspectJob {
         serial: doc.content_serial(),
-        scene: ContactScene::new(empty, receivers, all, opts.max_gap.max(HOLD), ContactLevels::default()),
+        scene: ContactScene::new(empty, receivers, all, opts.max_gap.max(HOLD * 1.5), ContactLevels::default()),
         opts,
         brushes,
         props,
@@ -486,7 +486,7 @@ fn meant_in(scene: &ContactScene, p: &Prop, f: &InspectFinding) -> bool {
     }
     let s = scene.with_moving(MovingShape::new(&p.pieces), vec![ReceiverId::Entity(p.id)]);
     s.probe(&DMat4::IDENTITY).contacts.iter().any(|c| {
-        c.kind != ReceiverKind::Model && c.normal.z > 0.7 && c.distance.abs() <= 1.0
+        c.kind != ReceiverKind::Model && c.normal.z > 0.7 && c.distance.abs() <= HOLD * 1.5
     })
 }
 
@@ -792,6 +792,8 @@ pub(crate) fn fix(state: &mut AppState, f: &InspectFinding, label: &str, dry: bo
             let o = super::place_extend::ExtendOptions {
                 pick: super::place_extend::EndPick::Face(hp_editor::FaceRef { solid, side }),
                 max: f.value + 2.0,
+                // Asked for on this very pair.
+                include_props: true,
                 ..Default::default()
             };
             let plan = super::place_extend::plan(state, &[first], &o)?;
