@@ -1573,6 +1573,7 @@ fn get_lighting_status(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
             "models": {
                 "world_lights": l.stats.world_lights, "static_props": l.stats.static_props,
                 "vertex_lit_props": l.stats.vertex_lit_props,
+                "reused_vertex_props": l.reused_vertex_props,
                 "pending": l.model_lighting_pending,
             },
         },
@@ -1588,12 +1589,14 @@ fn get_lighting_status(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
             "problem_faces_visible": state.settings.overlays.problem_faces
                 && (state.settings.view.show_helpers || state.settings.helpers.show_editor_objects),
             "lit_probe_gain": state.settings.render.lit_probe_gain,
+            "lit_grade_weight": state.settings.render.lit_grade_weight,
             "lit_leaf_rolloff": state.settings.render.lit_leaf_rolloff,
             "lit_leaf_fill": state.settings.render.lit_leaf_fill,
             "lit_sst_saturation": state.settings.render.lit_sst_saturation,
             "lit_meter_trim": state.settings.render.lit_meter_trim,
             "lit_final_rad": state.settings.render.lit_final_rad,
             "lit_rad_quality": if lit && state.settings.render.lit_final_rad { "final" } else { quality_name(state.settings.lighting.quality) },
+            "lit_incremental_props": state.settings.render.lit_incremental_props,
             "lit_fast_props": state.settings.render.lit_fast_props,
             "lit_sky_floor": state.settings.render.lit_sky_floor,
             "lit_surface_refine": state.settings.render.lit_surface_refine,

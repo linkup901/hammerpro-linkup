@@ -510,7 +510,7 @@ impl Engine {
             opts.raytracing = Some(super::raytrace::settings_of(ray)?);
             let warm = self.ray.as_ref().ok_or_else(|| Stop::Failed("no ray traced lighting".into()))?;
             let snapshot = warm.progressive.models_job();
-            return self.spawn_models(job, opts, fs, snapshot, shared, started, options.fast_props);
+            return self.spawn_models(job, opts, fs, snapshot, shared, started, options.fast_props, false);
         }
         let warm = self.warm.as_mut().ok_or_else(|| Stop::Failed("no lighting session".into()))?;
         let last = Mutex::new(Instant::now());
@@ -530,7 +530,7 @@ impl Engine {
             out(Reply::Partial { job, pass: 0 }, super::encode_faces(&converted));
         }
         let snapshot = warm.session.models_job().ok_or_else(|| Stop::Failed("no lighting to write".into()))?;
-        self.spawn_models(job, opts, fs, snapshot, shared, started, options.fast_props)
+        self.spawn_models(job, opts, fs, snapshot, shared, started, options.fast_props, options.incremental_props)
     }
 
     fn spawn_models(
@@ -542,6 +542,7 @@ impl Engine {
         shared: &Shared,
         started: Instant,
         fast_props: bool,
+        incremental_props: bool,
     ) -> Result<(), Stop> {
         let flag = Arc::new(AtomicBool::new(false));
         self.models = Some(flag.clone());
@@ -570,20 +571,21 @@ impl Engine {
                 let ctl = Control { cancelled: &stopped, progress: &progress, partial: None };
                 let work = || {
                     let mut lines = Vec::new();
-                    let lit = snapshot.lit_bsp(&opts, &models, &ctl, &mut |l| lines.push(l.to_owned()));
+                    let mut reused = None;
+                    let lit = snapshot.preview_bsp(&opts, &models, &ctl, &mut |l| lines.push(l.to_owned()), incremental_props, &mut reused);
                     for line in lines {
                         say(&*shared, &line);
                     }
                     let bsp = hp_bsp::Bsp::from_vec(lit?).map_err(|e| Stop::Failed(e.to_string()))?;
-                    child::for_models(bsp).map_err(Stop::Failed)
+                    child::for_models(bsp).map(|bytes| (bytes, reused)).map_err(Stop::Failed)
                 };
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match &pool {
                     Ok(pool) => pool.install(work),
                     Err(_) => work(),
                 }));
                 match result {
-                    Ok(Ok(bytes)) if !stopped() => {
-                        shared(Reply::Models { job, seconds: started.elapsed().as_secs_f32() }, bytes);
+                    Ok(Ok((bytes, reused))) if !stopped() => {
+                        shared(Reply::Models { job, reused, seconds: started.elapsed().as_secs_f32() }, bytes);
                     }
                     Ok(Err(Stop::Failed(message))) => {
                         shared(Reply::Failed { job, cancelled: false, message }, Vec::new())

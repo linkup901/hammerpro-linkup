@@ -31,6 +31,8 @@ pub(crate) struct LightOptions {
     pub prop_lighting: bool,
     pub tuning: String,
     #[serde(default)]
+    pub incremental_props: bool,
+    #[serde(default)]
     pub fast_props: bool,
     pub threads: usize,
     #[serde(default)]
@@ -178,6 +180,8 @@ pub(crate) enum Reply {
     },
     Models {
         job: u64,
+        #[serde(default)]
+        reused: Option<usize>,
         seconds: f32,
     },
     Costs {
@@ -468,6 +472,7 @@ mod tests {
                 prop_shadows: true,
                 prop_lighting: false,
                 tuning: "6,40,0,1,0,0,0,0".into(),
+                incremental_props: true,
                 fast_props: true,
                 threads: 4,
                 raytracing: Some(RayOptions { args: vec!["-raytracing".into(), "-rtbounces".into(), "9".into()] }),

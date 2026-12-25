@@ -137,12 +137,15 @@ impl SettingsPage for RenderPage {
             check(ui, &mut r.sky_occlusion, t!("shell.render.sky_occlusion"), t!("shell.render.sky_occlusion_tip"));
         changed |= check(ui, &mut r.lit_indirect, t!("shell.render.lit_indirect"), t!("shell.render.lit_indirect_tip"));
         changed |= ui.add(egui::Slider::new(&mut r.lit_probe_gain, 0.0..=2.0).text("Indirect probe strength")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_grade_weight, 0.0..=1.0).text("Lit color correction strength")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_rolloff, 0.0..=1.0).text("Foliage highlight rolloff")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_fill, 0.0..=2.0).text("Foliage shadow fill")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_sst_saturation, 0.0..=2.0).text("SST terrain saturation")).changed();
         changed |= ui.checkbox(&mut r.lit_meter_trim, "Adapt Lit exposure to midtones").changed();
         changed |= ui.checkbox(&mut r.lit_final_rad, "Lit final RAD sampling (slower)")
             .on_hover_text("Use Final quality, static prop lighting, polygon and texture shadows in Lit. Keeps the quick first pass and the map's bounce settings.").changed();
+        changed |= ui.checkbox(&mut r.lit_incremental_props, "Reuse unchanged Lit prop lighting")
+            .on_hover_text("Reuse vertex lighting after local light edits when geometry, influencing lights and sampled bounce faces are unchanged.").changed();
         changed |= ui.checkbox(&mut r.lit_fast_props, "Use full preview thread budget for props").changed();
         changed |= check(ui, &mut r.lit_sky_floor, t!("shell.render.sky_floor"), t!("shell.render.sky_floor_tip"));
         changed |= check(ui, &mut r.lit_surface_refine, t!("shell.render.lit_refine"), t!("shell.render.lit_refine_tip"));

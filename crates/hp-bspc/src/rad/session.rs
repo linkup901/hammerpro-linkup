@@ -169,6 +169,7 @@ pub(crate) struct Scene {
     pub(crate) blockers: Bvh,
     pub(crate) water: Bvh,
     pub(crate) water_reflectivity: Vec3A,
+    prop_cache: props::PropCache,
     pub(crate) static_props: props::StaticProps,
     pub(crate) occluders: props::Occluders,
     pub(crate) sky_clusters: Vec<i32>,
@@ -1274,9 +1275,21 @@ impl ModelsJob {
         ctl: &Control<'_>,
         log: &mut dyn FnMut(&str),
     ) -> Result<Vec<u8>, Stop> {
+        self.preview_bsp(opts, models, ctl, log, false, &mut None)
+    }
+
+    pub fn preview_bsp(
+        self,
+        opts: &RadOptions,
+        models: &dyn crate::props::ModelSource,
+        ctl: &Control<'_>,
+        log: &mut dyn FnMut(&str),
+        incremental: bool,
+        reused: &mut Option<usize>,
+    ) -> Result<Vec<u8>, Stop> {
         let ModelsJob { scene, lights, params, total, entities } = self;
         let state = WriteState { lights, params, total, entities };
-        write(&scene, state, opts, models, ctl, log)
+        write(&scene, state, opts, models, ctl, log, incremental, reused)
     }
 }
 
@@ -1294,6 +1307,8 @@ fn write(
     models: &dyn crate::props::ModelSource,
     ctl: &Control<'_>,
     log: &mut dyn FnMut(&str),
+    incremental: bool,
+    reused: &mut Option<usize>,
 ) -> Result<Vec<u8>, Stop> {
     {
         let src = &scene.src;
@@ -1341,7 +1356,8 @@ fn write(
         let prop_files = if opts.props.lighting && scene.static_props.len() > 0 {
             let bounced = opts.bounces > 0;
             let (files, n, _) =
-                props::light(&ctx, &light, &scene.static_props, &opts.props, bounced, passes, ctl.cancelled);
+                props::light_cached(&ctx, &light, &scene.static_props, &opts.props, bounced, passes,
+                    ctl.cancelled, incremental.then_some(&scene.prop_cache), log, reused);
             log(&format!("static props: {n} with vertex lighting in {} ms", t.elapsed().as_millis()));
             files
         } else {
@@ -1727,6 +1743,7 @@ impl Scene {
             blockers,
             water,
             water_reflectivity,
+            prop_cache: Default::default(),
             static_props,
             occluders,
             sky_clusters,

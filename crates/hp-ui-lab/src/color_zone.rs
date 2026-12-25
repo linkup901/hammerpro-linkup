@@ -103,7 +103,15 @@ impl ZoneDriver {
         for (zone, class) in self.zones.iter().zip(&self.classes) {
             let fade = self.fader.step(zone, eye, dt);
             let falloff = zone.falloff(eye);
-            let weight = fade * zone.max_weight * falloff;
+            let strength = state.settings.render.lit_grade_weight;
+            let scale = if state.settings.view.render_mode == hp_app::settings::RenderModeSetting::Lit
+                && preview.is_none() && strength.is_finite()
+            {
+                strength.clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let weight = fade * zone.max_weight * falloff * scale;
             if !self.luts.contains_key(&zone.filename) && !zone.filename.is_empty() {
                 let bytes = media::read_lut(state, &zone.filename).map(Arc::new);
                 self.luts.insert(zone.filename.clone(), bytes);
@@ -279,6 +287,25 @@ mod tests {
             } else {
                 assert!(rgba[0] > rgba[1] && rgba[1] > rgba[2]);
             }
+        }
+    }
+
+    #[test]
+    fn lit_grade_weight_scales_only_map_corrections_in_lit() {
+        use hp_app::settings::RenderModeSetting::{ColorCorrected, Lit};
+        let mut state = hp_app::testing::test_state();
+        state.doc.set_entity_class(&[5], "color_correction").unwrap();
+        for (key, value) in [("origin", "0 0 0"), ("minfalloff", "100"), ("maxfalloff", "300"), ("maxweight", "0.8")] {
+            state.doc.set_entity_key(&[5], key, value).unwrap();
+        }
+        state.cameras.cam3d.pos = glam::DVec3::ZERO;
+        state.settings.lab.color_correction_preview = true;
+        let mut driver = ZoneDriver::default();
+        for (mode, strength, expected) in [(Lit, 0.25, 0.2), (Lit, 0.0, 0.0), (Lit, 2.0, 0.8), (ColorCorrected, 0.25, 0.8)] {
+            state.settings.view.render_mode = mode;
+            state.settings.render.lit_grade_weight = strength;
+            hp_app::testing::run_ctx(&mut state, |ctx, st| driver.update(st, ctx));
+            assert!((state.runtime.lab.sound_color.zones[0].weight - expected).abs() < 1e-5);
         }
     }
 

@@ -93,6 +93,7 @@ pub(crate) struct Job {
     pub bounces: u32,
     pub prop_shadows: bool,
     pub prop_lighting: bool,
+    pub incremental_props: bool,
     pub fast_props: bool,
     pub threads: (usize, usize),
     pub layer_size: u32,
@@ -158,6 +159,7 @@ pub(crate) enum Outcome {
 }
 
 pub(crate) struct ModelLight {
+    pub reused: Option<usize>,
     pub props: Option<Arc<hp_editor::limits::world_light::PropLighting>>,
     pub indirect: Option<Arc<hp_render::IndirectVolume>>,
     pub seconds: f32,
@@ -641,6 +643,7 @@ pub(super) fn options_of(job: &Job) -> LightOptions {
         prop_shadows: job.prop_shadows,
         prop_lighting: job.prop_lighting,
         tuning: job.tuning.arg(),
+        incremental_props: job.incremental_props,
         fast_props: job.fast_props,
         threads: job.threads.1.max(1),
         raytracing: job.raytracing.clone(),
@@ -1062,11 +1065,11 @@ fn pump(pipe: &mut Pipeline, out: &Sender<Msg>, wake: &(dyn Fn() + Send + Sync))
             continue;
         }
         match reply {
-            Reply::Models { seconds, .. } => {
+            Reply::Models { seconds, reused, .. } => {
                 pipe.models = None;
                 let lit = hp_bsp::Bsp::from_vec(blob).ok();
                 let (props, indirect) = lit.as_ref().map(|b| model_lighting(b, hdr)).unwrap_or_default();
-                let models = ModelLight { props, indirect, seconds, hdr, failed: false };
+                let models = ModelLight { reused, props, indirect, seconds, hdr, failed: false };
                 let _ = out.send(Msg::Models { job: id, models: Box::new(models) });
                 wake();
             }
@@ -1079,7 +1082,7 @@ fn pump(pipe: &mut Pipeline, out: &Sender<Msg>, wake: &(dyn Fn() + Send + Sync))
             }
             Reply::Failed { .. } => {
                 pipe.models = None;
-                let models = ModelLight { props: None, indirect: None, seconds: 0.0, hdr, failed: true };
+                let models = ModelLight { reused: None, props: None, indirect: None, seconds: 0.0, hdr, failed: true };
                 let _ = out.send(Msg::Models { job: id, models: Box::new(models) });
                 wake();
             }

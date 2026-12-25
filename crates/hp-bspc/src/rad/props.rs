@@ -1007,7 +1007,10 @@ fn direct_at(
 }
 
 fn candidate_lights(ctx: &Ctx<'_>, bounds: Option<(Vec3A, Vec3A)>) -> Vec<usize> {
-    let list = &ctx.lights.list;
+    candidates(&ctx.lights.list, bounds)
+}
+
+fn candidates(list: &[super::lights::Light], bounds: Option<(Vec3A, Vec3A)>) -> Vec<usize> {
     (0..list.len())
         .filter(|&i| {
             let l = &list[i];
@@ -1024,6 +1027,7 @@ fn candidate_lights(ctx: &Ctx<'_>, bounds: Option<(Vec3A, Vec3A)>) -> Vec<usize>
 
 #[allow(clippy::too_many_arguments)]
 fn indirect_at(
+    trace: &[std::sync::atomic::AtomicU64],
     ctx: &Ctx<'_>,
     light: &[FaceLight],
     (opts, sphere): (&PropOptions, &[Vec3A]),
@@ -1050,6 +1054,9 @@ fn indirect_at(
         };
         let SurfHit::Face(fi, s, t, _) = ctx.trace_surface_if(start, dir, &blocked) else { continue };
         let (Some(f), Some(l)) = (ctx.faces.get(fi as usize), light.get(fi as usize)) else { continue };
+        if let Some(word) = trace.get(fi as usize / 64) {
+            word.fetch_or(1 << (fi % 64), std::sync::atomic::Ordering::Relaxed);
+        }
         if l.styles.is_empty() {
             continue;
         }
@@ -1072,6 +1079,8 @@ fn indirect_at(
 }
 
 fn light_prop(
+    trace: &[std::sync::atomic::AtomicU64],
+    bounds: &mut Option<(Vec3A, Vec3A)>,
     ctx: &Ctx<'_>,
     light: &[FaceLight],
     sp: &StaticProps,
@@ -1109,7 +1118,8 @@ fn light_prop(
             let pos = m * Vec3A::from_array(v.pos) + prop.origin;
             (lo, hi) = (lo.min(pos), hi.max(pos));
         }
-        let near = candidate_lights(ctx, (lo.is_finite() && hi.is_finite()).then_some((lo, hi)));
+        *bounds = (lo.is_finite() && hi.is_finite()).then_some((lo, hi));
+        let near = candidate_lights(ctx, *bounds);
         let suns: Vec<usize> = if opts.sun_alpha {
             near.iter().copied().filter(|&li| ctx.lights.list.get(li).is_some_and(|l| l.kind == Kind::Sun)).collect()
         } else {
@@ -1169,7 +1179,7 @@ fn light_prop(
                         );
                         let mut ind = vec![Vec3A::ZERO; np];
                         if bounces {
-                            indirect_at(ctx, light, (opts, sphere), pos, normal, ignore, opts.fast, &mut ind);
+                            indirect_at(trace, ctx, light, (opts, sphere), pos, normal, ignore, opts.fast, &mut ind);
                         }
                         (sky, ind)
                     })
@@ -1306,6 +1316,8 @@ fn light_prop(
                         }
                         best = mid;
                     }
+                    // Samples relocated out of solid can depend on distant lights.
+                    *bounds = None;
                     let mut c = vec![Vec3A::ZERO; np];
                     direct_at(
                         ctx,
@@ -1317,7 +1329,7 @@ fn light_prop(
                         (false, Part::All),
                         &mut c,
                     );
-                    indirect_at(ctx, light, (opts, sphere), best, *bnormal, false, true, &mut c);
+                    indirect_at(trace, ctx, light, (opts, sphere), best, *bnormal, false, true, &mut c);
                     colors[*k].0 = c;
                     colors[*k].1 = best;
                 }
@@ -1377,16 +1389,102 @@ pub(crate) fn light(
     passes: &[bool],
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> (Vec<(String, Vec<u8>)>, usize, usize) {
+    light_cached(ctx, light, sp, opts, bounces, passes, cancelled, None, &mut |_| {}, &mut None)
+}
+
+// One generation per immutable Scene. A geometry or material rebuild creates a
+// new Scene and cannot reuse these results. Never share across editor processes.
+#[derive(Default)]
+pub(crate) struct PropCache(std::sync::Mutex<Option<std::sync::Arc<Generation>>>);
+
+struct Generation {
+    lights: super::lights::Lights,
+    params: super::bake::Params,
+    opts: PropOptions,
+    bounces: bool,
+    faces: Vec<Vec<[u8; 4]>>,
+    entries: Vec<Option<std::sync::Arc<Entry>>>,
+}
+
+struct Entry {
+    files: Vec<Vec<u8>>,
+    bounds: Option<(Vec3A, Vec3A)>,
+    sampled: Vec<u64>,
+}
+
+fn affected(sampled: &[u64], changed: &[u64]) -> bool {
+    sampled.len() != changed.len() || sampled.iter().zip(changed).any(|(a,b)| a & b != 0)
+}
+
+fn same_candidates(a: &super::lights::Lights, b: &super::lights::Lights, bounds: Option<(Vec3A, Vec3A)>) -> bool {
+    a.sun_extent == b.sun_extent && candidates(&a.list, bounds).into_iter().map(|i| &a.list[i])
+        .eq(candidates(&b.list, bounds).into_iter().map(|i| &b.list[i]))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn light_cached(
+    ctx: &Ctx<'_>,
+    light: &[FaceLight],
+    sp: &StaticProps,
+    opts: &PropOptions,
+    bounces: bool,
+    passes: &[bool],
+    cancelled: &(dyn Fn() -> bool + Sync),
+    cache: Option<&PropCache>,
+    reuse_log: &mut dyn FnMut(&str),
+    reused_count: &mut Option<usize>,
+) -> (Vec<(String, Vec<u8>)>, usize, usize) {
+    use std::sync::{Arc, atomic::{AtomicU64, AtomicUsize, Ordering}};
     let weights: Vec<u64> = (0..sp.props.len()).map(|i| prop_vertices(sp, i)).collect();
+    let words = light.len().div_ceil(64);
+    let bytes = words as u64 * 8 * sp.props.len() as u64
+        + (ctx.faces.iter().map(|f| f.luxels() as u64).sum::<u64>() + weights.iter().sum::<u64>())
+            * 4 * passes.len() as u64;
+    let cache = cache.filter(|_| ctx.ao.is_none() && bytes <= 96 << 20);
+    let old = cache.and_then(|c| c.0.lock().ok()?.clone())
+        .filter(|o| o.opts == *opts && o.bounces == bounces && o.params == ctx.params);
+    // Compare the actual RGBExp32 samples read by indirect_at, after stitching.
+    let faces = if cache.is_some() {
+        ctx.faces.par_iter().zip(light).map(|(f,l)| {
+            let mut values = Vec::new();
+            if !l.styles.is_empty() {
+                let lux = f.luxels();
+                for pass in 0..ctx.passes {
+                    let start = l.index(pass, 0, 0, lux);
+                    values.extend(l.values[start..start+lux].iter().map(|v| encode(finish(Vec3A::from(*v), f.minlight))));
+                }
+            }
+            values
+        }).collect::<Vec<_>>()
+    } else { Vec::new() };
+    let mut changed = vec![0u64; words];
+    if let Some(o) = &old {
+        for (i, face) in faces.iter().enumerate() {
+            if Some(face) != o.faces.get(i) { changed[i / 64] |= 1 << (i % 64); }
+        }
+    }
+    let reused = AtomicUsize::new(0);
     let sphere = sphere_table(opts);
     ctx.work.begin(super::progress::Stage::StaticProps, weights.iter().sum());
-    let per_prop: Vec<Option<Vec<Vec<u8>>>> = (0..sp.props.len())
+    let per_prop: Vec<Option<Arc<Entry>>> = (0..sp.props.len())
         .into_par_iter()
         .map(|i| {
             if cancelled() {
                 return None;
             }
-            let r = light_prop(ctx, light, sp, i, (opts, &sphere), bounces);
+            if let Some(previous) = &old
+                && let Some(Some(entry)) = previous.entries.get(i)
+                && !affected(&entry.sampled, &changed)
+                && same_candidates(&previous.lights, ctx.lights, entry.bounds)
+            {
+                reused.fetch_add(1, Ordering::Relaxed);
+                ctx.work.add(weights[i]);
+                return Some(entry.clone());
+            }
+            let trace: Vec<AtomicU64> = (0..if cache.is_some() { words } else { 0 }).map(|_| AtomicU64::new(0)).collect();
+            let mut bounds = None;
+            let r = light_prop(&trace, &mut bounds, ctx, light, sp, i, (opts, &sphere), bounces)
+                .map(|files| Arc::new(Entry { files, bounds, sampled: trace.into_iter().map(AtomicU64::into_inner).collect() }));
             if r.is_none() {
                 ctx.work.add(weights[i]);
             }
@@ -1396,7 +1494,7 @@ pub(crate) fn light(
     let mut out = Vec::new();
     for (p, &hdr) in passes.iter().enumerate() {
         for (i, files) in per_prop.iter().enumerate() {
-            if let Some(f) = files.as_ref().and_then(|f| f.get(p)) {
+            if let Some(f) = files.as_ref().and_then(|f| f.files.get(p)) {
                 let name = if hdr { format!("sp_hdr_{i}.vhv") } else { format!("sp_{i}.vhv") };
                 out.push((name, f.clone()));
             }
@@ -1408,6 +1506,15 @@ pub(crate) fn light(
         .filter_map(|&i| sp.dicts.get(sp.props[i].model).and_then(|d| d.studio.as_ref()))
         .map(|s| model_vertices(s) as usize)
         .sum();
+    if let Some(cache) = cache && !cancelled() {
+        let hits = reused.load(Ordering::Relaxed);
+        *reused_count = Some(hits);
+        reuse_log(&format!("incremental prop lighting: reused {hits} of {} vertex-lit props", lit.len()));
+        if let Ok(mut slot) = cache.0.lock() {
+            *slot = Some(Arc::new(Generation { lights: ctx.lights.clone(), opts: opts.clone(), params: ctx.params,
+                bounces, faces, entries: per_prop }));
+        }
+    }
     (out, lit.len(), vertices)
 }
 
@@ -1595,6 +1702,32 @@ mod tests {
         assert_eq!(dim[1], byte(3.0));
         let lower = vertex_bytes(Vec3A::splat(2.3 / 1024.0 * 255.0));
         assert_eq!(lower[1], byte(2.0));
+    }
+
+    #[test]
+    fn incremental_dependencies_invalidate_only_affected_props() {
+        use super::super::lights::{Light, Lights};
+        let light = Light {
+            kind: Kind::Point, origin: Vec3A::ZERO, normal: Vec3A::Z,
+            intensity: vec![Vec3A::ONE], style: 0, constant: 0.0, linear: 0.0,
+            quadratic: 1.0, radius: 0.0, cap: 0.0, fade: (0.0, 0.0),
+            cluster: 0, reach: 30.0, entity_shadows: false,
+        };
+        let old = Lights { list: vec![light], sun_extent: 0.0 };
+        let mut new = old.clone();
+        let bounds = Some((Vec3A::splat(100.0), Vec3A::splat(110.0)));
+        new.list[0].intensity[0] *= 2.0;
+        assert!(same_candidates(&old, &new, bounds));
+        assert!(!same_candidates(&old, &new, None));
+        new.list[0].origin = Vec3A::splat(105.0);
+        assert!(!same_candidates(&old, &new, bounds));
+        assert!(!same_candidates(&new, &old, bounds));
+        new.list[0].kind = Kind::Sun;
+        new.list[0].origin = Vec3A::ZERO;
+        assert!(!same_candidates(&old, &new, bounds));
+        assert!(!affected(&[1, 2], &[0, 4]));
+        assert!(affected(&[0, 2], &[0, 2]));
+        assert!(affected(&[1], &[]));
     }
 
     #[test]

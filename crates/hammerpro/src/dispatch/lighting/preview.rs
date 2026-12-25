@@ -669,6 +669,8 @@ impl Preview {
             // Probe-only jobs discard prop vertex colors. Keep prop occluders
             // in the scene, but publish probes without waiting for vertex lighting.
             prop_lighting: !lit && (super::final_rad(state) || state.settings.compile.static_prop_lighting),
+            incremental_props: state.settings.render.lit_incremental_props
+                && state.settings.view.render_mode == hp_app::settings::RenderModeSetting::Lit,
             fast_props: state.settings.render.lit_fast_props
                 && state.settings.view.render_mode == hp_app::settings::RenderModeSetting::Lit,
             threads: super::bake_threads(s.threads),
@@ -764,6 +766,7 @@ impl Preview {
                 prop_shadows: super::final_rad(state) || state.settings.compile.static_prop_shadows,
                 prop_lighting: super::final_rad(state) || state.settings.compile.static_prop_lighting,
                 tuning: tuning.arg(),
+                incremental_props: state.settings.render.lit_incremental_props,
                 fast_props: state.settings.render.lit_fast_props,
                 threads: super::bake_threads(s.threads).1,
                 raytracing: None,
@@ -1073,6 +1076,7 @@ impl Preview {
             return;
         }
         self.models_for = None;
+        state.runtime.lighting.reused_vertex_props = m.reused;
         if m.failed {
             if lit && self.running.is_none() {
                 state.runtime.lighting.progress = None;

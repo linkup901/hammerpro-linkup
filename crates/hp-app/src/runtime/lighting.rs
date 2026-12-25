@@ -181,6 +181,7 @@ pub struct LightingRuntime {
     pub progress: Option<BakeProgress>,
     pub last: Option<BakeSummary>,
     pub has_bake: bool,
+    pub reused_vertex_props: Option<usize>,
     pub model_lighting_pending: bool,
     pub stale: bool,
     pub stats: PreviewStats,
