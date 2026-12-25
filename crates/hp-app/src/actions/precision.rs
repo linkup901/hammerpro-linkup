@@ -6,15 +6,15 @@ use crate::state::AppState;
 
 action_list! { precision_actions {
     ShowPrecision => "show_precision", Tools, ToolsPlaceObjects, None, Ready;
-    PreciseMakeContact => "precise_make_contact", Tools, ToolsPrecision, None, Ready;
-    PreciseRemoveIntersection => "precise_remove_intersection", Tools, ToolsPrecision, None, Ready;
-    PreciseSeat => "precise_seat", Tools, ToolsPrecision, None, Ready;
-    ExtendToMeet => "extend_to_meet", Tools, ToolsPrecision, None, Ready;
-    ToggleContactAssist => "toggle_contact_assist", Tools, ToolsContactAssist, None, Ready;
-    ToggleContactCamera => "toggle_contact_camera", Tools, ToolsContactAssist, None, Ready;
-    ToggleContactXray => "toggle_contact_xray", Tools, ToolsContactAssist, None, Ready;
-    ToggleContactProjection => "toggle_contact_projection", Tools, ToolsContactAssist, None, Ready;
-    ToggleSurfaceFollowing => "toggle_surface_following", Tools, ToolsContactAssist, None, Ready;
+    PreciseMakeContact => "precise_make_contact", Tools, Hidden, None, Ready;
+    PreciseRemoveIntersection => "precise_remove_intersection", Tools, Hidden, None, Ready;
+    PreciseSeat => "precise_seat", Tools, Hidden, None, Ready;
+    ExtendToMeet => "extend_to_meet", Tools, ToolsMesh, None, Ready;
+    ToggleContactAssist => "toggle_contact_assist", View, ViewContact, None, Ready;
+    ToggleContactCamera => "toggle_contact_camera", View, ViewContact, None, Ready;
+    ToggleContactXray => "toggle_contact_xray", View, ViewContact, None, Ready;
+    ToggleContactProjection => "toggle_contact_projection", View, ViewContact, None, Ready;
+    ToggleSurfaceFollowing => "toggle_surface_following", View, ViewContact, None, Ready;
 }}
 
 pub(super) const REPEATS: &[Action] = &[];
@@ -53,7 +53,6 @@ pub(super) fn icon(action: Action) -> Option<&'static str> {
 }
 
 pub(super) const TR: TrTable = &[
-    ("menu.precision", "Precision placement", "Placement de précision"),
     ("action.show_precision", "Precision Placement...", "Placement de précision..."),
     ("action.precise_make_contact", "Make contact", "Mettre en contact"),
     ("action.precise_remove_intersection", "Remove intersection", "Supprimer l'intersection"),

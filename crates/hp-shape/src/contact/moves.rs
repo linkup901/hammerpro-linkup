@@ -456,7 +456,9 @@ impl ContactScene {
         out.whole_base = out.feet > 0 && out.feet_carried == out.feet;
         let hull = crate::analyze::hull_2d(&points);
         let weight = f.p2(matrix.transform_point3(self.moving().weight_point()));
-        out.stable = hull.len() >= 3
+        // A thing made to stand on its base stands on it, however far a lamp's arm reaches.
+        out.stable = out.whole_base
+            || hull.len() >= 3
             && (0..hull.len()).all(|i| {
                 let e = hull[(i + 1) % hull.len()] - hull[i];
                 e.perp_dot(weight - hull[i]) >= -0.01 * e.length()
@@ -635,21 +637,46 @@ fn feet_of(mesh: &crate::TriMesh, down: DVec3, forward: DVec3) -> Vec<Foot> {
         }
         i
     }
-    if low.len() <= 3000 {
-        for i in 0..low.len() {
-            for j in i + 1..low.len() {
-                if flat[i].distance_squared(flat[j]) < join * join {
-                    let (x, y) = (root(&mut group, i), root(&mut group, j));
-                    group[x] = y;
+    {
+        // Points of one small cell are one foot; neighbouring cells join when two of their
+        // points are close enough.
+        let cell = join * 0.7;
+        let mut cells: std::collections::BTreeMap<(i64, i64), Vec<usize>> = std::collections::BTreeMap::new();
+        for (i, q) in flat.iter().enumerate() {
+            cells.entry(((q.x / cell).floor() as i64, (q.y / cell).floor() as i64)).or_default().push(i);
+        }
+        for list in cells.values() {
+            for w in list.windows(2) {
+                let (x, y) = (root(&mut group, w[0]), root(&mut group, w[1]));
+                group[x] = y;
+            }
+        }
+        for (&(x, y), list) in &cells {
+            for (dx, dy) in [(1, -1), (1, 0), (1, 1), (0, 1), (2, 0), (0, 2), (2, 1), (1, 2), (2, -1), (1, -2)] {
+                let Some(other) = cells.get(&(x + dx, y + dy)) else { continue };
+                if root(&mut group, list[0]) == root(&mut group, other[0]) {
+                    continue;
+                }
+                let close = list.iter().take(64).any(|i| {
+                    other.iter().take(64).any(|j| flat[*i].distance_squared(flat[*j]) < join * join)
+                });
+                if close {
+                    let (a, b) = (root(&mut group, list[0]), root(&mut group, other[0]));
+                    group[a] = b;
                 }
             }
         }
         // A flat base has few corners far apart: triangles low down join them.
-        let find = |p: DVec3| low.iter().position(|q| q.distance_squared(p) < 1e-4);
+        let key = |p: DVec3| {
+            let q = |v: f64| (v * 64.0).round() as i64;
+            (q(p.x), q(p.y), q(p.z))
+        };
+        let index: std::collections::HashMap<(i64, i64, i64), usize> =
+            low.iter().enumerate().map(|(i, p)| (key(*p), i)).collect();
         for t in 0..mesh.tris.len() {
             let tri = mesh.tri(t);
             if tri.iter().all(|p| depth(p) >= hi - band) {
-                let k: Vec<usize> = tri.iter().filter_map(|p| find(*p)).collect();
+                let k: Vec<usize> = tri.iter().filter_map(|p| index.get(&key(*p)).copied()).collect();
                 for w in k.windows(2) {
                     let (x, y) = (root(&mut group, w[0]), root(&mut group, w[1]));
                     group[x] = y;
@@ -659,7 +686,7 @@ fn feet_of(mesh: &crate::TriMesh, down: DVec3, forward: DVec3) -> Vec<Foot> {
     }
     let mut feet: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
     for i in 0..low.len() {
-        let r = if low.len() <= 3000 { root(&mut group, i) } else { 0 };
+        let r = root(&mut group, i);
         feet.entry(r).or_default().push(i);
     }
     let mut out: Vec<Vec<DVec3>> = Vec::new();

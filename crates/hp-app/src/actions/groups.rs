@@ -49,6 +49,7 @@ pub enum MenuGroup {
     ViewEffects,
     ViewEffectsObjects,
     ViewDiagnostics,
+    ViewContact,
     ViewHide,
     ViewNav,
     ViewZoom,
@@ -72,8 +73,6 @@ pub enum MenuGroup {
     ToolsRoads,
     ToolsTextures,
     ToolsPlaceObjects,
-    ToolsPrecision,
-    ToolsContactAssist,
     ToolsPlacement,
     ToolsScatter,
     ToolsProps,
@@ -163,6 +162,7 @@ impl MenuGroup {
             MenuGroup::ViewEffects => sub(20, 20, "menu.effects", 220.0),
             MenuGroup::ViewEffectsObjects => sub(20, 21, "menu.effects", 220.0),
             MenuGroup::ViewDiagnostics => sub(20, 30, "menu.diagnostics", 220.0),
+            MenuGroup::ViewContact => sub(20, 31, "menu.diagnostics", 220.0),
             MenuGroup::ViewHide => inline(30, 0),
             MenuGroup::ViewNav => inline(40, 0),
             MenuGroup::ViewZoom => sub(40, 10, "menu.zoom_distance", 220.0),
@@ -187,8 +187,6 @@ impl MenuGroup {
             MenuGroup::ToolsRoads => sub(40, 41, "menu.curves_roads", 220.0),
             MenuGroup::ToolsTextures => sub(40, 50, "menu.textures", 220.0),
             MenuGroup::ToolsPlaceObjects => sub(60, 0, "menu.placement", 260.0),
-            MenuGroup::ToolsPrecision => sub(20, 14, "menu.arrange", 260.0),
-            MenuGroup::ToolsContactAssist => sub(20, 15, "menu.arrange", 260.0),
             MenuGroup::ToolsPlacement => sub(60, 1, "menu.placement", 260.0),
             MenuGroup::ToolsScatter => sub(60, 2, "menu.placement", 260.0),
             MenuGroup::ToolsProps => sub(60, 3, "menu.placement", 260.0),
@@ -263,6 +261,7 @@ impl MenuGroup {
             | MenuGroup::ViewEffects
             | MenuGroup::ViewEffectsObjects
             | MenuGroup::ViewDiagnostics
+            | MenuGroup::ViewContact
             | MenuGroup::ViewHide
             | MenuGroup::ViewNav
             | MenuGroup::ViewZoom
@@ -286,8 +285,6 @@ impl MenuGroup {
             | MenuGroup::ToolsRoads
             | MenuGroup::ToolsTextures
             | MenuGroup::ToolsPlaceObjects
-            | MenuGroup::ToolsPrecision
-            | MenuGroup::ToolsContactAssist
             | MenuGroup::ToolsPlacement
             | MenuGroup::ToolsScatter
             | MenuGroup::ToolsProps

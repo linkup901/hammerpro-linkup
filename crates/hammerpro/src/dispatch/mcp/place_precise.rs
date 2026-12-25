@@ -300,10 +300,17 @@ fn solve(
 fn hangs_on_wall(s: &ContactScene, max: f64) -> Option<String> {
     let i = DMat4::IDENTITY;
     let below = s.cast(&i, DVec3::NEG_Z, max.max(SEAT_DROP)).map(|h| h.t);
-    if below.is_some_and(|t| t <= 1.0) || s.probe(&i).contacts.iter().any(|c| c.distance < 0.0 && c.normal.z > 0.5) {
+    let size = s.moving().bounds().size();
+    // A table close below it: it only stands near a wall.
+    if below.is_some_and(|t| t <= (size.z * 0.25).max(4.0)) || s.probe(&i).contacts.iter().any(|c| c.distance < 0.0 && c.normal.z > 0.5) {
         return None;
     }
-    let wall = s.probe(&i).contacts.into_iter().find(|c| c.distance.abs() <= 1.5 && c.normal.z.abs() < 0.3);
+    let wall = s.probe(&i).contacts.into_iter().find(|c| {
+        let big = s.receiver(c.receiver).is_some_and(|r| {
+            r.kind != hp_shape::contact::ReceiverKind::Model || r.bounds().size().max_element() > size.max_element() * 2.0
+        });
+        big && c.distance.abs() <= 1.5 && c.normal.z.abs() < 0.3
+    });
     let far = below.map_or("nothing is below it".to_owned(), |t| format!("the surface below is {t:.1} units down"));
     if let Some(w) = wall {
         let name = s.receiver(w.receiver).map(|r| r.label.clone()).unwrap_or_default();

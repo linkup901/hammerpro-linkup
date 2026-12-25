@@ -11892,7 +11892,6 @@
   "shell.privacy_changed.kept": "Настройки конфиденциальности: новые значения оставлены.",
   "shell.privacy_changed.restored": "Настройки конфиденциальности: прежние значения возвращены и сохранены.",
   "shell.privacy_changed.restore_failed": "Настройки конфиденциальности: не удалось вернуть прежние значения ({0}). Ничего не изменено.",
-  "menu.precision": "Точное размещение",
   "action.show_precision": "Точное размещение...",
   "action.precise_make_contact": "Привести в контакт",
   "action.precise_remove_intersection": "Убрать пересечение",
