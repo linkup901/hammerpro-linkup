@@ -11,6 +11,8 @@ use crate::gizmo::GizmoPart;
 use crate::modal::{Lock, ModalKind};
 
 const PASSES: usize = 6;
+/// Overlaps are always complete; of the gaps only the nearest matter.
+const NEAREST: usize = 4;
 /// Following looks this far for the surface under the object.
 const FOLLOW_REACH: f64 = 1024.0;
 /// How far outside a surface an object is put before it comes back to it.
@@ -103,7 +105,7 @@ impl Probe<'_> {
     }
 
     fn contacts(&self, p: &Placed) -> Vec<ReceiverContact> {
-        let mut list = self.scene.scene.probe(&self.pose(p)).contacts;
+        let mut list = self.scene.scene.probe_near(&self.pose(p), NEAREST + self.before.len()).contacts;
         list.retain(|c| !self.before.contains(&c.id));
         list
     }
@@ -329,14 +331,14 @@ impl Drag {
         let Some(scene) = state.runtime.contact_live.scene_of(&self.objs) else { return };
         let tolerance = scene.scene.levels().tolerance;
         let mut before = self.contact.before.take().unwrap_or_else(|| {
-            let start = scene.scene.probe(&scene.pose(&DMat4::IDENTITY));
+            let start = scene.scene.probe_near(&scene.pose(&DMat4::IDENTITY), 1);
             // A hair of overlap is put right by the held key, anything deeper was meant.
             let meant = scene.scene.levels().almost.max(tolerance);
             start.contacts.iter().filter(|c| c.distance < -meant).map(|c| c.id).collect::<Vec<_>>()
         });
         if let Some(p) = was.filter(|_| !before.is_empty()) {
             // Once the object has left something it was embedded in, that surface holds it like any other.
-            let there = scene.scene.probe(&scene.pose(&p.matrix(self.pivot)));
+            let there = scene.scene.probe_near(&scene.pose(&p.matrix(self.pivot)), 1);
             before.retain(|id| there.of(*id).is_some_and(|c| c.distance < -tolerance));
         }
         let probe = Probe { scene: &scene, pivot: self.pivot, freedom, before: &before, tolerance };

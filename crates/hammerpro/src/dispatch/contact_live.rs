@@ -267,7 +267,7 @@ impl Driver {
         self.built = Some((now.revision, s.mode.clone()));
         self.before = if now.dragging {
             let tolerance = live.scene.levels().tolerance;
-            let start = live.scene.probe(&live.pose(&DMat4::IDENTITY));
+            let start = live.scene.probe_near(&live.pose(&DMat4::IDENTITY), 1);
             start.contacts.iter().filter(|c| c.distance < -tolerance).map(|c| c.id).collect()
         } else {
             Vec::new()
@@ -279,7 +279,7 @@ impl Driver {
         let s = &state.settings.placement.contact;
         let scene = &*live.scene;
         let pose = live.pose(&now.matrix);
-        let probe = timed(&mut us[0], || scene.probe(&pose));
+        let probe = timed(&mut us[0], || scene.probe_near(&pose, PARTS + 2));
         let state_of = |c: &ReceiverContact| ContactState::of(scene.levels().status(c.distance));
         let mut out = LiveReport { mode: s.mode.clone(), ..LiveReport::default() };
         if let Some(c) = self.primary(scene, &probe.contacts, now, s.magnet_distance()) {
@@ -442,7 +442,7 @@ fn landing(scene: &ContactScene, pose: &DMat4, near: f64, r: &LiveReport) -> Opt
     let offset = dir * hit.t;
     let there = DMat4::from_translation(offset) * *pose;
     let tolerance = scene.levels().tolerance;
-    let obstructed = scene.probe(&there).contacts.iter().any(|c| c.distance < -tolerance.max(0.02));
+    let obstructed = scene.probe_near(&there, 1).contacts.iter().any(|c| c.distance < -tolerance.max(0.02));
     let mover = scene.moving();
     let b = mover.bounds();
     let c: Vec<DVec3> = b.corners().iter().map(|p| there.transform_point3(*p)).collect();
