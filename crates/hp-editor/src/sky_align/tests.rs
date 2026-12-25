@@ -144,7 +144,9 @@ fn kinds(r: &SkyAlignReport) -> Vec<FindingKind> {
 fn brief(r: &SkyAlignReport) -> String {
     r.findings
         .iter()
-        .map(|f| format!("{} {} at {} value {:.1} {:?}\n", f.severity.name(), f.kind.name(), f.world_pos, f.value, f.objects))
+        .map(|f| {
+            format!("{} {} at {} value {:.1} {:?}\n", f.severity.name(), f.kind.name(), f.world_pos, f.value, f.objects)
+        })
         .collect()
 }
 
@@ -301,7 +303,9 @@ fn an_open_seam_between_two_sky_tiles() {
         .scene()
         .solids()
         .iter()
-        .find(|(_, n)| n.has_disp() && n.bounds.center().z < -5000.0 && n.bounds.min.x > 200.0 && n.bounds.min.y > 200.0)
+        .find(|(_, n)| {
+            n.has_disp() && n.bounds.center().z < -5000.0 && n.bounds.min.x > 200.0 && n.bounds.min.y > 200.0
+        })
         .unwrap()
         .0;
     let f = FaceRef::new(id, 0);
@@ -385,8 +389,7 @@ fn a_river_goes_on_at_its_height_and_without_a_gap() {
     };
     water(&mut doc, v(0.0, -256.0, -8.0), v(2048.0, 256.0, 40.0));
     let c = s.camera;
-    let strip =
-        water(&mut doc, c + v(2560.0, -256.0, -64.0) / 16.0, c + v(8192.0, 256.0, 100.0) / 16.0);
+    let strip = water(&mut doc, c + v(2560.0, -256.0, -64.0) / 16.0, c + v(8192.0, 256.0, 100.0) / 16.0);
     doc.clear_history();
     let (_, r) = report(&doc);
     let f = r.worst(FindingKind::WaterBreak).unwrap_or_else(|| panic!("{}", brief(&r)));
@@ -395,6 +398,66 @@ fn a_river_goes_on_at_its_height_and_without_a_gap() {
     assert_eq!(plan.moves[0], (ObjRef::Solid(strip), DVec3::Z * (-60.0 / 16.0)));
     assert_eq!(plan.create.len(), 1, "the gap of 512 units is one sheet");
     assert_eq!(after.count(FindingKind::WaterBreak), 0, "{}", brief(&after));
+}
+
+#[test]
+fn a_prop_is_never_dropped_into_a_river_or_onto_a_cliff() {
+    // A sky river along x at world y 0, its bed 60 deep, and a wall of 70 degrees at y 1500.
+    let s = Setup {
+        bump: |_, y| if y.abs() < 300.0 { -60.0 } else { ((y - 1500.0) * 2.75).clamp(0.0, 1400.0) },
+        ..Setup::default()
+    };
+    let mut doc = build(&s);
+    let v = DVec3::new;
+    let c = s.camera;
+    let mut sides =
+        box_sides(c + v(2060.0, -280.0, -90.0) / 16.0, c + v(8192.0, 280.0, -20.0) / 16.0, "tools/toolsnodraw");
+    sides[0].material = "nature/water_river".to_owned();
+    doc.create_solid(sides, Owner::World).unwrap();
+    let m = "models/tree.mdl";
+    let wet = sky_tree(&mut doc, &s, v(5000.0, 0.0, 400.0), m);
+    let steep = sky_tree(&mut doc, &s, v(5000.0, 1800.0, 2000.0), m);
+    let stands = sky_tree(&mut doc, &s, v(6000.0, 40.0, -64.0), m);
+    let fine = sky_tree(&mut doc, &s, v(5000.0, -900.0, -4.0), m);
+    doc.clear_history();
+    let (_, r) = report(&doc);
+    let of = |r: &SkyAlignReport, id: Id| r.findings.iter().find(|f| f.objects == [ObjRef::Entity(id)]).cloned();
+    let f = of(&r, stands).expect("a tree in the river");
+    assert_eq!(f.kind, FindingKind::MisplacedSkyProp);
+    assert!(f.notes.contains(&FindingNote::InWater));
+    assert!(of(&r, fine).is_none(), "{}", brief(&r));
+    let (plan, after) = fixed(&mut doc, &SkyFixRequest::new(SkyFixKind::DropProps));
+    assert_eq!(plan.moves.len(), 3, "{:?}", plan.skipped);
+    for id in [wet, steep, stands, fine] {
+        assert!(of(&after, id).is_none(), "{id}: {}", brief(&after));
+    }
+    let at = |id: Id| (doc.scene().entity(id).unwrap().entity.origin().unwrap() - c) * 16.0;
+    assert!(at(wet).y.abs() > 280.0 && at(stands).y.abs() > 280.0, "{} {}", at(wet), at(stands));
+}
+
+#[test]
+fn a_fine_tile_against_a_coarse_one_shows_its_cracks() {
+    let mut doc = build(&Setup::default());
+    // The same tile again with power 4 instead of 3: its extra vertices lie on the line of the coarse edge.
+    let id = *doc
+        .scene()
+        .solids()
+        .iter()
+        .find(|(_, n)| {
+            n.has_disp() && n.bounds.center().z < -5000.0 && n.bounds.min.x > 200.0 && n.bounds.min.y > 200.0
+        })
+        .unwrap()
+        .0;
+    let f = FaceRef::new(id, 0);
+    doc.resample_displacements(&[f], 4).expect("resample");
+    let (_, r) = report(&doc);
+    assert!(r.findings.is_empty(), "{}", brief(&r));
+    let mut d = (**doc.scene().solid(id).unwrap().solid.sides[0].disp.as_ref().unwrap()).clone();
+    d.distances[5] += 0.5; // a vertex the coarse neighbour does not have, 8 world units up
+    doc.set_disp_data("open", vec![(f, d)]).unwrap();
+    let (_, r) = report(&doc);
+    let s = r.worst(FindingKind::UnsewnSkySeam).unwrap_or_else(|| panic!("{}", brief(&r)));
+    assert!((s.value - 8.0).abs() < 0.1 && s.severity == FindingSeverity::Low, "{s:?}");
 }
 
 #[test]
@@ -424,7 +487,12 @@ fn a_cluster_on_a_slope_goes_down_until_its_lowest_foot_stands() {
     let plan = plan_fix(&doc, &scene, &r, &SkyFixRequest::new(SkyFixKind::DropProps), &wide);
     doc.apply_sky_fix(&plan, "drop", None).unwrap();
     let (_, after) = run(&doc);
-    assert_eq!(after.count(FindingKind::FloatingSkyProp) + after.count(FindingKind::SunkSkyProp), 0, "{}", brief(&after));
+    assert_eq!(
+        after.count(FindingKind::FloatingSkyProp) + after.count(FindingKind::SunkSkyProp),
+        0,
+        "{}",
+        brief(&after)
+    );
 }
 
 #[test]

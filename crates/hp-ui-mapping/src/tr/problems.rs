@@ -701,6 +701,12 @@ pub const TR: TrTable = &[
         "Props of the 3D sky stand where the map is and show through its sky: {0}, up to {1} units above the ground, at {2}",
         "Des props du ciel 3D se trouvent à l'endroit de la map et se voient à travers son ciel : {0}, jusqu'à {1} unités au-dessus du sol, en {2}",
     ),
+    ("problems.kind.sky_align_misplaced_sky_prop", "3D sky prop in water or on a cliff", "prop du ciel 3D dans l'eau ou sur une falaise"),
+    (
+        "problems.sky_align_misplaced_sky_prop",
+        "Props of the 3D sky stand in a river or on very steep ground: {0}, on slopes up to {1} degrees (0: water), at {2}",
+        "Des props du ciel 3D se trouvent dans une rivière ou sur un sol très raide : {0}, pentes jusqu'à {1} degrés (0 : eau), en {2}",
+    ),
     ("problems.kind.sky_align_water_break", "water breaks off in the 3D sky", "eau interrompue dans le ciel 3D"),
     (
         "problems.sky_align_water_break",

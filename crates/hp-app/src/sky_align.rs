@@ -262,6 +262,7 @@ fn code(k: FindingKind) -> &'static str {
         FindingKind::UnsewnSkySeam => "sky_align_unsewn_sky_seam",
         FindingKind::FloatingSkyProp => "sky_align_floating_sky_prop",
         FindingKind::SunkSkyProp => "sky_align_sunk_sky_prop",
+        FindingKind::MisplacedSkyProp => "sky_align_misplaced_sky_prop",
         FindingKind::SkyPropInsideMap => "sky_align_sky_prop_inside_map",
         FindingKind::WaterBreak => "sky_align_water_break",
         FindingKind::OutsideRoom => "sky_align_outside_room",

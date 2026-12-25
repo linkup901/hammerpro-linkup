@@ -34,8 +34,7 @@ impl Sight {
         // Spread over the map: every so many cells along a zigzag of coarse blocks.
         inside.sort_by_key(|i| (i / g.nx / 6, i % g.nx / 6, *i));
         let step = (inside.len() / EYES).max(1);
-        let eyes =
-            inside.iter().step_by(step).map(|i| g.center(*i).extend(g.ground[*i] + eye_height)).collect();
+        let eyes = inside.iter().step_by(step).map(|i| g.center(*i).extend(g.ground[*i] + eye_height)).collect();
         let b = w.sky.bounds;
         let size = b.size().truncate();
         let cell = (size.max_element() / 400.0).max(64.0);
@@ -215,8 +214,7 @@ fn shapes_of(props: &[SkyProp], shapes: ShapeFn<'_>) -> HashMap<(String, u32), O
 }
 
 fn body_of(scene: &SkyScene, p: &SkyProp, s: &Shape) -> Option<Body> {
-    let pts: Vec<DVec3> =
-        s.verts.iter().map(|v| scene.space.to_world(p.origin + p.rot * (*v * p.scale))).collect();
+    let pts: Vec<DVec3> = s.verts.iter().map(|v| scene.space.to_world(p.origin + p.rot * (*v * p.scale))).collect();
     let bounds = Aabb::from_points(pts.iter().copied());
     if bounds.is_empty() {
         return None;
@@ -279,10 +277,8 @@ impl Work {
             vec![None; scene.props.len()]
         };
         check(cancel)?;
-        let (mut sky, world) = rayon::join(
-            || triangles(&scene.sky, |p| scene.space.to_world(p)),
-            || triangles(&scene.world, |p| p),
-        );
+        let (mut sky, world) =
+            rayon::join(|| triangles(&scene.sky, |p| scene.space.to_world(p)), || triangles(&scene.world, |p| p));
         let mut is_ground = vec![false; scene.props.len()];
         for (i, b) in bodies.iter().enumerate() {
             let Some((b, s)) = b else { continue };
@@ -303,8 +299,7 @@ impl Work {
             return Err(SkyAlignError::NoWorldGround);
         }
         let shell = world.iter().any(|t| t.kind == Kind::Sky && t.normal().z.abs() > 0.5);
-        let (world, sky) =
-            rayon::join(|| Field::new(world, opts.edge_step), || Field::new(sky, opts.edge_step));
+        let (world, sky) = rayon::join(|| Field::new(world, opts.edge_step), || Field::new(sky, opts.edge_step));
         check(cancel)?;
         let grid = outline(&world, shell, opts);
         check(cancel)?;
@@ -329,6 +324,35 @@ impl Work {
     /// The ground a prop of the sky room stands on at `q`: the map's own inside its outline, else the sky ground.
     pub fn floor(&self, q: DVec2) -> Option<f64> {
         self.world_ground(q).or_else(|| self.sky_ground(q)).map(|g| g.z)
+    }
+
+    /// On the map's ground or within 64 units of it.
+    pub fn near_map(&self, q: DVec2) -> bool {
+        [DVec2::ZERO, DVec2::X, DVec2::NEG_X, DVec2::Y, DVec2::NEG_Y]
+            .iter()
+            .any(|d| self.world_ground(q + *d * 64.0).is_some())
+    }
+
+    /// Slope of the sky ground around `q`, in degrees.
+    pub fn slope(&self, q: DVec2) -> Option<f64> {
+        const R: f64 = 48.0;
+        let z = |x: f64, y: f64| self.sky_ground(q + DVec2::new(x, y)).map(|g| g.z);
+        let dx = (z(R, 0.0)? - z(-R, 0.0)?) / (2.0 * R);
+        let dy = (z(0.0, R)? - z(0.0, -R)?) / (2.0 * R);
+        Some(dx.hypot(dy).atan().to_degrees())
+    }
+
+    /// Is the ground at `q` under sky water?
+    pub fn wet(&self, q: DVec2) -> bool {
+        self.sky.water(q).is_some_and(|w| self.sky_ground(q).is_none_or(|g| g.kind == Kind::Water || g.z < w.z))
+    }
+
+    /// Why nothing should stand at `q`: Some(0) in water, Some(slope) on ground steeper than `limit`.
+    pub fn bad_ground(&self, q: DVec2, limit: f64) -> Option<f64> {
+        if self.wet(q) {
+            return Some(0.0);
+        }
+        self.slope(q).filter(|s| *s > limit)
     }
 
     /// The surface a point of a prop's base stands on: something it rests on (a bridge, a model) when that is
@@ -378,10 +402,8 @@ fn outline(world: &Field, shell: bool, opts: &SkyAlignOptions) -> Grid {
         inside: Vec::new(),
         outside: vec![false; nx * ny],
     };
-    g.ground = (0..nx * ny)
-        .into_par_iter()
-        .map(|i| playable(world, shell, g.center(i)).map_or(f64::NAN, |x| x.z))
-        .collect();
+    g.ground =
+        (0..nx * ny).into_par_iter().map(|i| playable(world, shell, g.center(i)).map_or(f64::NAN, |x| x.z)).collect();
     // One missed cell between covered ones is a crack, not an edge.
     let before = g.ground.clone();
     for i in 0..nx * ny {

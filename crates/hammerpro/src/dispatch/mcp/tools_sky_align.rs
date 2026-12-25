@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::semantic::*;
 use super::tools::{Args, MAX_NAME, R, edit, obj_json, v3};
 
-const KINDS: [&str; 13] = [
+const KINDS: [&str; 14] = [
     "wrong_scale_or_camera",
     "gap",
     "hole_in_sky",
@@ -25,6 +25,7 @@ const KINDS: [&str; 13] = [
     "unsewn_sky_seam",
     "floating_sky_prop",
     "sunk_sky_prop",
+    "misplaced_sky_prop",
     "sky_prop_inside_map",
     "water_break",
     "outside_room",
@@ -46,7 +47,7 @@ domain! { "skybox";
         the world ((point - sky_camera) * scale) and compared with the ground at the map's edge. Finds: \
         wrong_scale_or_camera (the same height error along the whole edge: value = how much too high), gap, \
         hole_in_sky (a missing tile), step_up, step_down, sky_cliff (sunk sky ground outside the map), \
-        sky_above_world (bakes the map black), unsewn_sky_seam, floating_sky_prop, sunk_sky_prop, sky_prop_inside_map, \
+        sky_above_world (bakes the map black), unsewn_sky_seam, floating_sky_prop, sunk_sky_prop, misplaced_sky_prop (in a river or on a cliff), sky_prop_inside_map, \
         water_break (a river that leaves the map stops or changes height) and outside_room. Sky ground that is lower than the map inside the map's outline is right and never listed. \
         Heights are in world units; world_pos is where it shows, sky_pos where the geometry is. severity: high (seen \
         from the playable ground, estimated from the ground's shape only), medium, low. Without kind: the counts, the \
@@ -69,7 +70,7 @@ domain! { "skybox";
         over blend units; takes out sky cliffs near the map and ground that comes up through it; the part under the map \
         stays sunk, props move with their ground), match_water (sky water that carries on a river of the map: to the \
         river's height, gaps closed with copies, the bed laid under it), drop_props (floating and \
-        sunk sky props onto the sky ground, by their real shape), remove_inside_props (delete the sky props inside the \
+        sunk sky props onto the sky ground, by their real shape; out of rivers and off cliffs, beside them), remove_inside_props (delete the sky props inside the \
         map's outline), fill_holes (new sky displacement tiles in holes and gaps with the material, power and lightmap \
         scale of the tile next to them, laid between their neighbours, in a visgroup). What cannot be repaired for \
         certain is left alone and listed in skipped with the reason. Returns the changes and, after apply, the counts \

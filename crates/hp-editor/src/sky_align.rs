@@ -51,6 +51,8 @@ pub struct SkyAlignOptions {
     pub cliff_height: f64,
     /// A sky prop may stand this far above or below the sky ground.
     pub prop_tolerance: f64,
+    /// Sky props do not stand on ground steeper than this (degrees).
+    pub prop_slope: f64,
     /// Check the props of the sky room.
     pub props: bool,
     /// Eye height of the player for the visibility test.
@@ -68,6 +70,7 @@ impl Default for SkyAlignOptions {
             cliff_slope: 60.0,
             cliff_height: 256.0,
             prop_tolerance: 32.0,
+            prop_slope: 50.0,
             props: true,
             eye_height: 64.0,
         }
@@ -153,6 +156,9 @@ pub enum FindingKind {
     FloatingSkyProp,
     /// A sky prop mostly under the sky ground. `value` = the depth of its base.
     SunkSkyProp,
+    /// A sky prop where nothing would stand: in a river, or on ground steeper than
+    /// [`SkyAlignOptions::prop_slope`]. `value` = the slope in degrees (0 in water).
+    MisplacedSkyProp,
     /// A sky prop inside the map's outline: it shows through the map's sky as a floating object.
     SkyPropInsideMap,
     /// Water that leaves the map does not go on in the sky room: another height, or a piece missing. `value` =
@@ -164,7 +170,7 @@ pub enum FindingKind {
 }
 
 impl FindingKind {
-    pub const ALL: [FindingKind; 13] = [
+    pub const ALL: [FindingKind; 14] = [
         FindingKind::WrongScaleOrCamera,
         FindingKind::Gap,
         FindingKind::HoleInSky,
@@ -175,6 +181,7 @@ impl FindingKind {
         FindingKind::UnsewnSkySeam,
         FindingKind::FloatingSkyProp,
         FindingKind::SunkSkyProp,
+        FindingKind::MisplacedSkyProp,
         FindingKind::SkyPropInsideMap,
         FindingKind::WaterBreak,
         FindingKind::OutsideRoom,
@@ -193,6 +200,7 @@ impl FindingKind {
             FindingKind::UnsewnSkySeam => "unsewn_sky_seam",
             FindingKind::FloatingSkyProp => "floating_sky_prop",
             FindingKind::SunkSkyProp => "sunk_sky_prop",
+            FindingKind::MisplacedSkyProp => "misplaced_sky_prop",
             FindingKind::SkyPropInsideMap => "sky_prop_inside_map",
             FindingKind::WaterBreak => "water_break",
             FindingKind::OutsideRoom => "outside_room",
@@ -234,6 +242,10 @@ pub enum FindingNote {
     VisibilityGuess,
     /// There is no sky ground at all: this may be on purpose (cliffs, water, a city).
     MayBeOnPurpose,
+    /// The edge of the map runs up a bank as steep right there: the sky ground carries it on.
+    ContinuesTheEdge,
+    /// The prop stands in water.
+    InWater,
     /// No sky ground under the prop at all.
     NoGroundBelow,
     /// The sky_camera has angles; Source ignores them, and so does this check.
@@ -248,6 +260,8 @@ impl FindingNote {
             FindingNote::OriginOnly => "origin_only",
             FindingNote::VisibilityGuess => "visibility_guess",
             FindingNote::MayBeOnPurpose => "may_be_on_purpose",
+            FindingNote::ContinuesTheEdge => "continues_the_edge",
+            FindingNote::InWater => "in_water",
             FindingNote::NoGroundBelow => "no_ground_below",
             FindingNote::CameraAnglesIgnored => "camera_angles_ignored",
             FindingNote::BadScale => "bad_scale",
@@ -356,7 +370,7 @@ pub enum SkyFixKind {
     MatchEdge,
     /// Bring sky water that continues the map's water to its height, close the gaps in it and lay the bed under it.
     MatchWater,
-    /// Put floating and sunk sky props on the sky ground.
+    /// Put floating and sunk sky props on the sky ground, and props in water or on steep ground beside it.
     DropProps,
     /// Delete the sky props inside the map's outline.
     RemoveInsideProps,
@@ -419,6 +433,8 @@ pub enum SkyFixSkip {
     NotADisplacement,
     /// No sky ground under the prop.
     NoGroundBelow,
+    /// Only water or steep ground within reach of the prop.
+    NoSensibleGround,
     /// The model could not be read.
     NoModel,
     /// It belongs to an instance: edit the instance file.
@@ -435,6 +451,7 @@ impl SkyFixSkip {
             SkyFixSkip::NoConstantOffset => "no_constant_offset",
             SkyFixSkip::NotADisplacement => "not_a_displacement",
             SkyFixSkip::NoGroundBelow => "no_ground_below",
+            SkyFixSkip::NoSensibleGround => "no_sensible_ground",
             SkyFixSkip::NoModel => "no_model",
             SkyFixSkip::InInstance => "in_instance",
             SkyFixSkip::NoTileFits => "no_tile_fits",

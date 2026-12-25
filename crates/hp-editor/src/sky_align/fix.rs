@@ -5,10 +5,10 @@ use std::sync::atomic::AtomicBool;
 
 use glam::{DVec2, DVec3};
 
-use super::analyse::clusters;
+use super::analyse::{clusters, misplaced};
 use super::level::{match_edge, match_water};
 use super::scene::{SkyScene, Tile};
-use super::work::Work;
+use super::work::{Body, Work};
 use super::{
     EdgeSample, EdgeStatus, FindingKind, ShapeFn, SkyAlignOptions, SkyAlignReport, SkyFixKind, SkyFixPlan,
     SkyFixRequest, SkyFixSkip,
@@ -97,9 +97,12 @@ fn offset(doc: &Document, scene: &SkyScene, report: &SkyAlignReport, camera: boo
     if let Some(room) = scene.room {
         // Lights, sprites and the like.
         let point = |id: &u32| *id != scene.camera && !s.is_brush_entity(*id);
-        objs.extend(s.entities().iter().filter(|(id, n)| {
-            point(id) && n.entity.origin().is_some_and(|o| room.contains_point(o))
-        }).map(|(id, _)| ObjRef::Entity(*id)));
+        objs.extend(
+            s.entities()
+                .iter()
+                .filter(|(id, n)| point(id) && n.entity.origin().is_some_and(|o| room.contains_point(o)))
+                .map(|(id, _)| ObjRef::Entity(*id)),
+        );
     }
     objs.sort_unstable();
     objs.dedup();
@@ -118,10 +121,15 @@ fn drop_props(
     let flagged: HashSet<ObjRef> = report
         .findings
         .iter()
-        .filter(|f| matches!(f.kind, FindingKind::FloatingSkyProp | FindingKind::SunkSkyProp))
+        .filter(|f| {
+            matches!(f.kind, FindingKind::FloatingSkyProp | FindingKind::SunkSkyProp | FindingKind::MisplacedSkyProp)
+        })
         .flat_map(|f| f.objects.iter().copied())
         .filter(|o| wanted(*o))
         .collect();
+    let limit = SkyAlignOptions::default().prop_slope;
+    // Where props stand already, so that a moved one does not end up inside another.
+    let mut taken: Vec<DVec2> = w.bodies.iter().flatten().map(|b| b.bounds.center().truncate()).collect();
     for (i, p) in scene.props.iter().enumerate() {
         if !flagged.contains(&p.obj) || w.is_ground[i] {
             continue;
@@ -136,25 +144,61 @@ fn drop_props(
             plan.skipped.push((Some(p.obj), SkyFixSkip::NoModel));
             continue;
         };
-        let gaps: Vec<f64> =
-            b.base.iter().filter_map(|v| w.floor(v.truncate()).map(|z| v.z - z)).collect();
+        // Not into a river or onto a cliff: to the nearest ground beside it, or not at all.
+        let Some(aside) = beside(w, b, limit, &taken) else {
+            plan.skipped.push((Some(p.obj), SkyFixSkip::NoSensibleGround));
+            continue;
+        };
+        if aside != DVec2::ZERO {
+            taken.push(b.bounds.center().truncate() + aside);
+        }
+        let gaps: Vec<f64> = b.base.iter().filter_map(|v| w.floor(v.truncate() + aside).map(|z| v.z - z)).collect();
         if gaps.is_empty() {
             plan.skipped.push((Some(p.obj), SkyFixSkip::NoGroundBelow));
             continue;
         }
         // Every foot meets the ground; on a slope the uphill part goes into it.
         let down = gaps.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let d = DVec3::Z * (-down / scene.space.scale);
+        let d = aside.extend(-down) / scene.space.scale;
         // Ground that was sunk through the floor of the room is no ground to stand on.
         if scene.room.is_some_and(|r| scene.space.to_sky(b.bounds.min).z + d.z < r.min.z) {
             plan.skipped.push((Some(p.obj), SkyFixSkip::NoGroundBelow));
             continue;
         }
-        if d.z.abs() > 0.01 {
+        if d.length() > 0.01 {
             plan.moves.push((p.obj, d));
             plan.preview.push([p.origin, p.origin + d]);
         }
     }
+}
+
+/// How far aside a prop has to go to stand on dry, walkable ground outside the map: zero when it is fine where it
+/// is, None when there is none within reach.
+fn beside(w: &Work, b: &Body, limit: f64, taken: &[DVec2]) -> Option<DVec2> {
+    if misplaced(w, b, limit).is_none() {
+        return Some(DVec2::ZERO);
+    }
+    let mid = b.bounds.center().truncate();
+    let wide = b.bounds.size().truncate().max_element();
+    for ring in 1..=24 {
+        let r = f64::from(ring) * 64.0;
+        let n = 8 + ring * 4;
+        let spot =
+            (0..n).map(|k| DVec2::from_angle(f64::from(k) * std::f64::consts::TAU / f64::from(n)) * r).find(|d| {
+                let feet = || b.base.iter().map(|v| v.truncate() + *d);
+                // A little drier and flatter than the limit, and clear of the bank.
+                feet().all(|q| !w.near_map(q) && w.sky_ground(q).is_some() && w.bad_ground(q, limit - 10.0).is_none())
+                    && (0..8).all(|k| {
+                        let edge = DVec2::from_angle(f64::from(k) * std::f64::consts::TAU / 8.0) * 64.0;
+                        !w.wet(mid + *d + edge)
+                    })
+                    && taken.iter().all(|t| t.distance(mid + *d) > (wide * 0.3).clamp(48.0, 400.0))
+            });
+        if spot.is_some() {
+            return spot;
+        }
+    }
+    None
 }
 
 /// The faulty edges where the sky ground is a brush or a model: said, not touched.
@@ -206,7 +250,8 @@ impl Rect {
         let lo = c.iter().copied().reduce(DVec2::min)?;
         let hi = c.iter().copied().reduce(DVec2::max)?;
         let square = c.iter().all(|p| {
-            ((p.x - lo.x).abs() < 0.1 || (p.x - hi.x).abs() < 0.1) && ((p.y - lo.y).abs() < 0.1 || (p.y - hi.y).abs() < 0.1)
+            ((p.x - lo.x).abs() < 0.1 || (p.x - hi.x).abs() < 0.1)
+                && ((p.y - lo.y).abs() < 0.1 || (p.y - hi.y).abs() < 0.1)
         });
         (square && (hi - lo).min_element() > 1.0).then_some(Rect { lo, hi })
     }
@@ -243,9 +288,10 @@ fn fill(doc: &Document, scene: &SkyScene, report: &SkyAlignReport, w: &Work, pla
         if w.sky_ground(p).is_some() || w.grid.is_inside(p) {
             return false;
         }
-        holes.iter().any(|f| {
-            p.x >= f.extent.min.x && p.y >= f.extent.min.y && p.x <= f.extent.max.x && p.y <= f.extent.max.y
-        }) || gaps.iter().any(|s| s.world_pos.truncate().distance(p) <= tile * scene.space.scale * 0.75)
+        holes
+            .iter()
+            .any(|f| p.x >= f.extent.min.x && p.y >= f.extent.min.y && p.x <= f.extent.max.x && p.y <= f.extent.max.y)
+            || gaps.iter().any(|s| s.world_pos.truncate().distance(p) <= tile * scene.space.scale * 0.75)
     };
     let mut refused = false;
     let mut at = 0;
@@ -354,14 +400,9 @@ fn new_tile(
         for _ in 0..400 {
             for i in (0..n * n).filter(|i| fixed[*i].is_none()) {
                 let (r, c) = (i / n, i % n);
-                let near = [
-                    (r > 0, i.wrapping_sub(n)),
-                    (r + 1 < n, i + n),
-                    (c > 0, i.wrapping_sub(1)),
-                    (c + 1 < n, i + 1),
-                ];
-                let (sum, count) =
-                    near.iter().filter(|x| x.0).fold((0.0, 0.0), |a, x| (a.0 + z[x.1], a.1 + 1.0));
+                let near =
+                    [(r > 0, i.wrapping_sub(n)), (r + 1 < n, i + n), (c > 0, i.wrapping_sub(1)), (c + 1 < n, i + 1)];
+                let (sum, count) = near.iter().filter(|x| x.0).fold((0.0, 0.0), |a, x| (a.0 + z[x.1], a.1 + 1.0));
                 z[i] = sum / count;
             }
         }
@@ -430,7 +471,8 @@ impl Document {
                 if let Some(v) = visgroup.map(str::trim).filter(|v| !v.is_empty()) {
                     doc.add_to_named_visgroup(v, &objs)?;
                 }
-                let keep: Vec<ObjRef> = selection.objects.iter().copied().filter(|o| doc.scene().contains(*o)).collect();
+                let keep: Vec<ObjRef> =
+                    selection.objects.iter().copied().filter(|o| doc.scene().contains(*o)).collect();
                 doc.select(&keep, crate::SelectOp::Replace);
             }
             Ok(done)
