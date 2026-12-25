@@ -473,7 +473,8 @@ impl Drag {
             return;
         }
         let known = state.runtime.contact_live.lock().cost.last_us;
-        let dear = self.contact.took.map_or(known > DEAR.as_micros() as u64, |t| t > DEAR);
+        // Judged by the last step, and by the measuring of the whole surroundings: a dense object stays aside.
+        let dear = self.contact.took.is_some_and(|t| t > DEAR) || known > 2 * DEAR.as_micros() as u64;
         if self.contact.away.is_some() {
             self.contact.behind = true;
             return;
