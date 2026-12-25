@@ -27,6 +27,11 @@ const HANDLED: &[Action] = &[
     Action::PreciseRemoveIntersection,
     Action::PreciseSeat,
     Action::ExtendToMeet,
+    Action::ToggleContactAssist,
+    Action::ToggleContactCamera,
+    Action::ToggleContactXray,
+    Action::ToggleContactProjection,
+    Action::ToggleSurfaceFollowing,
 ];
 
 const DEBOUNCE: Duration = Duration::from_millis(120);
@@ -91,7 +96,19 @@ impl Package for Precision {
             Action::PreciseRemoveIntersection => press(app, Press::Run(PreciseCommand::RemoveIntersection)),
             Action::PreciseSeat => press(app, Press::Run(PreciseCommand::Seat)),
             Action::ExtendToMeet => press(app, Press::Extend),
-            _ => return false,
+            other => {
+                let c = &mut app.state.settings.placement.contact;
+                let flag = match other {
+                    Action::ToggleContactAssist => &mut c.enabled,
+                    Action::ToggleContactCamera => &mut c.camera,
+                    Action::ToggleContactXray => &mut c.xray,
+                    Action::ToggleContactProjection => &mut c.projection,
+                    Action::ToggleSurfaceFollowing => &mut c.follow,
+                    _ => return false,
+                };
+                *flag = !*flag;
+                app.state.settings_dirty = true;
+            }
         }
         true
     }
@@ -182,7 +199,21 @@ pub(crate) fn go_to(state: &mut AppState, index: usize) {
 /// The options of the panel for a command.
 fn options(state: &AppState) -> PreciseOptions {
     let p = &state.runtime.precision;
-    PreciseOptions { max: p.max, max_tilt: p.max_tilt, together: p.together, ..PreciseOptions::default() }
+    let c = &state.settings.placement.contact;
+    let points = if c.shape_mode() == ShapeMode::CustomPoints {
+        mcp::custom_points(state, &state.doc.selected_objects())
+    } else {
+        Vec::new()
+    };
+    PreciseOptions {
+        max: p.max,
+        max_tilt: p.max_tilt,
+        together: p.together,
+        mode: c.shape_mode(),
+        levels: c.levels(),
+        points,
+        ..PreciseOptions::default()
+    }
 }
 
 fn extend_options(state: &AppState) -> ExtendOptions {
@@ -192,7 +223,10 @@ fn extend_options(state: &AppState) -> ExtendOptions {
         style: if p.square_end { EndStyle::Square } else { EndStyle::Match },
         max: p.max,
         trim: p.trim,
-        mode: ShapeMode::Auto,
+        mode: match state.settings.placement.contact.shape_mode() {
+            ShapeMode::CustomPoints => ShapeMode::Auto,
+            m => m,
+        },
     }
 }
 
@@ -218,15 +252,9 @@ fn status_text(s: ContactStatus) -> &'static str {
     }
 }
 
-/// Isa's colours: blue approaching, yellow small gap, green contact, red overlap.
-pub(crate) fn status_color(s: ContactStatus) -> egui::Color32 {
-    match s {
-        ContactStatus::Separated => egui::Color32::from_rgb(150, 160, 175),
-        ContactStatus::Approaching => egui::Color32::from_rgb(90, 160, 255),
-        ContactStatus::AlmostTouching => egui::Color32::from_rgb(255, 214, 64),
-        ContactStatus::Contact => egui::Color32::from_rgb(80, 220, 110),
-        ContactStatus::Penetrating | ContactStatus::Intersecting => egui::Color32::from_rgb(255, 90, 80),
-    }
+/// The colours of Contact Assist: blue approaching, yellow small gap, green contact, red overlap.
+fn status_color(s: ContactStatus) -> egui::Color32 {
+    hp_ui_viewports::layers::contact_live::color32(hp_app::runtime::ContactState::of(s))
 }
 
 fn foot_name(p: &SupportPoint) -> &'static str {
@@ -343,6 +371,8 @@ fn key(app: &HammerProApp) -> (u64, u64) {
     app.state.doc.selection().objects.iter().take(256).for_each(|o| o.hash(&mut h));
     app.state.doc.selection().objects.len().hash(&mut h);
     app.state.assets.fs().map_or(0, |f| f.generation()).hash(&mut h);
+    let c = &app.state.settings.placement.contact;
+    (c.mode.as_str(), c.tolerance.to_bits()).hash(&mut h);
     (app.state.doc.revision(), h.finish())
 }
 
@@ -454,6 +484,8 @@ fn window(app: &mut HammerProApp, ctx: &egui::Context) {
     let mut step = app.pkg.precision.step.min(STEPS.len() - 1);
     let has_sel = !app.state.doc.selection().objects.is_empty();
     let mut act = Inspect::None;
+    let mut points = Points::Keep;
+    let levels = app.state.settings.placement.contact.levels();
     let accepted = mcp::accepted_findings(&app.state);
     let serial = app.state.doc.content_serial();
     let brushes = has_sel && !app.state.doc.scene().expand_solids(&app.selected()).is_empty();
@@ -466,7 +498,9 @@ fn window(app: &mut HammerProApp, ctx: &egui::Context) {
         .collapsible(true)
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-                readout(ui, info.as_ref(), has_sel);
+                readout(ui, info.as_ref(), has_sel, &levels);
+                ui.separator();
+                assist(ui, &mut app.state, &mut points);
                 ui.separator();
                 let p = &mut app.state.runtime.precision;
                 let mut button = |ui: &mut egui::Ui, on: bool, text: &str, tip: &str, what: Press| {
@@ -558,6 +592,9 @@ fn window(app: &mut HammerProApp, ctx: &egui::Context) {
         app.state.runtime.precision.ghost = None;
         return;
     }
+    if points != Points::Keep {
+        change_points(app, points == Points::Feet);
+    }
     match act {
         Inspect::None => {}
         Inspect::Scan => start_inspect(app, ctx),
@@ -575,6 +612,97 @@ fn window(app: &mut HammerProApp, ctx: &egui::Context) {
         return;
     }
     hover(app, ctx, hovered);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Points {
+    Keep,
+    Feet,
+    Clear,
+}
+
+/// The one selected prop with a model.
+fn point_prop(state: &AppState) -> Option<(u32, String)> {
+    let objs = state.doc.selected_objects();
+    let [ObjRef::Entity(id)] = objs.as_slice() else { return None };
+    mcp::point_model(state, *id).map(|m| (*id, m.0))
+}
+
+fn change_points(app: &mut HammerProApp, feet: bool) {
+    let Some((id, model)) = point_prop(&app.state) else { return };
+    let mut pts = Vec::new();
+    if feet && let Some((_, m)) = mcp::point_model(&app.state, id) {
+        let o = PreciseOptions::default();
+        let back = m.inverse();
+        if let Some(s) = mcp::scene_for(&app.state, &[ObjRef::Entity(id)], &o, None) {
+            let list = mcp::feet_for(&app.state, &[ObjRef::Entity(id)], &s, DVec3::NEG_Z, &o);
+            pts = list.iter().filter_map(|f| f.tips.first()).map(|p| back.transform_point3(*p).to_array()).collect();
+        }
+    }
+    mcp::set_points(&mut app.state, &model, pts);
+    app.pkg.precision.info = None;
+}
+
+/// The live mode's switches, the shapes measured and the user's own contact points.
+fn assist(ui: &mut egui::Ui, state: &mut AppState, points: &mut Points) {
+    let before = state.settings.placement.contact.clone();
+    let c = &mut state.settings.placement.contact;
+    ui.strong(t!("precise.section_assist"));
+    ui.horizontal_wrapped(|ui| {
+        ui.checkbox(&mut c.enabled, t!("precise.assist_on"));
+        ui.checkbox(&mut c.follow, t!("precise.lock")).on_hover_text(t!("precise.lock_tip"));
+        ui.checkbox(&mut c.camera, t!("precise.camera"));
+        ui.checkbox(&mut c.xray, t!("precise.xray"));
+        ui.checkbox(&mut c.projection, t!("precise.landing"));
+    });
+    ui.horizontal(|ui| {
+        ui.label(t!("precise.shapes"));
+        let mut mode = c.shape_mode();
+        egui::ComboBox::from_id_salt("cseet_precision_shapes").selected_text(mode_text(mode)).show_ui(ui, |ui| {
+            for m in ShapeMode::ALL {
+                ui.selectable_value(&mut mode, m, mode_text(m));
+            }
+        });
+        if mode != c.shape_mode() {
+            c.set_shape_mode(mode);
+        }
+        ui.label(t!("precise.tolerance"));
+        ui.add(egui::DragValue::new(&mut c.tolerance).range(0.001..=1.0).speed(0.001).max_decimals(3).suffix(" HU"));
+    });
+    let custom = c.shape_mode() == ShapeMode::CustomPoints;
+    if *c != before {
+        state.settings_dirty = true;
+    }
+    if !custom {
+        return;
+    }
+    let Some((id, _)) = point_prop(state) else { return };
+    let n = mcp::custom_points(state, &[ObjRef::Entity(id)]).len();
+    ui.horizontal(|ui| {
+        if n == 0 {
+            ui.label(RichText::new(t!("precise.points_none")).small().weak());
+        } else {
+            ui.label(RichText::new(tf!("precise.points_count", n)).small());
+        }
+        if ui.small_button(t!("precise.points_from_feet")).on_hover_text(t!("precise.points_from_feet_tip")).clicked() {
+            *points = Points::Feet;
+        }
+        if n > 0 && ui.small_button(t!("precise.points_clear")).clicked() {
+            *points = Points::Clear;
+        }
+    });
+}
+
+fn mode_text(m: ShapeMode) -> &'static str {
+    match m {
+        ShapeMode::Auto => t!("precise.mode_auto"),
+        ShapeMode::BoundingBox => t!("precise.mode_bounding_box"),
+        ShapeMode::Collision => t!("precise.mode_collision"),
+        ShapeMode::RenderMesh => t!("precise.mode_render_mesh"),
+        ShapeMode::BrushFaces => t!("precise.mode_brush_faces"),
+        ShapeMode::Displacement => t!("precise.mode_displacement"),
+        ShapeMode::CustomPoints => t!("precise.mode_custom_points"),
+    }
 }
 
 enum Inspect {
@@ -737,7 +865,7 @@ fn dot(ui: &mut egui::Ui, s: ContactStatus) {
     ui.painter().circle_filled(r.center(), 4.5, status_color(s));
 }
 
-fn readout(ui: &mut egui::Ui, info: Option<&Info>, has_sel: bool) {
+fn readout(ui: &mut egui::Ui, info: Option<&Info>, has_sel: bool, levels: &hp_shape::contact::ContactLevels) {
     if !has_sel {
         ui.label(RichText::new(t!("precise.nothing")).weak());
         return;
@@ -777,7 +905,6 @@ fn readout(ui: &mut egui::Ui, info: Option<&Info>, has_sel: bool) {
     if !i.supports.is_empty() {
         ui.add_space(4.0);
         ui.strong(t!("precise.supports"));
-        let levels = hp_shape::contact::ContactLevels::default();
         egui::Grid::new("cseet_precision_feet").num_columns(2).spacing([16.0, 2.0]).show(ui, |ui| {
             for p in i.supports.iter().take(12) {
                 ui.label(foot_name(p));

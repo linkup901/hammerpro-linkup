@@ -340,6 +340,11 @@ Keys that are not actions (flying the 3D camera with `W A S D`, mouse gestures, 
 | Remove intersection | `precise_remove_intersection` |  |  |  |
 | Best seat on the surface below | `precise_seat` |  |  |  |
 | Extend beam to meet surface | `extend_to_meet` |  |  |  |
+| Contact Assist while dragging | `toggle_contact_assist` |  |  |  |
+| Contact camera | `toggle_contact_camera` |  |  |  |
+| Contact X-ray | `toggle_contact_xray` |  |  |  |
+| Show where it would land | `toggle_contact_projection` |  |  |  |
+| Lock contact (follow the surface) | `toggle_surface_following` |  |  |  |
 | Shape preview | `show_shape_preview` | `Alt+Shift+M` |  |  |
 | Create prefab... | `create_prefab` | `Ctrl+R` |  |  |
 | Insert prefab at original size | `insert_original_prefab` | `Alt+Shift+C` |  |  |
