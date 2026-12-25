@@ -349,8 +349,12 @@ fn fix_bar(ui: &mut Ui, state: &mut AppState) {
         if p.changes() == 0 {
             ui.label(t!("skywin.nothing"));
         } else if let Some(all) = &p.all {
-            for (kind, n) in &all.steps {
-                ui.label(RichText::new(format!("{} {n}", fix_name(*kind).trim_end_matches('.'))).weak().small());
+            // The repairs run in rounds: one line per repair.
+            for kind in SkyFixKind::ALL {
+                let n: usize = all.steps.iter().filter(|(k, _)| *k == kind).map(|(_, n)| n).sum();
+                if n > 0 {
+                    ui.label(RichText::new(format!("{}: {n}", fix_name(kind).trim_end_matches('.'))).weak().small());
+                }
             }
             if let (Some(b), Some(a)) = (&all.before, &all.after) {
                 ui.label(tf!("skywin.all_result", sky_view::visible_count(b), sky_view::visible_count(a)));
