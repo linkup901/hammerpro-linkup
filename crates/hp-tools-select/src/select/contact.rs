@@ -4,7 +4,7 @@
 use glam::{DMat4, DQuat, DVec3};
 use hp_app::AppState;
 use hp_app::runtime::contact_live::{LiveDrag, LiveScene};
-use hp_shape::contact::{ReceiverContact, ReceiverId};
+use hp_shape::contact::{ReceiverContact, ReceiverId, ReceiverKind};
 
 use super::{Drag, DragOp, SelectTool};
 use crate::gizmo::GizmoPart;
@@ -32,6 +32,8 @@ pub(super) struct ContactDrag {
     /// Overlaps from before the drag: never corrected, so nothing jumps.
     before: Option<Vec<ReceiverId>>,
     revision: Option<u64>,
+    /// Surface following: how the object sat when it began.
+    seat: Option<Seat>,
 }
 
 /// A turn about the pivot, then a move.
@@ -232,14 +234,38 @@ fn onto(probe: &Probe<'_>, p: Placed, axis: DVec3, reach: f64) -> Option<(Placed
     })
 }
 
-fn follow(probe: &Probe<'_>, was: Placed, raw: DVec3, align: bool, held: &mut Option<Held>) -> Option<Placed> {
-    let touch = |p: &Placed| probe.contacts(p).into_iter().find(|c| c.distance.abs() <= probe.tolerance.max(0.02));
-    let normal = match *held {
-        Some(h) => h.normal,
-        // Following begins once the object touches something.
-        None => touch(&was).or_else(|| touch(&Placed::at(raw)))?.normal,
+/// How a followed object sits on its surface: the direction it is set down against, and how deep it was
+/// embedded when the drag began (0 when it only touched). A rock sunk into the terrain stays as sunk.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Seat {
+    axis: DVec3,
+    sink: f64,
+}
+
+fn seat_of(probe: &Probe<'_>, p: &Placed) -> Option<Seat> {
+    let list = probe.contacts(p);
+    let c = list.iter().find(|c| c.distance <= probe.tolerance.max(0.02))?;
+    let axis = if c.kind == ReceiverKind::Displacement { DVec3::Z } else { follow_axis(c.normal) };
+    let (on, _) = onto(probe, *p, axis, FOLLOW_REACH)?;
+    let sink = (on.offset - p.offset).dot(axis);
+    (sink > -0.05).then_some(Seat { axis, sink: if sink.abs() <= 0.02 { 0.0 } else { sink } })
+}
+
+fn follow(
+    probe: &Probe<'_>,
+    was: Placed,
+    raw: DVec3,
+    align: bool,
+    seat: &mut Option<Seat>,
+    held: &mut Option<Held>,
+) -> Option<Placed> {
+    // Following begins once the object touches something.
+    let on = match *seat {
+        Some(s) => s,
+        None => seat_of(probe, &was).or_else(|| seat_of(probe, &Placed::at(raw)))?,
     };
-    let axis = follow_axis(normal);
+    *seat = Some(on);
+    let axis = on.axis;
     let side = raw - axis * (raw - was.offset).dot(axis);
     let start = Placed { offset: side, turn: if align { was.turn } else { DQuat::IDENTITY } };
     let (mut p, mut now) = onto(probe, start, axis, FOLLOW_REACH)?;
@@ -251,7 +277,7 @@ fn follow(probe: &Probe<'_>, was: Placed, raw: DVec3, align: bool, held: &mut Op
         }
     }
     *held = Some(now);
-    Some(p)
+    Some(p.moved(-axis * on.sink))
 }
 
 impl Drag {
@@ -297,6 +323,7 @@ impl Drag {
         let was = self.contact.last.replace(Placed::at(raw));
         if !magnet && !s.follow {
             self.contact.held = None;
+            self.contact.seat = None;
             return;
         }
         let Some(scene) = state.runtime.contact_live.scene_of(&self.objs) else { return };
@@ -314,13 +341,17 @@ impl Drag {
         }
         let probe = Probe { scene: &scene, pivot: self.pivot, freedom, before: &before, tolerance };
         let mut held = self.contact.held;
+        let mut seat = self.contact.seat;
         let placed = if magnet {
             magnetic(&probe, was, raw, s.magnet_distance(), s.magnet_align.then_some(self.axes), &mut held)
         } else {
-            follow(&probe, was.unwrap_or(Placed::at(DVec3::ZERO)), raw, s.follow_align, &mut held)
+            // Nothing is left out here: an embedded object follows the very surface it is embedded in.
+            let probe = Probe { before: &[], ..probe };
+            follow(&probe, was.unwrap_or(Placed::at(DVec3::ZERO)), raw, s.follow_align, &mut seat, &mut held)
         };
         self.contact.before = Some(before);
         self.contact.held = held;
+        self.contact.seat = seat;
         if let Some(p) = placed.filter(|p| p.offset.is_finite() && p.turn.is_finite()) {
             self.contact.last = Some(p);
             self.contact.result = Some(p);

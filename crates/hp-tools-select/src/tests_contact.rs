@@ -154,6 +154,23 @@ fn a_hair_of_overlap_is_put_right_by_the_held_key() {
 }
 
 #[test]
+fn an_embedded_object_stays_as_embedded_while_it_follows() {
+    let stairs = |b: Aabb| {
+        let step = |id, y0: f64, y1: f64, top: f64| {
+            block(id, DVec3::new(-4096.0, y0, b.min.z - 256.0), DVec3::new(4096.0, y1, b.min.z + top))
+        };
+        vec![step(92, -4096.0, b.max.y + 50.0, 3.0), step(93, b.max.y + 50.0, 4096.0, 27.0)]
+    };
+    let (mut state, mut tool, b) = setup(stairs);
+    state.settings.placement.contact.follow = true;
+    let hand = Hand::press(&mut tool, &mut state, view(ViewKind::Top), b);
+    hand.to(&mut tool, &mut state, 0.0, 20.0);
+    assert!((bounds(&state).min.z - b.min.z).abs() < 0.01, "no jump: still 3 units deep");
+    hand.to(&mut tool, &mut state, 0.0, 90.0);
+    assert!((bounds(&state).min.z - b.min.z - 24.0).abs() < 0.01, "3 deep on the step too");
+}
+
+#[test]
 fn following_climbs_a_step_and_comes_down_again() {
     let stairs = |b: Aabb| {
         let step = |id, y0: f64, y1: f64, top: f64| {
