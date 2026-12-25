@@ -98,6 +98,7 @@ pub(super) fn natural(name: &str) -> bool {
         "tree", "pine", "birch", "spruce", "bush", "shrub", "branch", "foliage", "plant", "hedge", "trunk", "grass", "fern",
         "leaf", "leaves", "ivy", "bramble", "cattail", "reed", "flower", "weed", "moss", "vine", "rock", "stone_", "boulder",
         "cliff", "driftwood", "stump", "root", "log_", "twig", "stick", "mushroom", "debris", "rubble", "gravel",
+        "sapling", "tuft", "heather", "scrub", "litter", "coral", "seaweed", "nature",
     ]
     .iter()
     .any(|w| n.contains(w))

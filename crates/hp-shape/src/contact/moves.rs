@@ -280,17 +280,19 @@ impl ContactScene {
 
     /// Up out of what carries it, and out of a hair of overlap with anything else.
     fn lifted(&self, matrix: &DMat4, d: DVec3) -> DMat4 {
-        let tol = self.levels().tolerance;
+        /// Looked at this much lower: a part whose rim lies exactly in the surface cuts nothing.
+        const NUDGE: f64 = 1e-3;
         let mut m = *matrix;
         for _ in 0..4 {
+            let low = shift(d * NUDGE) * m;
             let mut lift = 0.0f64;
-            for c in self.probe_near(&m, 1).contacts.iter().filter(|c| c.distance < -tol.min(1e-3)) {
+            for c in self.probe_near(&low, 1).contacts.iter().filter(|c| c.distance < 0.0) {
                 let carries = c.normal.dot(d) < -0.5;
-                if let Some(t) = self.exit_way(&m, c.receiver, -d).filter(|t| carries || *t <= 0.25) {
-                    lift = lift.max(t);
+                if let Some(t) = self.exit_way(&low, c.receiver, -d).filter(|t| carries || *t <= 0.25) {
+                    lift = lift.max(t - NUDGE);
                 }
             }
-            if lift <= 1e-9 {
+            if lift <= 1e-7 {
                 break;
             }
             m = shift(-d * lift) * m;
