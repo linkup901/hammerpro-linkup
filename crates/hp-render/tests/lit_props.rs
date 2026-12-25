@@ -870,6 +870,11 @@ fn an_indirect_light_volume_lights_the_surfaces_it_covers() {
         px(&img, hole.0, hole.1)
     );
     assert!(px(&img, outside.0, outside.1)[0] < 4, "nothing outside the volume");
+    let edge = screen(&view, [-256.0, -100.0, 0.0]);
+    r.set_view_options(13, ViewOptions { lit_probe_confidence: 1.0, ..on });
+    let strict = shot(&mut r, 13, &view, "indirect_sparse");
+    assert!(px(&strict, edge.0, edge.1)[0] + 20 < px(&img, edge.0, edge.1)[0]);
+    assert_eq!(px(&strict, c.0, c.1), px(&img, c.0, c.1));
     r.set_view_options(13, ViewOptions { indirect_light: true, lit_probe_gain: 0.5, ..Default::default() });
     let dim = shot(&mut r, 13, &view, "indirect_half");
     close(px(&dim, c.0, c.1)[0], srgb(0.25), 6.0, "probe gain scales irradiance");
@@ -1067,6 +1072,29 @@ fn lit_ldr_light_values_shade_like_the_game_ldr_lightmaps() {
             close(q[k], srgb(linear(byte) * light), 3.0, &format!("HDR channel {k} under {light}"));
         }
     }
+}
+
+#[test]
+fn thin_cutouts_use_both_probe_faces_and_fall_back_without_coverage() {
+    let (device, queue) = gpu_or_skip!();
+    let mut r = Renderer::new(&device, &queue);
+    mat(&mut r, PROP, [200, 200, 200, 255], MaterialFlags::ALPHA_TEST);
+    let model = square_model(&mut r);
+    r.set_model_instances(&[facing_eye(model, MODEL_OBJ)]);
+    r.set_lights(&[], [0.0; 3]);
+    let view = front_view();
+    let opts = ViewOptions { indirect_light: true, lit_leaf_fill: 1.0, lit_leaf_indirect: 1.0, ..Default::default() };
+    r.set_view_options(1, opts);
+    let sample = |r: &mut Renderer, name| px(&shot(r, 1, &view, name), 100, 100)[0];
+    assert!(sample(&mut r, "leaf_without_cells") < 4);
+    let mut cube = [[0.0; 3]; 6];
+    cube[2] = [1.0; 3];
+    let volume = IndirectVolume::new([-64.0, 100.0, -64.0], 128.0, &[[0, -1, 0], [0, 0, 0]], &[cube, cube]).unwrap();
+    r.set_indirect_volume(Some(std::sync::Arc::new(volume)));
+    let both = sample(&mut r, "leaf_back_lit");
+    r.set_view_options(1, ViewOptions { lit_leaf_indirect: 0.0, ..opts });
+    let front = sample(&mut r, "leaf_front_only");
+    assert!(both > 90 && front < 5, "backlit {both}, front only {front}");
 }
 
 #[test]

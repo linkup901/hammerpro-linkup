@@ -1256,6 +1256,10 @@ pub struct ModelsJob {
 }
 
 impl ModelsJob {
+    pub fn reused_models(&self) -> Option<usize> {
+        self.scene.static_props.reused_models
+    }
+
     pub(crate) fn of(
         scene: std::sync::Arc<Scene>,
         lights: Lights,

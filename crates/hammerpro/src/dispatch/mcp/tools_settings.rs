@@ -806,6 +806,8 @@ mod tests {
             ("render.lit_probe_gain", json!(0.75)),
             ("render.lit_grade_weight", json!(0.5)),
             ("render.lit_leaf_rolloff", json!(0.5)),
+            ("render.lit_leaf_indirect", json!(0.5)),
+            ("render.lit_probe_confidence", json!(0.5)),
             ("render.lit_leaf_fill", json!(0.75)),
             ("render.lit_sst_saturation", json!(0.75)),
             ("render.lit_meter_trim", json!(true)),
@@ -833,6 +835,8 @@ mod tests {
         assert_eq!(state.settings.render.lit_grade_weight, 0.5);
         assert!(state.settings.render.lit_incremental_props);
         assert_eq!(cfg.options_3d.lit_leaf_rolloff, 0.5);
+        assert_eq!(cfg.options_3d.lit_leaf_indirect, 0.5);
+        assert_eq!(cfg.options_3d.lit_probe_confidence, 0.5);
         assert_eq!(cfg.options_3d.lit_leaf_fill, 0.75);
         assert_eq!(cfg.options_3d.lit_sst_saturation, 0.75);
         assert_eq!(cfg.options_3d.lit_meter_trim, true);

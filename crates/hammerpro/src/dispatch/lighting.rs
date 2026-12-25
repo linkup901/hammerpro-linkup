@@ -858,6 +858,7 @@ fn forget(app: &mut HammerProApp) {
     rt.last = None;
     rt.has_bake = false;
     rt.reused_vertex_props = None;
+    rt.reused_geometry_models = None;
     rt.model_lighting_pending = false;
     rt.stale = false;
     rt.no_lights = false;

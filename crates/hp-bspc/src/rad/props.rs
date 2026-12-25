@@ -228,11 +228,60 @@ fn add_entity_props(src: &hp_bsp::Bsp, names: &mut Vec<String>, props: &mut Vec<
     }
 }
 
+/// Owned by a single preview worker. Only immutable model data survives a
+/// geometry edit. Never retain instances, texture indices or shadow decisions.
 #[derive(Default)]
+pub struct PreviewModelCache(std::sync::Mutex<ModelStore>);
+
+#[derive(Default)]
+struct ModelStore {
+    entries: std::collections::HashMap<String, std::sync::Arc<ModelEntry>>,
+    bytes: usize,
+}
+
+#[derive(PartialEq)]
+struct ModelInputs {
+    mdl: Vec<u8>,
+    vvd: Option<Vec<u8>>,
+    phy: Option<Vec<u8>>,
+    vtx: Option<Vec<u8>>,
+    collision: bool,
+}
+
+struct ModelEntry {
+    inputs: ModelInputs,
+    dict: Dict,
+}
+
+impl PreviewModelCache {
+    fn get(&self, name: &str, inputs: &ModelInputs) -> Option<Dict> {
+        let entry = self.0.lock().ok()?.entries.get(name)?.clone();
+        (&entry.inputs == inputs).then(|| entry.dict.clone())
+    }
+
+    fn put(&self, name: &str, inputs: ModelInputs, mut dict: Dict) {
+        let bytes = inputs.mdl.len() + [&inputs.vvd, &inputs.phy, &inputs.vtx].into_iter()
+            .flatten().map(Vec::len).sum::<usize>() + dict.collide.len() * 36
+            + dict.studio.as_ref().map_or(0, |s| model_vertices(s) as usize * 96);
+        const LIMIT: usize = 96 << 20;
+        if bytes > LIMIT { return; }
+        dict.alpha_of_texture = None;
+        if let Ok(mut store) = self.0.lock() {
+            if store.bytes + bytes > LIMIT {
+                store.entries.clear();
+                store.bytes = 0;
+            }
+            store.bytes += bytes;
+            store.entries.insert(name.to_owned(), std::sync::Arc::new(ModelEntry { inputs, dict }));
+        }
+    }
+}
+
+#[derive(Default, Clone)]
 struct Dict {
-    studio: Option<model::Studio>,
-    vtx: Option<model::Vtx>,
-    collide: Vec<[[f32; 3]; 3]>,
+    studio: Option<std::sync::Arc<model::Studio>>,
+    vtx: Option<std::sync::Arc<model::Vtx>>,
+    collide: std::sync::Arc<Vec<[[f32; 3]; 3]>>,
     alpha_of_texture: Option<Vec<Option<usize>>>,
 }
 
@@ -385,6 +434,7 @@ impl Occluders {
 
 #[derive(Default)]
 pub(crate) struct StaticProps {
+    pub(crate) reused_models: Option<usize>,
     names: Vec<String>,
     props: Vec<Prop>,
     dicts: Vec<Dict>,
@@ -420,6 +470,7 @@ fn read_model(
     what: ReadWhat,
     rules: &ShadowRules<'_>,
     log: &mut Vec<String>,
+    hits: Option<&std::sync::atomic::AtomicUsize>,
 ) -> Dict {
     let path = name.replace('\\', "/");
     let Some(mdl) = models.read_file(&path) else {
@@ -435,6 +486,18 @@ fn read_model(
     let own = format!("models/{}", studio.name.replace('\\', "/"));
     let vvd =
         models.read_file(&format!("{}.vvd", stem(&own))).or_else(|| models.read_file(&format!("{}.vvd", stem(&path))));
+    let phy = if what.collision { models.read_file(&format!("{}.phy", stem(&path))) } else { None };
+    let vtx_path = format!("{}.dx90.vtx", stem(&path));
+    let inputs = ModelInputs { mdl, vvd, phy, vtx: models.read_file(&vtx_path), collision: what.collision };
+    let cache = models.preview_model_cache();
+    let casts = what.collision && ((rules.forced)(name)
+        || (what.texture_shadows && (what.every_model || studio.flags & model::FLAG_CAST_TEXTURE_SHADOWS != 0)));
+    if let Some(mut dict) = cache.and_then(|c| c.get(name, &inputs)) {
+        dict.alpha_of_texture = casts.then(Vec::new);
+        if let Some(hits) = hits { hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
+        return dict;
+    }
+    let ModelInputs { mdl, vvd, phy, .. } = &inputs;
     let verts = vvd.as_deref().and_then(|v| model::vvd_vertices(v, studio.checksum));
     match verts {
         Some(v) => {
@@ -444,7 +507,7 @@ fn read_model(
         }
         None => log.push(format!("Error! Unable to load vertex data \"{}.vvd\"", stem(&own))),
     }
-    let phy = if what.collision { models.read_file(&format!("{}.phy", stem(&path))) } else { None };
+
     let collide = phy.as_deref().and_then(model::phy_first_solid).map(|c| {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::phys::surface::collide_triangles(c)))
             .unwrap_or_default()
@@ -466,8 +529,7 @@ fn read_model(
             })
             .collect(),
     };
-    let vtx_path = format!("{}.dx90.vtx", stem(&path));
-    let vtx = match models.read_file(&vtx_path) {
+    let vtx = match &inputs.vtx {
         Some(b) => {
             let v = model::vtx(&b, studio.checksum, &studio);
             if v.is_none() {
@@ -480,10 +542,12 @@ fn read_model(
             None
         }
     };
-    let casts_texture = what.collision
-        && ((rules.forced)(name)
-            || (what.texture_shadows && (what.every_model || studio.flags & model::FLAG_CAST_TEXTURE_SHADOWS != 0)));
-    Dict { studio: Some(studio), vtx, collide, alpha_of_texture: casts_texture.then(Vec::new) }
+    let dict = Dict { studio: Some(studio.into()), vtx: vtx.map(Into::into), collide: collide.into(),
+        alpha_of_texture: casts.then(Vec::new) };
+    if log.is_empty() && let Some(cache) = cache {
+        cache.put(name, inputs, dict.clone());
+    }
+    dict
 }
 
 impl StaticProps {
@@ -499,6 +563,7 @@ impl StaticProps {
             let _ = models.read_file(&n.replace('\\', "/"));
         }
         let mut lines: Vec<Vec<String>> = vec![Vec::new(); names.len()];
+        let hits = std::sync::atomic::AtomicUsize::new(0);
         let dicts: Vec<Dict> = names
             .par_iter()
             .zip(&needed)
@@ -507,10 +572,15 @@ impl StaticProps {
                 if !(shadow || lit) {
                     return Dict::default();
                 }
-                read_model(n, models, ReadWhat { collision: shadow, ..what }, rules, l)
+                read_model(n, models, ReadWhat { collision: shadow, ..what }, rules, l, Some(&hits))
             })
             .collect();
-        Ok((StaticProps { names, props, dicts }, lines.into_iter().flatten().collect()))
+        let mut lines: Vec<_> = lines.into_iter().flatten().collect();
+        let reused_models = models.preview_model_cache().map(|_| hits.into_inner());
+        if let Some(count) = reused_models {
+            lines.push(format!("geometry rebuild: reused {count} decoded models"));
+        }
+        Ok((StaticProps { names, props, dicts, reused_models }, lines))
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -555,7 +625,7 @@ impl StaticProps {
             let render_mesh = (polys && !holds_light) || (dict.alpha_of_texture.is_some() && dict.vtx.is_some());
             let no_mesh = !strict && (dict.studio.is_none() || dict.vtx.is_none());
             if !render_mesh || no_mesh {
-                for t in &dict.collide {
+                for t in dict.collide.iter() {
                     tris.push(Triangle { p: t.map(xf), payload: id });
                 }
                 if dict.collide.is_empty()
@@ -685,9 +755,9 @@ impl StaticProps {
             .par_iter()
             .zip(&used)
             .zip(lines.par_iter_mut())
-            .map(|((n, &u), l)| if u { read_model(n, models, what, &rules, l) } else { Dict::default() })
+            .map(|((n, &u), l)| if u { read_model(n, models, what, &rules, l, None) } else { Dict::default() })
             .collect();
-        Ok((StaticProps { names, props, dicts }, lines.into_iter().flatten().collect()))
+        Ok((StaticProps { names, props, dicts, reused_models: None }, lines.into_iter().flatten().collect()))
     }
 
     pub(crate) fn render_triangles(&self) -> (Vec<RenderTri>, Vec<Vec<String>>) {
@@ -764,6 +834,10 @@ impl MapPak<'_> {
 }
 
 impl ModelSource for MapPak<'_> {
+    fn preview_model_cache(&self) -> Option<&PreviewModelCache> {
+        self.inner.preview_model_cache()
+    }
+
     fn bounds(&self, path: &str) -> Option<(glam::DVec3, glam::DVec3)> {
         self.inner.bounds(path)
     }
@@ -1702,6 +1776,62 @@ mod tests {
         assert_eq!(dim[1], byte(3.0));
         let lower = vertex_bytes(Vec3A::splat(2.3 / 1024.0 * 255.0));
         assert_eq!(lower[1], byte(2.0));
+    }
+
+    #[test]
+    #[ignore = "manual model decode benchmark with HP_PREVIEW_MODEL pointing to an MDL"]
+    fn benchmark_preview_model_reuse() {
+        struct Files(std::collections::HashMap<String, Vec<u8>>, PreviewModelCache);
+        impl ModelSource for Files {
+            fn bounds(&self, _: &str) -> Option<(glam::DVec3, glam::DVec3)> { None }
+            fn read_file(&self, path: &str) -> Option<Vec<u8>> { self.0.get(path).cloned() }
+            fn preview_model_cache(&self) -> Option<&PreviewModelCache> { Some(&self.1) }
+        }
+        let path = std::path::PathBuf::from(std::env::var_os("HP_PREVIEW_MODEL").unwrap());
+        let files = ["mdl", "vvd", "phy", "dx90.vtx"].into_iter().filter_map(|ext| {
+            Some((format!("models/test.{ext}"), std::fs::read(path.with_extension(ext)).ok()?))
+        }).collect();
+        let mut files = Files(files, PreviewModelCache::default());
+        let rules = ShadowRules { no_shadow: &|_| false, forced: &|_| false };
+        let what = ReadWhat { collision: true, texture_shadows: true, lighting: true, every_model: true };
+        let hits = std::sync::atomic::AtomicUsize::new(0);
+        let mut totals = [std::time::Duration::ZERO; 2];
+        for _ in 0..50 {
+            files.1 = PreviewModelCache::default();
+            let mut last = None;
+            for t in &mut totals {
+                let mut log = Vec::new();
+                let start = std::time::Instant::now();
+                let dict = read_model("models/test.mdl", &files, what, &rules, &mut log, Some(&hits));
+                *t += start.elapsed();
+                assert!(log.is_empty(), "{log:?}");
+                let studio = dict.studio.unwrap();
+                if let Some(old) = &last { assert!(std::sync::Arc::ptr_eq(old, &studio)); }
+                last = Some(studio);
+            }
+        }
+        assert_eq!(hits.into_inner(), 50);
+        eprintln!("50 in-memory decodes, cold then cached: {totals:?}");
+    }
+
+    #[test]
+    fn preview_models_require_matching_files_and_discard_scene_alpha_indices() {
+        let cache = PreviewModelCache::default();
+        let data = || ModelInputs {
+            mdl: vec![1], vvd: Some(vec![2]), phy: Some(vec![3]), vtx: Some(vec![4]), collision: true,
+        };
+        cache.put("tree", data(), Dict { alpha_of_texture: Some(vec![Some(3)]), ..Default::default() });
+        assert!(cache.get("tree", &data()).unwrap().alpha_of_texture.is_none());
+        assert!(cache.get("other", &data()).is_none());
+        for changed in [
+            ModelInputs { mdl: vec![0], ..data() },
+            ModelInputs { vvd: None, ..data() },
+            ModelInputs { phy: Some(vec![0]), ..data() },
+            ModelInputs { vtx: Some(vec![0]), ..data() },
+            ModelInputs { collision: false, ..data() },
+        ] {
+            assert!(cache.get("tree", &changed).is_none());
+        }
     }
 
     #[test]

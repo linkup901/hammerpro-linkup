@@ -45,7 +45,7 @@
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_cutout_saturation",
-      "value": 0.75
+      "value": 0.85
     }
   },
   {
@@ -101,7 +101,7 @@
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_exposure_ev",
-      "value": 0
+      "value": -0.14
     }
   },
   {
@@ -192,7 +192,7 @@
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_meter_trim",
-      "value": true
+      "value": false
     }
   },
   {
@@ -213,21 +213,21 @@
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_probe_gain",
-      "value": 1.0
+      "value": 1
     }
   },
   {
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_leaf_rolloff",
-      "value": 0.65
+      "value": 0.5
     }
   },
   {
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_grade_weight",
-      "value": 1.0
+      "value": 1
     }
   },
   {
@@ -235,6 +235,20 @@
     "arguments": {
       "path": "render.lit_incremental_props",
       "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_indirect",
+      "value": 0.5
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_probe_confidence",
+      "value": 0.5
     }
   },
   {

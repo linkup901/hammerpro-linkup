@@ -8,6 +8,7 @@ mod lights;
 mod output;
 pub mod progress;
 mod props;
+pub use props::PreviewModelCache;
 pub mod raytrace;
 pub mod session;
 mod sky;

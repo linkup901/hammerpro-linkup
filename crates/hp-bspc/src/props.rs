@@ -6,6 +6,10 @@ use crate::planes::PlaneSet;
 use crate::tree::Tree;
 
 pub trait ModelSource: Sync {
+    fn preview_model_cache(&self) -> Option<&crate::rad::PreviewModelCache> {
+        None
+    }
+
     fn bounds(&self, path: &str) -> Option<(DVec3, DVec3)>;
 
     fn prepare(&self) {}

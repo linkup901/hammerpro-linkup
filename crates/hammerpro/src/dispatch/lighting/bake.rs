@@ -160,6 +160,7 @@ pub(crate) enum Outcome {
 
 pub(crate) struct ModelLight {
     pub reused: Option<usize>,
+    pub reused_models: Option<usize>,
     pub props: Option<Arc<hp_editor::limits::world_light::PropLighting>>,
     pub indirect: Option<Arc<hp_render::IndirectVolume>>,
     pub seconds: f32,
@@ -1065,11 +1066,11 @@ fn pump(pipe: &mut Pipeline, out: &Sender<Msg>, wake: &(dyn Fn() + Send + Sync))
             continue;
         }
         match reply {
-            Reply::Models { seconds, reused, .. } => {
+            Reply::Models { seconds, reused, reused_models, .. } => {
                 pipe.models = None;
                 let lit = hp_bsp::Bsp::from_vec(blob).ok();
                 let (props, indirect) = lit.as_ref().map(|b| model_lighting(b, hdr)).unwrap_or_default();
-                let models = ModelLight { reused, props, indirect, seconds, hdr, failed: false };
+                let models = ModelLight { reused, reused_models, props, indirect, seconds, hdr, failed: false };
                 let _ = out.send(Msg::Models { job: id, models: Box::new(models) });
                 wake();
             }
@@ -1082,7 +1083,7 @@ fn pump(pipe: &mut Pipeline, out: &Sender<Msg>, wake: &(dyn Fn() + Send + Sync))
             }
             Reply::Failed { .. } => {
                 pipe.models = None;
-                let models = ModelLight { reused: None, props: None, indirect: None, seconds: 0.0, hdr, failed: true };
+                let models = ModelLight { reused: None, reused_models: None, props: None, indirect: None, seconds: 0.0, hdr, failed: true };
                 let _ = out.send(Msg::Models { job: id, models: Box::new(models) });
                 wake();
             }

@@ -395,7 +395,10 @@ fn lighting_world(world: vec3<f32>, n: vec3<f32>, ln: vec3<f32>, frag: vec2<f32>
     if view.indirect_b.w > 0.5 {
         let ind = indirect_light(world, ln);
         indirect = ind.rgb * view.lit_response.x;
-        cover = smoothstep(0.02, 0.5, ind.a);
+        // Sparse neighborhoods may represent a distant room. Require greater
+        // coverage before letting those samples replace local ambient lighting.
+        let confidence = view.lit_foliage.y;
+        cover = smoothstep(0.02 + 0.23 * confidence, 0.5 + 0.5 * confidence, ind.a);
     }
     // A probe across a wall can miss open sky. Only use the horizon-tested
     // sky as a lower bound, never add a second copy of sky irradiance.

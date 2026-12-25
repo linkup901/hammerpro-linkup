@@ -2,6 +2,20 @@
   {
     "name": "set_setting",
     "arguments": {
+      "path": "render.lit_probe_confidence",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_indirect",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
       "path": "render.lit_incremental_props",
       "value": false
     }

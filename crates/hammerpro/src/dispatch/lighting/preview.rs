@@ -1077,6 +1077,7 @@ impl Preview {
         }
         self.models_for = None;
         state.runtime.lighting.reused_vertex_props = m.reused;
+        state.runtime.lighting.reused_geometry_models = m.reused_models;
         if m.failed {
             if lit && self.running.is_none() {
                 state.runtime.lighting.progress = None;

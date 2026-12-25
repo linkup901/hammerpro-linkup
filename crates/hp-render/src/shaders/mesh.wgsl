@@ -491,7 +491,17 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
         // Preserve the leaf texture in deep shade. Use only a lower bound,
         // so sunlit fragments never get a second contribution.
         if view.lit_response.y > 0.0 {
-            let fill = albedo.rgb * view.ambient.rgb * view.lit_response.y;
+            var ambient = view.ambient.rgb;
+            if view.lit_foliage.x > 0.0 && view.indirect_b.w > 0.5 {
+                // Thin leaves receive diffuse bounce on both sides. Fade back to
+                // the map ambient when either side has incomplete probe coverage.
+                let front = indirect_light(in.world, bn);
+                let back = indirect_light(in.world, -bn);
+                let coverage = min(front.w, back.w);
+                let bounce = (front.rgb + back.rgb) * (0.5 * view.lit_response.x);
+                ambient = mix(ambient, bounce, view.lit_foliage.x * clamp(coverage, 0.0, 1.0));
+            }
+            let fill = albedo.rgb * ambient * view.lit_response.y;
             rgb = max(rgb, fill);
         }
         if view.lit_material.w != 1.0 {

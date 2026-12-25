@@ -182,6 +182,8 @@ pub(crate) enum Reply {
         job: u64,
         #[serde(default)]
         reused: Option<usize>,
+        #[serde(default)]
+        reused_models: Option<usize>,
         seconds: f32,
     },
     Costs {

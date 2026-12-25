@@ -159,7 +159,7 @@ impl Engine {
         let mut opts = self.rad_options(options);
         opts.raytracing = Some(settings.clone());
         let fs = self.fs();
-        let models = RadModels { fs: &fs };
+        let models = RadModels { fs: &fs, cache: None };
         let geometry = self.geometry.as_ref().ok_or_else(|| Stop::Failed("no geometry".into()))?;
         let lights = lights_key(&geometry.entities);
         let last = Mutex::new((Instant::now(), None::<Phase>));

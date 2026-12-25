@@ -182,6 +182,7 @@ pub struct LightingRuntime {
     pub last: Option<BakeSummary>,
     pub has_bake: bool,
     pub reused_vertex_props: Option<usize>,
+    pub reused_geometry_models: Option<usize>,
     pub model_lighting_pending: bool,
     pub stale: bool,
     pub stats: PreviewStats,
