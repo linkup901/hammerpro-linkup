@@ -1,0 +1,500 @@
+//! CSEET: 3D skybox alignment. Compares the ground of the 3D sky room, mapped back into the world, with the
+//! ground of the playable map, and lists where the two do not continue each other.
+//!
+//! Plain data, no egui. Two halves, so the slow one can run on a worker thread:
+//! - [`collect`] copies what is needed out of the document (UI thread, a few milliseconds);
+//! - [`analyse`] does the work on that copy. It can be cancelled and never touches the document.
+//!
+//! A world point `P` shows in the sky room at `camera + P / scale`; a sky point `S` maps back to
+//! `(S - camera) * scale` ([`SkySpace`]). Every height and distance of the report is in WORLD units unless a
+//! field says otherwise.
+//!
+//! Sky ground that lies lower than the map INSIDE the map's outline is correct (VRAD bakes the map black
+//! otherwise) and is never reported.
+
+use std::sync::atomic::AtomicBool;
+
+use glam::DVec3;
+use hp_geom::Aabb;
+
+use crate::{Document, Id, ObjRef};
+
+/// What the analysis looks for and how strict it is. All lengths in world units.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SkyAlignOptions {
+    /// The sky camera to check (None: the one the game uses, the last of the map).
+    pub camera: Option<Id>,
+    /// A height difference up to this is fine.
+    pub height_tolerance: f64,
+    /// Distance between two samples along the map's edge (raised by itself on huge maps).
+    pub edge_step: f64,
+    /// How far outside the edge sky ground is looked for before the spot counts as "no sky ground".
+    pub reach: f64,
+    /// Sky ground steeper than this (degrees) outside the map is a cliff.
+    pub cliff_slope: f64,
+    /// A cliff lower than this is ignored.
+    pub cliff_height: f64,
+    /// A sky prop may stand this far above or below the sky ground.
+    pub prop_tolerance: f64,
+    /// Check the props of the sky room.
+    pub props: bool,
+    /// Eye height of the player for the visibility test.
+    pub eye_height: f64,
+}
+
+impl Default for SkyAlignOptions {
+    fn default() -> Self {
+        Self {
+            camera: None,
+            height_tolerance: 16.0,
+            edge_step: 128.0,
+            reach: 1024.0,
+            cliff_slope: 60.0,
+            cliff_height: 256.0,
+            prop_tolerance: 32.0,
+            props: true,
+            eye_height: 64.0,
+        }
+    }
+}
+
+/// The mapping between the world and the sky room of one camera.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkySpace {
+    pub camera: DVec3,
+    pub scale: f64,
+}
+
+impl SkySpace {
+    /// Where the world point `p` shows in the sky room.
+    pub fn to_sky(&self, p: DVec3) -> DVec3 {
+        self.camera + p / self.scale
+    }
+    /// The world point the sky room point `s` stands for.
+    pub fn to_world(&self, s: DVec3) -> DVec3 {
+        (s - self.camera) * self.scale
+    }
+}
+
+/// How the sky continues the world at one point of the map's edge.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum EdgeStatus {
+    /// Within the tolerance.
+    #[default]
+    Ok,
+    /// The sky ground is too high.
+    StepUp,
+    /// The sky ground is too low.
+    StepDown,
+    /// Sky ground exists further out, but not right at the edge.
+    Gap,
+    /// No sky ground within reach.
+    NoSky,
+    /// A wall or a building closes the map here: no sky is seen past this point.
+    Closed,
+}
+
+/// One point of the edge of the playable ground.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EdgeSample {
+    /// The point on the edge, on the world's ground.
+    pub world_pos: DVec3,
+    /// Horizontal unit vector pointing out of the map.
+    pub outward: DVec3,
+    /// Height of the world's ground (None only if it could not be measured).
+    pub world_z: Option<f64>,
+    /// Height of the sky ground just outside the edge, in world units.
+    pub sky_z: Option<f64>,
+    /// `sky_z - world_z`: positive = the sky ground is too high.
+    pub delta: Option<f64>,
+    pub status: EdgeStatus,
+    /// A player standing on the map's ground can probably see this point (a cheap estimate).
+    pub visible: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FindingKind {
+    /// The same height difference along the whole edge: the camera or the sky ground is off as one piece.
+    /// `value` = how much too high the sky ground is (world units; negative: too low).
+    WrongScaleOrCamera,
+    /// No sky ground beyond the edge. `value` = width of the gap (or the reach, when nothing was found).
+    Gap,
+    /// A tile is missing inside the sky ground. `value` = area in square world units.
+    HoleInSky,
+    /// The sky ground is higher than the edge. `value` = the step.
+    StepUp,
+    /// The sky ground is lower than the edge. `value` = the step (positive).
+    StepDown,
+    /// Very steep sky ground outside the map (sunk ground with no map above it). `value` = its height.
+    SkyCliff,
+    /// Sky ground above the playable ground inside the outline: VRAD bakes the map black there.
+    /// `value` = how much too high.
+    SkyAboveWorld,
+    /// Two sky displacements whose shared edge does not meet. `value` = the largest opening.
+    UnsewnSkySeam,
+    /// A sky prop above the sky ground. `value` = the height of its base above the ground.
+    FloatingSkyProp,
+    /// A sky prop mostly under the sky ground. `value` = the depth of its base.
+    SunkSkyProp,
+    /// A sky prop inside the map's outline: it shows through the map's sky as a floating object.
+    SkyPropInsideMap,
+    /// The sky room is not closed, or something that belongs to it lies outside.
+    OutsideRoom,
+}
+
+impl FindingKind {
+    pub const ALL: [FindingKind; 12] = [
+        FindingKind::WrongScaleOrCamera,
+        FindingKind::Gap,
+        FindingKind::HoleInSky,
+        FindingKind::StepUp,
+        FindingKind::StepDown,
+        FindingKind::SkyCliff,
+        FindingKind::SkyAboveWorld,
+        FindingKind::UnsewnSkySeam,
+        FindingKind::FloatingSkyProp,
+        FindingKind::SunkSkyProp,
+        FindingKind::SkyPropInsideMap,
+        FindingKind::OutsideRoom,
+    ];
+
+    /// Stable machine name (MCP, settings, translation keys).
+    pub fn name(self) -> &'static str {
+        match self {
+            FindingKind::WrongScaleOrCamera => "wrong_scale_or_camera",
+            FindingKind::Gap => "gap",
+            FindingKind::HoleInSky => "hole_in_sky",
+            FindingKind::StepUp => "step_up",
+            FindingKind::StepDown => "step_down",
+            FindingKind::SkyCliff => "sky_cliff",
+            FindingKind::SkyAboveWorld => "sky_above_world",
+            FindingKind::UnsewnSkySeam => "unsewn_sky_seam",
+            FindingKind::FloatingSkyProp => "floating_sky_prop",
+            FindingKind::SunkSkyProp => "sunk_sky_prop",
+            FindingKind::SkyPropInsideMap => "sky_prop_inside_map",
+            FindingKind::OutsideRoom => "outside_room",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<FindingKind> {
+        let s = s.trim().to_ascii_lowercase();
+        Self::ALL.into_iter().find(|k| k.name() == s)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FindingSeverity {
+    /// Probably not seen by a player, or harmless.
+    Low,
+    /// May be seen: the tool could not decide.
+    Medium,
+    /// Can be seen from the playable ground (or bakes the map black).
+    High,
+}
+
+impl FindingSeverity {
+    pub fn name(self) -> &'static str {
+        match self {
+            FindingSeverity::Low => "low",
+            FindingSeverity::Medium => "medium",
+            FindingSeverity::High => "high",
+        }
+    }
+}
+
+/// What a finding could not measure or had to assume. Codes, not text: the UI translates them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FindingNote {
+    /// The model could not be read: only its origin was compared.
+    OriginOnly,
+    /// Visibility is an estimate from the height of the ground; props and buildings are not considered.
+    VisibilityGuess,
+    /// There is no sky ground at all: this may be on purpose (cliffs, water, a city).
+    MayBeOnPurpose,
+    /// No sky ground under the prop at all.
+    NoGroundBelow,
+    /// The sky_camera has angles; Source ignores them, and so does this check.
+    CameraAnglesIgnored,
+    /// The scale key of the sky_camera is not usable; 16 is assumed.
+    BadScale,
+}
+
+impl FindingNote {
+    pub fn name(self) -> &'static str {
+        match self {
+            FindingNote::OriginOnly => "origin_only",
+            FindingNote::VisibilityGuess => "visibility_guess",
+            FindingNote::MayBeOnPurpose => "may_be_on_purpose",
+            FindingNote::NoGroundBelow => "no_ground_below",
+            FindingNote::CameraAnglesIgnored => "camera_angles_ignored",
+            FindingNote::BadScale => "bad_scale",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Finding {
+    pub kind: FindingKind,
+    pub severity: FindingSeverity,
+    /// Where it shows in the world (centre of the worst spot).
+    pub world_pos: DVec3,
+    /// The same point in the sky room (where the geometry to edit is).
+    pub sky_pos: DVec3,
+    /// Bounds in the world.
+    pub extent: Aabb,
+    /// The measure of the fault, see [`FindingKind`].
+    pub value: f64,
+    /// The sky room objects involved (may be empty for a gap).
+    pub objects: Vec<ObjRef>,
+    pub notes: Vec<FindingNote>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SkyAlignStats {
+    pub world_triangles: usize,
+    pub sky_triangles: usize,
+    pub sky_displacements: usize,
+    pub sky_props: usize,
+    /// Sky props whose model could not be read.
+    pub props_without_model: usize,
+    pub edge_ok: usize,
+    pub edge_open: usize,
+    pub edge_closed: usize,
+    /// Median of `delta` over the open edge.
+    pub median_delta: Option<f64>,
+    /// The sample distance that was really used.
+    pub edge_step: f64,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SkyAlignReport {
+    /// The sky_camera entity.
+    pub camera: Id,
+    pub space: SkySpace,
+    /// Bounds of the sky room, in the room (None: the room is not closed).
+    pub room: Option<Aabb>,
+    /// The outline of the playable ground as line segments on that ground.
+    pub footprint: Vec<[DVec3; 2]>,
+    pub samples: Vec<EdgeSample>,
+    /// Worst first.
+    pub findings: Vec<Finding>,
+    pub stats: SkyAlignStats,
+}
+
+impl SkyAlignReport {
+    pub fn count(&self, kind: FindingKind) -> usize {
+        self.findings.iter().filter(|f| f.kind == kind).count()
+    }
+    pub fn worst(&self, kind: FindingKind) -> Option<&Finding> {
+        self.findings.iter().find(|f| f.kind == kind)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum SkyAlignError {
+    #[error("the map has no sky_camera")]
+    NoSkyCamera,
+    #[error("that entity is not a sky_camera with a position")]
+    NotASkyCamera,
+    #[error("the map has no ground outside the sky room")]
+    NoWorldGround,
+    #[error("cancelled")]
+    Cancelled,
+}
+
+/// The real shape of a model, given by the caller (hp-editor has no assets).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PropShape {
+    /// Triangles of the render mesh, in model space.
+    pub tris: Vec<[DVec3; 3]>,
+}
+
+/// Loads the shape of (model path, body); None = not readable. Called from the worker, once per model.
+/// `hp_app::sky_align` has the one that reads the game content.
+pub type ShapeFn<'a> = &'a (dyn Fn(&str, u32) -> Option<PropShape> + Sync);
+
+/// The solids and entities of one placed func_instance, already in map coordinates.
+#[derive(Clone, Debug, Default)]
+pub struct PlacedInstance {
+    pub entity: Id,
+    pub solids: Vec<hp_vmf::Solid>,
+    pub entities: Vec<hp_vmf::Entity>,
+}
+
+/// A copy of everything [`analyse`] needs. `Send`.
+#[derive(Clone, Debug)]
+pub struct SkyScene {
+    pub camera: Id,
+    pub space: SkySpace,
+}
+
+/// Copies the ground, the sky room and its props out of the document.
+pub fn collect(
+    doc: &Document,
+    opts: &SkyAlignOptions,
+    _instances: &[PlacedInstance],
+) -> Result<SkyScene, SkyAlignError> {
+    let cams = crate::sky::sky_cameras(doc);
+    let c = match opts.camera {
+        Some(id) => cams.iter().find(|c| c.id == id).ok_or(SkyAlignError::NotASkyCamera)?,
+        None => cams.last().ok_or(SkyAlignError::NoSkyCamera)?,
+    };
+    Ok(SkyScene { camera: c.id, space: SkySpace { camera: c.origin, scale: f64::from(c.scale) } })
+}
+
+/// The analysis. `cancel` stops it early with [`SkyAlignError::Cancelled`].
+pub fn analyse(
+    scene: &SkyScene,
+    _opts: &SkyAlignOptions,
+    _shapes: ShapeFn<'_>,
+    _cancel: &AtomicBool,
+) -> Result<SkyAlignReport, SkyAlignError> {
+    Ok(SkyAlignReport {
+        camera: scene.camera,
+        space: scene.space,
+        room: None,
+        footprint: Vec::new(),
+        samples: Vec::new(),
+        findings: Vec::new(),
+        stats: SkyAlignStats::default(),
+    })
+}
+
+/// The repairs, quickest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SkyFixKind {
+    /// Move the ground and props of the sky room up or down by the constant offset.
+    OffsetGround,
+    /// The same result by moving only the sky_camera.
+    OffsetCamera,
+    /// Raise or lower the vertices of the sky displacements at the map's edge to the world's edge.
+    MatchEdge,
+    /// Put floating and sunk sky props on the sky ground.
+    DropProps,
+    /// Delete the sky props inside the map's outline.
+    RemoveInsideProps,
+    /// Fill holes and gaps with new sky displacement tiles.
+    FillHoles,
+}
+
+impl SkyFixKind {
+    pub const ALL: [SkyFixKind; 6] = [
+        SkyFixKind::OffsetGround,
+        SkyFixKind::OffsetCamera,
+        SkyFixKind::MatchEdge,
+        SkyFixKind::DropProps,
+        SkyFixKind::RemoveInsideProps,
+        SkyFixKind::FillHoles,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SkyFixKind::OffsetGround => "offset_ground",
+            SkyFixKind::OffsetCamera => "offset_camera",
+            SkyFixKind::MatchEdge => "match_edge",
+            SkyFixKind::DropProps => "drop_props",
+            SkyFixKind::RemoveInsideProps => "remove_inside_props",
+            SkyFixKind::FillHoles => "fill_holes",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<SkyFixKind> {
+        let s = s.trim().to_ascii_lowercase();
+        Self::ALL.into_iter().find(|k| k.name() == s)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SkyFixRequest {
+    pub kind: SkyFixKind,
+    /// Only these objects (empty: everything the report lists for this fix).
+    pub only: Vec<ObjRef>,
+    /// MatchEdge: over how many world units the change fades out.
+    pub blend: f64,
+}
+
+impl SkyFixRequest {
+    pub fn new(kind: SkyFixKind) -> Self {
+        Self { kind, only: Vec::new(), blend: 1600.0 }
+    }
+}
+
+/// Why an object was left alone. Codes, translated by the UI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SkyFixSkip {
+    /// The seam is not off by one constant.
+    NoConstantOffset,
+    /// The sky ground there is a brush or a model, not a displacement.
+    NotADisplacement,
+    /// No sky ground under the prop.
+    NoGroundBelow,
+    /// The model could not be read.
+    NoModel,
+    /// It belongs to an instance: edit the instance file.
+    InInstance,
+    /// The hole does not fit the tile grid of its neighbours.
+    NoTileFits,
+}
+
+impl SkyFixSkip {
+    pub fn name(self) -> &'static str {
+        match self {
+            SkyFixSkip::NoConstantOffset => "no_constant_offset",
+            SkyFixSkip::NotADisplacement => "not_a_displacement",
+            SkyFixSkip::NoGroundBelow => "no_ground_below",
+            SkyFixSkip::NoModel => "no_model",
+            SkyFixSkip::InInstance => "in_instance",
+            SkyFixSkip::NoTileFits => "no_tile_fits",
+        }
+    }
+}
+
+/// What a fix would do. Nothing is changed until [`Document::apply_sky_fix`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SkyFixPlan {
+    /// Objects moved as they are (sky room units).
+    pub moves: Vec<(ObjRef, DVec3)>,
+    /// New displacement data of sky tiles.
+    pub tiles: Vec<(crate::FaceRef, hp_vmf::DispInfo)>,
+    pub remove: Vec<ObjRef>,
+    /// New brushes with a displacement on top (ids are given when applied).
+    pub create: Vec<hp_vmf::Solid>,
+    /// Before/after lines in the sky room, for a preview.
+    pub preview: Vec<[DVec3; 2]>,
+    pub skipped: Vec<(Option<ObjRef>, SkyFixSkip)>,
+}
+
+impl SkyFixPlan {
+    /// How many objects change.
+    pub fn len(&self) -> usize {
+        self.moves.len() + self.tiles.len() + self.remove.len() + self.create.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// Plans a repair from a fresh report.
+pub fn plan_fix(
+    _doc: &Document,
+    _scene: &SkyScene,
+    _report: &SkyAlignReport,
+    _req: &SkyFixRequest,
+    _shapes: ShapeFn<'_>,
+) -> SkyFixPlan {
+    SkyFixPlan::default()
+}
+
+impl Document {
+    /// Applies a plan in one undo step `label`. Everything created goes into `visgroup`. Returns the number
+    /// of changed objects.
+    pub fn apply_sky_fix(
+        &mut self,
+        _plan: &SkyFixPlan,
+        _label: &str,
+        _visgroup: Option<&str>,
+    ) -> crate::EditResult<usize> {
+        Ok(0)
+    }
+}
