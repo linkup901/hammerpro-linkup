@@ -374,6 +374,60 @@ fn a_wall_at_the_edge_closes_it() {
 }
 
 #[test]
+fn a_river_goes_on_at_its_height_and_without_a_gap() {
+    let s = Setup::default();
+    let mut doc = build(&s);
+    let v = DVec3::new;
+    let water = |doc: &mut Document, lo: DVec3, hi: DVec3| {
+        let mut sides = box_sides(lo, hi, "tools/toolsnodraw");
+        sides[0].material = "nature/water_river".to_owned();
+        doc.create_solid(sides, Owner::World).expect("water")
+    };
+    water(&mut doc, v(0.0, -256.0, -8.0), v(2048.0, 256.0, 40.0));
+    let c = s.camera;
+    let strip =
+        water(&mut doc, c + v(2560.0, -256.0, -64.0) / 16.0, c + v(8192.0, 256.0, 100.0) / 16.0);
+    doc.clear_history();
+    let (_, r) = report(&doc);
+    let f = r.worst(FindingKind::WaterBreak).unwrap_or_else(|| panic!("{}", brief(&r)));
+    assert!((f.value - 60.0).abs() < 0.5 && f.objects == [ObjRef::Solid(strip)], "{f:?}");
+    let (plan, after) = fixed(&mut doc, &SkyFixRequest::new(SkyFixKind::MatchWater));
+    assert_eq!(plan.moves[0], (ObjRef::Solid(strip), DVec3::Z * (-60.0 / 16.0)));
+    assert_eq!(plan.create.len(), 1, "the gap of 512 units is one sheet");
+    assert_eq!(after.count(FindingKind::WaterBreak), 0, "{}", brief(&after));
+}
+
+#[test]
+fn a_cluster_on_a_slope_goes_down_until_its_lowest_foot_stands() {
+    // Sky hill rising east of the map: 1 in 2.
+    let s = Setup { bump: |x, _| ((x - 3000.0) * 0.5).max(0.0), ..Setup::default() };
+    let mut doc = build(&s);
+    let wide = |m: &str, _: u32| {
+        // Two trees 640 world units apart.
+        let tree = |x: f64| {
+            let p = |dx: f64, dy: f64, z: f64| DVec3::new(x + dx, dy, z);
+            [p(-1.0, 0.0, 0.0), p(1.0, 0.0, 0.0), p(0.0, 1.0, 40.0)]
+        };
+        m.contains("cluster").then(|| PropShape { tris: vec![tree(-20.0), tree(20.0)] })
+    };
+    let id = sky_tree(&mut doc, &s, DVec3::new(5000.0, 0.0, 996.0), "models/cluster.mdl");
+    doc.clear_history();
+    let opts = SkyAlignOptions::default();
+    let run = |doc: &Document| {
+        let scene = collect(doc, &opts, &[], &water_by_name).unwrap();
+        let r = analyse(&scene, &opts, &wide, &AtomicBool::new(false)).unwrap();
+        (scene, r)
+    };
+    let (scene, r) = run(&doc);
+    let f = r.worst(FindingKind::FloatingSkyProp).unwrap_or_else(|| panic!("{}", brief(&r)));
+    assert!(f.objects == [ObjRef::Entity(id)] && f.value > 150.0 && f.world_pos.x < 5000.0, "{f:?}");
+    let plan = plan_fix(&doc, &scene, &r, &SkyFixRequest::new(SkyFixKind::DropProps), &wide);
+    doc.apply_sky_fix(&plan, "drop", None).unwrap();
+    let (_, after) = run(&doc);
+    assert_eq!(after.count(FindingKind::FloatingSkyProp) + after.count(FindingKind::SunkSkyProp), 0, "{}", brief(&after));
+}
+
+#[test]
 fn placed_instances_count_and_cancel_works() {
     let mut doc = build(&Setup { skip: vec![(6, 3)], ..Setup::default() });
     // The missing tile, placed by an instance.

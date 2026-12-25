@@ -199,7 +199,15 @@ impl Net {
             }
             let q = scene.space.to_world(p.origin).truncate();
             let (Some(a), Some(b)) = (w.sky_ground(q), after.ground(q, w.ceiling)) else { continue };
-            if (b.z - a.z).abs() > 1.0 && a.kind == Kind::Disp {
+            // Only what stood on the ground goes with it; a tree over sunk ground was at the right height already.
+            let (base, tall) = match &w.bodies[i] {
+                Some(b) => (b.bounds.min.z, b.bounds.size().z),
+                None => (scene.space.to_world(p.origin).z, 0.0),
+            };
+            let stood = (base - a.z).abs() <= 64.0 + tall * 0.75;
+            let low = scene.space.to_sky(DVec3::Z * (base + b.z - a.z)).z;
+            let stays = scene.room.is_none_or(|r| low >= r.min.z);
+            if stood && stays && (b.z - a.z).abs() > 1.0 && a.kind == Kind::Disp {
                 let d = DVec3::Z * ((b.z - a.z) / scene.space.scale);
                 plan.moves.push((p.obj, d));
                 plan.preview.push([p.origin, p.origin + d]);
@@ -332,10 +340,17 @@ pub(super) fn match_edge(
     lay_sunk(&mut n, &sunk, &inside, &pulls);
     // Inner vertices: sunk stays sunk, what comes up through the map goes down; the ones a triangle over the edge
     // hangs on come up as far as the map allows.
+    let mut in_cliff = vec![false; count];
+    for (t, ids) in scene.sky.tiles.iter().zip(&n.tiles).filter(|(t, _)| cliffs.contains(&t.obj())) {
+        debug_assert_eq!(t.mesh.positions.len(), ids.len());
+        for i in ids {
+            in_cliff[*i] = true;
+        }
+    }
     let border: Vec<bool> = (0..count).map(|i| inside[i] && n.next[i].iter().any(|j| !inside[*j])).collect();
     for i in 0..count {
         if inside[i] {
-            let up = border[i] && pulls[i].faulty;
+            let up = border[i] && (pulls[i].faulty || in_cliff[i]);
             n.z[i] = if up { cap[i].min(pulls[i].target) } else { n.z[i].min(cap[i]) };
         }
     }

@@ -345,6 +345,15 @@ mod tests {
         assert_eq!(s.doc.undo_label(), Some("MCP: sky_alignment_fix"));
         assert!(s.doc.undo());
         assert_eq!(s.doc.history_len().0, steps);
+        let was = hp_vmf::write(&s.doc.to_map());
+        let p = ok(&mut s, "sky_alignment_fix", json!({ "fix": "all" }));
+        assert_eq!((p["applied"].as_bool(), &p["after"]), (Some(false), &json!({})), "{p}");
+        assert_eq!(hp_vmf::write(&s.doc.to_map()), was, "the preview puts the map back");
+        assert_eq!(s.doc.history_len().0, steps);
+        ok(&mut s, "sky_alignment_fix", json!({ "fix": "all", "apply": true }));
+        assert_eq!(s.doc.history_len().0, steps + 1, "all in one undo step");
+        assert!(s.doc.undo());
+        assert_eq!(hp_vmf::write(&s.doc.to_map()), was);
         let p = ok(&mut s, "sky_alignment_fix", json!({ "fix": "match_edge" }));
         assert_eq!(p["changes"], 0);
         assert_eq!(p["skipped"][0]["why"], "not_a_displacement", "{p}");
