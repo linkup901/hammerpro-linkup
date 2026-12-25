@@ -73,6 +73,7 @@ pub enum MenuGroup {
     ToolsTextures,
     ToolsPlaceObjects,
     ToolsPrecision,
+    ToolsContactAssist,
     ToolsPlacement,
     ToolsScatter,
     ToolsProps,
@@ -187,6 +188,7 @@ impl MenuGroup {
             MenuGroup::ToolsTextures => sub(40, 50, "menu.textures", 220.0),
             MenuGroup::ToolsPlaceObjects => sub(60, 0, "menu.placement", 260.0),
             MenuGroup::ToolsPrecision => sub(60, 5, "menu.precision", 280.0),
+            MenuGroup::ToolsContactAssist => sub(60, 6, "menu.precision", 280.0),
             MenuGroup::ToolsPlacement => sub(60, 1, "menu.placement", 260.0),
             MenuGroup::ToolsScatter => sub(60, 2, "menu.placement", 260.0),
             MenuGroup::ToolsProps => sub(60, 3, "menu.placement", 260.0),
@@ -285,6 +287,7 @@ impl MenuGroup {
             | MenuGroup::ToolsTextures
             | MenuGroup::ToolsPlaceObjects
             | MenuGroup::ToolsPrecision
+            | MenuGroup::ToolsContactAssist
             | MenuGroup::ToolsPlacement
             | MenuGroup::ToolsScatter
             | MenuGroup::ToolsProps

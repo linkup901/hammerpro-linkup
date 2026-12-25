@@ -113,7 +113,7 @@ pub(crate) use place_smart::{
 };
 pub(crate) use place_smart::params as smart_params;
 pub(crate) use place_smart::vec_text as smart_vec_text;
-pub(crate) use place_contact::{ContactOptions, contact_scene, moving_shape};
+pub(crate) use place_contact::{ContactOptions, contact_scene, custom_points, moving_shape, point_model, set_points};
 pub(crate) use place_inspect::{
     InspectOptions, accept as accept_finding, accepted as accepted_findings, fix as fix_finding,
     prepare as prepare_inspect, run as run_inspect, store as store_inspect, totals as inspect_totals,

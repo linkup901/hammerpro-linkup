@@ -10,6 +10,11 @@ action_list! { precision_actions {
     PreciseRemoveIntersection => "precise_remove_intersection", Tools, ToolsPrecision, None, Ready;
     PreciseSeat => "precise_seat", Tools, ToolsPrecision, None, Ready;
     ExtendToMeet => "extend_to_meet", Tools, ToolsPrecision, None, Ready;
+    ToggleContactAssist => "toggle_contact_assist", Tools, ToolsContactAssist, None, Ready;
+    ToggleContactCamera => "toggle_contact_camera", Tools, ToolsContactAssist, None, Ready;
+    ToggleContactXray => "toggle_contact_xray", Tools, ToolsContactAssist, None, Ready;
+    ToggleContactProjection => "toggle_contact_projection", Tools, ToolsContactAssist, None, Ready;
+    ToggleSurfaceFollowing => "toggle_surface_following", Tools, ToolsContactAssist, None, Ready;
 }}
 
 pub(super) const REPEATS: &[Action] = &[];
@@ -27,6 +32,11 @@ pub(super) fn enabled(state: &AppState, action: Action) -> Option<bool> {
 pub(super) fn check(state: &AppState, action: Action) -> Option<Check> {
     match action {
         Action::ShowPrecision => Some(Check::Toggle(state.runtime.precision.open)),
+        Action::ToggleContactAssist => Some(Check::Toggle(state.settings.placement.contact.enabled)),
+        Action::ToggleContactCamera => Some(Check::Toggle(state.settings.placement.contact.camera)),
+        Action::ToggleContactXray => Some(Check::Toggle(state.settings.placement.contact.xray)),
+        Action::ToggleContactProjection => Some(Check::Toggle(state.settings.placement.contact.projection)),
+        Action::ToggleSurfaceFollowing => Some(Check::Toggle(state.settings.placement.contact.follow)),
         _ => None,
     }
 }
@@ -49,6 +59,11 @@ pub(super) const TR: TrTable = &[
     ("action.precise_remove_intersection", "Remove intersection", "Supprimer l'intersection"),
     ("action.precise_seat", "Best seat on the surface below", "Meilleure assise sur la surface du dessous"),
     ("action.extend_to_meet", "Extend beam to meet surface", "Prolonger la poutre jusqu'à la surface"),
+    ("action.toggle_contact_assist", "Contact Assist while dragging", "Assistance de contact en déplaçant"),
+    ("action.toggle_contact_camera", "Contact camera", "Caméra de contact"),
+    ("action.toggle_contact_xray", "Contact X-ray", "Rayons X des contacts"),
+    ("action.toggle_contact_projection", "Show where it would land", "Montrer où il se poserait"),
+    ("action.toggle_surface_following", "Lock contact (follow the surface)", "Verrouiller le contact (suivre la surface)"),
     ("shell.undo.make_contact", "Make contact", "Mise en contact"),
     ("shell.undo.remove_intersection", "Remove intersection", "Suppression de l'intersection"),
     ("shell.undo.align_to_surface", "Align to surface", "Alignement sur la surface"),
