@@ -17,6 +17,7 @@ pub(crate) const TR: TrTable = &[
     ("contact.live.contact", "Contact", "Contact"),
     ("contact.live.penetrating", "Penetrating", "P\u{e9}n\u{e8}tre"),
     ("contact.live.intersecting", "Intersecting", "Intersection"),
+    ("contact.live.embedded", "Embedded as before", "Enfonc\u{e9} comme avant"),
     ("contact.live.locked", "Locked to surface", "Verrouill\u{e9} \u{e0} la surface"),
 ];
 
@@ -85,7 +86,7 @@ fn dotted(out: &mut Overlay, view: &ViewInfo, a: DVec3, b: DVec3, color: [f32; 4
 }
 
 fn draw_part(r: &LivePart, xray: bool, view: &ViewInfo, out: &mut Overlay) {
-    if r.state != ContactState::Separated {
+    if !matches!(r.state, ContactState::Separated | ContactState::Embedded) {
         fill(out, view, &r.receiver_faces, color(r.state, 0.22), 0.0);
         fill(out, view, &r.moving_faces, color(r.state, 0.38), 0.0);
     }

@@ -1570,6 +1570,7 @@ impl SelectTool {
     }
 
     fn finish_drag(&mut self, state: &mut AppState) {
+        self.contact_finish(state);
         state.runtime.selection.drag = None;
         self.end_live(state);
         let Some(mut d) = self.drag.take() else { return };

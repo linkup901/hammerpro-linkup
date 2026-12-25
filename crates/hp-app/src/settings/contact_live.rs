@@ -24,6 +24,8 @@ pub struct ContactLiveSettings {
     pub cursor_distance: bool,
     /// Receiving object see-through and the buried part solid red while they intersect.
     pub xray: bool,
+    /// X-ray for a selection at rest too (else only during a drag).
+    pub xray_at_rest: bool,
     /// Key held during a drag for magnetic contact snapping (an egui key name).
     pub magnet_key: String,
     /// Gap or depth (units) that the held key closes.
@@ -53,6 +55,7 @@ impl Default for ContactLiveSettings {
             mode: "auto".to_owned(),
             cursor_distance: true,
             xray: true,
+            xray_at_rest: false,
             magnet_key: "V".to_owned(),
             magnet_distance: 16.0,
             magnet_align: false,

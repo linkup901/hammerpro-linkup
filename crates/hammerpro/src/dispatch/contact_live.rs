@@ -19,7 +19,7 @@ use hp_shape::TriMesh;
 use hp_shape::contact::{ContactScene, ReceiverContact, ReceiverId, ReceiverKind};
 use hp_ui_viewports::layers::{OverlayLayer, contact_live as draw};
 
-use super::mcp::{ContactOptions, contact_scene};
+use super::mcp::{ContactOptions, contact_scene, own_axes};
 use crate::app::HammerProApp;
 
 pub(crate) fn init(app: &mut HammerProApp) {
@@ -34,11 +34,11 @@ pub(crate) fn tick(app: &mut HammerProApp) {
     let state = &mut app.state;
     let s = &state.settings.placement.contact;
     let mut ids: Vec<u32> = Vec::new();
-    if s.enabled && s.xray {
+    if s.enabled && s.xray && (s.xray_at_rest || state.runtime.contact_live.drag.is_some()) {
         let shared = state.runtime.contact_live.lock();
         // A hair of overlap (a lamp 0.02 inside its desk) does not make the whole desk see-through.
         let deep = s.levels().deep.min(if state.runtime.contact_live.drag.is_some() { 0.25 } else { f64::MAX });
-        let buried = shared.report.iter().flat_map(|r| &r.parts).filter(|p| p.distance < -deep);
+        let buried = shared.report.iter().flat_map(|r| &r.parts).filter(|p| p.state.overlaps() && p.distance < -deep);
         for id in buried.filter_map(|p| p.receiver) {
             match id {
                 ReceiverId::Solid(i) => ids.push(i),
@@ -118,9 +118,9 @@ struct Driver {
     /// A selection at rest waits here until it stays quiet.
     waiting: Option<(Vec<ObjRef>, u64, Instant)>,
     /// Overlaps of the objects where they were when the drag began.
-    before: Vec<ReceiverId>,
-    /// The last measuring took too long for a frame.
-    slow: bool,
+    before: Vec<(ReceiverId, f64)>,
+    /// The last measuring was cheap enough for a frame (never assumed: the first one runs aside).
+    quick: bool,
     busy: Option<(Receiver<Done>, Seen)>,
 }
 
@@ -129,7 +129,7 @@ struct Job {
     scene: LiveScene,
     now: Now,
     settings: ContactLiveSettings,
-    before: Vec<ReceiverId>,
+    before: Vec<(ReceiverId, f64)>,
     slow: bool,
 }
 
@@ -252,8 +252,8 @@ impl Driver {
                 s
             }
         };
-        let job = Job { scene, now, settings: settings.clone(), before: self.before.clone(), slow: self.slow };
-        if !self.slow {
+        let job = Job { scene, now, settings: settings.clone(), before: self.before.clone(), slow: !self.quick };
+        if self.quick {
             let done = job.run();
             self.finish(state, done, seen);
         } else if self.busy.is_none() {
@@ -287,7 +287,7 @@ impl Driver {
 
     fn finish(&mut self, state: &AppState, done: Done, seen: Seen) {
         // Back to measuring in the frame only once it is clearly cheap again.
-        self.slow = done.us > if self.slow { SLOW_US / 2 } else { SLOW_US };
+        self.quick = done.us <= if self.quick { SLOW_US } else { SLOW_US / 2 };
         let mut l = state.runtime.contact_live.lock();
         if done.aside {
             l.cost.aside += 1;
@@ -343,14 +343,16 @@ impl Driver {
         let us = started.elapsed().as_micros() as u64;
         let mut l = state.runtime.contact_live.lock();
         l.cost.build(us);
-        let live = LiveScene { scene: Arc::new(scene?), objs: now.objs.clone(), base };
+        let scene = scene?;
+        let sides = own_axes(state, &now.objs, &scene).0.into();
+        let live = LiveScene { scene: Arc::new(scene), objs: now.objs.clone(), sides, base };
         l.scene = Some(live.clone());
         drop(l);
         self.built = Some((now.revision, s.mode.clone()));
         self.before = if now.dragging {
             let tolerance = live.scene.levels().tolerance;
             let start = live.scene.probe_near(&live.pose(&DMat4::IDENTITY), 1);
-            start.contacts.iter().filter(|c| c.distance < -tolerance).map(|c| c.id).collect()
+            start.contacts.iter().filter(|c| c.distance < -tolerance).map(|c| (c.id, c.distance)).collect()
         } else {
             Vec::new()
         };
@@ -364,7 +366,15 @@ impl Job {
         let scene = &*live.scene;
         let pose = live.pose(&now.matrix);
         let probe = timed(&mut us[0], || scene.probe_near(&pose, PARTS + 2));
-        let state_of = |c: &ReceiverContact| ContactState::of(scene.levels().status(c.distance));
+        let deep = scene.levels().deep;
+        let state_of = |c: &ReceiverContact| {
+            let as_before = self.before.iter().any(|(id, d)| *id == c.id && c.distance >= *d - deep);
+            match ContactState::of(scene.levels().status(c.distance)) {
+                s if s.overlaps() && as_before => ContactState::Embedded,
+                s => s,
+            }
+        };
+        let xray = s.xray && (now.dragging || s.xray_at_rest);
         let mut out = LiveReport { mode: s.mode.clone(), ..LiveReport::default() };
         if let Some(c) = self.primary(scene, &probe.contacts, now, s.magnet_distance()) {
             out.distance = Some(c.distance);
@@ -381,7 +391,7 @@ impl Job {
                 let others = probe.contacts.iter().filter(near).take(PARTS - 1);
                 for (i, x) in std::iter::once(c).chain(others).enumerate() {
                     let state = if i == 0 { out.state } else { state_of(x) };
-                    out.parts.push(part(scene, &pose, x, state, s.xray, us));
+                    out.parts.push(part(scene, &pose, x, state, xray, us));
                 }
             }
         }
@@ -408,7 +418,7 @@ impl Job {
             return list.first();
         }
         let way = way.normalize();
-        let old = |c: &&ReceiverContact| self.before.contains(&c.id) && c.distance < -tolerance;
+        let old = |c: &&ReceiverContact| c.distance < -tolerance && self.before.iter().any(|(id, _)| *id == c.id);
         let mut fresh = list.iter().filter(|c| !old(c));
         let ahead = |c: &&ReceiverContact| c.distance <= near && c.normal.dot(way).abs() > 0.2;
         fresh.clone().find(ahead).or_else(|| fresh.next()).or(list.first())
@@ -522,7 +532,8 @@ fn landing(scene: &ContactScene, pose: &DMat4, near: f64, r: &LiveReport) -> Opt
     if matches!(r.state, ContactState::Contact | ContactState::Locked) && r.distance.is_some() {
         return None;
     }
-    let toward = r.distance.filter(|d| *d > 0.0 && *d <= near).map(|_| r.normal);
+    // Toward a wall it is close to; on everything else it falls.
+    let toward = r.distance.filter(|d| *d > 0.0 && *d <= near && r.normal.z.abs() < 0.2).map(|_| r.normal);
     let hit = toward
         .and_then(|n| scene.cast(pose, -n, scene.reach()).map(|h| (h, -n)))
         .or_else(|| scene.cast(pose, DVec3::NEG_Z, LANDING_REACH).map(|h| (h, DVec3::NEG_Z)))?;
