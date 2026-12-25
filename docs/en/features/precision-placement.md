@@ -101,10 +101,12 @@ Select one or more beams (any brush, turned or not) and press **Extend to meet**
 | --- | --- | --- |
 | Floating, Buried | a prop above or sunk into the surface below (same check and tolerance as [Check for problems](check-problems.md)) | Settle |
 | Badly supported | a prop with a foot in the air whose weight is not over the feet that carry | Balance |
-| Beam stops short | the end of a beam just before a surface (up to half its thickness, at least 2 units), touching nothing | Extend to meet |
+| Beam stops short | the end of a beam just before a surface (up to 2 units), touching nothing | Extend to meet |
 | Brush gap, Model gap | faces of two brushes, or two big models, up to 0.25 unit apart | extend the face, or make contact |
 | Misaligned | two faces side by side with a lip of up to 0.25 unit | level the lower face |
 | Coplanar overlap | two visible faces in one plane that overlap and can flicker | by hand |
+
+Left out as intended: trees, plants and rocks, posts and signs in the ground, loose physics props, things a wall or a ceiling holds, and a model that stands equally high or deep three times or more. The MCP tool lists them too with `natural`.
 
 A click on a line selects the object and looks at the place from the side. **Fix** corrects it in one undo step. **Intended** marks it as accepted for this map (kept in the map's sidecar file, not in the VMF).
 
