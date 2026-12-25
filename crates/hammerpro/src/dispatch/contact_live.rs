@@ -59,7 +59,9 @@ pub(crate) fn tick(app: &mut HammerProApp) {
 /// The live measuring since the last call, and what it shows now (the script command `stats`).
 pub(crate) fn cost_line(state: &AppState) -> String {
     let mut l = state.runtime.contact_live.lock();
-    let c = std::mem::take(&mut l.cost);
+    let c = l.cost;
+    l.cost = Default::default();
+    l.cost.last_us = c.last_us;
     let mean = c.total_us as f64 / 1000.0 / c.probes.max(1) as f64;
     let per = |i: usize| c.parts_us[i] as f64 / 1000.0 / c.probes.max(1) as f64;
     let shown = l.report.as_ref().and_then(|r| {
@@ -67,6 +69,8 @@ pub(crate) fn cost_line(state: &AppState) -> String {
             let mut area = Aabb::EMPTY;
             r.parts.iter().take(1).flat_map(|p| p.patch.iter().flatten()).for_each(|p| area.extend(*p));
             let area = if area.is_empty() { String::new() } else { format!(", area {} to {}", area.min, area.max) };
+            let all: Vec<String> = r.all.iter().map(|(id, d)| format!("{id:?} {d:.3}")).collect();
+            let area = format!("{area}, all [{}]", all.join(", "));
             format!("{} {d:.4} on {:?}, parts {}{area}", r.state.id(), r.receiver, r.parts.len())
         })
     });
@@ -118,10 +122,22 @@ struct Driver {
     /// A selection at rest waits here until it stays quiet.
     waiting: Option<(Vec<ObjRef>, u64, Instant)>,
     /// Overlaps of the objects where they were when the drag began.
-    before: Vec<(ReceiverId, f64)>,
+    before: Option<Arc<Vec<Before>>>,
     /// The last measuring was cheap enough for a frame (never assumed: the first one runs aside).
     quick: bool,
     busy: Option<(Receiver<Done>, Seen)>,
+}
+
+/// An overlap from before the drag.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Before {
+    id: ReceiverId,
+    distance: f64,
+    ground: bool,
+}
+
+fn is_ground(k: ReceiverKind) -> bool {
+    matches!(k, ReceiverKind::Brush | ReceiverKind::Displacement)
 }
 
 /// Everything one measuring needs, so it can run on another thread.
@@ -129,12 +145,13 @@ struct Job {
     scene: LiveScene,
     now: Now,
     settings: ContactLiveSettings,
-    before: Vec<(ReceiverId, f64)>,
+    before: Option<Arc<Vec<Before>>>,
     slow: bool,
 }
 
 struct Done {
     report: LiveReport,
+    before: Arc<Vec<Before>>,
     us: u64,
     parts_us: [u64; 4],
     aside: bool,
@@ -144,8 +161,17 @@ impl Job {
     fn run(&self) -> Done {
         let started = Instant::now();
         let mut parts_us = [0; 4];
-        let report = self.measure(&mut parts_us);
-        Done { report, us: started.elapsed().as_micros() as u64, parts_us, aside: self.slow }
+        let before = self.before.clone().unwrap_or_else(|| Arc::new(self.overlaps_at_start()));
+        let report = self.measure(&before, &mut parts_us);
+        Done { report, before, us: started.elapsed().as_micros() as u64, parts_us, aside: self.slow }
+    }
+
+    /// What the objects were already inside of where the drag began.
+    fn overlaps_at_start(&self) -> Vec<Before> {
+        let scene = &*self.scene.scene;
+        let start = scene.probe_near(&self.scene.pose(&DMat4::IDENTITY), 1);
+        let deep = start.contacts.iter().filter(|c| c.distance < -scene.levels().tolerance);
+        deep.map(|c| Before { id: c.id, distance: c.distance, ground: is_ground(c.kind) }).collect()
     }
 }
 
@@ -298,6 +324,10 @@ impl Driver {
         for (sum, us) in l.cost.parts_us.iter_mut().zip(done.parts_us) {
             *sum += us;
         }
+        // Of the scene in use only: a new one may have been built meanwhile.
+        if self.built.as_ref().is_some_and(|b| b.0 == seen.revision) {
+            self.before = Some(done.before);
+        }
         // A result for objects that are no longer the moving ones is dropped.
         if l.scene.as_ref().is_some_and(|s| s.objs == seen.objs) {
             l.report = Some(done.report);
@@ -355,30 +385,26 @@ impl Driver {
         l.scene = Some(live.clone());
         drop(l);
         self.built = Some((now.revision, s.mode.clone(), s.follow));
-        self.before = if now.dragging {
-            let tolerance = live.scene.levels().tolerance;
-            let start = live.scene.probe_near(&live.pose(&DMat4::IDENTITY), 1);
-            start.contacts.iter().filter(|c| c.distance < -tolerance).map(|c| (c.id, c.distance)).collect()
-        } else {
-            Vec::new()
-        };
+        self.before = None;
         Some(live)
     }
 }
 
 impl Job {
-    fn measure(&self, us: &mut [u64; 4]) -> LiveReport {
+    fn measure(&self, before: &[Before], us: &mut [u64; 4]) -> LiveReport {
         let (live, now, s) = (&self.scene, &self.now, &self.settings);
         let scene = &*live.scene;
         let pose = live.pose(&now.matrix);
         let probe = timed(&mut us[0], || scene.probe_near(&pose, PARTS + 2));
+        let all = probe.contacts.iter().map(|c| (c.id, c.distance)).collect();
         let deep = scene.levels().deep;
         let state_of = |c: &ReceiverContact| {
-            let as_before = self.before.iter().any(|(id, d)| *id == c.id && c.distance >= *d - deep);
+            let as_before = before.iter().any(|b| b.id == c.id && c.distance >= b.distance - deep);
             // Surface following keeps an object as deep as it was, whatever piece of ground it is on now.
-            let ground = matches!(c.kind, ReceiverKind::Brush | ReceiverKind::Displacement);
-            let deepest = self.before.iter().map(|b| b.1).fold(0.0, f64::min);
-            let follows = s.follow && now.held.is_some() && ground && c.distance >= deepest - deep;
+            // Not for an object that only rested on it: 2 units into a floor it stood on is an overlap.
+            let deepest = before.iter().filter(|b| b.ground).map(|b| b.distance).fold(0.0, f64::min);
+            let follows = s.follow && now.held.is_some() && is_ground(c.kind) && !before.is_empty();
+            let follows = follows && deepest < 0.0 && c.distance >= deepest - deep;
             let as_before = as_before || follows;
             match ContactState::of(scene.levels().status(c.distance)) {
                 s if s.overlaps() && as_before => ContactState::Embedded,
@@ -386,8 +412,8 @@ impl Job {
             }
         };
         let xray = s.xray && (now.dragging || s.xray_at_rest);
-        let mut out = LiveReport { mode: s.mode.clone(), ..LiveReport::default() };
-        if let Some(c) = self.primary(scene, &probe.contacts, now, s.magnet_distance()) {
+        let mut out = LiveReport { mode: s.mode.clone(), all, ..LiveReport::default() };
+        if let Some(c) = self.primary(scene, before, &probe.contacts, now, s.magnet_distance()) {
             out.distance = Some(c.distance);
             out.state = state_of(c);
             if now.held.is_some() && out.state == ContactState::Contact {
@@ -417,7 +443,7 @@ impl Job {
 
     /// The contact the number is about: the surface that holds the object, else the one it moves toward when
     /// that is close, else the nearest. Something it was embedded in before the drag comes last.
-    fn primary<'a>(&self, scene: &ContactScene, list: &'a [ReceiverContact], now: &Now, near: f64) -> Option<&'a ReceiverContact> {
+    fn primary<'a>(&self, scene: &ContactScene, before: &[Before], list: &'a [ReceiverContact], now: &Now, near: f64) -> Option<&'a ReceiverContact> {
         let tolerance = scene.levels().tolerance;
         if let Some(id) = now.held
             && let Some(c) = list.iter().filter(|c| c.id == id).min_by(|a, b| a.distance.abs().total_cmp(&b.distance.abs()))
@@ -429,7 +455,7 @@ impl Job {
             return list.first();
         }
         let way = way.normalize();
-        let old = |c: &&ReceiverContact| c.distance < -tolerance && self.before.iter().any(|(id, _)| *id == c.id);
+        let old = |c: &&ReceiverContact| c.distance < -tolerance && before.iter().any(|b| b.id == c.id);
         let mut fresh = list.iter().filter(|c| !old(c));
         let ahead = |c: &&ReceiverContact| c.distance <= near && c.normal.dot(way).abs() > 0.2;
         fresh.clone().find(ahead).or_else(|| fresh.next()).or(list.first())
@@ -597,13 +623,16 @@ impl OverlayLayer for ContactLiveLayer {
         }
     }
 
-    fn paint(&self, state: &AppState, view: &ViewInfo, painter: &egui::Painter) {
+    fn paint(&self, state: &AppState, _view: &ViewInfo, painter: &egui::Painter) {
         if self.driver.borrow().waiting.is_some() && self.driver.borrow_mut().update(state) {
             painter.ctx().request_repaint_after(REST);
         }
         if self.driver.borrow().busy.is_some() {
             painter.ctx().request_repaint();
         }
+    }
+
+    fn paint_top(&self, state: &AppState, view: &ViewInfo, painter: &egui::Painter) {
         draw::paint_report(state, view, painter);
     }
 }

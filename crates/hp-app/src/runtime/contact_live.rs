@@ -159,6 +159,8 @@ pub struct LiveReport {
     pub state: ContactState,
     /// Gap (+) or depth (-); none when nothing is within reach.
     pub distance: Option<f64>,
+    /// Every overlap and the nearest gaps, most important first.
+    pub all: Vec<(ReceiverId, f64)>,
     pub on_moving: DVec3,
     pub on_receiver: DVec3,
     pub normal: DVec3,
@@ -174,6 +176,8 @@ pub struct LiveReport {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LiveCost {
     pub probes: u64,
+    /// The last measuring: the selection tool knows from it whether steering will be dear.
+    pub last_us: u64,
     pub total_us: u64,
     pub worst_us: u64,
     pub builds: u64,
@@ -192,6 +196,7 @@ pub struct LiveCost {
 impl LiveCost {
     pub fn probe(&mut self, us: u64) {
         self.probes += 1;
+        self.last_us = us;
         self.total_us += us;
         self.worst_us = self.worst_us.max(us);
     }

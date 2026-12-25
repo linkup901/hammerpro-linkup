@@ -207,6 +207,44 @@ fn following_under_a_roof_stays_under_it() {
 }
 
 #[test]
+fn a_box_on_a_floor_with_terrain_through_it_stays_on_the_floor() {
+    // As in a barn: the box rests on the floor, and a hump of the terrain under it comes 2 units through.
+    let barn = |b: Aabb| {
+        let far = |z0: f64, z1: f64| (DVec3::new(-4096.0, -4096.0, z0), DVec3::new(4096.0, 4096.0, z1));
+        let floor = far(b.min.z - 16.0, b.min.z);
+        let low = DVec3::new(b.min.x, b.min.y, b.min.z - 64.0);
+        let hump = TriMesh::convex_box(low, DVec3::new(b.max.x, b.max.y, b.min.z + 2.0), 0);
+        let hump = Piece::Mesh(Arc::new(hump));
+        let hump = Receiver::new(ReceiverId::Solid(97), ReceiverKind::Displacement, "terrain".to_owned(), hump);
+        vec![block(92, floor.0, floor.1), hump]
+    };
+    let (mut state, mut tool, b) = setup(barn);
+    state.settings.placement.contact.follow = true;
+    let hand = Hand::press(&mut tool, &mut state, view(ViewKind::Top), b);
+    for up in [1.0, 40.0, 400.0, 420.0] {
+        hand.to(&mut tool, &mut state, 0.0, up);
+        let height = bounds(&state).min.z - b.min.z;
+        assert!(height.abs() < 0.01, "at {up}: {height}, neither lifted onto the hump nor 2 units in the floor");
+    }
+}
+
+#[test]
+fn a_dear_place_is_worked_out_aside_and_the_release_still_counts() {
+    let (mut state, mut tool, b) = setup(wall_ahead);
+    let hand = Hand::press(&mut tool, &mut state, view(ViewKind::Top), b);
+    state.runtime.contact_live.magnet = true;
+    state.runtime.contact_live.lock().cost.last_us = 50_000;
+    hand.to(&mut tool, &mut state, 95.0, 0.0);
+    let p = hand.start + vec2(95.0, -32.0);
+    tool.handle_event(&mut state, &hand.view, PointerEvent::DragEnd(p), Modifiers::ALT);
+    tool.publish_for_tests(&mut state);
+    let now = bounds(&state);
+    assert!((now.max.x - b.max.x - 100.3).abs() < 0.01, "on the wall: {}", now.max.x - b.max.x);
+    assert!((now.min.y - b.min.y - 32.0).abs() < 1e-6, "where the hand let go");
+    assert_eq!(state.doc.history_len().0, 1);
+}
+
+#[test]
 fn following_climbs_a_step_and_comes_down_again() {
     let stairs = |b: Aabb| {
         let step = |id, y0: f64, y1: f64, top: f64| {
