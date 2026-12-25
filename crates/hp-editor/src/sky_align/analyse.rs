@@ -9,7 +9,7 @@ use rayon::prelude::*;
 
 use super::field::{Ground, Kind};
 use super::scene::{SkyScene, Tile};
-use super::work::{Sight, Work};
+use super::work::{Sight, Work, airborne};
 use super::{
     EdgeSample, EdgeStatus, Finding, FindingKind, FindingNote, FindingSeverity, ShapeFn, SkyAlignError,
     SkyAlignOptions, SkyAlignReport, SkyAlignStats,
@@ -28,12 +28,6 @@ const WALL_CHECK: f64 = 96.0;
 const MAX_OBJECTS: usize = 64;
 /// Base points of a prop this far under the ground (share of its height) make it sunk.
 const SUNK_SHARE: f64 = 0.7;
-
-/// Sky models that hang in the air on purpose.
-const AIRBORNE: &[&str] = &[
-    "cloud", "moon", "sun", "star", "bird", "crow", "gull", "planet", "balloon", "smoke", "fog", "dome", "light",
-    "beam", "glow", "heli", "plane", "wire", "cable", "rain", "aurora",
-];
 
 fn stop(cancel: &AtomicBool) -> Result<(), SkyAlignError> {
     if cancel.load(Ordering::Relaxed) { Err(SkyAlignError::Cancelled) } else { Ok(()) }
@@ -583,6 +577,19 @@ impl Analysis<'_> {
         let g = &self.w.grid;
         let flat = self.opts.cliff_slope.to_radians().cos();
         let far = (self.opts.reach * 4.0 / g.cell) as u32;
+        // Where the edge itself runs up a bank that steep, the sky ground beside it only carries the bank on.
+        let limit = self.opts.cliff_slope.to_radians().tan() * 0.75;
+        let bank: Vec<bool> = self
+            .samples
+            .par_iter()
+            .map(|a| {
+                self.samples.iter().any(|b| {
+                    let run = a.world_pos.truncate().distance(b.world_pos.truncate());
+                    run > 1.0 && run < g.cell * 2.0 && (a.world_pos.z - b.world_pos.z).abs() / run > limit
+                })
+            })
+            .collect();
+        let beside = (256.0 / g.cell).ceil() as u32;
         let steep: Vec<(usize, u32, bool)> = self
             .w
             .sky
@@ -599,6 +606,9 @@ impl Analysis<'_> {
                 let (k, d) = near[cell]?;
                 let low = t.p[0].z.min(t.p[1].z).min(t.p[2].z);
                 let edge = self.samples[k as usize].world_pos.z;
+                if d <= beside && bank[k as usize] {
+                    return None;
+                }
                 (d <= far).then_some((i, k, low < edge - self.opts.cliff_height * 0.5))
             })
             .collect();
@@ -938,8 +948,7 @@ impl Analysis<'_> {
 
     fn prop(&self, i: usize) -> Option<(FindingKind, FindingSeverity, DVec3, Aabb, f64, Vec<FindingNote>)> {
         let p = &self.scene.props[i];
-        let name = p.model.rsplit('/').next().unwrap_or(&p.model);
-        if AIRBORNE.iter().any(|w| name.contains(w)) {
+        if airborne(&p.model) {
             return None;
         }
         let at = self.scene.space.to_world(p.origin);
@@ -953,8 +962,13 @@ impl Analysis<'_> {
             if over <= 0.0 {
                 return None;
             }
-            let severity = if over > self.opts.eye_height { FindingSeverity::High } else { FindingSeverity::Medium };
-            let notes = if body.is_none() { vec![FindingNote::OriginOnly] } else { Vec::new() };
+            // It only shows where the player looks past it at the sky.
+            let shows = self.sight.against_sky(self.w, mid.extend(bounds.max.z));
+            let severity = graded(shows, over > self.opts.eye_height);
+            let mut notes = vec![FindingNote::VisibilityGuess];
+            if body.is_none() {
+                notes.push(FindingNote::OriginOnly);
+            }
             return Some((FindingKind::SkyPropInsideMap, severity, mid.extend(bounds.min.z), bounds, over, notes));
         }
         let Some(body) = body else {
@@ -966,12 +980,11 @@ impl Analysis<'_> {
             });
         };
         // Every foot has to reach the ground: a cluster on a slope may be buried uphill, but not hang downhill.
-        let hang = body
-            .base
-            .iter()
-            .filter_map(|v| self.w.support(*v, tol).map(|g| (v.z - g, *v)))
-            .max_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((gap, foot)) = hang else {
+        let mut feet: Vec<(f64, DVec3)> =
+            body.base.iter().filter_map(|v| self.w.support(*v, tol).map(|g| (v.z - g, *v))).collect();
+        feet.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let middle = feet.get(feet.len() / 2).map_or(0.0, |f| f.0);
+        let Some((gap, foot)) = feet.last().copied() else {
             let foot = mid.extend(bounds.min.z);
             let severity = if self.seen(foot) { FindingSeverity::Medium } else { FindingSeverity::Low };
             let over = bounds.min.z - self.w.sky.bounds.min.z;
@@ -980,7 +993,8 @@ impl Analysis<'_> {
         };
         let height = bounds.size().z;
         if gap > tol {
-            let severity = graded(self.seen(foot), gap > tol * 2.0);
+            // Hanging as a whole is worse than one side of a cluster over a slope.
+            let severity = graded(self.seen(foot), middle > tol * 2.0);
             return Some((FindingKind::FloatingSkyProp, severity, foot, bounds, gap, vec![FindingNote::VisibilityGuess]));
         }
         if -gap > tol && -gap > height * SUNK_SHARE {

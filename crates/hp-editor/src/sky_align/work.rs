@@ -51,6 +51,29 @@ impl Sight {
         Self { eyes, org, cell, nx, ny, sky }
     }
 
+    /// Does `p` show against the sky from one of the places? The sky room is drawn behind everything of the map:
+    /// what stands inside the outline shows only where no ground of the map lies behind it either.
+    pub fn against_sky(&self, w: &Work, p: DVec3) -> bool {
+        self.eyes.iter().any(|e| {
+            let flat = e.truncate().distance(p.truncate());
+            if flat < 64.0 {
+                return false;
+            }
+            let dir = (p - *e) / flat;
+            let mut d = 128.0;
+            while d < 24576.0 {
+                let at = *e + dir * d;
+                match w.grid.index(at.truncate()) {
+                    None => return true,
+                    Some(i) if w.grid.inside[i] && w.grid.ground[i] > at.z + 8.0 => return false,
+                    Some(_) => {}
+                }
+                d += 96.0;
+            }
+            true
+        })
+    }
+
     /// Can `p` be seen from one of the places? Only the ground of the map and of the sky room hides it.
     pub fn sees(&self, w: &Work, p: DVec3) -> bool {
         self.eyes.iter().any(|e| {
@@ -93,6 +116,18 @@ pub(super) struct Body {
     pub bounds: Aabb,
     /// Points of its base, spread over the footprint.
     pub base: Vec<DVec3>,
+}
+
+/// Sky models that hang in the air on purpose.
+const AIRBORNE: &[&str] = &[
+    "cloud", "moon", "sun", "star", "bird", "crow", "gull", "planet", "balloon", "smoke", "fog", "dome", "light",
+    "beam", "glow", "heli", "plane", "wire", "cable", "rain", "aurora",
+];
+
+/// A cloud sheet, the moon, a bird ...: neither ground nor something that stands on it.
+pub(super) fn airborne(model: &str) -> bool {
+    let name = model.rsplit('/').next().unwrap_or(model);
+    AIRBORNE.iter().any(|w| name.contains(w)) || model.contains("cloud")
 }
 
 /// The largest side of the outline grid, in cells.
@@ -252,7 +287,7 @@ impl Work {
         for (i, b) in bodies.iter().enumerate() {
             let Some((b, s)) = b else { continue };
             let p = &scene.props[i];
-            if b.bounds.size().truncate().max_element() < 2048.0 {
+            if b.bounds.size().truncate().max_element() < 2048.0 || airborne(&p.model) {
                 continue;
             }
             let at = |v: DVec3| scene.space.to_world(p.origin + p.rot * (v * p.scale));

@@ -94,6 +94,7 @@ Messages at the top tell you when the map is being checked, when the leak check 
 | displacement start off corner (CSEET) | Move the start position to the nearest corner of the face |
 | parent loop (CSEET) | Clear the `parentname` of the first entity of the loop |
 | visible terrain tiling (CSEET) | A chooser: variant tiling, road solver, overlays (see [Smart Seamless](smart-seamless.md)) or the quick random rotate and offset (see [Terrain tiling](#terrain-tiling)); left out of **Fix all** |
+| 3D skybox alignment (CSEET, `sky_align_*`, one row per kind) | Not fixed here: use the repairs of [3D skybox alignment](sky-alignment.md) |
 | unlinked displacement join (CSEET) | Smart sew of those displacements (see [Smart Seamless](smart-seamless.md)); left out of **Fix all** |
 
 Every fix is an undo step: `Ctrl+Z` brings the map back.
