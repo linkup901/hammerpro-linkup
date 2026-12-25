@@ -136,6 +136,11 @@ struct Before {
     ground: bool,
 }
 
+/// Inside something it was already inside of when the drag began, and no deeper than then.
+fn as_deep_as_before(before: &[Before], c: &ReceiverContact, deep: f64) -> bool {
+    before.iter().any(|b| b.id == c.id && c.distance >= b.distance - deep)
+}
+
 fn is_ground(k: ReceiverKind) -> bool {
     matches!(k, ReceiverKind::Brush | ReceiverKind::Displacement)
 }
@@ -399,7 +404,7 @@ impl Job {
         let all = probe.contacts.iter().map(|c| (c.id, c.distance)).collect();
         let deep = scene.levels().deep;
         let state_of = |c: &ReceiverContact| {
-            let as_before = before.iter().any(|b| b.id == c.id && c.distance >= b.distance - deep);
+            let as_before = now.dragging && as_deep_as_before(before, c, deep);
             // Surface following keeps an object as deep as it was, whatever piece of ground it is on now.
             // Not for an object that only rested on it: 2 units into a floor it stood on is an overlap.
             let deepest = before.iter().filter(|b| b.ground).map(|b| b.distance).fold(0.0, f64::min);
@@ -455,7 +460,8 @@ impl Job {
             return list.first();
         }
         let way = way.normalize();
-        let old = |c: &&ReceiverContact| c.distance < -tolerance && before.iter().any(|b| b.id == c.id);
+        let deep = scene.levels().deep;
+        let old = |c: &&ReceiverContact| c.distance < -tolerance && as_deep_as_before(before, c, deep);
         let mut fresh = list.iter().filter(|c| !old(c));
         let ahead = |c: &&ReceiverContact| c.distance <= near && c.normal.dot(way).abs() > 0.2;
         fresh.clone().find(ahead).or_else(|| fresh.next()).or(list.first())
@@ -640,6 +646,26 @@ impl OverlayLayer for ContactLiveLayer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hair_of_overlap_before_the_drag_does_not_excuse_a_deep_one() {
+        let id = ReceiverId::Entity(7);
+        let before = [Before { id, distance: -0.02, ground: false }];
+        let at = |distance| ReceiverContact {
+            receiver: 0,
+            id,
+            kind: ReceiverKind::Model,
+            face: 0,
+            distance,
+            on_moving: DVec3::ZERO,
+            on_receiver: DVec3::ZERO,
+            normal: DVec3::Z,
+            contained: false,
+        };
+        assert!(as_deep_as_before(&before, &at(-0.02), 1.0));
+        assert!(!as_deep_as_before(&before, &at(-6.0), 1.0));
+        assert!(!as_deep_as_before(&[], &at(-0.02), 1.0));
+    }
 
     #[test]
     fn a_wall_lights_up_only_around_the_contact() {

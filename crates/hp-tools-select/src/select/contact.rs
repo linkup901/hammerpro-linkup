@@ -359,7 +359,9 @@ fn follow(
     let world;
     let mut ignore = probe.props(on.world && probe.scene.world.is_none());
     ignore.extend(still.iter().copied());
+    let passes = !still.is_empty();
     *pass = Some(still);
+    let all = probe.props(on.world && probe.scene.world.is_none());
     let mut probe = Probe { before: &ignore, ..*probe };
     if let Some(w) = probe.scene.world.as_ref().filter(|_| on.world) {
         world = LiveScene { scene: w.clone(), ..probe.scene.clone() };
@@ -373,7 +375,17 @@ fn follow(
     for _ in 0..steps as usize {
         p = p.moved(way / steps);
         // Something across the way is passed at the same height.
-        let Some((mut q, mut now)) = along(&probe, p, axis) else { continue };
+        let mut found = along(&probe, p, axis);
+        let lost = |f: &Option<(Placed, Held)>| f.is_none_or(|(q, _)| (p.offset - q.offset).dot(axis) > STEP * 0.5);
+        if passes && lost(&found) {
+            // The floor that carried it has ended: from here the ground that was passed carries it.
+            if let Some(f) = along(&Probe { before: &all, ..probe }, p, axis) {
+                probe.before = &all;
+                *pass = Some(Vec::new());
+                found = Some(f);
+            }
+        }
+        let Some((mut q, mut now)) = found else { continue };
         if align && now.normal.dot(axis) > 0.3 {
             // Turn with the surface, the turn around its normal stays; then touch again.
             let turned = Placed { turn: DQuat::from_rotation_arc(on.normal, now.normal), ..q };
@@ -461,7 +473,8 @@ impl Drag {
             return;
         }
         let known = state.runtime.contact_live.lock().cost.last_us;
-        let dear = self.contact.took.map_or(known > DEAR.as_micros() as u64, |t| t > DEAR);
+        // Judged by the last step, and by the measuring of the whole surroundings: a dense object stays aside.
+        let dear = self.contact.took.is_some_and(|t| t > DEAR) || known > 2 * DEAR.as_micros() as u64;
         if self.contact.away.is_some() {
             self.contact.behind = true;
             return;
