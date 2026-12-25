@@ -129,7 +129,7 @@ fn sky_tree(doc: &mut Document, s: &Setup, at: DVec3, model: &str) -> Id {
 
 fn report(doc: &Document) -> (SkyScene, SkyAlignReport) {
     let opts = SkyAlignOptions::default();
-    let scene = collect(doc, &opts, &[]).expect("scene");
+    let scene = collect(doc, &opts, &[], &water_by_name).expect("scene");
     let r = analyse(&scene, &opts, &tree, &AtomicBool::new(false)).expect("report");
     (scene, r)
 }
@@ -329,7 +329,7 @@ fn no_camera_two_cameras_and_a_turned_camera() {
     let opts = SkyAlignOptions::default();
     let mut doc = Document::new_empty();
     block(&mut doc, DVec3::ZERO, DVec3::splat(64.0), "brick/a");
-    assert_eq!(collect(&doc, &opts, &[]).unwrap_err(), SkyAlignError::NoSkyCamera);
+    assert_eq!(collect(&doc, &opts, &[], &water_by_name).unwrap_err(), SkyAlignError::NoSkyCamera);
     let mut doc = build(&Setup::default());
     let good = crate::sky::game_sky_camera(&doc).unwrap();
     // A second one, later in the file: the game uses it. It has no room.
@@ -339,11 +339,11 @@ fn no_camera_two_cameras_and_a_turned_camera() {
     assert!(r.room.is_none());
     assert_eq!(r.worst(FindingKind::OutsideRoom).unwrap().severity, FindingSeverity::High);
     let chosen = SkyAlignOptions { camera: Some(good), ..opts.clone() };
-    let scene = collect(&doc, &chosen, &[]).unwrap();
+    let scene = collect(&doc, &chosen, &[], &water_by_name).unwrap();
     let r = analyse(&scene, &chosen, &tree, &AtomicBool::new(false)).unwrap();
     assert!(r.findings.is_empty(), "{}", brief(&r));
     assert_eq!(
-        collect(&doc, &SkyAlignOptions { camera: Some(1), ..opts }, &[]).unwrap_err(),
+        collect(&doc, &SkyAlignOptions { camera: Some(1), ..opts }, &[], &water_by_name).unwrap_err(),
         SkyAlignError::NotASkyCamera
     );
     // Source ignores the angles of a sky_camera: said, and the seam is still judged unturned.
@@ -391,7 +391,7 @@ fn placed_instances_count_and_cancel_works() {
     let e = doc.create_point_entity("func_instance", spot, &[]).unwrap();
     let opts = SkyAlignOptions::default();
     let placed = PlacedInstance { entity: e, solids: vec![solid], entities: Vec::new() };
-    let scene = collect(&doc, &opts, &[placed]).unwrap();
+    let scene = collect(&doc, &opts, &[placed], &water_by_name).unwrap();
     let cancel = AtomicBool::new(false);
     let r = analyse(&scene, &opts, &tree, &cancel).unwrap();
     assert!(r.findings.is_empty(), "{}", brief(&r));
@@ -418,7 +418,7 @@ fn sky_align_on_vmf() {
         let doc = Document::from_map(hp_vmf::load(std::path::Path::new(path)).expect("vmf"));
         let opts = SkyAlignOptions::default();
         let t = std::time::Instant::now();
-        let scene = match collect(&doc, &opts, &[]) {
+        let scene = match collect(&doc, &opts, &[], &water_by_name) {
             Ok(s) => s,
             Err(e) => {
                 eprintln!("== {path}: {e}");

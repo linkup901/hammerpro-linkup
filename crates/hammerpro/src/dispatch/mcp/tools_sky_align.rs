@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::semantic::*;
 use super::tools::{Args, MAX_NAME, R, edit, obj_json, v3};
 
-const KINDS: [&str; 12] = [
+const KINDS: [&str; 13] = [
     "wrong_scale_or_camera",
     "gap",
     "hole_in_sky",
@@ -26,10 +26,19 @@ const KINDS: [&str; 12] = [
     "floating_sky_prop",
     "sunk_sky_prop",
     "sky_prop_inside_map",
+    "water_break",
     "outside_room",
 ];
-const FIXES: [&str; 6] =
-    ["offset_ground", "offset_camera", "match_edge", "drop_props", "remove_inside_props", "fill_holes"];
+const FIXES: [&str; 8] = [
+    "all",
+    "offset_ground",
+    "offset_camera",
+    "match_edge",
+    "match_water",
+    "drop_props",
+    "remove_inside_props",
+    "fill_holes",
+];
 
 domain! { "skybox";
     sky_alignment: Read, "3D skybox alignment",
@@ -37,8 +46,8 @@ domain! { "skybox";
         the world ((point - sky_camera) * scale) and compared with the ground at the map's edge. Finds: \
         wrong_scale_or_camera (the same height error along the whole edge: value = how much too high), gap, \
         hole_in_sky (a missing tile), step_up, step_down, sky_cliff (sunk sky ground outside the map), \
-        sky_above_world (bakes the map black), unsewn_sky_seam, floating_sky_prop, sunk_sky_prop, sky_prop_inside_map \
-        and outside_room. Sky ground that is lower than the map inside the map's outline is right and never listed. \
+        sky_above_world (bakes the map black), unsewn_sky_seam, floating_sky_prop, sunk_sky_prop, sky_prop_inside_map, \
+        water_break (a river that leaves the map stops or changes height) and outside_room. Sky ground that is lower than the map inside the map's outline is right and never listed. \
         Heights are in world units; world_pos is where it shows, sky_pos where the geometry is. severity: high (seen \
         from the playable ground, estimated from the ground's shape only), medium, low. Without kind: the counts, the \
         edge and the worst findings; with kind: that kind, paged.",
@@ -52,10 +61,14 @@ domain! { "skybox";
             "limit": limit(), "offset": offset(),
         }, [];
     sky_alignment_fix: Edit, "Repair the 3D skybox alignment",
-        "Repairs what sky_alignment finds. A preview unless apply is true; then one undo step. fix: offset_ground \
+        "Repairs what sky_alignment finds. A preview unless apply is true; then one undo step. fix: all (every repair \
+        below in a suitable order, again until nothing changes; the preview tries it and puts the map back), \
+        offset_ground \
         (move everything in the sky room by the constant height error), offset_camera (the same by moving only the \
         sky_camera), match_edge (raise or lower the sky displacements at the map's edge to the map's height, faded out \
-        over blend units; the part under the map stays sunk, props move with their ground), drop_props (floating and \
+        over blend units; takes out sky cliffs near the map and ground that comes up through it; the part under the map \
+        stays sunk, props move with their ground), match_water (sky water that carries on a river of the map: to the \
+        river's height, gaps closed with copies, the bed laid under it), drop_props (floating and \
         sunk sky props onto the sky ground, by their real shape), remove_inside_props (delete the sky props inside the \
         map's outline), fill_holes (new sky displacement tiles in holes and gaps with the material, power and lightmap \
         scale of the tile next to them, laid between their neighbours, in a visgroup). What cannot be repaired for \
@@ -66,6 +79,7 @@ domain! { "skybox";
             "apply": boolean("Change the map (default false: preview)."),
             "ids": ids("drop_props and remove_inside_props: only these entities."),
             "blend": number("match_edge: fade out over this many world units (default 1600).", 64.0, 16384.0),
+            "keep_cliffs": boolean("match_edge and all: leave steep sky ground near the map as it is (default false: it is smoothed)."),
             "visgroup": string("Visgroup of the new tiles (default \"Sky alignment\"; empty: none)."),
             "camera": integer("Sky camera entity id (default: the one the game uses).", 1, i64::from(u32::MAX)),
             "limit": limit(),
@@ -204,12 +218,29 @@ fn sky_alignment(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
 
 fn sky_alignment_fix(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let name = a.opt_enum("fix", &FIXES)?.ok_or("fix is required")?;
-    let kind = SkyFixKind::parse(&name).ok_or("unknown fix")?;
     let apply = a.opt_bool("apply")?.unwrap_or(false);
     let limit = a.opt_u64("limit", 1, 1000)?.unwrap_or(100) as usize;
     let visgroup = a.opt_str("visgroup", MAX_NAME)?.unwrap_or(VISGROUP).trim().to_owned();
     let o = options(a)?;
-    let mut req = SkyFixRequest::new(kind);
+    let cliffs = !a.opt_bool("keep_cliffs")?.unwrap_or(false);
+    if name == "all" {
+        let vg = Some(visgroup.as_str()).filter(|v| !v.is_empty());
+        let label = super::tools::undo_label("sky_alignment_fix");
+        let r = hp_app::sky_align::repair_all(state, &o, vg, &label, cliffs, apply)?;
+        state.runtime.health.recheck |= apply;
+        return Ok(ToolResult::json(json!({
+            "fix": name,
+            "applied": apply && !r.steps.is_empty(),
+            "changes": r.steps.iter().map(|s| s.1).sum::<usize>(),
+            "steps": r.steps.iter().map(|(k, n)| json!({ "fix": k.name(), "changes": n })).collect::<Vec<_>>(),
+            "skipped": r.skipped.iter().take(limit).map(|(o, w)| json!({ "object": o.map(obj_json), "why": w.name() })).collect::<Vec<_>>(),
+            "skipped_count": r.skipped.len(),
+            "before": r.before.as_ref().map(counts),
+            "after": r.after.as_ref().map(counts),
+        })));
+    }
+    let kind = SkyFixKind::parse(&name).ok_or("unknown fix")?;
+    let mut req = SkyFixRequest { cliffs, ..SkyFixRequest::new(kind) };
     if let Some(b) = a.opt_f64("blend", 64.0, 16384.0)? {
         req.blend = b;
     }
@@ -235,7 +266,7 @@ fn sky_alignment_fix(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         "reshaped_count": plan.tiles.len(),
         "removed": plan.remove.iter().take(limit).map(|o| obj_json(*o)).collect::<Vec<_>>(),
         "removed_count": plan.remove.len(),
-        "new_tiles": plan.create.len(),
+        "new_brushes": plan.create.len(),
         "skipped": plan.skipped.iter().take(limit).map(|(o, w)| json!({ "object": o.map(obj_json), "why": w.name() })).collect::<Vec<_>>(),
         "skipped_count": plan.skipped.len(),
         "before": counts(&before),
@@ -343,8 +374,8 @@ mod tests {
         assert!(codes(&mut s).is_empty());
         hp_app::automation::apply_command(&mut s, "map sky_alignment enabled on").expect("on");
         assert_eq!(codes(&mut s).len(), 1);
-        ok(&mut s, "sky_alignment_fix", json!({ "fix": "offset_camera", "apply": true }));
-        assert!(codes(&mut s).is_empty());
+        let r = ok(&mut s, "sky_alignment_fix", json!({ "fix": "offset_camera", "apply": true }));
+        assert_eq!(codes(&mut s), Vec::<String>::new(), "{r}");
     }
 
     /// Real maps with their game content, read only: `CSEET_SKY_MAPS=<a.vmf;b.vmf> CSEET_SKY_GAME=<mod folder>
@@ -379,16 +410,29 @@ mod tests {
                     );
                 }
             }
-            for fix in super::FIXES {
-                s.doc = load();
-                let t = std::time::Instant::now();
-                let p = ok(&mut s, "sky_alignment_fix", json!({ "fix": fix, "apply": true, "limit": 1 }));
-                eprintln!(
-                    "  FIX {fix}: {} ms, changes {}, moved {}, tiles {}, removed {}, new {}, skipped {} {}\n     after {}",
-                    t.elapsed().as_millis(),
-                    p["changes"], p["moved_count"], p["reshaped_count"], p["removed_count"], p["new_tiles"],
-                    p["skipped_count"], p["skipped"], p["after"]
-                );
+            let t = std::time::Instant::now();
+            let before = hp_vmf::write(&s.doc.to_map());
+            let p = ok(&mut s, "sky_alignment_fix", json!({ "fix": "all", "apply": true, "limit": 40 }));
+            eprintln!("  ALL in {} ms: {p}", t.elapsed().as_millis());
+            for k in super::KINDS {
+                let r = ok(&mut s, "sky_alignment", json!({ "kind": k, "limit": 12 }));
+                for f in r["findings"].as_array().unwrap() {
+                    eprintln!(
+                        "  AFTER {k} {} value {} at {} {}..{} {} {}",
+                        f["severity"], f["value"], f["world_pos"], f["world_min"], f["world_max"], f["objects"][0], f["notes"]
+                    );
+                }
+            }
+            if let Ok(dir) = std::env::var("CSEET_SKY_OUT") {
+                let name = std::path::Path::new(path).file_stem().unwrap().to_string_lossy().into_owned();
+                let out = std::path::Path::new(&dir).join(format!("{name}_sky.vmf"));
+                hp_vmf::save(&s.doc.to_map(), &out).expect("save");
+                // The same map opened and saved without a repair, to compare with.
+                hp_vmf::save(&load().to_map(), &out.with_file_name(format!("{name}_plain.vmf"))).expect("save");
+            }
+            if p["applied"] == true {
+                assert!(s.doc.undo());
+                assert_eq!(hp_vmf::write(&s.doc.to_map()), before, "one undo restores the map exactly");
             }
         }
     }

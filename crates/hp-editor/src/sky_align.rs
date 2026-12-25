@@ -15,9 +15,11 @@
 mod analyse;
 mod field;
 mod fix;
+mod level;
 mod scene;
 #[cfg(test)]
 mod tests;
+mod water;
 mod work;
 
 use glam::DVec3;
@@ -27,7 +29,7 @@ use crate::{Id, ObjRef};
 
 pub use analyse::analyse;
 pub use fix::{plan_fix, spots};
-pub use scene::{SkyScene, collect};
+pub use scene::{SkyScene, WaterFn, collect, water_by_name};
 
 /// What the analysis looks for and how strict it is. All lengths in world units.
 #[derive(Clone, Debug, PartialEq)]
@@ -139,7 +141,8 @@ pub enum FindingKind {
     StepUp,
     /// The sky ground is lower than the edge. `value` = the step (positive).
     StepDown,
-    /// Very steep sky ground outside the map (sunk ground with no map above it). `value` = its height.
+    /// Very steep sky ground close to the map: sunk ground with no map above it, or a sky hill cut off beside the
+    /// map. `value` = its height.
     SkyCliff,
     /// Sky ground above the playable ground inside the outline: VRAD bakes the map black there.
     /// `value` = how much too high.
@@ -152,12 +155,16 @@ pub enum FindingKind {
     SunkSkyProp,
     /// A sky prop inside the map's outline: it shows through the map's sky as a floating object.
     SkyPropInsideMap,
+    /// Water that leaves the map does not go on in the sky room: another height, or a piece missing. `value` =
+    /// the height difference (positive: the sky water is too high), or the length of the gap when the heights
+    /// agree.
+    WaterBreak,
     /// The sky room is not closed, or something that belongs to it lies outside.
     OutsideRoom,
 }
 
 impl FindingKind {
-    pub const ALL: [FindingKind; 12] = [
+    pub const ALL: [FindingKind; 13] = [
         FindingKind::WrongScaleOrCamera,
         FindingKind::Gap,
         FindingKind::HoleInSky,
@@ -169,6 +176,7 @@ impl FindingKind {
         FindingKind::FloatingSkyProp,
         FindingKind::SunkSkyProp,
         FindingKind::SkyPropInsideMap,
+        FindingKind::WaterBreak,
         FindingKind::OutsideRoom,
     ];
 
@@ -186,6 +194,7 @@ impl FindingKind {
             FindingKind::FloatingSkyProp => "floating_sky_prop",
             FindingKind::SunkSkyProp => "sunk_sky_prop",
             FindingKind::SkyPropInsideMap => "sky_prop_inside_map",
+            FindingKind::WaterBreak => "water_break",
             FindingKind::OutsideRoom => "outside_room",
         }
     }
@@ -345,6 +354,8 @@ pub enum SkyFixKind {
     OffsetCamera,
     /// Raise or lower the vertices of the sky displacements at the map's edge to the world's edge.
     MatchEdge,
+    /// Bring sky water that continues the map's water to its height, close the gaps in it and lay the bed under it.
+    MatchWater,
     /// Put floating and sunk sky props on the sky ground.
     DropProps,
     /// Delete the sky props inside the map's outline.
@@ -354,10 +365,11 @@ pub enum SkyFixKind {
 }
 
 impl SkyFixKind {
-    pub const ALL: [SkyFixKind; 6] = [
+    pub const ALL: [SkyFixKind; 7] = [
         SkyFixKind::OffsetGround,
         SkyFixKind::OffsetCamera,
         SkyFixKind::MatchEdge,
+        SkyFixKind::MatchWater,
         SkyFixKind::DropProps,
         SkyFixKind::RemoveInsideProps,
         SkyFixKind::FillHoles,
@@ -368,6 +380,7 @@ impl SkyFixKind {
             SkyFixKind::OffsetGround => "offset_ground",
             SkyFixKind::OffsetCamera => "offset_camera",
             SkyFixKind::MatchEdge => "match_edge",
+            SkyFixKind::MatchWater => "match_water",
             SkyFixKind::DropProps => "drop_props",
             SkyFixKind::RemoveInsideProps => "remove_inside_props",
             SkyFixKind::FillHoles => "fill_holes",
@@ -385,13 +398,15 @@ pub struct SkyFixRequest {
     pub kind: SkyFixKind,
     /// Only these objects (empty: everything the report lists for this fix).
     pub only: Vec<ObjRef>,
-    /// MatchEdge: over how many world units the change fades out.
+    /// MatchEdge: over how many world units the change fades out (more where the step is high).
     pub blend: f64,
+    /// MatchEdge: also smooth the steep sky ground near the map ([`FindingKind::SkyCliff`]).
+    pub cliffs: bool,
 }
 
 impl SkyFixRequest {
     pub fn new(kind: SkyFixKind) -> Self {
-        Self { kind, only: Vec::new(), blend: 1600.0 }
+        Self { kind, only: Vec::new(), blend: 1600.0, cliffs: true }
     }
 }
 
@@ -410,6 +425,8 @@ pub enum SkyFixSkip {
     InInstance,
     /// The hole does not fit the tile grid of its neighbours.
     NoTileFits,
+    /// The water is not a plain box brush.
+    NotABox,
 }
 
 impl SkyFixSkip {
@@ -421,6 +438,7 @@ impl SkyFixSkip {
             SkyFixSkip::NoModel => "no_model",
             SkyFixSkip::InInstance => "in_instance",
             SkyFixSkip::NoTileFits => "no_tile_fits",
+            SkyFixSkip::NotABox => "not_a_box",
         }
     }
 }
@@ -433,7 +451,7 @@ pub struct SkyFixPlan {
     /// New displacement data of sky tiles.
     pub tiles: Vec<(crate::FaceRef, hp_vmf::DispInfo)>,
     pub remove: Vec<ObjRef>,
-    /// New brushes with a displacement on top (ids are given when applied).
+    /// New brushes: sky tiles with a displacement on top, and water (ids are given when applied).
     pub create: Vec<hp_vmf::Solid>,
     /// Before/after lines in the sky room, for a preview.
     pub preview: Vec<[DVec3; 2]>,

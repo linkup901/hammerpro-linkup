@@ -157,6 +157,7 @@ fn descriptions_for_every_code() {
         "sky_align_floating_sky_prop",
         "sky_align_sunk_sky_prop",
         "sky_align_sky_prop_inside_map",
+        "sky_align_water_break",
         "sky_align_outside_room",
         "something_new",
     ];
