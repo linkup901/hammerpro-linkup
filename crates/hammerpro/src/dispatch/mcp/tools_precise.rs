@@ -109,8 +109,8 @@ domain! { "precision placement";
         coplanar faces that can flicker (coplanar; between world and func_detail only with all_coplanar, because \
         the compiler cuts those itself). Props sunk into terrain are left out unless natural is true: trees and rocks \
         are embedded on purpose. Tool textures, hidden objects and the 3D skybox room are left out. The \
-        places marked as accepted are counted, not listed, unless show_accepted. Runs in the background; the list \
-        also shows in the Precision Placement panel. Each finding has an index for contact_inspector_fix.",
+        places marked as accepted are counted, not listed, unless show_accepted. Runs in the background; on a \
+        very big map it can answer running: ask again with rescan false. The list also shows in the Precision Placement panel. Each finding has an index for contact_inspector_fix.",
         {
             "kinds": strings("Only these kinds: floating, buried, unsupported, beam_gap, brush_gap, model_gap, misaligned, coplanar (default all).", 8),
             "max_gap": number("Largest gap between brushes or models reported (default 0.25; floor boards are often laid 0.5 or 1 apart on purpose).", 0.02, 16.0),
@@ -118,7 +118,7 @@ domain! { "precision placement";
             "all_coplanar": boolean("Also coplanar faces of world and detail brushes (default false)."),
             "natural": boolean("Also props sunk into terrain, like trees and rocks (default false)."),
             "show_accepted": boolean("List the accepted places too (default false)."),
-            "rescan": boolean("false lists the last result again when the map did not change (default true)."),
+            "rescan": boolean("false lists the last result again when the map did not change, or waits for a run that answered running (default true)."),
             "limit": integer("Most findings listed (default 50).", 1, 500),
             "offset": integer("Skip this many.", 0, 100000),
         }, [];
@@ -484,24 +484,67 @@ fn contact_inspector(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
     let limit = a.opt_u64("limit", 1, 500)?.unwrap_or(50) as usize;
     let offset = a.opt_u64("offset", 0, 100_000)?.unwrap_or(0) as usize;
     let last = state.runtime.precision.inspect.serial;
-    if !a.opt_bool("rescan")?.unwrap_or(true) && last == Some(state.doc.content_serial()) {
+    let serial = state.doc.content_serial();
+    let map = state.doc.path().map(std::path::Path::to_path_buf);
+    let rescan = a.opt_bool("rescan")?.unwrap_or(true);
+    if !rescan && last == Some(serial) {
         return Ok(ToolResult::json(list_findings(state, show, offset, limit)).into());
     }
-    let start = std::time::Instant::now();
-    let job = super::place_inspect::prepare(state, o);
-    let fs = state.assets.fs().cloned();
+    // A long run that is still going is waited for, not started again.
+    let running = LATE.lock().ok().and_then(|mut l| l.take()).filter(|l| !rescan && l.serial == serial && l.map == map);
+    let late = match running {
+        Some(l) => l,
+        None => {
+            let start = std::time::Instant::now();
+            let job = super::place_inspect::prepare(state, o);
+            let fs = state.assets.fs().cloned();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let work = move || {
+                let never = std::sync::atomic::AtomicBool::new(false);
+                let found = super::place_inspect::run(job, fs.as_ref(), &never).unwrap_or_default();
+                let _ = tx.send((found, start.elapsed().as_millis() as u64));
+            };
+            std::thread::Builder::new()
+                .name("mcp-contact-inspector-run".to_owned())
+                .spawn(work)
+                .map_err(|e| format!("cannot start a worker thread: {e}"))?;
+            LateInspect { map, serial, rx }
+        }
+    };
     Ok(Worker::spawn_then("contact_inspector", move || {
-        let serial = job.serial;
-        let never = std::sync::atomic::AtomicBool::new(false);
-        let found = super::place_inspect::run(job, fs.as_ref(), &never).unwrap_or_default();
-        let ms = start.elapsed().as_millis() as u64;
-        let apply: super::tools::ApplyFn = Box::new(move |state: &mut AppState| {
-            super::place_inspect::store(state, serial, found, ms);
-            Some(ToolResult::json(list_findings(state, show, offset, limit)))
-        });
-        (ToolResult::error("contact_inspector: no result"), Some(apply))
+        use std::sync::mpsc::RecvTimeoutError;
+        match late.rx.recv_timeout(INSPECT_WAIT) {
+            Ok((found, ms)) => {
+                let apply: super::tools::ApplyFn = Box::new(move |state: &mut AppState| {
+                    super::place_inspect::store(state, late.serial, found, ms);
+                    Some(ToolResult::json(list_findings(state, show, offset, limit)))
+                });
+                (ToolResult::error("contact_inspector: no result"), Some(apply))
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                if let Ok(mut l) = LATE.lock() {
+                    *l = Some(late);
+                }
+                let v = json!({ "running": true, "next": "call contact_inspector again with rescan false for the result" });
+                (ToolResult::json(v), None)
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                (ToolResult::error("contact_inspector: internal error (see the Hammer Pro log)"), None)
+            }
+        }
     }))
 }
+
+/// An inspection that took longer than one call may.
+struct LateInspect {
+    map: Option<std::path::PathBuf>,
+    serial: u64,
+    rx: std::sync::mpsc::Receiver<(Vec<hp_app::runtime::InspectFinding>, u64)>,
+}
+
+static LATE: std::sync::Mutex<Option<LateInspect>> = std::sync::Mutex::new(None);
+/// Below the time after which a call is given up.
+const INSPECT_WAIT: std::time::Duration = std::time::Duration::from_secs(90);
 
 fn contact_inspector_fix(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let action = a.opt_enum("action", &["fix", "goto", "accept", "unaccept"])?.ok_or("action is required")?;
