@@ -267,6 +267,25 @@ fn seat_of(probe: &Probe<'_>, p: &Placed) -> Option<Seat> {
     (sink > -0.05).then_some(Seat { axis, sink: if sink.abs() <= 0.02 { 0.0 } else { sink }, world })
 }
 
+/// The place on the surface nearest in height to where the object was: up a step or a slope, never onto the
+/// roof above it. `reach` limits how far up or down it may go at once.
+fn along(probe: &Probe<'_>, p: Placed, axis: DVec3, reach: f64) -> Option<(Placed, Held)> {
+    let mut best: Option<(f64, Placed, Held)> = None;
+    for lift in LIFTS.into_iter().filter(|l| *l <= reach.max(LIFTS[0])).chain([reach]) {
+        let up = p.moved(axis * lift);
+        if probe.contacts(&up).iter().any(|c| c.distance < -probe.tolerance) {
+            continue;
+        }
+        let Some((t, h)) = probe.cast(&up, -axis, lift + reach) else { continue };
+        let q = up.moved(-axis * t);
+        let change = (q.offset - p.offset).dot(axis).abs();
+        if best.is_none_or(|b| change < b.0) {
+            best = Some((change, q, h));
+        }
+    }
+    best.map(|(_, q, h)| (q, h))
+}
+
 fn follow(
     probe: &Probe<'_>,
     was: Placed,
@@ -286,11 +305,16 @@ fn follow(
     let probe = &Probe { before: &props, ..*probe };
     let side = raw - axis * (raw - was.offset).dot(axis);
     let start = Placed { offset: side, turn: if align { was.turn } else { DQuat::IDENTITY } };
-    let (mut p, mut now) = onto(probe, start, axis, FOLLOW_REACH)?;
+    // From where it would touch now, not from its embedded place; steep ground needs room, a jump does not fit.
+    let start = start.moved(axis * on.sink);
+    let room = (side - was.offset).length() * 3.0 + 48.0;
+    let Some((mut p, mut now)) = along(probe, start, axis, room.min(FOLLOW_REACH)) else {
+        return Some(start.moved(-axis * on.sink));
+    };
     if align && now.normal.dot(axis) > 0.3 {
         // Turn with the surface, the turn around its normal stays; then touch again.
         let turned = Placed { turn: DQuat::from_rotation_arc(axis, now.normal), ..p };
-        if let Some((q, h)) = onto(probe, turned, axis, FOLLOW_REACH) {
+        if let Some((q, h)) = along(probe, turned, axis, room.min(FOLLOW_REACH)) {
             (p, now) = (q, h);
         }
     }

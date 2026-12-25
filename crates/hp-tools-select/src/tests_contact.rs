@@ -188,6 +188,25 @@ fn an_object_on_the_ground_never_climbs_a_prop_while_it_follows() {
 }
 
 #[test]
+fn following_under_a_roof_stays_under_it() {
+    let barn = |b: Aabb| {
+        let far = |z0: f64, z1: f64| (DVec3::new(-4096.0, -4096.0, z0), DVec3::new(4096.0, 4096.0, z1));
+        let (floor, roof) = (far(b.min.z - 64.0, b.min.z), far(b.max.z + 8.0, b.max.z + 24.0));
+        // A wall right across the way.
+        let y = b.max.y + 40.0;
+        let wall = block(96, DVec3::new(-4096.0, y, b.min.z), DVec3::new(4096.0, y + 8.0, b.max.z + 8.0));
+        vec![block(92, floor.0, floor.1), block(95, roof.0, roof.1), wall]
+    };
+    let (mut state, mut tool, b) = setup(barn);
+    state.settings.placement.contact.follow = true;
+    let hand = Hand::press(&mut tool, &mut state, view(ViewKind::Top), b);
+    for up in [30.0, 60.0, 90.0, 400.0] {
+        hand.to(&mut tool, &mut state, 0.0, up);
+        assert!((bounds(&state).min.z - b.min.z).abs() < 0.01, "at {up}: {}", bounds(&state).min.z - b.min.z);
+    }
+}
+
+#[test]
 fn following_climbs_a_step_and_comes_down_again() {
     let stairs = |b: Aabb| {
         let step = |id, y0: f64, y1: f64, top: f64| {
