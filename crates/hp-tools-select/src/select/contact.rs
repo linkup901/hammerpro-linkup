@@ -388,7 +388,7 @@ impl SelectTool {
                 matrix: d.matrix(),
                 applied: applied && !d.is_clone(),
                 revision: d.contact.revision.unwrap_or(state.doc.revision()),
-                locked: d.contact.result.is_some() && d.contact.held.is_some(),
+                held: d.contact.result.and(d.contact.held).map(|h| h.id),
             }
         });
         if next.is_none() {

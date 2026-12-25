@@ -95,7 +95,7 @@ fn the_magnet_stops_at_the_wall_slides_along_it_and_lets_go() {
     hand.to(&mut tool, &mut state, 90.0, 0.0);
     let gap = |state: &AppState| b.max.x + 100.3 - bounds(state).max.x;
     assert!(gap(&state).abs() < 0.01, "the last {} units close by themselves", gap(&state));
-    assert!(state.runtime.contact_live.drag.as_ref().is_some_and(|d| d.locked));
+    assert!(state.runtime.contact_live.drag.as_ref().is_some_and(|d| d.held.is_some()));
     hand.to(&mut tool, &mut state, 400.0, 64.0);
     assert!(gap(&state).abs() < 0.01, "pushing on never enters the wall: {}", gap(&state));
     assert!((bounds(&state).min.y - b.min.y - 64.0).abs() < 1e-6, "but it slides along it");

@@ -93,7 +93,7 @@ struct Seen {
     objs: Arc<[ObjRef]>,
     revision: u64,
     matrix: DMat4,
-    locked: bool,
+    held: Option<ReceiverId>,
     settings: hp_app::settings::ContactLiveSettings,
 }
 
@@ -119,7 +119,7 @@ struct Now {
     matrix: DMat4,
     revision: u64,
     applied: bool,
-    locked: bool,
+    held: Option<ReceiverId>,
     dragging: bool,
 }
 
@@ -133,7 +133,7 @@ fn now(state: &AppState) -> Option<Now> {
             matrix: d.matrix,
             revision: d.revision,
             applied: d.applied,
-            locked: d.locked,
+            held: d.held,
             dragging: true,
         });
     }
@@ -146,7 +146,7 @@ fn now(state: &AppState) -> Option<Now> {
         matrix: DMat4::IDENTITY,
         revision: state.doc.revision(),
         applied: false,
-        locked: false,
+        held: None,
         dragging: false,
     })
 }
@@ -177,7 +177,7 @@ impl Driver {
             objs: now.objs.clone(),
             revision: now.revision,
             matrix: now.matrix,
-            locked: now.locked,
+            held: now.held,
             settings: settings.clone(),
         };
         if self.seen.as_ref() == Some(&seen) {
@@ -282,10 +282,10 @@ impl Driver {
         let probe = timed(&mut us[0], || scene.probe(&pose));
         let state_of = |c: &ReceiverContact| ContactState::of(scene.levels().status(c.distance));
         let mut out = LiveReport { mode: s.mode.clone(), ..LiveReport::default() };
-        if let Some(c) = self.primary(scene, &probe.contacts, now) {
+        if let Some(c) = self.primary(scene, &probe.contacts, now, s.magnet_distance()) {
             out.distance = Some(c.distance);
             out.state = state_of(c);
-            if now.locked && out.state == ContactState::Contact {
+            if now.held.is_some() && out.state == ContactState::Contact {
                 out.state = ContactState::Locked;
             }
             out.on_moving = c.on_moving;
@@ -302,27 +302,32 @@ impl Driver {
             }
         }
         if s.projection {
-            out.landing = timed(&mut us[3], || landing(scene, &pose, out.distance.map(|_| out.normal), &out));
+            out.landing = timed(&mut us[3], || landing(scene, &pose, s.magnet_distance(), &out));
         }
         if !s.enabled {
-            out.distance = out.distance.filter(|_| now.locked);
+            out.distance = out.distance.filter(|_| now.held.is_some());
         }
         out
     }
 
-    /// The contact the number is about: the surface the object moves toward, not the floor it already
-    /// slides on or something it was embedded in before the drag.
-    fn primary<'a>(&self, scene: &ContactScene, list: &'a [ReceiverContact], now: &Now) -> Option<&'a ReceiverContact> {
-        let first = list.first()?;
+    /// The contact the number is about: the surface that holds the object, else the one it moves toward when
+    /// that is close, else the nearest. Something it was embedded in before the drag comes last.
+    fn primary<'a>(&self, scene: &ContactScene, list: &'a [ReceiverContact], now: &Now, near: f64) -> Option<&'a ReceiverContact> {
+        let tolerance = scene.levels().tolerance;
+        if let Some(id) = now.held
+            && let Some(c) = list.iter().filter(|c| c.id == id).min_by(|a, b| a.distance.abs().total_cmp(&b.distance.abs()))
+        {
+            return Some(c);
+        }
         let way = now.matrix.w_axis.truncate();
         if !now.dragging || way.length_squared() < 1e-9 {
-            return Some(first);
+            return list.first();
         }
         let way = way.normalize();
-        let tolerance = scene.levels().tolerance;
         let old = |c: &&ReceiverContact| self.before.contains(&c.id) && c.distance < -tolerance;
         let mut fresh = list.iter().filter(|c| !old(c));
-        fresh.clone().find(|c| c.normal.dot(way).abs() > 0.2).or_else(|| fresh.next()).or(Some(first))
+        let ahead = |c: &&ReceiverContact| c.distance <= near && c.normal.dot(way).abs() > 0.2;
+        fresh.clone().find(ahead).or_else(|| fresh.next()).or(list.first())
     }
 }
 
@@ -425,11 +430,11 @@ fn part(
 }
 
 /// Where the object would come to rest: toward the surface it is near, else straight down.
-fn landing(scene: &ContactScene, pose: &DMat4, normal: Option<DVec3>, r: &LiveReport) -> Option<Landing> {
+fn landing(scene: &ContactScene, pose: &DMat4, near: f64, r: &LiveReport) -> Option<Landing> {
     if matches!(r.state, ContactState::Contact | ContactState::Locked) && r.distance.is_some() {
         return None;
     }
-    let toward = normal.filter(|_| r.state != ContactState::Separated && !r.state.overlaps());
+    let toward = r.distance.filter(|d| *d > 0.0 && *d <= near).map(|_| r.normal);
     let hit = toward
         .and_then(|n| scene.cast(pose, -n, scene.reach()).map(|h| (h, -n)))
         .or_else(|| scene.cast(pose, DVec3::NEG_Z, LANDING_REACH).map(|h| (h, DVec3::NEG_Z)))?;
