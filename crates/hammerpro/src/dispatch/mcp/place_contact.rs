@@ -13,7 +13,7 @@ use hp_shape::contact::{
 };
 
 use super::place_scan;
-use super::place_world::{self as pw, EnvOptions, Key, Obj};
+use super::place_world::{self as pw, Key, Obj};
 use super::tools_place as tp;
 
 /// How a scene is collected.

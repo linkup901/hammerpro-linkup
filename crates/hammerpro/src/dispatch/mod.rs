@@ -30,6 +30,8 @@ pub(crate) mod mesh_disp;
 mod placement;
 mod placement_ops;
 mod render;
+mod precision;
+mod precision_tr;
 mod roadside;
 mod selection;
 mod shell;
@@ -98,6 +100,7 @@ const PACKAGES: &[&dyn Package] = &[
     &roadside::Roadside,
     &lighting::Lighting,
     &placement::Placement,
+    &precision::Precision,
     &compile::Compile,
     &startup::Startup,
     &launch::Launch,
@@ -130,6 +133,7 @@ pub(crate) struct Packages {
     pub roadside: roadside::State,
     pub lighting: lighting::State,
     pub placement: placement::State,
+    pub precision: precision::State,
     pub compile: compile::State,
     pub startup: startup::State,
     pub launch: launch::State,

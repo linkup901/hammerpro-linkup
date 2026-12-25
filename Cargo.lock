@@ -2757,6 +2757,7 @@ dependencies = [
  "glam 0.34.1",
  "hp-geom",
  "hp-mdl",
+ "hp-vmf",
  "hp-vpk",
 ]
 

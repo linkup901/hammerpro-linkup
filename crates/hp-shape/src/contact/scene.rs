@@ -118,6 +118,11 @@ impl Receiver {
         })
     }
 
+    /// The box tree of [`Receiver::mesh`].
+    pub fn bvh(&self) -> &Bvh {
+        &self.ready().bvh
+    }
+
     /// The surface in world space.
     pub fn mesh(&self) -> &TriMesh {
         &self.ready().mesh
@@ -597,6 +602,12 @@ impl ContactScene {
             None => (t, m.bounds.center(), face),
         };
         Some(Way { depth: depth.max(0.0), normal: n, point, face: tag })
+    }
+
+    /// How far along `n` the object must go to be clear of one receiver.
+    pub(super) fn exit_distance(&self, matrix: &DMat4, receiver: usize, n: DVec3) -> Option<f64> {
+        let r = self.receivers.get(receiver)?;
+        self.exit_along(&self.moving.at(matrix), r.ready(), n, f64::INFINITY, 0).map(|w| w.depth)
     }
 
     fn touching(&self, m: &MovingShape, w: &Ready, tol: f64, mut f: impl FnMut(u32, u32, Vec<DVec3>, f64)) {

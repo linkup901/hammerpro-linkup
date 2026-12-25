@@ -168,13 +168,15 @@ mod lab;
 pub use lab::{is_model_prop, selected_prop, selected_static_props};
 #[macro_use]
 mod mcp;
+#[macro_use]
+mod precision;
 mod mcp_tools;
 
 collect_actions! { ()
     shell_actions selection_actions brush_actions workflow_actions instances_actions visibility_actions
     helpers_actions mesh_actions entities_actions render_actions lighting_actions placement_actions
     compile_actions startup_actions launch_actions content_actions health_actions lab_actions
-    mcp_actions
+    mcp_actions precision_actions
 }
 
 const READY_COUNT: usize = {
@@ -224,10 +226,11 @@ macro_rules! first_answer {
             .or_else(|| health::$f($($arg),*))
             .or_else(|| lab::$f($($arg),*))
             .or_else(|| mcp::$f($($arg),*))
+            .or_else(|| precision::$f($($arg),*))
     };
 }
 
-const REPEATS: [&[Action]; 19] = [
+const REPEATS: [&[Action]; 20] = [
     shell::REPEATS,
     selection::REPEATS,
     brush::REPEATS,
@@ -247,6 +250,7 @@ const REPEATS: [&[Action]; 19] = [
     health::REPEATS,
     lab::REPEATS,
     mcp::REPEATS,
+    precision::REPEATS,
 ];
 
 pub const TABLES: &[TrTable] = &[
@@ -271,6 +275,7 @@ pub const TABLES: &[TrTable] = &[
     lab::TR,
     mcp::TR,
     mcp_tools::TR,
+    precision::TR,
 ];
 
 impl Action {

@@ -27,6 +27,7 @@ mod mesh_disp;
 mod optimize;
 pub mod perf;
 mod placement;
+mod precision;
 pub mod primitive_scene;
 pub mod primitives;
 pub mod render;
@@ -55,6 +56,7 @@ pub use gpu::{
     GpuHardware, GpuRelease, GpuReleased, GpuRuntime, MemoryTier, TextureStreaming, VramBreakdown, VramPressure,
     VramSource,
 };
+pub use precision::{PrecisionGhost, PrecisionRuntime};
 pub use health::{BudgetMute, HealthRuntime, LeakResult, SmartGroundMute, SmartOffer, SmartOfferAction};
 pub use helpers::HelpersRuntime;
 pub use instances::InstancesRuntime;
@@ -109,6 +111,7 @@ pub struct Runtime {
     pub render: RenderRuntime,
     pub lighting: LightingRuntime,
     pub placement: PlacementRuntime,
+    pub precision: PrecisionRuntime,
     pub roadside: RoadsideRuntime,
     pub compile: CompileRuntime,
     pub startup: StartupRuntime,

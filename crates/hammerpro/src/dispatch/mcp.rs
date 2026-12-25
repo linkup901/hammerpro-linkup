@@ -20,8 +20,10 @@ pub(crate) mod netsec;
 #[cfg(test)]
 mod harness;
 mod place_contact;
+mod place_extend;
 mod place_feedback;
 mod place_ops;
+mod place_precise;
 mod place_scan;
 mod place_smart;
 #[cfg(test)]
@@ -89,6 +91,7 @@ mod tools_particles;
 mod tools_paths;
 mod tools_pipe;
 pub(crate) mod tools_place;
+mod tools_precise;
 mod tools_rad;
 mod tools_transitions;
 mod tools_modprofiles;
@@ -110,6 +113,11 @@ pub(crate) use place_smart::{
 pub(crate) use place_smart::params as smart_params;
 pub(crate) use place_smart::vec_text as smart_vec_text;
 pub(crate) use place_contact::{ContactOptions, contact_scene, moving_shape};
+pub(crate) use place_extend::{EndPick, ExtendOptions, plan as plan_extend};
+pub(crate) use place_precise::{
+    Command as PreciseCommand, Measure as ContactMeasure, Options as PreciseOptions, UnitReport as PreciseReport,
+    collision_overlaps, feet_for, flush as flush_faces, measures as contact_measures, preview as preview_precise, run as run_precise, scene_for,
+};
 pub(crate) use tools_place::mesh_drop;
 mod tools_road;
 mod tools_spline;
