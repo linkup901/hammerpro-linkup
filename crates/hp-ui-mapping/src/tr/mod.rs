@@ -35,6 +35,7 @@ pub mod smart_ground;
 pub mod target;
 pub mod transform;
 pub mod transitions;
+pub mod world;
 pub mod seamless;
 pub mod lighting_audit;
 pub mod valve_flags;
@@ -77,6 +78,7 @@ pub const TABLES: &[(&str, TrTable)] = &[
     ("valveflags", valve_flags::TR),
     ("raytrace", raytrace::TR),
     ("transitions", transitions::TR),
+    ("world", world::TR),
     ("seamless", seamless::TR),
     ("lightaudit", lighting_audit::TR),
     ("audio", audio::TR),
