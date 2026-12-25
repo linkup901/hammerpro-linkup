@@ -22,6 +22,7 @@ pub mod render;
 pub mod roadside;
 pub mod selection;
 pub mod selection_top;
+pub mod sky_align;
 pub mod terrain;
 
 use hp_app::AppState;
@@ -55,6 +56,7 @@ pub fn default_layers() -> Vec<Box<dyn OverlayLayer>> {
     list.extend(compiled::layers());
     list.extend(portals::layers());
     list.extend(problem_faces::layers());
+    list.extend(sky_align::layers());
     list.extend(optimize::layers());
     list.extend(offgrid::layers());
     list.extend(cubemaps::layers());

@@ -31,7 +31,7 @@ impl Default for SkyAlignSettings {
             in_place_opacity: 1.0,
             in_place_tint: 0.3,
             overlay: false,
-            tolerance: 32.0,
+            tolerance: 16.0,
             live: true,
             walk_seconds: 2.0,
         }
@@ -52,7 +52,7 @@ impl SkyAlignSettings {
     }
 
     pub fn tolerance(&self) -> f64 {
-        f64::from(or(self.tolerance, 32.0).clamp(TOLERANCE_MIN, TOLERANCE_MAX))
+        f64::from(or(self.tolerance, 16.0).clamp(TOLERANCE_MIN, TOLERANCE_MAX))
     }
 
     pub fn walk_seconds(&self) -> f64 {

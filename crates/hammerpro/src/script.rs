@@ -42,6 +42,8 @@ pub enum Command {
     Player { eye: glam::DVec3, yaw: f64, pitch: f64 },
     SelectId(u32),
     ViewProblem { code: String, as_player: bool },
+    /// CSEET: `sky_align finding|closeup|edge N`: checks the 3D skybox and flies there (`show_sky_alignment`).
+    SkyAlign { what: String, index: usize },
     ReviewVisgroup { code: String, name: Option<String> },
     ModelInventory(Option<PathBuf>),
     SmartGround { mode: Option<String>, dry_run: bool },
@@ -239,6 +241,10 @@ pub fn parse(text: &str) -> Result<Vec<Command>, String> {
                 }
                 Command::Player { eye: glam::DVec3::new(n[0], n[1], n[2]), yaw: n[3], pitch: n[4] }
             }
+            "sky_align" => Command::SkyAlign {
+                what: arg(0).filter(|w| matches!(*w, "check" | "finding" | "closeup" | "edge")).ok_or_else(err)?.to_owned(),
+                index: arg(1).map_or(Ok(0), |n| n.parse().map_err(|_| err()))?,
+            },
             "view_problem" => Command::ViewProblem {
                 code: arg(0).ok_or_else(err)?.to_owned(),
                 as_player: match arg(1) {

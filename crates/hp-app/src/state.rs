@@ -654,6 +654,8 @@ pub struct UiState {
     pub show_seamless: bool,
     /// CSEET: the Lighting audit window.
     pub show_lighting_audit: bool,
+    /// CSEET: the Sky alignment window.
+    pub show_sky_align: bool,
     pub show_find_entities: bool,
     pub show_replace_textures: bool,
     pub show_texture_window: bool,

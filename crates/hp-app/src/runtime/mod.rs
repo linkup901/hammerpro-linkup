@@ -87,7 +87,7 @@ pub use render::RenderRuntime;
 pub use roadside::{PreviewLine, PreviewTri, RoadPreview, RoadsideRuntime};
 pub use selection::{DragTransform, LiftedFace, SelectionRuntime};
 pub use shader::{LiveGraph, ShaderRequest, ShaderRuntime};
-pub use sky_align::SkyAlignRuntime;
+pub use sky_align::{CheckKey, FixPreview, SkyAlignRuntime};
 pub use startup::{OpeningStatus, PreloadMaterial, PreloadResource, PreloadResult, ResourceLoading, StartupRuntime};
 pub use update::{UpdateFailure, UpdateInfo, UpdateRuntime, UpdateStatus};
 pub use visibility::VisibilityRuntime;

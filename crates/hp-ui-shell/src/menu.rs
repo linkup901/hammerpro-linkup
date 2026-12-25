@@ -191,6 +191,7 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
             A::MeasureLightCosts,
             A::SelectTinyLightmapFaces,
             A::LightingAudit,
+            A::SkyAlignment,
         ],
         MenuGroup::MapCubemaps => &[A::RebuildCubemaps, A::WriteCubemaps],
         MenuGroup::ToolsBrush => &[A::TransformDialog, A::SnapToGrid],

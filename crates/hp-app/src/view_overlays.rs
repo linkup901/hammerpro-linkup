@@ -327,6 +327,7 @@ pub fn items() -> &'static [OverlayItem] {
                 ..item("problem_faces", G::Diagnostics, setting!(overlays.problem_faces), None, Some(false), false)
             },
             item("invalid_brushes", G::Diagnostics, Backing::Action(Action::ToggleInvalidBrushes), None, None, false),
+            item("sky_alignment", G::Diagnostics, setting!(sky_align.overlay), None, Some(false), false),
             item("nav_mesh", G::Diagnostics, Backing::Action(Action::ToggleNavMesh), None, Some(false), false),
             item("walkable", G::Diagnostics, Backing::Action(Action::ToggleWalkable), None, Some(false), false),
             item("pvs", G::Diagnostics, Backing::Action(Action::TogglePvs), None, Some(false), false),
@@ -652,6 +653,12 @@ pub const TR: TrTable = &[
         "overlays.compiled_triangles.tip",
         "The triangle split of the last compile",
         "Le découpage en triangles de la dernière compilation",
+    ),
+    ("overlays.sky_alignment", "Sky alignment marks", "Repères d'alignement du ciel"),
+    (
+        "overlays.sky_alignment.tip",
+        "The map's edge coloured by how well the 3D skybox continues it, with steps, gaps and floating props (Map > Lighting > Sky alignment)",
+        "Le bord de la map coloré selon son raccord avec la skybox 3D, avec marches, trous et props flottants (Map > Éclairage > Alignement du ciel)",
     ),
     ("overlays.sky_in_place", "3D skybox in place", "Skybox 3D en place"),
     (

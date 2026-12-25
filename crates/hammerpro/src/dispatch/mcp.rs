@@ -73,6 +73,7 @@ mod tools_grids;
 mod tools_groups;
 mod tools_health;
 mod tools_lightaudit;
+mod tools_skyview;
 mod tools_audio;
 mod tools_modelfix;
 mod tools_help;

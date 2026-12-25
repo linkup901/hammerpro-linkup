@@ -35,6 +35,7 @@ const ACTION_TOOLS: &[(&str, &[&str])] = &[
     ("sprinkle_types", &["list_sprinkle_types", "edit_sprinkle_type"]),
     ("browse_textures", &["search_materials", "set_current_material", "describe_ui"]),
     ("lighting_audit", &["show_lighting_audit", "lighting_audit", "audit_lights", "light_consistency", "light_usage", "glow_sprites", "tonemap_report"]),
+    ("sky_alignment", &["show_sky_alignment"]),
 ];
 
 /// The CSEET features and the MCP tools that cover them (read, change, act, answer prompts, results).
@@ -117,6 +118,8 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
         "update_mod_profile", "get_settings", "set_setting"]),
     ("privacy settings changed outside Settings (read only: only the user answers the start-up warning)", &["get_ai_permissions"]),
     ("World Mode live copies", &["world_stamp", "world_stamp_undo"]),
+    ("Sky alignment on screen: window, overlay, 3D skybox in place, walk the edge", &["show_sky_alignment", "preview_sky_camera",
+        "set_view_overlay", "set_setting"]),
 ];
 
 /// Setting tables only the user may change (AI permissions, the MCP server, game paths...).
@@ -128,7 +131,7 @@ const CSEET_TABLES: &[&str] = &["automation", "transitions", "layout", "overlays
     "compile.parallel_jobs", "compile.parallel_ram_cap_mb", "compile.named_presets", "compile.named_preset",
     "compile.preset_step_args", "compile.lighting_auto_order", "placement.smart_ground_interval", "placement.drop_mode",
     "placement.smart_ground_visgroup", "placement.smart_tall_ratio", "placement.ground_tolerance", "health.fixed_visgroup",
-    "mod_profiles", "budget"];
+    "mod_profiles", "budget", "sky_align"];
 
 fn under(path: &str, prefix: &str) -> bool {
     path == prefix || path.starts_with(&format!("{prefix}."))

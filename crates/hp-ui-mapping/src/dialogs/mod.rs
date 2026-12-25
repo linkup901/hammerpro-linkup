@@ -10,6 +10,7 @@ mod paste;
 mod pointfile;
 mod problems;
 pub(crate) mod seamless;
+mod sky_align;
 mod transform;
 mod transitions;
 
@@ -35,6 +36,7 @@ pub struct MapDialogs {
     transition_prompt: transitions::TransitionPrompt,
     seamless: seamless::SeamlessDialog,
     lighting_audit: lighting_audit::LightingAuditDialog,
+    sky_align: sky_align::SkyAlignDialog,
     packages: Vec<Box<dyn MapDialog>>,
 }
 
@@ -50,6 +52,7 @@ impl Default for MapDialogs {
             transition_prompt: transitions::TransitionPrompt::default(),
             seamless: seamless::SeamlessDialog::default(),
             lighting_audit: lighting_audit::LightingAuditDialog::default(),
+            sky_align: sky_align::SkyAlignDialog::default(),
             packages: crate::package_dialogs(),
         }
     }
@@ -70,6 +73,7 @@ impl MapDialogs {
         self.transition_prompt.show(ctx, state);
         self.seamless.show(ctx, state);
         self.lighting_audit.show(ctx, state);
+        self.sky_align.show(ctx, state);
         for dialog in &mut self.packages {
             dialog.show(ctx, state);
         }
@@ -98,6 +102,7 @@ mod tests {
         state.ui.show_map_info = true;
         state.ui.show_seamless = true;
         state.ui.show_lighting_audit = true;
+        state.ui.show_sky_align = true;
         state.ui.quick_input = "5".into();
         state.pointfile = Some(Pointfile {
             path: "C:/maps/gm_test.lin".into(),

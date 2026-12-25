@@ -1898,6 +1898,37 @@ impl HammerProApp {
                 cam.yaw_deg = yaw;
                 cam.pitch_deg = pitch;
             }
+            Command::SkyAlign { what, index } => {
+                use hp_app::sky_view;
+                match sky_view::ensure(&mut self.state) {
+                    Err(e) => eprintln!("script: sky_align: {e}"),
+                    Ok(r) => {
+                        let went = match what.as_str() {
+                            "finding" => sky_view::go_to_finding(&mut self.state, index, false),
+                            "closeup" => sky_view::go_to_finding(&mut self.state, index, true),
+                            "edge" => sky_view::go_to_stop(&mut self.state, index),
+                            _ => true,
+                        };
+                        let stops = self.state.runtime.sky_align.stops.len();
+                        eprintln!("script: sky_align {what} {index}: {went}, {} findings, {stops} stops", r.findings.len());
+                        eprintln!("script: sky_align: {}", sky_view::summary(&r));
+                        if let Some(f) = r.findings.get(index).filter(|_| matches!(what.as_str(), "finding" | "closeup")) {
+                            let (text, p) = (sky_view::describe(&self.state, f), f.world_pos);
+                            eprintln!("script: sky_align: {} [{}] at {:.0} {:.0} {:.0}", text, f.severity.name(), p.x, p.y, p.z);
+                        }
+                        if what == "check" {
+                            for k in hp_editor::sky_align::FindingKind::ALL {
+                                eprintln!("script: sky_align: {} {}", k.name(), r.count(k));
+                            }
+                            for (i, f) in r.findings.iter().enumerate().take(40) {
+                                let p = f.world_pos;
+                                eprintln!("script: sky_align: #{i} {} {} {:.0} at {:.0} {:.0} {:.0}", f.kind.name(), f.severity.name(), f.value, p.x, p.y, p.z);
+                            }
+                            eprintln!("script: sky_align: {:?}", r.stats);
+                        }
+                    }
+                }
+            }
             Command::ViewProblem { code, as_player } => {
                 let p = self.state.runtime.health.problems.iter().find(|p| p.code == code).cloned();
                 match p {
