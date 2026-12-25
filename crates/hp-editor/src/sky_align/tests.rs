@@ -436,6 +436,153 @@ fn a_prop_is_never_dropped_into_a_river_or_onto_a_cliff() {
 }
 
 #[test]
+fn a_river_ends_behind_a_hill_and_a_lip_in_it_is_dug_out() {
+    // The river runs east. A lip lies across it just outside the map, and a hill closes the valley at x 5500.
+    let s = Setup {
+        bump: |x, y| {
+            let bed = if y.abs() < 500.0 && x > 2000.0 { -100.0 } else { 0.0 };
+            let lip = if (2300.0..2700.0).contains(&x) && y.abs() < 500.0 { 140.0 } else { 0.0 };
+            bed + lip + if x > 5500.0 { 600.0 } else { 0.0 }
+        },
+        ..Setup::default()
+    };
+    let mut doc = build(&s);
+    let v = DVec3::new;
+    let water = |doc: &mut Document, lo: DVec3, hi: DVec3| {
+        let mut sides = box_sides(lo, hi, "tools/toolsnodraw");
+        sides[0].material = "nature/water_river".to_owned();
+        doc.create_solid(sides, Owner::World).expect("water")
+    };
+    water(&mut doc, v(0.0, -384.0, -8.0), v(2048.0, 384.0, 8.0));
+    let c = s.camera;
+    // 40 too low, and it goes on under the hill.
+    water(&mut doc, c + v(2060.0, -384.0, -90.0) / 16.0, c + v(8000.0, 384.0, -32.0) / 16.0);
+    doc.clear_history();
+    let (_, r) = report(&doc);
+    let lip = |r: &SkyAlignReport| r.findings.iter().any(|f| f.notes.contains(&FindingNote::GroundOverWater));
+    assert!(lip(&r), "{}", brief(&r));
+    let (plan, _) = fixed(&mut doc, &SkyFixRequest::new(SkyFixKind::MatchWater));
+    let (scene, after) = report(&doc);
+    assert!(!lip(&after), "{}", brief(&after));
+    assert_eq!(after.count(FindingKind::SkyBelowHorizon), 0, "{}", brief(&after));
+    assert!(!plan.tiles.is_empty());
+    let hill = scene
+        .sky
+        .tiles
+        .iter()
+        .flat_map(|t| t.mesh.positions.iter().map(|p| scene.space.to_world(*p)))
+        .filter(|p| p.x > 5600.0 && p.y.abs() < 400.0)
+        .map(|p| p.z)
+        .fold(f64::INFINITY, f64::min);
+    assert!(hill > 400.0, "the hill is still closed: {hill}");
+}
+
+#[test]
+fn a_slot_through_the_hills_shows_the_sky() {
+    // A wall of hills in the east with one tile cell cut through it, down to the end of the ground.
+    let hills: fn(f64, f64) -> f64 = |x, _| if x > 5000.0 { 900.0 } else { 0.0 };
+    let (_, r) = report(&build(&Setup { bump: hills, ..Setup::default() }));
+    assert_eq!(r.count(FindingKind::SkyBelowHorizon), 0, "{}", brief(&r));
+    let slot: fn(f64, f64) -> f64 =
+        |x, y| if x > 5000.0 { if (200.0..600.0).contains(&y) { -200.0 } else { 900.0 } } else { 0.0 };
+    let (_, r) = report(&build(&Setup { bump: slot, ..Setup::default() }));
+    let f = r.worst(FindingKind::SkyBelowHorizon).unwrap_or_else(|| panic!("{}", brief(&r)));
+    assert!(f.value < 12.0 && f.world_pos.x > 3000.0, "{f:?}");
+}
+
+#[test]
+fn sky_ground_never_looks_over_the_rim_and_no_prop_stands_across_it() {
+    // A bump of the sky ground just inside the east edge.
+    let s = Setup { bump: |x, y| if (1700.0..1900.0).contains(&x) && y.abs() < 300.0 { 540.0 } else { 0.0 }, ..Setup::default() };
+    let mut doc = build(&s);
+    let t = sky_tree(&mut doc, &s, DVec3::new(2040.0, 900.0, -4.0), "models/tree.mdl");
+    doc.clear_history();
+    let (_, r) = report(&doc);
+    let rim = |r: &SkyAlignReport| r.findings.iter().any(|f| f.kind == FindingKind::SkyAboveWorld && f.notes.contains(&FindingNote::AtTheEdge));
+    assert!(rim(&r), "{}", brief(&r));
+    let across = r.findings.iter().find(|f| f.objects == [ObjRef::Entity(t)]).unwrap_or_else(|| panic!("{}", brief(&r)));
+    assert_eq!(across.kind, FindingKind::MisplacedSkyProp);
+    fixed(&mut doc, &SkyFixRequest::new(SkyFixKind::MatchEdge));
+    let (_, after) = fixed(&mut doc, &SkyFixRequest::new(SkyFixKind::DropProps));
+    assert!(after.findings.is_empty(), "{}", brief(&after));
+}
+
+#[test]
+fn a_new_tile_is_planted_like_its_neighbours() {
+    let s = Setup { skip: vec![(6, 3)], ..Setup::default() };
+    let mut doc = build(&s);
+    for x in 0..16 {
+        for y in 0..16 {
+            let at = DVec3::new(2300.0 + f64::from(x) * 370.0, -5000.0 + f64::from(y) * 500.0, -4.0);
+            // Not on the missing tile.
+            if !((4096.0..6144.0).contains(&at.x) && (-2048.0..0.0).contains(&at.y)) {
+                sky_tree(&mut doc, &s, at, "models/tree.mdl");
+            }
+        }
+    }
+    doc.clear_history();
+    fixed(&mut doc, &SkyFixRequest::new(SkyFixKind::FillHoles));
+    let vg = doc.visgroup_by_name("Sky alignment").unwrap();
+    let tiles = doc.visgroup_members(vg);
+    let req = SkyFixRequest { only: tiles.clone(), ..SkyFixRequest::new(SkyFixKind::PlantProps) };
+    let (plan, after) = fixed(&mut doc, &req);
+    // One tree per 370 x 500 units on 2048 x 2048.
+    assert!((14..=32).contains(&plan.plant.len()), "{}", plan.plant.len());
+    assert!(after.findings.is_empty(), "{}", brief(&after));
+    assert_eq!(doc.visgroup_members(vg).len(), tiles.len() + plan.plant.len());
+    let (scene, r) = report(&doc);
+    assert!(plan_fix(&doc, &scene, &r, &req, &tree).plant.len() < plan.plant.len() / 2, "not planted twice");
+}
+
+#[test]
+fn rock_painted_on_a_wall_does_not_stay_on_flat_ground() {
+    // Steep faces of the sky ground are painted (255), flat ones are not; a wall stands at the east edge.
+    let s = Setup {
+        bump: |x, y| {
+            let wall = if x > 1700.0 && x < 3600.0 && y.abs() < 1200.0 { 900.0 } else { 0.0 };
+            wall + if x < -5000.0 && (y / 600.0).floor() as i64 % 2 == 0 { 900.0 } else { 0.0 }
+        },
+        ..Setup::default()
+    };
+    let mut doc = build(&s);
+    let ids: Vec<Id> = doc.scene().solids().iter().filter(|(_, n)| n.has_disp() && n.bounds.center().z < -5000.0).map(|x| *x.0).collect();
+    for id in &ids {
+        let node = doc.scene().solid(*id).unwrap();
+        let mesh = node.disp_mesh(0).unwrap().clone();
+        let mut d = (**node.solid.sides[0].disp.as_ref().unwrap()).clone();
+        let n = mesh.row_len;
+        d.alphas = (0..n * n)
+            .map(|i| {
+                let near = |j: usize| (mesh.positions[i].z - mesh.positions[j].z).abs() > 8.0;
+                let (r, c) = (i / n, i % n);
+                let steep = (r > 0 && near(i - n)) || (r + 1 < n && near(i + n)) || (c > 0 && near(i - 1)) || (c + 1 < n && near(i + 1));
+                if steep { 255.0 } else { 0.0 }
+            })
+            .collect();
+        doc.set_disp_data("paint", vec![(FaceRef::new(*id, 0), d)]).unwrap();
+    }
+    doc.clear_history();
+    let painted = |doc: &Document| -> f64 {
+        ids.iter()
+            .flat_map(|id| {
+                let m = doc.scene().solid(*id).unwrap().disp_mesh(0).unwrap().clone();
+                let at = |p: DVec3| (p - s.camera) * 16.0;
+                m.positions
+                    .iter()
+                    .zip(&m.alphas)
+                    .filter(|(p, _)| { let q = at(**p); q.x > 2000.0 && q.x < 2400.0 && q.y.abs() < 1000.0 })
+                    .map(|(_, a)| *a)
+                    .collect::<Vec<_>>()
+            })
+            .sum()
+    };
+    let before = painted(&doc);
+    fixed(&mut doc, &SkyFixRequest::new(SkyFixKind::MatchEdge));
+    let after = painted(&doc);
+    assert!(before > 1.0 && after < before * 0.6, "{before} -> {after}");
+}
+
+#[test]
 fn a_fine_tile_against_a_coarse_one_shows_its_cracks() {
     let mut doc = build(&Setup::default());
     // The same tile again with power 4 instead of 3: its extra vertices lie on the line of the coarse edge.

@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::semantic::*;
 use super::tools::{Args, MAX_NAME, R, edit, obj_json, v3};
 
-const KINDS: [&str; 14] = [
+const KINDS: [&str; 15] = [
     "wrong_scale_or_camera",
     "gap",
     "hole_in_sky",
@@ -28,9 +28,10 @@ const KINDS: [&str; 14] = [
     "misplaced_sky_prop",
     "sky_prop_inside_map",
     "water_break",
+    "sky_below_horizon",
     "outside_room",
 ];
-const FIXES: [&str; 8] = [
+const FIXES: [&str; 9] = [
     "all",
     "offset_ground",
     "offset_camera",
@@ -39,6 +40,7 @@ const FIXES: [&str; 8] = [
     "drop_props",
     "remove_inside_props",
     "fill_holes",
+    "plant_props",
 ];
 
 domain! { "skybox";
@@ -47,8 +49,8 @@ domain! { "skybox";
         the world ((point - sky_camera) * scale) and compared with the ground at the map's edge. Finds: \
         wrong_scale_or_camera (the same height error along the whole edge: value = how much too high), gap, \
         hole_in_sky (a missing tile), step_up, step_down, sky_cliff (sunk sky ground outside the map), \
-        sky_above_world (bakes the map black), unsewn_sky_seam, floating_sky_prop, sunk_sky_prop, misplaced_sky_prop (in a river or on a cliff), sky_prop_inside_map, \
-        water_break (a river that leaves the map stops or changes height) and outside_room. Sky ground that is lower than the map inside the map's outline is right and never listed. \
+        sky_above_world (bakes the map black), unsewn_sky_seam, floating_sky_prop, sunk_sky_prop, misplaced_sky_prop (in a river, across the rim of the map or on a cliff), sky_prop_inside_map, \
+        water_break (a river that leaves the map stops, changes height or is crossed by sky ground), sky_below_horizon (the 2D sky shows through a narrow slot in the ground; value = degrees) and outside_room. Sky ground that is lower than the map inside the map's outline is right and never listed. \
         Heights are in world units; world_pos is where it shows, sky_pos where the geometry is. severity: high (seen \
         from the playable ground, estimated from the ground's shape only), medium, low. Without kind: the counts, the \
         edge and the worst findings; with kind: that kind, paged.",
@@ -72,7 +74,7 @@ domain! { "skybox";
         river's height, gaps closed with copies, the bed laid under it), drop_props (floating and \
         sunk sky props onto the sky ground, by their real shape; out of rivers and off cliffs, beside them), remove_inside_props (delete the sky props inside the \
         map's outline), fill_holes (new sky displacement tiles in holes and gaps with the material, power and lightmap \
-        scale of the tile next to them, laid between their neighbours, in a visgroup). What cannot be repaired for \
+        scale of the tile next to them, laid between their neighbours, in a visgroup), plant_props (never part of all unless plant is true: covers the new tiles of that visgroup with copies of the props around them, as dense as there). What cannot be repaired for \
         certain is left alone and listed in skipped with the reason. Returns the changes and, after apply, the counts \
         before and after.",
         {
@@ -81,6 +83,7 @@ domain! { "skybox";
             "ids": ids("drop_props and remove_inside_props: only these entities."),
             "blend": number("match_edge: fade out over this many world units (default 1600).", 64.0, 16384.0),
             "keep_cliffs": boolean("match_edge and all: leave steep sky ground near the map as it is (default false: it is smoothed)."),
+            "plant": boolean("all: also plant_props on the new tiles (default false)."),
             "visgroup": string("Visgroup of the new tiles (default \"Sky alignment\"; empty: none)."),
             "camera": integer("Sky camera entity id (default: the one the game uses).", 1, i64::from(u32::MAX)),
             "limit": limit(),
@@ -227,7 +230,9 @@ fn sky_alignment_fix(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     if name == "all" {
         let vg = Some(visgroup.as_str()).filter(|v| !v.is_empty());
         let label = super::tools::undo_label("sky_alignment_fix");
-        let r = hp_app::sky_align::repair_all(state, &o, vg, &label, cliffs, apply)?;
+        let plant = a.opt_bool("plant")?.unwrap_or(false);
+        let choice = hp_app::sky_align::RepairOptions { cliffs, plant };
+        let r = hp_app::sky_align::repair_all_with(state, &o, vg, &label, choice, apply)?;
         state.runtime.health.recheck |= apply;
         return Ok(ToolResult::json(json!({
             "fix": name,
@@ -268,6 +273,7 @@ fn sky_alignment_fix(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         "removed": plan.remove.iter().take(limit).map(|o| obj_json(*o)).collect::<Vec<_>>(),
         "removed_count": plan.remove.len(),
         "new_brushes": plan.create.len(),
+        "new_props": plan.plant.len(),
         "skipped": plan.skipped.iter().take(limit).map(|(o, w)| json!({ "object": o.map(obj_json), "why": w.name() })).collect::<Vec<_>>(),
         "skipped_count": plan.skipped.len(),
         "before": counts(&before),
@@ -422,7 +428,7 @@ mod tests {
             }
             let t = std::time::Instant::now();
             let before = hp_vmf::write(&s.doc.to_map());
-            let p = ok(&mut s, "sky_alignment_fix", json!({ "fix": "all", "apply": true, "limit": 40 }));
+            let p = ok(&mut s, "sky_alignment_fix", json!({ "fix": "all", "apply": true, "limit": 40, "plant": true }));
             eprintln!("  ALL in {} ms: {p}", t.elapsed().as_millis());
             for k in super::KINDS {
                 let r = ok(&mut s, "sky_alignment", json!({ "kind": k, "limit": 12 }));

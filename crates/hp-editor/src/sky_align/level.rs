@@ -25,7 +25,7 @@ const VOID: f64 = 32.0;
 /// ... and it is the size of a map's surroundings, not a landscape of its own.
 const VOID_REACH: f64 = 6000.0;
 /// The steepest slope (rise over run) that smoothing leaves.
-const STEEPEST: f64 = 1.1;
+const STEEPEST: f64 = 0.84;
 /// Smoothing stays within this distance of the map.
 const NEAR_MAP: f64 = 6000.0;
 /// A vertex this close to the edge takes the edge's height as it is, however steep the edge runs.
@@ -156,6 +156,58 @@ impl Net {
         out
     }
 
+    /// Slope at every vertex in degrees, with the heights `z`.
+    fn slopes(&self, scene: &SkyScene, z: &[f64]) -> Vec<f64> {
+        let mut sum = vec![DVec3::ZERO; z.len()];
+        for (t, ids) in scene.sky.tiles.iter().zip(&self.tiles) {
+            for k in t.mesh.indices.chunks_exact(3) {
+                let v = [ids[k[0] as usize], ids[k[1] as usize], ids[k[2] as usize]];
+                let p = v.map(|i| self.xy[i].extend(z[i]));
+                let c = (p[1] - p[0]).cross(p[2] - p[0]);
+                let c = if c.z < 0.0 { -c } else { c };
+                for i in v {
+                    sum[i] += c;
+                }
+            }
+        }
+        sum.iter().map(|c| c.truncate().length().atan2(c.z).to_degrees()).collect()
+    }
+
+    /// The blend that belongs to a slope, learned per material from the sky ground itself: many maps paint rock on
+    /// what is steep. Materials without such a rule are left out.
+    fn blends(&self, doc: &Document, scene: &SkyScene, slopes: &[f64]) -> HashMap<String, [f64; 5]> {
+        let mut sums: HashMap<String, [(f64, f64); 5]> = HashMap::new();
+        for (t, ids) in scene.sky.tiles.iter().zip(&self.tiles) {
+            let Some(m) = material(doc, t) else { continue };
+            if t.mesh.alphas.len() != ids.len() {
+                continue;
+            }
+            let s = sums.entry(m).or_default();
+            for (i, a) in ids.iter().zip(&t.mesh.alphas) {
+                let k = ((slopes[*i] / 15.0) as usize).min(4);
+                s[k].0 += a;
+                s[k].1 += 1.0;
+            }
+        }
+        sums.into_iter()
+            .filter_map(|(m, s)| {
+                let mean = |k: usize| s[k].0 / s[k].1;
+                let flat = (0..2).filter(|k| s[*k].1 >= 50.0).map(mean).next()?;
+                let steep = (3..5).rev().filter(|k| s[*k].1 >= 20.0).map(mean).next()?;
+                if (steep - flat).abs() < 0.25 {
+                    return None;
+                }
+                let mut out = [flat, flat, (flat + steep) * 0.5, steep, steep];
+                for k in 0..5 {
+                    if s[k].1 >= 20.0 {
+                        out[k] = mean(k);
+                    }
+                }
+                Some((m, out))
+            })
+            .collect()
+    }
+
     /// Writes the changed tiles into `plan` and takes the props that stand on them along.
     pub fn commit(mut self, doc: &Document, scene: &SkyScene, w: &Work, plan: &mut SkyFixPlan) {
         for (v, a, b, t) in self.chords(scene) {
@@ -163,6 +215,8 @@ impl Net {
                 self.z[v] = self.z[a] * (1.0 - t) + self.z[b] * t;
             }
         }
+        let (was, now) = (self.slopes(scene, &self.old), self.slopes(scene, &self.z));
+        let blends = self.blends(doc, scene, &was);
         for (t, ids) in scene.sky.tiles.iter().zip(&self.tiles) {
             if !ids.iter().any(|i| self.changed(*i)) {
                 continue;
@@ -185,7 +239,18 @@ impl Net {
                     plan.preview.push([*a, *b]);
                 }
             }
-            if let Some(d) = tile_with(doc, t, &v) {
+            if let Some(mut d) = tile_with(doc, t, &v) {
+                // Rock that was painted on a wall does not stay on the meadow it became, and the other way round.
+                if let Some(rule) = material(doc, t).and_then(|m| blends.get(&m))
+                    && d.alphas.len() == ids.len()
+                {
+                    for (a, i) in d.alphas.iter_mut().zip(ids) {
+                        if (was[*i] - now[*i]).abs() > 8.0 {
+                            let by = blend_at(rule, now[*i]) - blend_at(rule, was[*i]);
+                            *a = (*a + by * 255.0).clamp(0.0, 255.0).round();
+                        }
+                    }
+                }
                 plan.tiles.push((t.face, d));
             }
         }
@@ -214,6 +279,18 @@ impl Net {
             }
         }
     }
+}
+
+fn material(doc: &Document, t: &super::scene::Tile) -> Option<String> {
+    let side = doc.scene().solid(t.face.solid)?.solid.sides.get(t.face.side)?;
+    Some(side.material.to_ascii_lowercase())
+}
+
+/// The blend for a slope, between the middles of the 15 degree steps of `rule`.
+fn blend_at(rule: &[f64; 5], slope: f64) -> f64 {
+    let x = (slope / 15.0 - 0.5).clamp(0.0, 4.0);
+    let k = (x as usize).min(3);
+    rule[k] + (rule[k + 1] - rule[k]) * (x - k as f64)
 }
 
 fn fade(t: f64) -> f64 {
@@ -356,7 +433,8 @@ pub(super) fn match_edge(
     }
     // The tiles are coarse: settle the heights so that the surface itself meets the edge, and take the steepness
     // out of what was changed and of the cliffs.
-    let ties = ties(scene, w, &n, &open, &fix);
+    let ties = ties(scene, w, &n, &open, &fix, &w.rim(&report.samples));
+    let below: Vec<Tie> = ties.iter().filter(|t| t.3).copied().collect();
     let mut loose = vec![false; count];
     for (t, ids) in scene.sky.tiles.iter().zip(&n.tiles) {
         let all = cliffs.contains(&t.obj());
@@ -371,6 +449,8 @@ pub(super) fn match_edge(
         flatten(&mut n, &loose, &cap);
         settle(&mut n, &ties, &cap);
     }
+    // Never over the rim, even where the edge then lies a little deeper.
+    settle(&mut n, &below, &cap);
     n.commit(doc, scene, w, plan);
     super::fix::brush_notes(scene, w, report, plan);
 }
@@ -462,39 +542,56 @@ fn lay_sunk(n: &mut Net, sunk: &[bool], inside: &[bool], pulls: &[Pull]) {
     }
 }
 
-type Tie = ([usize; 3], [f64; 3], f64);
+/// The corners of a triangle, the weights of a point in it, the height that point should have, and whether lower is
+/// fine as well.
+type Tie = ([usize; 3], [f64; 3], f64, bool);
 
-/// For each point of the edge: the sky triangle just outside it and the height it should have there.
-fn ties(scene: &SkyScene, w: &Work, n: &Net, open: &[&EdgeSample], fix: &[bool]) -> Vec<Tie> {
-    open.iter()
+/// The sky triangle under `q` and the weights of its corners there.
+fn corners(scene: &SkyScene, w: &Work, n: &Net, q: DVec2) -> Option<([usize; 3], [f64; 3], f64)> {
+    let g = w.sky_ground(q).filter(|g| g.kind == Kind::Disp)?;
+    let k = g.tri as usize;
+    let t = n.first.partition_point(|f| *f <= k).checked_sub(1)?;
+    let idx = scene.sky.tiles.get(t)?.mesh.indices.get((k - n.first[t]) * 3..(k - n.first[t]) * 3 + 3)?;
+    let v = [n.tiles[t][idx[0] as usize], n.tiles[t][idx[1] as usize], n.tiles[t][idx[2] as usize]];
+    let (a, b, c) = (n.xy[v[0]], n.xy[v[1]], n.xy[v[2]]);
+    let area = (b - a).perp_dot(c - a);
+    if area.abs() < 1e-6 {
+        return None;
+    }
+    let wb = (q - a).perp_dot(c - a) / area;
+    let wc = (b - a).perp_dot(q - a) / area;
+    Some((v, [1.0 - wb - wc, wb, wc], g.z))
+}
+
+/// For each point of the edge: the sky triangle just outside it and the height it should have there. And for the rim
+/// inside the edge: no higher than the map.
+fn ties(scene: &SkyScene, w: &Work, n: &Net, open: &[&EdgeSample], fix: &[bool], rim: &[DVec3]) -> Vec<Tie> {
+    let mut out: Vec<Tie> = open
+        .iter()
         .zip(fix)
         .filter(|(s, _)| matches!(s.status, EdgeStatus::Ok | EdgeStatus::StepUp | EdgeStatus::StepDown))
         .filter_map(|(s, fix)| {
-            let q = (s.world_pos + s.outward * 8.0).truncate();
-            let g = w.sky_ground(q).filter(|g| g.kind == Kind::Disp)?;
-            let k = g.tri as usize;
-            let t = n.first.partition_point(|f| *f <= k).checked_sub(1)?;
-            let idx = scene.sky.tiles.get(t)?.mesh.indices.get((k - n.first[t]) * 3..(k - n.first[t]) * 3 + 3)?;
-            let v = [n.tiles[t][idx[0] as usize], n.tiles[t][idx[1] as usize], n.tiles[t][idx[2] as usize]];
-            let (a, b, c) = (n.xy[v[0]], n.xy[v[1]], n.xy[v[2]]);
-            let area = (b - a).perp_dot(c - a);
-            if area.abs() < 1e-6 {
-                return None;
-            }
-            let wb = (q - a).perp_dot(c - a) / area;
-            let wc = (b - a).perp_dot(q - a) / area;
-            let tie = (v, [1.0 - wb - wc, wb, wc], s.world_z.unwrap_or(s.world_pos.z) - UNDER);
+            let (v, b, _) = corners(scene, w, n, (s.world_pos + s.outward * 8.0).truncate())?;
+            let tie = (v, b, s.world_z.unwrap_or(s.world_pos.z) - UNDER, false);
             (*fix || v.iter().any(|i| n.changed(*i))).then_some(tie)
         })
-        .collect()
+        .collect();
+    out.extend(rim.iter().filter_map(|p| {
+        let (v, b, z) = corners(scene, w, n, p.truncate())?;
+        (z > p.z || v.iter().any(|i| n.changed(*i))).then_some((v, b, p.z - UNDER, true))
+    }));
+    out
 }
 
 fn settle(n: &mut Net, ties: &[Tie], cap: &[f64]) {
     for _ in 0..80 {
         let mut worst: f64 = 0.0;
-        for (v, b, target) in ties {
+        for (v, b, target, lower) in ties {
             let now: f64 = (0..3).map(|k| n.z[v[k]] * b[k]).sum();
             let err = target - now;
+            if *lower && err >= 0.0 {
+                continue;
+            }
             worst = worst.max(err.abs());
             if err.abs() < 1.0 {
                 continue;
@@ -561,7 +658,9 @@ pub(super) fn match_water(
     let mut shift: HashMap<usize, f64> = HashMap::new();
     // Sheets to add: (from, to, axis, sign, strip to copy).
     let mut add: Vec<(Sheet, Sheet, usize, f64, usize)> = Vec::new();
+    let mut lips: Vec<DVec3> = Vec::new();
     for m in water::mouths(w, &report.samples) {
+        lips.extend(water::lips(w, &m).points);
         let Some((i, gap)) = water::next_strip(&m, &strips) else { continue };
         let off = m.sheet.z - strips[i].sheet.z;
         if off.abs() > 1.0 {
@@ -576,11 +675,12 @@ pub(super) fn match_water(
             add.push((g.from, g.to, g.axis, g.sign, i));
         }
     }
-    if shift.is_empty() && add.is_empty() {
+    if shift.is_empty() && add.is_empty() && lips.is_empty() {
         return;
     }
     let at = |i: usize| strips[i].sheet.z + shift.get(&river[i]).copied().unwrap_or(0.0);
-    let mut beds: Vec<(Sheet, usize, bool)> = Vec::new();
+    // Sheets with their old height (None: new), to lay the bed under.
+    let mut beds: Vec<(Sheet, usize, Option<f64>)> = Vec::new();
     let mut moved = HashSet::new();
     for (i, s) in strips.iter().enumerate() {
         let Some(off) = shift.get(&river[i]) else { continue };
@@ -593,7 +693,7 @@ pub(super) fn match_water(
             plan.moves.push((obj, DVec3::Z * (off / scene.space.scale)));
         }
         let long = usize::from(s.sheet.hi.y - s.sheet.lo.y >= s.sheet.hi.x - s.sheet.lo.x);
-        beds.push((Sheet { z: at(i), ..s.sheet }, long, false));
+        beds.push((Sheet { z: at(i), ..s.sheet }, long, Some(s.sheet.z)));
     }
     for (from, to, axis, sign, i) in add {
         let z = at(i);
@@ -620,13 +720,14 @@ pub(super) fn match_water(
                         plan.preview.push([q[e], q[(e + 1) % 4]]);
                     }
                     plan.create.push(solid);
-                    beds.push((s, axis, true));
+                    beds.push((s, axis, None));
                 }
                 None => plan.skipped.push((Some(scene.sky.brushes[strips[i].brush].obj), SkyFixSkip::NotABox)),
             }
         }
     }
-    // The bed: under the water in the channel, above it on the banks of new pieces.
+    // The bed: under the water in the channel, above it on the banks of new pieces. Ground that covers the water is a
+    // hill the river ends behind: it stays, or the view goes through it.
     let mut n = Net::new(scene);
     for i in 0..n.z.len() {
         let q = n.xy[i];
@@ -635,15 +736,19 @@ pub(super) fn match_water(
         }
         let mut bank: Option<f64> = None;
         let mut bed = f64::INFINITY;
-        for (s, axis, new) in &beds {
+        for (s, axis, was) in &beds {
             let k = 1 - axis;
             if q[*axis] < s.lo[*axis] - 1.0 || q[*axis] > s.hi[*axis] + 1.0 {
                 continue;
             }
             let side = (q[k] - s.lo[k]).min(s.hi[k] - q[k]);
+            let channel = was.map_or(n.old[i] < s.z + water::HILL, |z| n.old[i] < z);
             if side >= 0.0 {
+                if !channel {
+                    continue;
+                }
                 bed = bed.min(s.z - (8.0 + side * 0.5).min(96.0));
-            } else if *new && side > -384.0 {
+            } else if was.is_none() && side > -384.0 {
                 let up = s.z + (6.0 - side * 0.1).min(24.0);
                 bank = Some(bank.map_or(up, |b: f64| b.max(up)));
             }
@@ -652,6 +757,11 @@ pub(super) fn match_water(
             n.z[i] = n.z[i].min(bed);
         } else if let Some(b) = bank {
             n.z[i] = n.z[i].max(b);
+        }
+    }
+    for p in lips {
+        for i in corners(scene, w, &n, p.truncate()).into_iter().flat_map(|c| c.0) {
+            n.z[i] = n.z[i].min(p.z - 12.0);
         }
     }
     n.commit(doc, scene, w, plan);

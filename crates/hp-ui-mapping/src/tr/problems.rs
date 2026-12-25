@@ -707,6 +707,12 @@ pub const TR: TrTable = &[
         "Props of the 3D sky stand in a river or on very steep ground: {0}, on slopes up to {1} degrees (0: water), at {2}",
         "Des props du ciel 3D se trouvent dans une rivière ou sur un sol très raide : {0}, pentes jusqu'à {1} degrés (0 : eau), en {2}",
     ),
+    ("problems.kind.sky_align_sky_below_horizon", "2D sky below the horizon", "ciel 2D sous l'horizon"),
+    (
+        "problems.sky_align_sky_below_horizon",
+        "The 2D sky shows below the horizon through a slot in the ground of the 3D sky: {0}, up to {1} degrees wide, at {2}",
+        "Le ciel 2D apparaît sous l'horizon par une fente dans le sol du ciel 3D : {0}, largeur jusqu'à {1} degrés, en {2}",
+    ),
     ("problems.kind.sky_align_water_break", "water breaks off in the 3D sky", "eau interrompue dans le ciel 3D"),
     (
         "problems.sky_align_water_break",

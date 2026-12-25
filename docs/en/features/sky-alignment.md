@@ -25,7 +25,7 @@ geometry of the sky room back into the map and measures along the map's edge. Al
 | `unsewn_sky_seam` | two sky tiles are more than 2 units apart somewhere on their shared edge, also where a fine tile meets a coarse one | the opening |
 | `floating_sky_prop` | a foot of a sky prop hangs above the ground | how far |
 | `sunk_sky_prop` | a sky prop is almost wholly buried | how deep |
-| `misplaced_sky_prop` | a sky prop stands in a river or on ground steeper than 50 degrees | the slope (0: water) |
+| `misplaced_sky_prop` | a sky prop stands in a river, across the rim of the map, or on ground steeper than 50 degrees | the slope (0: water or rim) |
 | `sky_prop_inside_map` | a sky prop stands where the map is and shows through its sky | how far it rises above the ground |
 | `water_break` | a river that leaves the map stops, or goes on at another height | the height difference or the gap |
 | `outside_room` | the sky room is not closed, `scale` is unusable, `angles` are set (Source ignores them), or a sky prop lies outside | - |

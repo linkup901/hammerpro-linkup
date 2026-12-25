@@ -26,6 +26,8 @@ const HARDLY: f64 = 512.0;
 const WALL_CHECK: f64 = 96.0;
 /// Sky tiles further apart than this on a shared edge (world units) have a crack between them.
 const SEAM: f64 = 2.0;
+/// Sky ground this much above the rim of the map shows over it.
+const RIM_OVER: f64 = 2.0;
 /// Objects listed per finding.
 const MAX_OBJECTS: usize = 64;
 /// Base points of a prop this far under the ground (share of its height) make it sunk.
@@ -74,7 +76,9 @@ fn analyse_here(
         stop(cancel)?;
         a.cliffs();
         a.above_world();
+        a.over_the_rim();
         stop(cancel)?;
+        a.slots();
         a.holes();
         a.seams();
         a.water();
@@ -723,6 +727,92 @@ impl Analysis<'_> {
         }
     }
 
+    /// Sky ground that comes up over the rim of the map: it shows as a strip in front of what lies behind.
+    fn over_the_rim(&mut self) {
+        if self.offset != 0.0 {
+            return;
+        }
+        let over: Vec<(DVec3, f64, Ground)> = self
+            .w
+            .rim(&self.samples)
+            .into_par_iter()
+            .filter_map(|p| {
+                let g = self.w.sky_ground(p.truncate())?;
+                (g.z - p.z > RIM_OVER).then_some((p, g.z - p.z, g))
+            })
+            .collect();
+        let pts: Vec<DVec2> = over.iter().map(|o| o.0.truncate()).collect();
+        for part in clusters(&pts, self.w.grid.cell * 1.5) {
+            let mut extent = Aabb::EMPTY;
+            let mut objects = BTreeSet::new();
+            let mut worst = (0.0, DVec3::ZERO);
+            for &k in &part {
+                let (p, d, g) = &over[k];
+                extent.extend(*p);
+                if *d > worst.0 {
+                    worst = (*d, *p);
+                }
+                objects.extend(self.sky_object(g));
+            }
+            let severity = if worst.0 <= RIM_OVER * 4.0 {
+                FindingSeverity::Low
+            } else {
+                graded(self.seen(worst.1), worst.0 > self.opts.height_tolerance * 4.0)
+            };
+            let notes = vec![FindingNote::AtTheEdge, FindingNote::VisibilityGuess];
+            self.push(FindingKind::SkyAboveWorld, severity, worst.1, extent, worst.0, objects, notes);
+        }
+    }
+
+    /// Narrow slots in the ground through which the 2D sky shows below the horizon.
+    fn slots(&mut self) {
+        /// Directions looked in: two per degree.
+        const N: usize = 720;
+        /// A wider opening is the open end of a landscape, not a slot.
+        const WIDEST: usize = 24;
+        let mut eyes = self.sight.eyes.clone();
+        for m in super::water::mouths(self.w, &self.samples) {
+            let p = ((m.sheet.lo + m.sheet.hi) * 0.5).extend(m.sheet.z);
+            eyes.extend([p + DVec3::Z * 64.0, p + DVec3::Z * 128.0]);
+        }
+        let found: Vec<(DVec3, f64)> = eyes
+            .par_iter()
+            .flat_map_iter(|eye| {
+                let line = self.sight.skyline(self.w, *eye, N);
+                let low = |k: usize| line[k % N].0 < -0.005;
+                let mut out = Vec::new();
+                for s in 0..N {
+                    if !low(s) || low(s + N - 1) {
+                        continue;
+                    }
+                    let n = (1..=WIDEST).find(|n| !low(s + n));
+                    let Some(n) = n else { continue };
+                    let side = |from: usize| {
+                        (from..from + 6).map(|k| line[k % N]).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((0.0, 0.0))
+                    };
+                    let (a, b) = (side(s + N - 6), side(s + n));
+                    if a.0 > 0.02 && b.0 > 0.02 {
+                        let mid = (s as f64 + n as f64 * 0.5 - 0.5) / N as f64 * std::f64::consts::TAU;
+                        let at = *eye + (DVec2::from_angle(mid) * a.1.min(b.1)).extend(0.0);
+                        out.push((at, n as f64 * 360.0 / N as f64));
+                    }
+                }
+                out
+            })
+            .collect();
+        let pts: Vec<DVec2> = found.iter().map(|f| f.0.truncate()).collect();
+        for part in clusters(&pts, 1024.0) {
+            let extent = Aabb::from_points(part.iter().map(|k| found[*k].0));
+            let worst = part.iter().map(|k| found[*k]).max_by(|a, b| a.1.total_cmp(&b.1));
+            let Some((pos, wide)) = worst else { continue };
+            let objects: BTreeSet<ObjRef> =
+                self.w.sky_ground(pos.truncate()).and_then(|g| self.sky_object(&g)).into_iter().collect();
+            let severity = graded(true, wide >= 2.0 && part.len() > 2);
+            let notes = vec![FindingNote::VisibilityGuess];
+            self.push(FindingKind::SkyBelowHorizon, severity, pos, extent, wide, objects, notes);
+        }
+    }
+
     /// Can a player on the map's ground probably see `p`?
     fn seen(&self, p: DVec3) -> bool {
         self.sight.sees(self.w, p)
@@ -871,6 +961,21 @@ impl Analysis<'_> {
         }
         let tol = self.opts.height_tolerance;
         for m in super::water::mouths(self.w, &self.samples) {
+            let lips = super::water::lips(self.w, &m);
+            if !lips.points.is_empty() {
+                let mut objects = BTreeSet::new();
+                for p in &lips.points {
+                    objects.extend(self.w.sky_ground(p.truncate()).and_then(|g| self.sky_object(&g)));
+                }
+                let severity = if lips.rise < 1.0 {
+                    FindingSeverity::Low
+                } else {
+                    graded(m.visible, lips.rise > tol)
+                };
+                let extent = Aabb::from_points(lips.points.iter().copied());
+                let notes = vec![FindingNote::GroundOverWater, FindingNote::VisibilityGuess];
+                self.push(FindingKind::WaterBreak, severity, lips.worst, extent, lips.rise, objects, notes);
+            }
             let Some((i, gap)) = super::water::next_strip(&m, &strips) else { continue };
             let off = strips[i].sheet.z - m.sheet.z;
             if off.abs() <= tol && gap <= AT_EDGE {
@@ -1078,26 +1183,54 @@ impl Analysis<'_> {
         if -gap > tol && -gap > height * SUNK_SHARE {
             return Some((FindingKind::SunkSkyProp, FindingSeverity::Low, foot, bounds, -gap, Vec::new()));
         }
-        if let Some(slope) = misplaced(self.w, body, self.opts.prop_slope) {
+        if let Some(bad) = misplaced(self.w, body, self.opts.prop_slope) {
             let severity = if self.seen(foot) { FindingSeverity::Medium } else { FindingSeverity::Low };
             let mut notes = vec![FindingNote::VisibilityGuess];
-            if slope == 0.0 {
-                notes.push(FindingNote::InWater);
-            }
-            return Some((FindingKind::MisplacedSkyProp, severity, foot, bounds, slope, notes));
+            let value = match bad {
+                Bad::Steep(slope) => slope,
+                Bad::Water => {
+                    notes.push(FindingNote::InWater);
+                    0.0
+                }
+                Bad::Rim => {
+                    notes.push(FindingNote::AtTheEdge);
+                    0.0
+                }
+            };
+            return Some((FindingKind::MisplacedSkyProp, severity, foot, bounds, value, notes));
         }
         None
     }
 }
 
-/// A prop in a river or on a slope: judged at its feet, a cluster by most of them. The slope, 0 for water.
-pub(super) fn misplaced(w: &Work, body: &Body, limit: f64) -> Option<f64> {
-    let bad: Vec<f64> = body.base.iter().filter_map(|v| w.bad_ground(v.truncate(), limit)).collect();
-    if bad.len() * 2 <= body.base.len() {
-        return None;
+/// Why a prop does not belong where it stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Bad {
+    Water,
+    /// Across the rim of the map.
+    Rim,
+    /// Ground this steep, in degrees.
+    Steep(f64),
+}
+
+/// Judged at the feet of a prop: a quarter of them in water, or half of them on the map's own rim or a steep slope.
+pub(super) fn misplaced(w: &Work, body: &Body, limit: f64) -> Option<Bad> {
+    let feet = body.base.len();
+    let share = |f: &dyn Fn(DVec2) -> bool| body.base.iter().filter(|v| f(v.truncate())).count();
+    if share(&|q| w.wet(q)) * 4 >= feet {
+        return Some(Bad::Water);
     }
-    let wet = bad.iter().filter(|s| **s == 0.0).count();
-    Some(if wet * 2 >= bad.len() { 0.0 } else { bad.iter().copied().fold(0.0, f64::max) })
+    let on_map = |q: DVec2| {
+        [DVec2::ZERO, DVec2::X, DVec2::NEG_X, DVec2::Y, DVec2::NEG_Y]
+            .iter()
+            .any(|d| w.world_ground(q + *d * 24.0).is_some())
+    };
+    if share(&on_map) * 2 >= feet {
+        return Some(Bad::Rim);
+    }
+    let steep: Vec<f64> =
+        body.base.iter().filter_map(|v| w.slope(v.truncate())).filter(|s| *s > limit).collect();
+    (steep.len() * 2 > feet).then(|| Bad::Steep(steep.iter().copied().fold(0.0, f64::max)))
 }
 
 /// Grid indices of edge `e` of a displacement with `n` vertices a side.

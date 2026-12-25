@@ -156,8 +156,8 @@ pub enum FindingKind {
     FloatingSkyProp,
     /// A sky prop mostly under the sky ground. `value` = the depth of its base.
     SunkSkyProp,
-    /// A sky prop where nothing would stand: in a river, or on ground steeper than
-    /// [`SkyAlignOptions::prop_slope`]. `value` = the slope in degrees (0 in water).
+    /// A sky prop where nothing would stand: in a river, across the rim of the map, or on ground steeper than
+    /// [`SkyAlignOptions::prop_slope`]. `value` = the slope in degrees (0 in water and at the rim).
     MisplacedSkyProp,
     /// A sky prop inside the map's outline: it shows through the map's sky as a floating object.
     SkyPropInsideMap,
@@ -165,12 +165,14 @@ pub enum FindingKind {
     /// the height difference (positive: the sky water is too high), or the length of the gap when the heights
     /// agree.
     WaterBreak,
+    /// The view of the 2D sky below the horizon through a narrow slot in the ground. `value` = its width in degrees.
+    SkyBelowHorizon,
     /// The sky room is not closed, or something that belongs to it lies outside.
     OutsideRoom,
 }
 
 impl FindingKind {
-    pub const ALL: [FindingKind; 14] = [
+    pub const ALL: [FindingKind; 15] = [
         FindingKind::WrongScaleOrCamera,
         FindingKind::Gap,
         FindingKind::HoleInSky,
@@ -184,6 +186,7 @@ impl FindingKind {
         FindingKind::MisplacedSkyProp,
         FindingKind::SkyPropInsideMap,
         FindingKind::WaterBreak,
+        FindingKind::SkyBelowHorizon,
         FindingKind::OutsideRoom,
     ];
 
@@ -203,6 +206,7 @@ impl FindingKind {
             FindingKind::MisplacedSkyProp => "misplaced_sky_prop",
             FindingKind::SkyPropInsideMap => "sky_prop_inside_map",
             FindingKind::WaterBreak => "water_break",
+            FindingKind::SkyBelowHorizon => "sky_below_horizon",
             FindingKind::OutsideRoom => "outside_room",
         }
     }
@@ -246,6 +250,10 @@ pub enum FindingNote {
     ContinuesTheEdge,
     /// The prop stands in water.
     InWater,
+    /// On the rim of the map: the sky ground looks over it, or the prop stands across it.
+    AtTheEdge,
+    /// Sky ground crosses the river (`value` = its height above the water).
+    GroundOverWater,
     /// No sky ground under the prop at all.
     NoGroundBelow,
     /// The sky_camera has angles; Source ignores them, and so does this check.
@@ -262,6 +270,8 @@ impl FindingNote {
             FindingNote::MayBeOnPurpose => "may_be_on_purpose",
             FindingNote::ContinuesTheEdge => "continues_the_edge",
             FindingNote::InWater => "in_water",
+            FindingNote::AtTheEdge => "at_the_edge",
+            FindingNote::GroundOverWater => "ground_over_water",
             FindingNote::NoGroundBelow => "no_ground_below",
             FindingNote::CameraAnglesIgnored => "camera_angles_ignored",
             FindingNote::BadScale => "bad_scale",
@@ -376,10 +386,13 @@ pub enum SkyFixKind {
     RemoveInsideProps,
     /// Fill holes and gaps with new sky displacement tiles.
     FillHoles,
+    /// Plant the sky tiles in `only` like the ground around them: copies of the props there, as dense. Never part of
+    /// the other repairs.
+    PlantProps,
 }
 
 impl SkyFixKind {
-    pub const ALL: [SkyFixKind; 7] = [
+    pub const ALL: [SkyFixKind; 8] = [
         SkyFixKind::OffsetGround,
         SkyFixKind::OffsetCamera,
         SkyFixKind::MatchEdge,
@@ -387,6 +400,7 @@ impl SkyFixKind {
         SkyFixKind::DropProps,
         SkyFixKind::RemoveInsideProps,
         SkyFixKind::FillHoles,
+        SkyFixKind::PlantProps,
     ];
 
     pub fn name(self) -> &'static str {
@@ -398,6 +412,7 @@ impl SkyFixKind {
             SkyFixKind::DropProps => "drop_props",
             SkyFixKind::RemoveInsideProps => "remove_inside_props",
             SkyFixKind::FillHoles => "fill_holes",
+            SkyFixKind::PlantProps => "plant_props",
         }
     }
 
@@ -443,6 +458,8 @@ pub enum SkyFixSkip {
     NoTileFits,
     /// The water is not a plain box brush.
     NotABox,
+    /// Hardly any props around the tile to copy.
+    NothingToCopy,
 }
 
 impl SkyFixSkip {
@@ -456,6 +473,7 @@ impl SkyFixSkip {
             SkyFixSkip::InInstance => "in_instance",
             SkyFixSkip::NoTileFits => "no_tile_fits",
             SkyFixSkip::NotABox => "not_a_box",
+            SkyFixSkip::NothingToCopy => "nothing_to_copy",
         }
     }
 }
@@ -470,6 +488,8 @@ pub struct SkyFixPlan {
     pub remove: Vec<ObjRef>,
     /// New brushes: sky tiles with a displacement on top, and water (ids are given when applied).
     pub create: Vec<hp_vmf::Solid>,
+    /// New props: a copy of this one, moved (sky room units) and turned by so many degrees around its origin.
+    pub plant: Vec<(ObjRef, DVec3, f64)>,
     /// Before/after lines in the sky room, for a preview.
     pub preview: Vec<[DVec3; 2]>,
     pub skipped: Vec<(Option<ObjRef>, SkyFixSkip)>,
@@ -478,7 +498,7 @@ pub struct SkyFixPlan {
 impl SkyFixPlan {
     /// How many objects change.
     pub fn len(&self) -> usize {
-        self.moves.len() + self.tiles.len() + self.remove.len() + self.create.len()
+        self.moves.len() + self.tiles.len() + self.remove.len() + self.create.len() + self.plant.len()
     }
     pub fn is_empty(&self) -> bool {
         self.len() == 0
