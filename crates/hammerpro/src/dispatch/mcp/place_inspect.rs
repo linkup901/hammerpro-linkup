@@ -1,0 +1,688 @@
+//! CSEET Precision Placement: the map-wide contact inspector. Collects the map on the main
+//! thread, looks for gaps, floating, buried and badly supported props, beams that stop short,
+//! brushes that nearly touch or are not quite aligned, and overlapping coplanar faces on a
+//! worker, and says where they are and how to correct them.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use glam::{DMat4, DVec2, DVec3};
+use hp_app::AppState;
+use hp_app::runtime::{InspectFinding, InspectKind};
+use hp_editor::{ObjRef, Owner};
+use hp_geom::Aabb;
+use hp_shape::contact::{
+    ContactLevels, ContactScene, MovingShape, Piece, Receiver, ReceiverId, ReceiverKind,
+};
+use hp_shape::extend::{self as ext, Target};
+
+use super::place_contact::{sky_boxes, sky_material};
+use super::place_scan;
+use super::place_world as pw;
+
+/// What the inspector looks for.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct InspectOptions {
+    pub(crate) kinds: Vec<InspectKind>,
+    /// Gaps up to this one between brushes or models are reported.
+    pub(crate) max_gap: f64,
+    /// Beams that stop up to this far before a surface are reported.
+    pub(crate) beam_gap: f64,
+    /// Also coplanar faces between world and detail brushes (the compiler cuts those itself).
+    pub(crate) all_coplanar: bool,
+    /// Also props sunk into terrain, like trees and rocks.
+    pub(crate) natural: bool,
+}
+
+impl Default for InspectOptions {
+    fn default() -> Self {
+        Self { kinds: InspectKind::ALL.to_vec(), max_gap: 1.0, beam_gap: 8.0, all_coplanar: false, natural: false }
+    }
+}
+
+const TOLERANCE: f64 = 0.01;
+/// Faces that overlap less than this are not worth a line.
+const MIN_AREA: f64 = 4.0;
+const MAX_FINDINGS: usize = 5000;
+
+struct Face {
+    side: usize,
+    n: DVec3,
+    d: f64,
+    poly: Vec<DVec3>,
+    /// Drawn in the game (no tool texture).
+    shown: bool,
+}
+
+struct Brush {
+    id: u32,
+    /// Brushes of one group are cut against each other by the compiler: 0 for the world and
+    /// func_detail, the entity id for others.
+    group: u32,
+    name: String,
+    faces: Vec<Face>,
+    bounds: Aabb,
+    ends: Vec<ext::BeamEnd>,
+}
+
+struct Prop {
+    id: u32,
+    name: String,
+    pieces: Vec<Piece>,
+    forward: DVec3,
+}
+
+/// Everything the worker needs, without the editor.
+pub(crate) struct InspectJob {
+    pub(crate) serial: u64,
+    opts: InspectOptions,
+    brushes: Vec<Brush>,
+    props: Vec<Prop>,
+    scene: ContactScene,
+    ground: Option<place_scan::MapScan>,
+    terrain: std::collections::HashSet<ObjRef>,
+}
+
+fn tool(material: &str) -> bool {
+    material.trim().replace('\\', "/").to_ascii_lowercase().starts_with("tools/")
+}
+
+pub(crate) fn prepare(state: &AppState, opts: InspectOptions) -> InspectJob {
+    let doc = &state.doc;
+    let scene = doc.scene();
+    let rooms = sky_boxes(state);
+    let in_sky = |p: DVec3| rooms.iter().any(|r| r.contains_point(p));
+    let mut brushes = Vec::new();
+    let mut receivers = Vec::new();
+    let mut terrain = std::collections::HashSet::new();
+    for (id, n) in scene.solids() {
+        if !doc.is_solid_visible(*id) || in_sky(n.bounds.center()) || !n.geom.valid {
+            continue;
+        }
+        let class = match n.owner {
+            Owner::World => "worldspawn".to_owned(),
+            Owner::Entity(e) => scene.entity(e).map(|x| x.entity.classname.clone()).unwrap_or_default(),
+        };
+        if pw::non_solid_class(&class) || n.solid.sides.iter().any(|s| sky_material(&s.material)) {
+            continue;
+        }
+        let Some(o) = pw::solid_obj(state, *id, false) else { continue };
+        let disp = o.kind == "displacement";
+        let name = place_scan::label(&o);
+        for m in o.meshes {
+            let kind = if disp { ReceiverKind::Displacement } else { ReceiverKind::Brush };
+            receivers.push(Receiver::new(ReceiverId::Solid(*id), kind, name.clone(), Piece::Mesh(Arc::new(m))));
+        }
+        if disp {
+            terrain.insert(ObjRef::Solid(*id));
+            continue;
+        }
+        let faces: Vec<Face> = n
+            .geom
+            .faces
+            .iter()
+            .map(|f| Face {
+                side: f.side_index,
+                n: f.plane.normal,
+                d: f.plane.dist,
+                poly: f.vertices.clone(),
+                shown: n.solid.sides.get(f.side_index).is_some_and(|s| !tool(&s.material)),
+            })
+            .collect();
+        if !faces.iter().any(|f| f.shown) {
+            continue;
+        }
+        let detail = class.to_ascii_lowercase().starts_with("func_detail");
+        brushes.push(Brush {
+            id: *id,
+            group: match n.owner {
+                Owner::Entity(e) if !detail => e,
+                _ => 0,
+            },
+            name,
+            faces,
+            bounds: n.bounds,
+            ends: ext::beam_ends(&n.geom),
+        });
+    }
+    let mut props = Vec::new();
+    for (id, n) in scene.entities() {
+        if scene.is_brush_entity(*id) || !doc.is_entity_visible(*id) || !place_scan::prop_entity(state, *id) {
+            continue;
+        }
+        let Some(o) = pw::entity_obj(state, *id, false) else { continue };
+        if o.origin.is_some_and(in_sky) {
+            continue;
+        }
+        let pieces = super::place_contact::exact_models(state, &o);
+        if pieces.is_empty() {
+            continue;
+        }
+        let name = place_scan::label(&o);
+        for p in &pieces {
+            receivers.push(Receiver::new(ReceiverId::Entity(*id), ReceiverKind::Model, name.clone(), p.clone()));
+        }
+        // Parented props and ragdolls are placed by something else.
+        if n.entity.get("parentname").is_none_or(str::is_empty) {
+            props.push(Prop { id: *id, name, pieces, forward: o.rotation().x_axis });
+        }
+    }
+    let all = Aabb::new(DVec3::splat(-1.0e6), DVec3::splat(1.0e6));
+    let empty = MovingShape::from_points(&[]);
+    let ground = opts
+        .kinds
+        .iter()
+        .any(|k| matches!(k, InspectKind::Floating | InspectKind::Buried))
+        .then(|| place_scan::prepare_map_scan(state));
+    InspectJob {
+        serial: doc.content_serial(),
+        scene: ContactScene::new(empty, receivers, all, opts.max_gap.max(1.0), ContactLevels::default()),
+        opts,
+        brushes,
+        props,
+        ground,
+        terrain,
+    }
+}
+
+/// Runs the checks. `None` when cancelled.
+pub(crate) fn run(job: InspectJob, fs: Option<&hp_fs::GameFs>, cancel: &AtomicBool) -> Option<Vec<InspectFinding>> {
+    let InspectJob { opts, brushes, props, scene, ground, terrain, .. } = job;
+    let wants = |k: InspectKind| opts.kinds.contains(&k);
+    let mut out: Vec<InspectFinding> = Vec::new();
+    let ids: HashMap<u32, &Prop> = props.iter().map(|p| (p.id, p)).collect();
+    if let Some(g) = ground {
+        let (problems, _) = place_scan::run_map_scan_since(g, fs, cancel, None)?;
+        for p in problems {
+            let kind = match p.code {
+                "floating_object" => InspectKind::Floating,
+                "sunk_object" => InspectKind::Buried,
+                _ => continue,
+            };
+            let Some(ObjRef::Entity(id)) = p.objects.first().copied() else { continue };
+            let Some(prop) = ids.get(&id).filter(|_| wants(kind)) else { continue };
+            out.extend(ground_finding(prop, &p, kind, &terrain, opts.natural));
+        }
+    }
+    if cancel.load(Ordering::Relaxed) {
+        return None;
+    }
+    let grounded: std::collections::HashSet<u32> =
+        out.iter().filter_map(|f| f.objects.first()).map(|o| o.id()).collect();
+    use rayon::prelude::*;
+    let work = || {
+        let mut found: Vec<InspectFinding> = Vec::new();
+        if wants(InspectKind::Unsupported) || wants(InspectKind::ModelGap) {
+            found.par_extend(props.par_iter().filter(|p| !grounded.contains(&p.id)).flat_map_iter(|p| {
+                if cancel.load(Ordering::Relaxed) { Vec::new() } else { prop_findings(&scene, p, &opts) }
+            }));
+        }
+        if wants(InspectKind::BeamGap) {
+            found.par_extend(brushes.par_iter().flat_map_iter(|b| {
+                if cancel.load(Ordering::Relaxed) { Vec::new() } else { beam_findings(&scene, b, &opts) }
+            }));
+        }
+        let pairs = near_pairs(&brushes, opts.max_gap);
+        found.par_extend(pairs.par_iter().flat_map_iter(|(a, b)| {
+            if cancel.load(Ordering::Relaxed) {
+                Vec::new()
+            } else {
+                pair_findings(&scene, &brushes[*a], &brushes[*b], &opts)
+            }
+        }));
+        found
+    };
+    let found = match hp_sched::builder("hp-inspect", hp_sched::background_threads(), hp_sched::Level::Idle).build() {
+        Ok(pool) => pool.install(work),
+        Err(_) => work(),
+    };
+    if cancel.load(Ordering::Relaxed) {
+        return None;
+    }
+    out.extend(found);
+    // A beam that stops short is one finding, not also a brush gap on the same pair.
+    let beams: std::collections::HashSet<String> = out
+        .iter()
+        .filter(|f| f.kind == InspectKind::BeamGap)
+        .map(|f| f.key().replacen("beam_gap", "brush_gap", 1))
+        .collect();
+    out.retain(|f| f.kind != InspectKind::BrushGap || !beams.contains(&f.key()));
+    let mut seen = std::collections::HashSet::new();
+    out.sort_by(|a, b| a.kind.cmp(&b.kind).then(b.value.abs().total_cmp(&a.value.abs())));
+    out.retain(|f| wants(f.kind) && seen.insert(f.key()));
+    out.truncate(MAX_FINDINGS);
+    Some(out)
+}
+
+/// A floating or sunk prop of the grounding check (its numbers are in the problem already).
+fn ground_finding(
+    p: &Prop,
+    problem: &hp_editor::Problem,
+    kind: InspectKind,
+    terrain: &std::collections::HashSet<ObjRef>,
+    natural: bool,
+) -> Option<InspectFinding> {
+    let b = p.pieces.iter().map(Piece::loose_bounds).fold(Aabb::EMPTY, |a, x| a.union(&x));
+    let d: f64 = problem.arg(1).parse().ok()?;
+    let buried = kind == InspectKind::Buried;
+    // Trees, rocks and posts are sunk into terrain on purpose; only a prop that is mostly
+    // gone, or one in a floor or a table, is worth a line.
+    let in_terrain = problem.objects.get(1).is_some_and(|o| terrain.contains(o));
+    if buried && in_terrain && !natural && d < b.size().z * 0.6 {
+        return None;
+    }
+    // Deep inside another model: crowns of trees that grow through each other, not a floor.
+    if buried && !natural && !problem.fixable && !in_terrain {
+        return None;
+    }
+    let hangs = ["ceiling", "chandelier", "pendant"].iter().any(|w| p.name.to_ascii_lowercase().contains(w));
+    if !buried && hangs {
+        return None;
+    }
+    Some(InspectFinding {
+        kind,
+        objects: problem.objects.clone(),
+        side: None,
+        at: DVec3::new(b.center().x, b.center().y, b.min.z + if buried { d } else { 0.0 }),
+        normal: DVec3::Z,
+        value: if buried { -d } else { d },
+        name: p.name.clone(),
+        other: problem.arg(2).to_owned(),
+        fixable: problem.fixable,
+    })
+}
+
+fn obj_of(id: ReceiverId) -> ObjRef {
+    match id {
+        ReceiverId::Solid(i) => ObjRef::Solid(i),
+        ReceiverId::Entity(i) => ObjRef::Entity(i),
+    }
+}
+
+fn prop_findings(scene: &ContactScene, p: &Prop, o: &InspectOptions) -> Vec<InspectFinding> {
+    let mut out = Vec::new();
+    let shape = MovingShape::new(&p.pieces);
+    let b = shape.bounds();
+    let size = b.size();
+    let s = scene.with_moving(shape, vec![ReceiverId::Entity(p.id)]);
+    let i = DMat4::IDENTITY;
+    let make = |kind, id: ReceiverId, at, normal, value, other: &str| InspectFinding {
+        kind,
+        objects: vec![ObjRef::Entity(p.id), obj_of(id)],
+        side: None,
+        at,
+        normal,
+        value,
+        name: p.name.clone(),
+        other: other.to_owned(),
+        fixable: true,
+    };
+    if o.kinds.contains(&InspectKind::ModelGap) && size.max_element() >= 64.0 {
+        for c in s.probe(&i).contacts {
+            let Some(r) = s.receiver(c.receiver) else { continue };
+            let big = r.bounds().size().max_element() >= 64.0;
+            if r.kind == ReceiverKind::Model && big && c.distance > TOLERANCE * 2.0 && c.distance <= o.max_gap {
+                // Every pair once.
+                if r.id.id() > p.id {
+                    out.push(make(InspectKind::ModelGap, r.id, c.on_moving, c.normal, c.distance, &r.label));
+                }
+            }
+        }
+    }
+    if o.kinds.contains(&InspectKind::Unsupported) && size.max_element() <= 256.0 {
+        let feet = s.feet(DVec3::NEG_Z, p.forward);
+        if feet.len() < 3 {
+            return out;
+        }
+        let g = s.supports(&i, &feet, DVec3::NEG_Z, 64.0);
+        let holds: Vec<DVec2> = g
+            .iter()
+            .filter(|x| x.distance.is_some_and(|d| d < 0.25))
+            .map(|x| x.point.truncate())
+            .collect();
+        let free = g.iter().filter(|x| x.distance.is_none_or(|d| d > 1.0)).max_by(|a, b| {
+            a.distance.unwrap_or(64.0).total_cmp(&b.distance.unwrap_or(64.0))
+        });
+        // Standing on something, with a foot in the air, and the weight not over the feet
+        // that carry; props held from the side or above are left alone.
+        if let Some(free) = free
+            && !holds.is_empty()
+            && !over(&holds, b.center().truncate(), size.truncate().max_element() * 0.02)
+            && !s.probe(&i).contacts.iter().any(|c| c.distance < 0.25 && c.normal.z < 0.5)
+        {
+            let id = g.iter().find_map(|x| x.receiver).unwrap_or(ReceiverId::Entity(p.id));
+            let other = s.receivers().iter().find(|r| r.id == id).map(|r| r.label.clone()).unwrap_or_default();
+            out.push(make(
+                InspectKind::Unsupported,
+                id,
+                free.point,
+                DVec3::Z,
+                free.distance.unwrap_or(64.0),
+                &other,
+            ));
+        }
+    }
+    out
+}
+
+/// True when `p` lies over the outline of the points (or within `slack` of it).
+fn over(points: &[DVec2], p: DVec2, slack: f64) -> bool {
+    let h = hp_shape::hull_2d(points);
+    if h.len() < 3 {
+        let (a, b) = (h[0], h[h.len() - 1]);
+        return hp_geom::point_segment_distance_2d(p, a, b) <= slack;
+    }
+    (0..h.len()).all(|i| {
+        let e = h[(i + 1) % h.len()] - h[i];
+        e.perp_dot(p - h[i]) >= -slack * e.length()
+    })
+}
+
+fn beam_findings(scene: &ContactScene, b: &Brush, o: &InspectOptions) -> Vec<InspectFinding> {
+    let mut out = Vec::new();
+    let Some(long) = b.ends.first() else { return out };
+    let other = b.ends.iter().filter(|e| e.axis.dot(long.axis).abs() < 0.9).map(|e| e.length).fold(0.0, f64::max);
+    if other <= 0.0 || other > 48.0 || long.length < other * 3.0 {
+        return out;
+    }
+    let me = [ReceiverId::Solid(b.id)];
+    for end in b.ends.iter().filter(|e| e.axis.dot(long.axis).abs() > 0.9999) {
+        if scene.inside_brush(end.center + end.axis * 0.05, &me) || scene.inside_brush(end.center - end.axis * 0.05, &me) {
+            continue;
+        }
+        let way = Aabb::from_points(end.corners.iter().flat_map(|c| [*c, *c + end.axis * o.beam_gap])).expand(0.5);
+        let targets: Vec<Target> = scene
+            .receivers_in(&way)
+            .into_iter()
+            .filter_map(|i| scene.receiver(i))
+            .filter(|r| r.id != me[0])
+            .map(|r| Target { id: r.id, kind: r.kind, mesh: r.mesh(), bvh: r.bvh() })
+            .collect();
+        let patches = ext::first_layer(end, ext::surface_ahead(end, &targets, 0.02, o.beam_gap));
+        let outline = hp_geom::polygon_area_vector(&end.corners).dot(end.axis).abs();
+        if patches.iter().map(|p| p.area).sum::<f64>() < outline * 0.5 {
+            continue;
+        }
+        let height = |p: DVec3| (p - end.center).dot(end.normal) / end.axis.dot(end.normal);
+        let gaps = patches.iter().flat_map(|p| p.points.iter()).map(|p| height(*p));
+        let (lo, hi) = gaps.fold((f64::MAX, f64::MIN), |a, g| (a.0.min(g), a.1.max(g)));
+        if hi <= TOLERANCE * 2.0 || (lo <= TOLERANCE * 2.0 && hi < 0.25) {
+            continue;
+        }
+        let near = patches.iter().max_by(|a, b| a.area.total_cmp(&b.area)).map(|p| (p.id, p.normal));
+        let Some((id, normal)) = near else { continue };
+        let label = scene.receivers().iter().find(|r| r.id == id).map(|r| r.label.clone()).unwrap_or_default();
+        out.push(InspectFinding {
+            kind: InspectKind::BeamGap,
+            objects: vec![ObjRef::Solid(b.id), obj_of(id)],
+            side: Some(end.side),
+            at: end.center,
+            normal,
+            value: hi,
+            name: b.name.clone(),
+            other: label,
+            fixable: true,
+        });
+    }
+    out
+}
+
+fn near_pairs(brushes: &[Brush], gap: f64) -> Vec<(usize, usize)> {
+    let mut order: Vec<usize> = (0..brushes.len()).collect();
+    order.sort_by(|a, b| brushes[*a].bounds.min.x.total_cmp(&brushes[*b].bounds.min.x));
+    let mut out = Vec::new();
+    for (k, &a) in order.iter().enumerate() {
+        let r = brushes[a].bounds.expand(gap);
+        for &b in &order[k + 1..] {
+            if brushes[b].bounds.min.x > r.max.x {
+                break;
+            }
+            if r.intersects(&brushes[b].bounds) {
+                out.push((a, b));
+            }
+        }
+    }
+    out
+}
+
+/// The overlap of two face outlines, on the plane of the first.
+fn common(a: &Face, b: &Face, grow: f64) -> (Vec<DVec3>, f64) {
+    let mut poly = a.poly.clone();
+    for i in 0..b.poly.len() {
+        let (p, q) = (b.poly[i], b.poly[(i + 1) % b.poly.len()]);
+        let Some(mut w) = hp_geom::Plane::from_normal_point((q - p).cross(b.n), p) else { continue };
+        if w.distance(b.poly[(i + 2) % b.poly.len()]) > 0.0 {
+            w = w.flip();
+        }
+        poly = hp_geom::clip_polygon(&poly, &w.offset(grow), 1e-6).1;
+        if poly.len() < 3 {
+            return (Vec::new(), 0.0);
+        }
+    }
+    let area = hp_geom::polygon_area_vector(&poly).length();
+    (poly, area)
+}
+
+fn pair_findings(scene: &ContactScene, a: &Brush, b: &Brush, o: &InspectOptions) -> Vec<InspectFinding> {
+    let mut out: Vec<InspectFinding> = Vec::new();
+    let me = [ReceiverId::Solid(a.id), ReceiverId::Solid(b.id)];
+    let mid = |p: &[DVec3]| p.iter().copied().sum::<DVec3>() / p.len().max(1) as f64;
+    let mut add = |kind, first: &Brush, second: &Brush, side, at, normal, value, fixable| {
+        out.push(InspectFinding {
+            kind,
+            objects: vec![ObjRef::Solid(first.id), ObjRef::Solid(second.id)],
+            side: Some(side),
+            at,
+            normal,
+            value,
+            name: first.name.clone(),
+            other: second.name.clone(),
+            fixable,
+        });
+    };
+    let mut gap: Option<(f64, DVec3, &Face, &Face)> = None;
+    let mut touching = false;
+    for f in &a.faces {
+        for g in &b.faces {
+            let dot = f.n.dot(g.n);
+            if dot < -(1.0 - 1e-6) {
+                let d = -g.d - f.d;
+                if d.abs() > o.max_gap {
+                    continue;
+                }
+                let (poly, area) = common(f, g, 0.0);
+                if area < MIN_AREA {
+                    continue;
+                }
+                if d <= TOLERANCE {
+                    touching = true;
+                } else if gap.as_ref().is_none_or(|x| area > x.0) {
+                    let at = mid(&poly);
+                    // Filled by a third brush: not a gap.
+                    if !scene.inside_brush(at + f.n * (d * 0.5), &me) {
+                        gap = Some((area, at, f, g));
+                    }
+                }
+            } else if dot > 1.0 - 1e-6 && f.shown && g.shown {
+                let d = g.d - f.d;
+                if d.abs() <= TOLERANCE {
+                    if o.all_coplanar || a.group != b.group {
+                        let (poly, area) = common(f, g, 0.0);
+                        if area >= MIN_AREA && !scene.inside_brush(mid(&poly) + f.n * 0.05, &me) {
+                            add(InspectKind::Coplanar, a, b, f.side, mid(&poly), f.n, area, false);
+                        }
+                    }
+                } else if d.abs() <= 0.5 {
+                    // Side by side with a small lip between them.
+                    let (_, inner) = common(f, g, 0.0);
+                    let (poly, wide) = common(f, g, 0.5);
+                    if inner < MIN_AREA && wide > 4.0 {
+                        let at = mid(&poly);
+                        if !scene.inside_brush(at + f.n * (d.abs() + 0.05), &me) {
+                            let (x, y, side) = if d > 0.0 { (a, b, f.side) } else { (b, a, g.side) };
+                            add(InspectKind::Misaligned, x, y, side, at, f.n, d.abs(), true);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some((_, at, f, g)) = gap
+        && !touching
+    {
+        let d = -g.d - f.d;
+        let end = |b: &Brush, s: usize| b.ends.iter().any(|e| e.side == s);
+        // The smaller brush grows, when its face can.
+        let small = a.bounds.volume() <= b.bounds.volume();
+        let (x, y, s, n) = if (small && end(a, f.side)) || !end(b, g.side) { (a, b, f.side, g.n) } else { (b, a, g.side, f.n) };
+        add(InspectKind::BrushGap, x, y, s, at, n, d, end(x, s));
+    }
+    out
+}
+
+/// Corrects one finding the way its kind asks for, in one undo step.
+pub(crate) fn fix(state: &mut AppState, f: &InspectFinding, label: &str, dry: bool) -> Result<(), String> {
+    use super::place_precise::{Command, Options, run as precise};
+    let first = *f.objects.first().ok_or("no object")?;
+    if !f.fixable {
+        return Err("this finding has no automatic correction".to_owned());
+    }
+    match f.kind {
+        InspectKind::Floating | InspectKind::Buried | InspectKind::Unsupported | InspectKind::ModelGap => {
+            let (cmd, dir) = match f.kind {
+                InspectKind::Unsupported => (Command::Balance, None),
+                InspectKind::ModelGap => (Command::MakeContact, Some(-f.normal)),
+                _ => (Command::Settle, None),
+            };
+            let r = precise(state, &[first], cmd, &Options { dir, ..Options::default() }, label, dry)?;
+            match r.iter().find_map(|u| u.stayed.clone()) {
+                Some(e) => Err(e),
+                None => Ok(()),
+            }
+        }
+        InspectKind::BeamGap | InspectKind::BrushGap => {
+            let (ObjRef::Solid(solid), Some(side)) = (first, f.side) else { return Err("no face".to_owned()) };
+            let o = super::place_extend::ExtendOptions {
+                pick: super::place_extend::EndPick::Face(hp_editor::FaceRef { solid, side }),
+                max: f.value + 2.0,
+                ..Default::default()
+            };
+            let plan = super::place_extend::plan(state, &[first], &o)?;
+            if let Some((_, e)) = plan.stayed.first() {
+                return Err(e.clone());
+            }
+            if dry {
+                return Ok(());
+            }
+            state.doc.replace_solid_sides(label, plan.changes).map_err(|e| e.to_string())
+        }
+        InspectKind::Misaligned => {
+            // The lower face comes up to the higher one: only that side of the brush changes.
+            let (ObjRef::Solid(solid), Some(side)) = (first, f.side) else { return Err("no face".to_owned()) };
+            let n = state.doc.scene().solid(solid).ok_or("the brush is gone")?;
+            let end = ext::beam_ends(&n.geom)
+                .into_iter()
+                .find(|e| e.side == side)
+                .ok_or("this face cannot be moved without changing the others")?;
+            let plane = hp_geom::Plane { normal: end.normal, dist: end.normal.dot(end.center) + f.value };
+            let sides = ext::extended(&n.solid.sides, &n.geom, &end, &plane, None).map_err(|e| e.message().to_owned())?;
+            if dry {
+                return Ok(());
+            }
+            state.doc.replace_solid_sides(label, vec![(solid, sides)]).map_err(|e| e.to_string())
+        }
+        InspectKind::Coplanar => Err("move one of the two faces by hand: only you know which one is meant".to_owned()),
+    }
+}
+
+/// Puts the result where the panel and the tools read it.
+pub(crate) fn store(state: &mut AppState, serial: u64, found: Vec<InspectFinding>, millis: u64) {
+    let i = &mut state.runtime.precision.inspect;
+    i.running = false;
+    i.findings = found;
+    i.serial = Some(serial);
+    i.selected = None;
+    i.millis = millis;
+}
+
+/// Marks a finding as intended for this map (or takes it back); kept in the map's sidecar.
+pub(crate) fn accept(state: &mut AppState, key: &str, on: bool) {
+    let mut a: hp_app::runtime::AcceptedContacts = state.sidecar.get();
+    let changed = if on { a.keys.insert(key.to_owned()) } else { a.keys.remove(key) };
+    if changed {
+        state.sidecar.set(&a);
+    }
+}
+
+pub(crate) fn accepted(state: &AppState) -> std::collections::BTreeSet<String> {
+    state.sidecar.get::<hp_app::runtime::AcceptedContacts>().keys
+}
+
+/// Count per kind.
+pub(crate) fn totals(list: &[InspectFinding]) -> HashMap<InspectKind, usize> {
+    let mut out = HashMap::new();
+    for f in list {
+        *out.entry(f.kind).or_insert(0) += 1;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::semantic_tests::ok;
+    use super::*;
+    use serde_json::json;
+
+    fn block(s: &mut AppState, mut min: [f64; 3], mut max: [f64; 3]) -> u32 {
+        // Far from what the test map holds.
+        min[0] += 5000.0;
+        max[0] += 5000.0;
+        let b = ok(s, "create_primitive", json!({ "min": min, "max": max, "material": "BRICK/BRICKWALL001A" }));
+        b["solid_ids"][0].as_u64().unwrap() as u32
+    }
+
+    fn scan(s: &AppState) -> Vec<InspectFinding> {
+        let job = prepare(s, InspectOptions { all_coplanar: true, ..InspectOptions::default() });
+        let mut f = run(job, None, &AtomicBool::new(false)).expect("not cancelled");
+        f.retain(|x| x.at.x > 3000.0);
+        f
+    }
+
+    #[test]
+    fn gaps_lips_and_coplanar_faces_are_found_and_corrected() {
+        let mut s = hp_app::testing::test_state();
+        let floor = block(&mut s, [-200.0, -200.0, -16.0], [200.0, 200.0, 0.0]);
+        assert!(scan(&s).is_empty(), "{:?}", scan(&s));
+        let beam = block(&mut s, [0.0, 0.0, 3.0], [8.0, 8.0, 100.0]);
+        let wall = block(&mut s, [100.0, -64.0, 0.25], [116.0, 64.0, 100.0]);
+        let tile = block(&mut s, [-300.0, -200.0, -16.0], [-200.0, 200.0, -0.25]);
+        let f = scan(&s);
+        let of = |k: InspectKind| f.iter().filter(|x| x.kind == k).collect::<Vec<_>>();
+        let b = of(InspectKind::BeamGap);
+        assert_eq!((b.len(), b[0].value, b[0].objects[0]), (1, 3.0, ObjRef::Solid(beam)), "{f:?}");
+        let g = of(InspectKind::BrushGap);
+        assert_eq!((g.len(), g[0].value, g[0].objects[0]), (1, 0.25, ObjRef::Solid(wall)), "{f:?}");
+        let m = of(InspectKind::Misaligned);
+        assert_eq!((m.len(), m[0].value), (1, 0.25), "{f:?}");
+        assert_eq!(m[0].objects, vec![ObjRef::Solid(tile), ObjRef::Solid(floor)]);
+        for x in &f {
+            fix(&mut s, x, "Correct", false).unwrap_or_else(|e| panic!("{:?}: {e}", x.kind));
+        }
+        let left = scan(&s);
+        assert!(left.is_empty(), "{left:?}");
+        block(&mut s, [50.0, 50.0, -8.0], [90.0, 90.0, 0.0]);
+        let f = scan(&s);
+        let c: Vec<_> = f.iter().filter(|x| x.kind == InspectKind::Coplanar).collect();
+        assert_eq!((c.len(), c[0].value), (1, 1600.0), "{f:?}");
+    }
+
+    #[test]
+    fn accepted_places_are_remembered_by_objects() {
+        let mut s = hp_app::testing::test_state();
+        accept(&mut s, "beam_gap:s1+s2", true);
+        assert!(accepted(&s).contains("beam_gap:s1+s2"));
+        accept(&mut s, "beam_gap:s1+s2", false);
+        assert!(accepted(&s).is_empty());
+    }
+}

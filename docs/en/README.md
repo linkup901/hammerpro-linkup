@@ -49,6 +49,7 @@ New to Hammer Pro? Read [Installation](getting-started/installation.md), [Game s
 | [Transform and align](features/transform-align.md) | Transform dialog, align, flip, snap, move to floor, physics placement. |
 | [Measure tool](features/measure-tool.md) | Measure a distance in the 2D and 3D views without selecting anything. |
 | [Placement on real shapes](features/real-shape-placement.md) | Place on top, against a wall, next to, settle floating props and fit legs to the ground, measured on the real meshes; real dimensions display, shape preview, floating, sunk and overlapping checks. |
+| [Precision Placement](features/precision-placement.md) | Exact contact between models, brushes and terrain: signed distances, make contact, remove intersection, best seat on desks and shelves, extend beams to meet a surface without a gap, and a map-wide contact inspector. |
 | [Physics simulator](features/physics-tool.md) | Play, pause, grab, shoot and explode brushes, props and ragdolls; keep their poses with one undo step. |
 | [Clipboard](features/clipboard.md) | Cut, copy, paste, paste special, duplicate, between Hammer Pro windows. |
 | [Grids](features/grids.md) | Global grid, one grid per view, custom grids, grids of objects, grid manager, 3D grid. |

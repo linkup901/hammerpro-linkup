@@ -202,6 +202,7 @@ pub(crate) const DOMAINS: &[&Domain] = &[
     &super::tools_media::DOMAIN,
     &super::tools_soundscape::DOMAIN,
     &super::tools_help::DOMAIN,
+    &super::tools_precise::DOMAIN,
 ];
 
 pub(crate) fn all_specs() -> impl Iterator<Item = &'static hp_mcp::tools::ToolSpec> {

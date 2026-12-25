@@ -28,6 +28,7 @@ mod mesh_disp;
 mod optimize;
 pub mod perf;
 mod placement;
+mod precision;
 pub mod primitive_scene;
 pub mod primitives;
 pub mod render;
@@ -56,6 +57,9 @@ pub use entities::{AssetKind, AssetPick, EntitiesRuntime, KeyvalueClip};
 pub use gpu::{
     GpuHardware, GpuRelease, GpuReleased, GpuRuntime, MemoryTier, TextureStreaming, VramBreakdown, VramPressure,
     VramSource,
+};
+pub use precision::{
+    AcceptedContacts, ContactPoints, InspectFinding, InspectKind, InspectRuntime, PrecisionGhost, PrecisionRuntime,
 };
 pub use health::{BudgetMute, HealthRuntime, LeakResult, SmartGroundMute, SmartOffer, SmartOfferAction};
 pub use helpers::HelpersRuntime;
@@ -111,6 +115,7 @@ pub struct Runtime {
     pub render: RenderRuntime,
     pub lighting: LightingRuntime,
     pub placement: PlacementRuntime,
+    pub precision: PrecisionRuntime,
     /// CSEET Precision Placement: Contact Assist, the live mode.
     pub contact_live: ContactLiveRuntime,
     pub roadside: RoadsideRuntime,

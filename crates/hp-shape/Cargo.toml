@@ -10,6 +10,7 @@ authors.workspace = true
 glam.workspace = true
 hp-geom.workspace = true
 hp-mdl.workspace = true
+hp-vmf.workspace = true
 
 [dev-dependencies]
 hp-vpk = { path = "../hp-vpk" }

@@ -45,7 +45,8 @@ impl Piece {
         }
     }
 
-    fn loose_bounds(&self) -> Aabb {
+    /// A box around the piece (not tight for turned models).
+    pub fn loose_bounds(&self) -> Aabb {
         match self {
             Piece::Mesh(m) => m.bounds(),
             Piece::Model { shape, matrix, .. } => {
@@ -116,6 +117,11 @@ impl Receiver {
             let bvh = Bvh::build(&mesh);
             Ready { mesh, bvh, planes }
         })
+    }
+
+    /// The box tree of [`Receiver::mesh`].
+    pub fn bvh(&self) -> &Bvh {
+        &self.ready().bvh
     }
 
     /// The surface in world space.
@@ -211,6 +217,11 @@ impl MovingShape {
         if *m == DMat4::IDENTITY {
             return self.clone();
         }
+        if glam::DMat3::from_mat4(*m) == glam::DMat3::IDENTITY {
+            let d = m.w_axis.truncate();
+            let bounds = Aabb { min: self.bounds.min + d, max: self.bounds.max + d };
+            return MovingShape { mesh: self.mesh.translated(d), bvh: self.bvh.shifted(d), bounds };
+        }
         let mesh = self.mesh.transformed(m);
         let bvh = self.bvh.refit(&mesh);
         let bounds = bvh.bounds();
@@ -224,7 +235,9 @@ impl MovingShape {
 #[derive(Clone, Debug)]
 pub struct ContactScene {
     moving: MovingShape,
-    receivers: Vec<Receiver>,
+    receivers: Arc<Vec<Receiver>>,
+    /// Receivers that belong to the moving object itself.
+    own: Vec<ReceiverId>,
     region: Aabb,
     reach: f64,
     levels: ContactLevels,
@@ -279,7 +292,13 @@ impl ContactScene {
     /// `region` is the box the receivers were collected in, `reach` how far away a surface
     /// still counts for [`ContactScene::probe`].
     pub fn new(moving: MovingShape, receivers: Vec<Receiver>, region: Aabb, reach: f64, levels: ContactLevels) -> Self {
-        Self { moving, receivers, region, reach: reach.max(0.0), levels }
+        Self { moving, receivers: Arc::new(receivers), own: Vec::new(), region, reach: reach.max(0.0), levels }
+    }
+
+    /// The same surfaces for another object; `own` are the receivers that are that object.
+    /// The receivers are shared, so checking many objects of a map is cheap.
+    pub fn with_moving(&self, moving: MovingShape, own: Vec<ReceiverId>) -> Self {
+        Self { moving, receivers: Arc::clone(&self.receivers), own, ..*self }
     }
 
     pub fn moving(&self) -> &MovingShape {
@@ -315,7 +334,9 @@ impl ContactScene {
 
     fn near(&self, b: &Aabb) -> impl Iterator<Item = (usize, &Receiver)> {
         let b = *b;
-        self.receivers.iter().enumerate().filter(move |(_, r)| !r.bounds.is_empty() && r.bounds.intersects(&b))
+        self.receivers.iter().enumerate().filter(move |(_, r)| {
+            !r.bounds.is_empty() && r.bounds.intersects(&b) && !self.own.contains(&r.id)
+        })
     }
 
     /// Signed distances to every receiver within reach, most important first.
@@ -326,9 +347,52 @@ impl ContactScene {
         }
         let mut contacts: Vec<ReceiverContact> =
             self.near(&m.bounds.expand(self.reach)).filter_map(|(i, r)| self.pair(&m, i, r)).collect();
+        self.sort(&mut contacts);
+        ContactReport { contacts, bounds: Some(m.bounds) }
+    }
+
+    fn sort(&self, contacts: &mut [ReceiverContact]) {
         contacts.sort_by(|a, b| {
             let rank = |c: &ReceiverContact| if c.distance < -self.levels.tolerance { c.distance } else { 0.0 };
             rank(a).total_cmp(&rank(b)).then(a.distance.abs().total_cmp(&b.distance.abs()))
+        });
+    }
+
+    /// Like [`ContactScene::probe`], but only the `count` nearest gaps are worked out; overlaps
+    /// are always complete. Much faster among many receivers: use it while dragging.
+    pub fn probe_near(&self, matrix: &DMat4, count: usize) -> ContactReport {
+        let m = self.moving.at(matrix);
+        if m.is_empty() {
+            return ContactReport::default();
+        }
+        let mut order: Vec<(f64, usize, &Receiver)> = self
+            .near(&m.bounds.expand(self.reach))
+            .map(|(i, r)| (box_gap2(&r.bounds, &m.bounds).sqrt(), i, r))
+            .collect();
+        order.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut contacts: Vec<ReceiverContact> = Vec::new();
+        let mut gaps: Vec<f64> = Vec::new();
+        for (gap, i, r) in order {
+            let limit = if gaps.len() >= count.max(1) { gaps[count.max(1) - 1] } else { self.reach };
+            if gap > limit {
+                break;
+            }
+            let Some(c) = self.pair_within(&m, i, r, limit) else { continue };
+            if c.distance >= 0.0 {
+                let at = gaps.partition_point(|g| *g < c.distance);
+                gaps.insert(at, c.distance);
+            }
+            contacts.push(c);
+        }
+        self.sort(&mut contacts);
+        let mut left = count.max(1);
+        contacts.retain(|c| {
+            if c.distance < -self.levels.tolerance {
+                return true;
+            }
+            let keep = left > 0;
+            left = left.saturating_sub(1);
+            keep
         });
         ContactReport { contacts, bounds: Some(m.bounds) }
     }
@@ -340,8 +404,14 @@ impl ContactScene {
     }
 
     fn pair(&self, m: &MovingShape, i: usize, r: &Receiver) -> Option<ReceiverContact> {
+        self.pair_within(m, i, r, self.reach)
+    }
+
+    fn pair_within(&self, m: &MovingShape, i: usize, r: &Receiver, reach: f64) -> Option<ReceiverContact> {
         let w = r.ready();
-        let limit = self.reach * self.reach + 1e-12;
+        // Something that may be swallowed by the receiver is looked at in full.
+        let reach = if r.bounds.contains_aabb(&m.bounds) { self.reach } else { reach };
+        let limit = reach * reach + 1e-12;
         let mut best: Option<(f64, DVec3, DVec3, u32, u32)> = None;
         m.bvh.pairs(&w.bvh, limit, true, |a, b| {
             let now = best.map_or(limit, |x| x.0);
@@ -507,7 +577,7 @@ impl ContactScene {
             add(n, 1e-6);
         }
         dirs.sort_by(|a, b| b.1.total_cmp(&a.1));
-        dirs.truncate(5);
+        dirs.truncate(3);
         if r.kind == ReceiverKind::Displacement && !dirs.iter().any(|d| d.0.z > 0.95) && mean.z > 0.5 * mean.length() {
             dirs.push((DVec3::Z, 0.0));
         }
@@ -597,6 +667,12 @@ impl ContactScene {
             None => (t, m.bounds.center(), face),
         };
         Some(Way { depth: depth.max(0.0), normal: n, point, face: tag })
+    }
+
+    /// How far along `n` the object must go to be clear of one receiver.
+    pub(super) fn exit_distance(&self, matrix: &DMat4, receiver: usize, n: DVec3) -> Option<f64> {
+        let r = self.receivers.get(receiver)?;
+        self.exit_along(&self.moving.at(matrix), r.ready(), n, f64::INFINITY, 0).map(|w| w.depth)
     }
 
     fn touching(&self, m: &MovingShape, w: &Ready, tol: f64, mut f: impl FnMut(u32, u32, Vec<DVec3>, f64)) {
@@ -814,6 +890,17 @@ impl ContactScene {
             }
         }
         best
+    }
+
+    /// True when a brush (not one of `except`) has this point inside.
+    pub fn inside_brush(&self, p: DVec3, except: &[ReceiverId]) -> bool {
+        self.near(&Aabb { min: p, max: p }.expand(0.01))
+            .any(|(_, r)| r.kind == ReceiverKind::Brush && !except.contains(&r.id) && r.ready().inside_planes(p))
+    }
+
+    /// The receivers whose box touches this one.
+    pub fn receivers_in(&self, b: &Aabb) -> Vec<usize> {
+        self.near(b).map(|(i, _)| i).collect()
     }
 
     /// The nearest receiving surface to a point.

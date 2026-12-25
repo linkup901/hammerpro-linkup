@@ -24,6 +24,7 @@ mod find_replace;
 mod instance;
 mod origins;
 mod path_nodes;
+mod precise;
 mod random_rotate;
 mod slice;
 pub(crate) mod visgroup;

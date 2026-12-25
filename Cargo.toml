@@ -69,6 +69,10 @@ opt-level = 1
 incremental = false
 debug = "line-tables-only"
 
+# CSEET: the contact engine runs every frame of a drag; keep it fast in test builds too.
+[profile.dev.package.hp-shape]
+opt-level = 3
+
 [profile.dev.package."*"]
 opt-level = 3
 debug = false

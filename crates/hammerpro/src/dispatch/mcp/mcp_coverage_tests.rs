@@ -35,6 +35,11 @@ const ACTION_TOOLS: &[(&str, &[&str])] = &[
     ("sprinkle_types", &["list_sprinkle_types", "edit_sprinkle_type"]),
     ("browse_textures", &["search_materials", "set_current_material", "describe_ui"]),
     ("lighting_audit", &["show_lighting_audit", "lighting_audit", "audit_lights", "light_consistency", "light_usage", "glow_sprites", "tonemap_report"]),
+    ("show_precision", &["contact_report", "precise_place", "flush_faces", "extend_to_meet", "contact_inspector", "contact_points"]),
+    ("precise_make_contact", &["precise_place"]),
+    ("precise_remove_intersection", &["precise_place"]),
+    ("precise_seat", &["precise_place"]),
+    ("extend_to_meet", &["extend_to_meet"]),
 ];
 
 /// The CSEET features and the MCP tools that cover them (read, change, act, answer prompts, results).
@@ -117,6 +122,8 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
         "update_mod_profile", "get_settings", "set_setting"]),
     ("privacy settings changed outside Settings (read only: only the user answers the start-up warning)", &["get_ai_permissions"]),
     ("World Mode live copies", &["world_stamp", "world_stamp_undo"]),
+    ("Precision Placement: contacts, commands, beams, inspector", &["contact_report", "precise_place", "flush_faces",
+        "extend_to_meet", "contact_inspector", "contact_inspector_fix", "contact_points"]),
 ];
 
 /// Setting tables only the user may change (AI permissions, the MCP server, game paths...).

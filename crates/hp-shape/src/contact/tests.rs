@@ -208,3 +208,116 @@ fn points_alone_can_be_the_contact() {
     assert!(s.nearest_surface(v(0.0, 0.0, 5.0), 32.0).is_some_and(|p| (p.distance - 5.0).abs() < 1e-9));
     assert!(s.ray(v(0.0, 0.0, 5.0), DVec3::NEG_Z, 32.0).is_some_and(|p| p.point == DVec3::ZERO && p.normal == DVec3::Z));
 }
+
+fn chair(leg: [f64; 4]) -> TriMesh {
+    let mut m = TriMesh::convex_box(v(-10.0, -10.0, 18.0), v(10.0, 10.0, 20.0), 0);
+    for (k, (x, y)) in [(8.0, 8.0), (8.0, -10.0), (-10.0, 8.0), (-10.0, -10.0)].into_iter().enumerate() {
+        m.append(&TriMesh::convex_box(v(x, y, leg[k]), v(x + 2.0, y + 2.0, 18.0), 0));
+    }
+    m
+}
+
+const FEET: &[&str] = &["front_left", "front_right", "rear_left", "rear_right"];
+
+#[test]
+fn a_chair_reports_every_leg_and_can_be_settled_balanced_and_conformed() {
+    let bumps = |x: f64, y: f64| x * 0.12 + (y * 0.11).sin() * 0.8 + (x * 0.2).cos() * 0.5;
+    let s = scene(chair([0.0; 4]).translated(v(0.0, 0.0, 12.0)), vec![terrain(bumps)]);
+    let feet = s.feet(DVec3::NEG_Z, DVec3::X);
+    assert_eq!(feet.len(), 4, "{feet:?}");
+    let names: Vec<&str> = s.supports(&I, &feet, DVec3::NEG_Z, 64.0).iter().map(SupportPoint::name).collect();
+    assert_eq!(names, FEET);
+    let gaps = |m: &DMat4| -> Vec<f64> {
+        s.supports(m, &feet, DVec3::NEG_Z, 64.0).iter().map(|p| p.distance.expect("ground")).collect()
+    };
+    let flat = s.settle(&I, DVec3::NEG_Z, 200.0).expect("settled");
+    let g = gaps(&flat);
+    assert!(g.iter().all(|x| *x > -1e-6) && g.iter().any(|x| *x > 1.0), "{g:?}");
+    assert!(s.probe(&flat).nearest().is_some_and(|c| c.distance.abs() < 1e-6));
+    let level = s.balance(&I, &feet, DVec3::NEG_Z, 200.0, 30.0).expect("balanced");
+    let b = gaps(&level);
+    let max = |g: &[f64]| g.iter().copied().fold(0.0, f64::max);
+    assert!(max(&b) < max(&g) * 0.2, "{b:?} from {g:?}");
+    assert!(b.iter().filter(|x| x.abs() < 0.01).count() >= 3 && b.iter().all(|x| *x > -0.01), "{b:?}");
+    assert!(s.probe(&level).nearest().is_some_and(|c| c.distance.abs() < 0.01));
+    let laid = s.conform(&I, &feet, DVec3::NEG_Z, 200.0).expect("conformed");
+    assert!(tilt_degrees(&I, &laid) > 3.0 && max(&gaps(&laid)) < 1.0, "{:?}", gaps(&laid));
+}
+
+#[test]
+fn a_book_on_a_sloped_desk_gets_the_best_seat() {
+    let q = DQuat::from_rotation_y(-0.25);
+    let desk = TriMesh::convex_box(v(-40.0, -40.0, -2.0), v(40.0, 40.0, 0.0), 1).transformed(&DMat4::from_quat(q));
+    let book = TriMesh::convex_box(v(-4.0, -3.0, 6.0), v(4.0, 3.0, 7.5), 0);
+    let s = scene(book, vec![brush(1, desk), floor_at(-30.0)]);
+    let feet = s.feet(DVec3::NEG_Z, DVec3::X);
+    assert_eq!(feet.len(), 4);
+    let (m, how) = s.best_seat(&I, &feet, DVec3::NEG_Z, 100.0, 45.0).expect("seat");
+    assert_ne!(how, "settle");
+    let p = s.supports(&m, &feet, DVec3::NEG_Z, 64.0);
+    assert!(p.iter().all(|x| x.distance.is_some_and(|d| d.abs() < 1e-3)), "{p:?}");
+    let a = s.contact_area(&m, 0);
+    assert!((a.area - 48.0).abs() < 0.1, "{}", a.area);
+    // On a level top nothing is turned.
+    let t = scene(TriMesh::convex_box(v(-4.0, -3.0, 6.0), v(4.0, 3.0, 7.5), 0), vec![floor()]);
+    let (m, how) = t.best_seat(&I, &t.feet(DVec3::NEG_Z, DVec3::X), DVec3::NEG_Z, 100.0, 45.0).expect("seat");
+    assert_eq!(how, "settle");
+    assert_eq!(m, DMat4::from_translation(v(0.0, 0.0, -6.0)));
+}
+
+fn floor_at(z: f64) -> Receiver {
+    block(2, v(-256.0, -256.0, z - 16.0), v(256.0, 256.0, z))
+}
+
+#[test]
+fn contact_offset_embed_and_clear() {
+    let wall = block(4, v(40.0, -200.0, -200.0), v(56.0, 200.0, 200.0));
+    let s = scene(crate_at(3.0), vec![floor(), wall]);
+    let at = |m: DMat4| m.w_axis.truncate();
+    assert_eq!(at(s.make_contact(&I, None, 100.0).expect("floor")), v(0.0, 0.0, -3.0));
+    assert_eq!(at(s.make_contact(&I, Some(DVec3::X), 100.0).expect("wall")), v(24.0, 0.0, 0.0));
+    assert_eq!(at(s.set_distance(&I, None, 0.5, 100.0).expect("offset")), v(0.0, 0.0, -2.5));
+    assert_eq!(at(s.set_distance(&I, None, -2.0, 100.0).expect("embed")), v(0.0, 0.0, -5.0));
+    assert_eq!(s.remove_intersection(&I, &[]), Err(MoveIssue::NothingOverlaps));
+    // In the corner of floor and wall it leaves both.
+    let deep = DMat4::from_translation(v(26.0, 0.0, -7.0));
+    let out = s.remove_intersection(&deep, &[]).expect("clear");
+    assert!((at(out) - v(24.0, 0.0, -3.0)).length() < 1e-6, "{}", at(out));
+    // An accepted overlap stays.
+    let out = s.remove_intersection(&deep, &[ReceiverId::Solid(1)]).expect("clear");
+    assert!((at(out) - v(24.0, 0.0, -7.0)).length() < 1e-6, "{}", at(out));
+}
+
+#[test]
+fn aligning_keeps_the_turn_around_the_normal() {
+    let q = DQuat::from_rotation_y(0.3);
+    let slab = TriMesh::convex_box(v(-300.0, -300.0, -20.0), v(300.0, 300.0, 0.0), 1).transformed(&DMat4::from_quat(q));
+    let s = scene(crate_at(12.0), vec![brush(1, slab)]);
+    let sides = [DVec3::X, DVec3::NEG_X, DVec3::Y, DVec3::NEG_Y, DVec3::Z, DVec3::NEG_Z];
+    let m = s.align_to_surface(&I, &sides, v(0.0, 0.0, 28.0), None, 200.0).expect("aligned");
+    let r = glam::DMat3::from_mat4(m);
+    assert!((r * DVec3::Z).distance(q * DVec3::Z) < 1e-9);
+    assert!((r * DVec3::Y).distance(DVec3::Y) < 1e-9);
+    assert!((s.contact_area(&m, 0).area - 1024.0).abs() < 0.5);
+}
+
+#[test]
+fn the_quick_probe_agrees_with_the_full_one() {
+    let bumps = |x: f64, y: f64| (x * 0.03).sin() * 6.0 + (y * 0.05).cos() * 4.0;
+    let mut rs = vec![terrain(bumps)];
+    for i in 0..40 {
+        let a = f64::from(i) * 0.7;
+        let c = v(a.cos() * (22.0 + f64::from(i)), a.sin() * (22.0 + f64::from(i)), 12.0);
+        rs.push(block(100 + i, c - DVec3::splat(3.0), c + DVec3::splat(3.0)));
+    }
+    let s = scene(crate_at(9.0), rs);
+    for k in 0..12 {
+        let m = DMat4::from_translation(v(f64::from(k) * 1.5, f64::from(k) * -0.8, f64::from(k) * 0.3 - 1.0));
+        let (full, quick) = (s.probe(&m), s.probe_near(&m, 3));
+        let deep = |r: &ContactReport| r.contacts.iter().filter(|c| c.distance < -0.01).copied().collect::<Vec<_>>();
+        assert_eq!(deep(&full), deep(&quick), "{k}");
+        let gaps = |r: &ContactReport| r.contacts.iter().filter(|c| c.distance >= -0.01).take(3).map(|c| (c.receiver, c.distance)).collect::<Vec<_>>();
+        assert_eq!(gaps(&full), gaps(&quick), "{k}");
+        assert!(quick.contacts.len() <= full.contacts.len());
+    }
+}

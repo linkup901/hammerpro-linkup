@@ -13,7 +13,7 @@ use hp_shape::contact::{
 };
 
 use super::place_scan;
-use super::place_world::{self as pw, EnvOptions, Key, Obj};
+use super::place_world::{self as pw, Key, Obj};
 use super::tools_place as tp;
 
 /// How a scene is collected.
@@ -44,7 +44,7 @@ impl Default for ContactOptions {
     }
 }
 
-fn is_sky(material: &str) -> bool {
+pub(super) fn sky_material(material: &str) -> bool {
     let m = material.trim().replace('\\', "/").to_ascii_lowercase();
     m.starts_with("tools/toolsskybox")
 }
@@ -111,6 +111,11 @@ fn model_pieces(state: &AppState, obj: &Obj, mode: ShapeMode) -> Vec<Piece> {
             }
         })
         .collect()
+}
+
+/// The render meshes of an object's models, without the ones that could not be loaded.
+pub(super) fn exact_models(state: &AppState, obj: &Obj) -> Vec<Piece> {
+    model_pieces(state, obj, ShapeMode::Auto).into_iter().filter(|p| matches!(p, Piece::Model { .. })).collect()
 }
 
 fn id_of(o: &Obj) -> ReceiverId {
@@ -190,7 +195,7 @@ pub(crate) fn contact_scene(state: &AppState, objs: &[ObjRef], opts: &ContactOpt
         if !visible || (!mover_in_sky && !rooms.is_empty() && inside(o.hint.center())) {
             continue;
         }
-        let sky = |id: u32| scene.solid(id).is_some_and(|n| n.solid.sides.iter().any(|s| is_sky(&s.material)));
+        let sky = |id: u32| scene.solid(id).is_some_and(|n| n.solid.sides.iter().any(|s| sky_material(&s.material)));
         if o.solid_ids.iter().any(|s| sky(*s)) {
             if o.solid_ids.len() == 1 {
                 continue;
@@ -200,4 +205,39 @@ pub(crate) fn contact_scene(state: &AppState, objs: &[ObjRef], opts: &ContactOpt
         receivers_of(state, o, opts.mode, &mut receivers);
     }
     Some(ContactScene::new(moving, receivers, wide, opts.reach, opts.levels))
+}
+
+/// The model of a prop and the matrix from its own space to the world.
+pub(crate) fn point_model(state: &AppState, id: u32) -> Option<(String, glam::DMat4)> {
+    let o = pw::entity_obj(state, id, false)?;
+    let m = o.models.first().filter(|_| o.models.len() == 1)?;
+    Some((m.path.clone(), m.matrix))
+}
+
+/// The user's contact points of these objects, in world space. Each object keeps its own, so
+/// one-by-one commands must ask for one object at a time.
+pub(crate) fn custom_points(state: &AppState, objs: &[ObjRef]) -> Vec<DVec3> {
+    let all: hp_app::runtime::ContactPoints = state.sidecar.get();
+    if all.models.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for r in objs {
+        let ObjRef::Entity(id) = *r else { continue };
+        let Some((model, m)) = point_model(state, id) else { continue };
+        out.extend(all.models.get(&model).into_iter().flatten().map(|p| m.transform_point3(DVec3::from_array(*p))));
+    }
+    out
+}
+
+/// Sets (or with an empty list removes) the contact points of a model, in its own space.
+pub(crate) fn set_points(state: &mut AppState, model: &str, points: Vec<[f64; 3]>) {
+    let mut all: hp_app::runtime::ContactPoints = state.sidecar.get();
+    let round = |p: [f64; 3]| p.map(|v| (v * 1e4).round() / 1e4);
+    if points.is_empty() {
+        all.models.remove(model);
+    } else {
+        all.models.insert(model.to_owned(), points.into_iter().map(round).collect());
+    }
+    state.sidecar.set(&all);
 }
