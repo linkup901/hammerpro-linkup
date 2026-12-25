@@ -375,6 +375,11 @@ impl Job {
         let deep = scene.levels().deep;
         let state_of = |c: &ReceiverContact| {
             let as_before = self.before.iter().any(|(id, d)| *id == c.id && c.distance >= *d - deep);
+            // Surface following keeps an object as deep as it was, whatever piece of ground it is on now.
+            let ground = matches!(c.kind, ReceiverKind::Brush | ReceiverKind::Displacement);
+            let deepest = self.before.iter().map(|b| b.1).fold(0.0, f64::min);
+            let follows = s.follow && now.held.is_some() && ground && c.distance >= deepest - deep;
+            let as_before = as_before || follows;
             match ContactState::of(scene.levels().status(c.distance)) {
                 s if s.overlaps() && as_before => ContactState::Embedded,
                 s => s,
