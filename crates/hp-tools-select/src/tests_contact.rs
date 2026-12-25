@@ -47,7 +47,7 @@ fn setup(receivers: impl Fn(Aabb) -> Vec<Receiver>) -> (AppState, SelectTool, Aa
     let moving = MovingShape::from_mesh(TriMesh::convex_box(b.min, b.max, 0));
     let scene = ContactScene::new(moving, receivers(b), b.expand(4096.0), 64.0, ContactLevels::default());
     state.runtime.contact_live.lock().scene =
-        Some(LiveScene { scene: Arc::new(scene), objs: vec![WALL].into(), base: DMat4::IDENTITY });
+        Some(LiveScene { scene: Arc::new(scene), objs: vec![WALL].into(), sides: vec![DVec3::X, -DVec3::X].into(), base: DMat4::IDENTITY });
     (state, SelectTool::new(), b)
 }
 
@@ -185,6 +185,25 @@ fn an_object_on_the_ground_never_climbs_a_prop_while_it_follows() {
     let hand = Hand::press(&mut tool, &mut state, view(ViewKind::Top), b);
     hand.to(&mut tool, &mut state, 0.0, 70.0);
     assert!((bounds(&state).min.z - b.min.z).abs() < 0.01, "{}", bounds(&state).min.z - b.min.z);
+}
+
+#[test]
+fn following_under_a_roof_stays_under_it() {
+    let barn = |b: Aabb| {
+        let far = |z0: f64, z1: f64| (DVec3::new(-4096.0, -4096.0, z0), DVec3::new(4096.0, 4096.0, z1));
+        let (floor, roof) = (far(b.min.z - 64.0, b.min.z), far(b.max.z + 8.0, b.max.z + 24.0));
+        // A wall right across the way.
+        let y = b.max.y + 40.0;
+        let wall = block(96, DVec3::new(-4096.0, y, b.min.z), DVec3::new(4096.0, y + 8.0, b.max.z + 8.0));
+        vec![block(92, floor.0, floor.1), block(95, roof.0, roof.1), wall]
+    };
+    let (mut state, mut tool, b) = setup(barn);
+    state.settings.placement.contact.follow = true;
+    let hand = Hand::press(&mut tool, &mut state, view(ViewKind::Top), b);
+    for up in [30.0, 60.0, 90.0, 400.0] {
+        hand.to(&mut tool, &mut state, 0.0, up);
+        assert!((bounds(&state).min.z - b.min.z).abs() < 0.01, "at {up}: {}", bounds(&state).min.z - b.min.z);
+    }
 }
 
 #[test]

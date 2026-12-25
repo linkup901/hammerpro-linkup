@@ -53,7 +53,8 @@ Steps below 1 unit are meant for models. The compiler rounds brush planes, so a 
 - **Colours** on both objects around the contact (blue, yellow, green, red as in the table above; purple while the object is held against a surface), always with the number, a sign and a word beside the cursor.
 - **Contact area.** When the objects touch, the exact touching area is filled and outlined: a table on its whole foot frame looks different from a table on one leg.
 - **Which surface the number is about:** the surface that holds the object, else the close surface it moves toward, else the nearest one.
-- **X-ray.** While an object is inside another one, the receiving object becomes see-through and the buried part is solid red, with the line where both surfaces cross. A selection at rest does this only from 1 unit of depth, so a lamp a hair inside its desk does not turn the desk see-through.
+- **X-ray.** While an object is inside another one, the receiving object becomes see-through and the buried part is solid red, with the line where both surfaces cross. It works during a drag; `xray_at_rest` shows it for a selection at rest too.
+- **Embedded as before.** A rock that was in the ground before the drag and goes no deeper is called embedded: its number stays, without red and without X-ray.
 
 ### Keys during a drag
 
@@ -66,7 +67,7 @@ The magnet keeps to the direction you drag in: on one arrow of the gizmo it clos
 
 ### Landing place
 
-A green outline shows where the object would come to rest: on a surface within the magnet distance, else straight down (up to 1024 units). Dotted lines join it to the object with the distance on them. Red: something is in the way there.
+A green outline shows where the object would come to rest: against a wall within the magnet distance, else straight down (up to 1024 units). Dotted lines join it to the object with the distance on them. Red: something is in the way there.
 
 ### Surface following
 
@@ -78,7 +79,7 @@ A small window that looks along the nearest contact, so the gap is seen from the
 
 ### Settings of the live mode
 
-In `settings.toml` under `[placement.contact]`: `enabled`, `tolerance`, `almost`, `approach`, `deep`, `reach`, `mode`, `cursor_distance`, `xray`, `magnet_key`, `magnet_distance`, `magnet_align`, `camera`, `camera_second`, `projection`, `project_key`, `follow`, `follow_align`. The keys take a key name such as `V` or `F7`.
+In `settings.toml` under `[placement.contact]`: `enabled`, `tolerance`, `almost`, `approach`, `deep`, `reach`, `mode`, `cursor_distance`, `xray`, `xray_at_rest`, `magnet_key`, `magnet_distance`, `magnet_align`, `camera`, `camera_second`, `projection`, `project_key`, `follow`, `follow_align`. The keys take a key name such as `V` or `F7`.
 
 ## Extend to meet
 

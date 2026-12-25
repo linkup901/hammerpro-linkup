@@ -11,6 +11,8 @@ use crate::gizmo::GizmoPart;
 use crate::modal::{Lock, ModalKind};
 
 const PASSES: usize = 6;
+/// A place that takes longer than this to work out is not worked out for every mouse move.
+const DEAR: std::time::Duration = std::time::Duration::from_millis(8);
 /// Overlaps are always complete; of the gaps only the nearest matter.
 const NEAREST: usize = 4;
 /// Following looks this far for the surface under the object.
@@ -34,6 +36,10 @@ pub(super) struct ContactDrag {
     /// Overlaps from before the drag: never corrected, so nothing jumps.
     before: Option<Vec<ReceiverId>>,
     revision: Option<u64>,
+    /// When the last place was worked out and how long that took: a dear one skips some mouse moves.
+    worked: Option<(std::time::Instant, std::time::Duration)>,
+    /// Mouse moves were skipped since the place shown.
+    behind: bool,
     /// Surface following: how the object sat when it began.
     seat: Option<Seat>,
 }
@@ -120,6 +126,12 @@ impl Probe<'_> {
         list
     }
 
+    /// Whether it is inside anything that counts.
+    fn inside(&self, p: &Placed) -> bool {
+        let list = self.scene.scene.probe_near(&self.pose(p), 1).contacts;
+        list.iter().any(|c| c.distance < -self.tolerance && !self.before.contains(&c.id))
+    }
+
     fn cast(&self, p: &Placed, dir: DVec3, max: f64) -> Option<(f64, Held)> {
         let hit = self.scene.scene.cast_except(&self.pose(p), dir, max, self.before)?;
         Some((hit.t, Held { id: hit.id, normal: hit.normal }))
@@ -187,8 +199,8 @@ impl Probe<'_> {
 }
 
 /// The smallest turn that makes one of the object's own directions face the surface.
-fn facing_turn(axes: [DVec3; 3], normal: DVec3) -> DQuat {
-    let best = axes.into_iter().flat_map(|a| [a, -a]).max_by(|a, b| a.dot(-normal).total_cmp(&b.dot(-normal)));
+fn facing_turn(sides: &[DVec3], normal: DVec3) -> DQuat {
+    let best = sides.iter().copied().max_by(|a, b| a.dot(-normal).total_cmp(&b.dot(-normal)));
     best.map_or(DQuat::IDENTITY, |a| DQuat::from_rotation_arc(a, -normal))
 }
 
@@ -202,7 +214,7 @@ fn magnetic(
     was: Option<Placed>,
     raw: DVec3,
     limit: f64,
-    align: Option<[DVec3; 3]>,
+    align: Option<&[DVec3]>,
     held: &mut Option<Held>,
 ) -> Option<Placed> {
     let from = was.unwrap_or(Placed::at(raw));
@@ -238,7 +250,7 @@ fn magnetic(
 fn onto(probe: &Probe<'_>, p: Placed, axis: DVec3, reach: f64) -> Option<(Placed, Held)> {
     LIFTS.into_iter().find_map(|lift| {
         let up = p.moved(axis * lift);
-        if probe.contacts(&up).iter().any(|c| c.distance < -probe.tolerance) {
+        if probe.inside(&up) {
             return None;
         }
         let (t, h) = probe.cast(&up, -axis, lift + reach)?;
@@ -252,6 +264,8 @@ fn onto(probe: &Probe<'_>, p: Placed, axis: DVec3, reach: f64) -> Option<(Placed
 struct Seat {
     axis: DVec3,
     sink: f64,
+    /// The way the surface looked where it began: it turns by the change, so nothing jumps at the start.
+    normal: DVec3,
     /// It sits on the ground or a wall of the map (not on a prop): props in the way are passed.
     world: bool,
 }
@@ -262,9 +276,22 @@ fn seat_of(probe: &Probe<'_>, p: &Placed) -> Option<Seat> {
     let axis = if c.kind == ReceiverKind::Displacement { DVec3::Z } else { follow_axis(c.normal) };
     let world = matches!(c.kind, ReceiverKind::Brush | ReceiverKind::Displacement);
     let props = probe.props(world);
-    let (on, _) = onto(&Probe { before: &props, ..*probe }, *p, axis, FOLLOW_REACH)?;
+    let (on, at) = onto(&Probe { before: &props, ..*probe }, *p, axis, FOLLOW_REACH)?;
     let sink = (on.offset - p.offset).dot(axis);
-    (sink > -0.05).then_some(Seat { axis, sink: if sink.abs() <= 0.02 { 0.0 } else { sink }, world })
+    (sink > -0.05).then_some(Seat { axis, sink: if sink.abs() <= 0.02 { 0.0 } else { sink }, normal: at.normal, world })
+}
+
+/// The first surface it can be set down on from just above, then from higher: up a step or a slope, never onto
+/// the roof above it. `reach` limits how far up or down it may go at once.
+fn along(probe: &Probe<'_>, p: Placed, axis: DVec3, reach: f64) -> Option<(Placed, Held)> {
+    LIFTS.into_iter().filter(|l| *l < reach).chain([reach]).find_map(|lift| {
+        let up = p.moved(axis * lift);
+        if probe.inside(&up) {
+            return None;
+        }
+        let (t, h) = probe.cast(&up, -axis, lift + reach)?;
+        Some((up.moved(-axis * t), h))
+    })
 }
 
 fn follow(
@@ -286,11 +313,16 @@ fn follow(
     let probe = &Probe { before: &props, ..*probe };
     let side = raw - axis * (raw - was.offset).dot(axis);
     let start = Placed { offset: side, turn: if align { was.turn } else { DQuat::IDENTITY } };
-    let (mut p, mut now) = onto(probe, start, axis, FOLLOW_REACH)?;
+    // From where it would touch now, not from its embedded place; steep ground needs room, a jump does not fit.
+    let start = start.moved(axis * on.sink);
+    let room = (side - was.offset).length() * 3.0 + 48.0;
+    let Some((mut p, mut now)) = along(probe, start, axis, room.min(FOLLOW_REACH)) else {
+        return Some(start.moved(-axis * on.sink));
+    };
     if align && now.normal.dot(axis) > 0.3 {
         // Turn with the surface, the turn around its normal stays; then touch again.
-        let turned = Placed { turn: DQuat::from_rotation_arc(axis, now.normal), ..p };
-        if let Some((q, h)) = onto(probe, turned, axis, FOLLOW_REACH) {
+        let turned = Placed { turn: DQuat::from_rotation_arc(on.normal, now.normal), ..p };
+        if let Some((q, h)) = along(probe, turned, axis, room.min(FOLLOW_REACH)) {
             (p, now) = (q, h);
         }
     }
@@ -331,7 +363,14 @@ impl Drag {
         self.contact.result.map(|p| p.offset)
     }
 
-    fn adjust(&mut self, state: &AppState, magnet: bool) {
+    fn adjust(&mut self, state: &AppState, magnet: bool, last: bool) {
+        // At most half of the time goes into steering; the last mouse move always counts.
+        let rest = self.contact.worked.is_some_and(|(at, took)| took > DEAR && at.elapsed() < took);
+        if !last && rest && self.contact.result.is_some() {
+            self.contact.behind = true;
+            return;
+        }
+        self.contact.behind = false;
         self.contact.result = None;
         if self.elements {
             return;
@@ -345,6 +384,7 @@ impl Drag {
             return;
         }
         let Some(scene) = state.runtime.contact_live.scene_of(&self.objs) else { return };
+        let started = std::time::Instant::now();
         let tolerance = scene.scene.levels().tolerance;
         let mut before = self.contact.before.take().unwrap_or_else(|| {
             let start = scene.scene.probe_near(&scene.pose(&DMat4::IDENTITY), 1);
@@ -361,12 +401,15 @@ impl Drag {
         let mut held = self.contact.held;
         let mut seat = self.contact.seat;
         let placed = if magnet {
-            magnetic(&probe, was, raw, s.magnet_distance(), s.magnet_align.then_some(self.axes), &mut held)
+            magnetic(&probe, was, raw, s.magnet_distance(), s.magnet_align.then_some(&*scene.sides), &mut held)
         } else {
             // Nothing is left out here: an embedded object follows the very surface it is embedded in.
             let probe = Probe { before: &[], ..probe };
             follow(&probe, was.unwrap_or(Placed::at(DVec3::ZERO)), raw, s.follow_align, &mut seat, &mut held)
         };
+        let took = started.elapsed();
+        self.contact.worked = Some((std::time::Instant::now(), took));
+        state.runtime.contact_live.lock().cost.steer(took.as_micros() as u64);
         self.contact.before = Some(before);
         self.contact.held = held;
         self.contact.seat = seat;
@@ -382,7 +425,15 @@ impl SelectTool {
     pub(super) fn contact_adjust(&mut self, state: &AppState) {
         let magnet = state.runtime.contact_live.magnet;
         if let Some(d) = self.drag.as_mut() {
-            d.adjust(state, magnet);
+            d.adjust(state, magnet, false);
+        }
+    }
+
+    /// The drag ends: catches up with the last mouse move.
+    pub(super) fn contact_finish(&mut self, state: &AppState) {
+        let magnet = state.runtime.contact_live.magnet;
+        if let Some(d) = self.drag.as_mut().filter(|d| d.contact.behind) {
+            d.adjust(state, magnet, true);
         }
     }
 
@@ -425,14 +476,18 @@ impl SelectTool {
                 && !d.elements
                 && ctx.input(|i| i.key_down(magnet_key) && !i.modifiers.command && !i.modifiers.alt);
             // The surroundings may have been measured since the last mouse move.
+            let behind = d.contact.behind;
             let waiting = down
                 && d.contact.result.is_none()
                 && d.contact.held.is_none()
                 && state.runtime.contact_live.scene_of(&d.objs).is_some();
-            if down != state.runtime.contact_live.magnet || waiting {
+            if down != state.runtime.contact_live.magnet || waiting || behind {
                 state.runtime.contact_live.magnet = down;
                 self.redo_drag(state, None);
                 handled = true;
+                if behind {
+                    ctx.request_repaint();
+                }
             }
         }
         if projection && self.wants_landing(state) && !ctx.text_edit_focused() {
@@ -459,6 +514,7 @@ impl SelectTool {
         if let Some(d) = self.drag.as_mut() {
             let now = d.contact.last.unwrap_or(Placed::at(DVec3::ZERO));
             d.contact.result = Some(now.moved(offset));
+            d.contact.behind = false;
             self.finish_drag(state);
             return true;
         }

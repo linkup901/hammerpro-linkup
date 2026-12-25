@@ -356,7 +356,9 @@ impl SelectTool {
         {
             let text = self.drag_value_text(d);
             if !text.is_empty() {
-                label(painter, c + egui::vec2(14.0, 14.0), Align2::LEFT_TOP, &text);
+                let rect = label_rect(painter, c + egui::vec2(14.0, 14.0), Align2::LEFT_TOP, &text);
+                // CSEET: the contact distance keeps clear of it.
+                painter.ctx().data_mut(|d| d.insert_temp(hp_app::runtime::contact_live::readout_id(), rect));
             }
         }
     }
@@ -888,10 +890,15 @@ pub(crate) fn paint_filter_badge(state: &AppState, view: &ViewInfo, painter: &Pa
 }
 
 pub(super) fn label(painter: &Painter, pos: Pos2, anchor: Align2, text: &str) {
+    label_rect(painter, pos, anchor, text);
+}
+
+fn label_rect(painter: &Painter, pos: Pos2, anchor: Align2, text: &str) -> Rect {
     let galley = painter.layout_no_wrap(text.to_owned(), FontId::proportional(11.0), Color32::from_gray(235));
     let rect = anchor.anchor_size(pos, galley.size()).expand2(egui::vec2(3.0, 1.0));
     painter.rect_filled(rect, 3.0, Color32::from_black_alpha(170));
     painter.galley(rect.min + egui::vec2(3.0, 1.0), galley, Color32::from_gray(235));
+    rect
 }
 
 fn size_labels(painter: &Painter, view: &ViewInfo, rect: Rect, b: &Aabb, handle_size: f32) {

@@ -18,10 +18,12 @@ pub enum ContactState {
     Penetrating,
     Intersecting,
     Locked,
+    /// Inside a surface it was already embedded in before the drag, no deeper than then: meant that way.
+    Embedded,
 }
 
 impl ContactState {
-    pub const ALL: [ContactState; 7] = [
+    pub const ALL: [ContactState; 8] = [
         ContactState::Separated,
         ContactState::Approaching,
         ContactState::AlmostTouching,
@@ -29,6 +31,7 @@ impl ContactState {
         ContactState::Penetrating,
         ContactState::Intersecting,
         ContactState::Locked,
+        ContactState::Embedded,
     ];
 
     pub fn of(status: ContactStatus) -> Self {
@@ -51,6 +54,7 @@ impl ContactState {
             ContactState::Penetrating => "penetrating",
             ContactState::Intersecting => "intersecting",
             ContactState::Locked => "locked",
+            ContactState::Embedded => "embedded",
         }
     }
 
@@ -63,6 +67,7 @@ impl ContactState {
             ContactState::Penetrating => "contact.live.penetrating",
             ContactState::Intersecting => "contact.live.intersecting",
             ContactState::Locked => "contact.live.locked",
+            ContactState::Embedded => "contact.live.embedded",
         }
     }
 
@@ -74,6 +79,7 @@ impl ContactState {
             ContactState::Contact => [50, 220, 90],
             ContactState::Penetrating | ContactState::Intersecting => [255, 60, 50],
             ContactState::Locked => [190, 90, 255],
+            ContactState::Embedded => [205, 170, 125],
         }
     }
 
@@ -86,6 +92,7 @@ impl ContactState {
             ContactState::Contact => "=",
             ContactState::Penetrating | ContactState::Intersecting => "\u{00d7}",
             ContactState::Locked => "\u{25a0}",
+            ContactState::Embedded => "\u{25bc}",
         }
     }
 
@@ -107,6 +114,11 @@ pub fn distance_text(d: f64) -> String {
     } else {
         format!("\u{2212}{:.3} HU", -r)
     }
+}
+
+/// Where the selection tool wrote the move of a drag (egui memory), so the distance never covers it.
+pub fn readout_id() -> egui::Id {
+    egui::Id::new("contact_live_readout")
 }
 
 pub type Tri = [DVec3; 3];
@@ -168,6 +180,13 @@ pub struct LiveCost {
     pub build_worst_us: u64,
     /// Where the time went: distances, touching area, buried part, landing.
     pub parts_us: [u64; 4],
+    /// Measurings done on another thread, and the longest one a frame had to wait for.
+    pub aside: u64,
+    pub frame_worst_us: u64,
+    /// The magnet key and surface following (they decide the place, so the frame waits for them).
+    pub steers: u64,
+    pub steer_us: u64,
+    pub steer_worst_us: u64,
 }
 
 impl LiveCost {
@@ -175,6 +194,12 @@ impl LiveCost {
         self.probes += 1;
         self.total_us += us;
         self.worst_us = self.worst_us.max(us);
+    }
+
+    pub fn steer(&mut self, us: u64) {
+        self.steers += 1;
+        self.steer_us += us;
+        self.steer_worst_us = self.steer_worst_us.max(us);
     }
 
     pub fn build(&mut self, us: u64) {
@@ -188,6 +213,8 @@ impl LiveCost {
 pub struct LiveScene {
     pub scene: Arc<ContactScene>,
     pub objs: Arc<[ObjRef]>,
+    /// The directions of the object that may lie on a surface, where the scene was built.
+    pub sides: Arc<[DVec3]>,
     /// The move the objects already had when the scene was built.
     pub base: DMat4,
 }

@@ -119,6 +119,7 @@ pub(crate) use place_inspect::{
     prepare as prepare_inspect, run as run_inspect, store as store_inspect, totals as inspect_totals,
 };
 pub(crate) use place_extend::{EndPick, ExtendOptions, plan as plan_extend};
+pub(crate) use place_precise::own_axes;
 pub(crate) use place_precise::{
     Command as PreciseCommand, Measure as ContactMeasure, Options as PreciseOptions, UnitReport as PreciseReport,
     collision_overlaps, feet_for, flush as flush_faces, measures as contact_measures, preview as preview_precise, run as run_precise, scene_for,

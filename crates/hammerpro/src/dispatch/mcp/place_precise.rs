@@ -194,7 +194,7 @@ pub(crate) fn scene_for(state: &AppState, refs: &[ObjRef], o: &Options, dir: Opt
 
 /// The directions of the object that may lie on a surface, its forward direction and the
 /// point it turns about.
-fn own_axes(state: &AppState, refs: &[ObjRef], s: &ContactScene) -> (Vec<DVec3>, DVec3, DVec3) {
+pub(crate) fn own_axes(state: &AppState, refs: &[ObjRef], s: &ContactScene) -> (Vec<DVec3>, DVec3, DVec3) {
     let c = s.moving().bounds().center();
     let first = refs.first().and_then(|r| pw::obj_for(state, *r, false));
     if let Some(o) = &first

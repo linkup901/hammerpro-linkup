@@ -1,15 +1,14 @@
 //! CSEET Precision Placement: draws Contact Assist (colours, contact area, distance, X-ray, landing place).
 
-use egui::{Align2, Color32, vec2};
+use egui::{Align2, Color32, FontId, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use glam::DVec3;
 use hp_app::i18n::TrTable;
-use hp_app::runtime::contact_live::{ContactState, LivePart, LiveReport, Tri, distance_text};
+use hp_app::runtime::contact_live::{ContactState, LivePart, LiveReport, Tri, distance_text, readout_id};
 use hp_app::view::ViewInfo;
 use hp_app::{AppState, t};
 use hp_render::{Overlay, OverlayLine, OverlayPoint, OverlayTri};
 
 use crate::overlay::{pixel_world_size, thick_line_on_top};
-use crate::paint;
 
 pub(crate) const TR: TrTable = &[
     ("contact.live.separated", "Separated", "S\u{e9}par\u{e9}"),
@@ -18,6 +17,7 @@ pub(crate) const TR: TrTable = &[
     ("contact.live.contact", "Contact", "Contact"),
     ("contact.live.penetrating", "Penetrating", "P\u{e9}n\u{e8}tre"),
     ("contact.live.intersecting", "Intersecting", "Intersection"),
+    ("contact.live.embedded", "Embedded as before", "Enfonc\u{e9} comme avant"),
     ("contact.live.locked", "Locked to surface", "Verrouill\u{e9} \u{e0} la surface"),
 ];
 
@@ -86,7 +86,7 @@ fn dotted(out: &mut Overlay, view: &ViewInfo, a: DVec3, b: DVec3, color: [f32; 4
 }
 
 fn draw_part(r: &LivePart, xray: bool, view: &ViewInfo, out: &mut Overlay) {
-    if r.state != ContactState::Separated {
+    if !matches!(r.state, ContactState::Separated | ContactState::Embedded) {
         fill(out, view, &r.receiver_faces, color(r.state, 0.22), 0.0);
         fill(out, view, &r.moving_faces, color(r.state, 0.38), 0.0);
     }
@@ -140,36 +140,69 @@ pub fn label(r: &LiveReport) -> Option<String> {
     Some(format!("{} {}  {}", r.state.symbol(), distance_text(d), t!(r.state.label_key())))
 }
 
+/// A readable number: large, on a solid plate with a border in its colour, clear of `taken` and inside the view.
+fn plate(painter: &egui::Painter, view: &ViewInfo, at: Pos2, anchor: Align2, text: String, color: Color32, taken: &mut Vec<Rect>) {
+    let galley = painter.layout_no_wrap(text, FontId::proportional(16.0), color);
+    let size = galley.size() + vec2(16.0, 8.0);
+    let rect = clear_place(anchor.anchor_size(at, size), view.rect.shrink(6.0), taken);
+    painter.rect_filled(rect, 5, Color32::from_rgb(14, 15, 18));
+    painter.rect_stroke(rect, 5, Stroke::new(1.5, color), StrokeKind::Inside);
+    painter.galley(rect.min + vec2(8.0, 4.0), galley, color);
+    taken.push(rect);
+}
+
+/// Moves a plate up, else down, until it covers none of the others.
+fn clear_place(rect: Rect, area: Rect, taken: &[Rect]) -> Rect {
+    let inside = |r: Rect| {
+        let max = (area.max - r.size()).max(area.min);
+        Rect::from_min_size(r.min.clamp(area.min, max), r.size())
+    };
+    let hit = |r: Rect| taken.iter().find(|t| t.expand(3.0).intersects(r)).copied();
+    for up in [true, false] {
+        let mut r = inside(rect);
+        for _ in 0..6 {
+            let Some(t) = hit(r) else { return r };
+            let y = if up { t.top() - 4.0 - r.height() } else { t.bottom() + 4.0 };
+            r = inside(Rect::from_min_size(pos2(r.left(), y), r.size()));
+        }
+    }
+    inside(rect)
+}
+
 /// The numbers: beside the cursor during a drag, beside the contact otherwise.
 pub fn paint_report(state: &AppState, view: &ViewInfo, painter: &egui::Painter) {
     let shared = state.runtime.contact_live.lock();
     let Some(r) = shared.report.as_ref() else { return };
+    let dragging = state.runtime.contact_live.drag.is_some();
+    let readout = painter.ctx().data(|d| d.get_temp::<Rect>(readout_id()));
+    let mut taken: Vec<Rect> = readout.filter(|_| dragging).into_iter().collect();
+    if state.settings.placement.contact.cursor_distance
+        && let Some(text) = label(r)
+    {
+        let inside = |p: &Pos2| view.rect.contains(*p);
+        if dragging {
+            if let Some(p) = painter.ctx().input(|i| i.pointer.latest_pos()).filter(inside) {
+                plate(painter, view, p + vec2(26.0, -22.0), Align2::LEFT_BOTTOM, text, color32(r.state), &mut taken);
+            }
+        } else if !view.is_2d()
+            && let Some(p) = view.world_to_screen(r.on_receiver).filter(inside)
+        {
+            plate(painter, view, p + vec2(22.0, 18.0), Align2::LEFT_TOP, text, color32(r.state), &mut taken);
+        }
+    }
     if let Some(l) = &r.landing
         && let Some([a, b]) = l.links.first()
         && let Some(at) = view.world_to_screen(a.midpoint(*b)).filter(|p| view.rect.contains(*p))
     {
         let state = if l.obstructed { ContactState::Intersecting } else { ContactState::Contact };
-        paint::text_pill(painter, at, Align2::LEFT_CENTER, distance_text(l.distance), color32(state));
-    }
-    if !state.settings.placement.contact.cursor_distance {
-        return;
-    }
-    let Some(text) = label(r) else { return };
-    let pointer = painter.ctx().input(|i| i.pointer.latest_pos()).filter(|p| view.rect.contains(*p));
-    if let Some(p) = pointer.filter(|_| state.runtime.selection.drag.is_some()) {
-        paint::text_pill(painter, p + vec2(24.0, -14.0), Align2::LEFT_BOTTOM, text, color32(r.state));
-    } else if state.runtime.selection.drag.is_none()
-        && !view.is_2d()
-        && let Some(p) = view.world_to_screen(r.on_receiver).filter(|p| view.rect.contains(*p))
-    {
-        paint::text_pill(painter, p + vec2(14.0, 10.0), Align2::LEFT_TOP, text, color32(r.state));
+        let text = format!("\u{21a7} {}", distance_text(l.distance));
+        plate(painter, view, at - vec2(14.0, 0.0), Align2::RIGHT_CENTER, text, color32(state), &mut taken);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{Rect, pos2};
     use hp_app::view::{Camera2d, Camera3d, ViewKind};
 
     fn view() -> ViewInfo {
@@ -187,6 +220,18 @@ mod tests {
     fn quad(z: f64) -> Vec<Tri> {
         let p = |x: f64, y: f64| DVec3::new(x, y, z);
         vec![[p(0.0, 0.0), p(8.0, 0.0), p(8.0, 8.0)], [p(0.0, 0.0), p(8.0, 8.0), p(0.0, 8.0)]]
+    }
+
+    #[test]
+    fn a_number_never_covers_another() {
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0));
+        let r = Rect::from_min_size(pos2(100.0, 100.0), vec2(150.0, 28.0));
+        assert_eq!(clear_place(r, area, &[]), r);
+        let other = Rect::from_min_size(pos2(120.0, 110.0), vec2(60.0, 16.0));
+        assert!(!clear_place(r, area, &[other]).intersects(other));
+        let top = Rect::from_min_size(pos2(100.0, 0.0), vec2(150.0, 28.0));
+        let placed = clear_place(top, area, &[Rect::from_min_size(pos2(100.0, 2.0), vec2(60.0, 16.0))]);
+        assert!(placed.top() >= 18.0 && area.contains_rect(placed), "no room above: below");
     }
 
     #[test]

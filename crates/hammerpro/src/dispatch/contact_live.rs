@@ -3,12 +3,14 @@
 
 use std::cell::RefCell;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use glam::{DMat4, DVec3};
 use hp_app::AppState;
 use hp_app::runtime::Span;
 use hp_app::runtime::contact_live::{ContactState, Landing, LivePart, LiveReport, LiveScene, Tri};
+use hp_app::settings::ContactLiveSettings;
 use hp_app::view::ViewInfo;
 use hp_editor::ObjRef;
 use hp_geom::Aabb;
@@ -17,7 +19,7 @@ use hp_shape::TriMesh;
 use hp_shape::contact::{ContactScene, ReceiverContact, ReceiverId, ReceiverKind};
 use hp_ui_viewports::layers::{OverlayLayer, contact_live as draw};
 
-use super::mcp::{ContactOptions, contact_scene};
+use super::mcp::{ContactOptions, contact_scene, own_axes};
 use crate::app::HammerProApp;
 
 pub(crate) fn init(app: &mut HammerProApp) {
@@ -32,11 +34,11 @@ pub(crate) fn tick(app: &mut HammerProApp) {
     let state = &mut app.state;
     let s = &state.settings.placement.contact;
     let mut ids: Vec<u32> = Vec::new();
-    if s.enabled && s.xray {
+    if s.enabled && s.xray && (s.xray_at_rest || state.runtime.contact_live.drag.is_some()) {
         let shared = state.runtime.contact_live.lock();
         // A hair of overlap (a lamp 0.02 inside its desk) does not make the whole desk see-through.
         let deep = s.levels().deep.min(if state.runtime.contact_live.drag.is_some() { 0.25 } else { f64::MAX });
-        let buried = shared.report.iter().flat_map(|r| &r.parts).filter(|p| p.distance < -deep);
+        let buried = shared.report.iter().flat_map(|r| &r.parts).filter(|p| p.state.overlaps() && p.distance < -deep);
         for id in buried.filter_map(|p| p.receiver) {
             match id {
                 ReceiverId::Solid(i) => ids.push(i),
@@ -61,16 +63,25 @@ pub(crate) fn cost_line(state: &AppState) -> String {
     let mean = c.total_us as f64 / 1000.0 / c.probes.max(1) as f64;
     let per = |i: usize| c.parts_us[i] as f64 / 1000.0 / c.probes.max(1) as f64;
     let shown = l.report.as_ref().and_then(|r| {
-        r.distance.map(|d| format!("{} {d:.4} on {:?}, parts {}", r.state.id(), r.receiver, r.parts.len()))
+        r.distance.map(|d| {
+            let mut area = Aabb::EMPTY;
+            r.parts.iter().take(1).flat_map(|p| p.patch.iter().flatten()).for_each(|p| area.extend(*p));
+            let area = if area.is_empty() { String::new() } else { format!(", area {} to {}", area.min, area.max) };
+            format!("{} {d:.4} on {:?}, parts {}{area}", r.state.id(), r.receiver, r.parts.len())
+        })
     });
     format!(
-        "contact measures={} mean_ms={mean:.3} worst_ms={:.3} (distance {:.3} area {:.3} buried {:.3} landing {:.3}) scenes={} worst_scene_ms={:.1} receivers={} shown={}",
+        "contact measures={} mean_ms={mean:.3} worst_ms={:.3} (distance {:.3} area {:.3} buried {:.3} landing {:.3}) aside={} frame_worst_ms={:.3} magnet mean_ms={:.3} worst_ms={:.3} scenes={} worst_scene_ms={:.1} receivers={} shown={}",
         c.probes,
         c.worst_us as f64 / 1000.0,
         per(0),
         per(1),
         per(2),
         per(3),
+        c.aside,
+        c.frame_worst_us as f64 / 1000.0,
+        c.steer_us as f64 / 1000.0 / c.steers.max(1) as f64,
+        c.steer_worst_us as f64 / 1000.0,
         c.builds,
         c.build_worst_us as f64 / 1000.0,
         l.scene.as_ref().map_or(0, |s| s.scene.receivers().len()),
@@ -82,6 +93,8 @@ pub(crate) fn cost_line(state: &AppState) -> String {
 const MAX_OBJECTS: usize = 400;
 /// Quiet time before a selection at rest is measured again.
 const REST: Duration = Duration::from_millis(180);
+/// A measuring that takes longer than this does not run in the frame (microseconds).
+const SLOW_US: u64 = 1500;
 const TRAVEL: f64 = 256.0;
 const LANDING_REACH: f64 = 1024.0;
 /// Surfaces drawn at the same time.
@@ -94,7 +107,7 @@ struct Seen {
     revision: u64,
     matrix: DMat4,
     held: Option<ReceiverId>,
-    settings: hp_app::settings::ContactLiveSettings,
+    settings: ContactLiveSettings,
 }
 
 #[derive(Default)]
@@ -105,7 +118,35 @@ struct Driver {
     /// A selection at rest waits here until it stays quiet.
     waiting: Option<(Vec<ObjRef>, u64, Instant)>,
     /// Overlaps of the objects where they were when the drag began.
-    before: Vec<ReceiverId>,
+    before: Vec<(ReceiverId, f64)>,
+    /// The last measuring was cheap enough for a frame (never assumed: the first one runs aside).
+    quick: bool,
+    busy: Option<(Receiver<Done>, Seen)>,
+}
+
+/// Everything one measuring needs, so it can run on another thread.
+struct Job {
+    scene: LiveScene,
+    now: Now,
+    settings: ContactLiveSettings,
+    before: Vec<(ReceiverId, f64)>,
+    slow: bool,
+}
+
+struct Done {
+    report: LiveReport,
+    us: u64,
+    parts_us: [u64; 4],
+    aside: bool,
+}
+
+impl Job {
+    fn run(&self) -> Done {
+        let started = Instant::now();
+        let mut parts_us = [0; 4];
+        let report = self.measure(&mut parts_us);
+        Done { report, us: started.elapsed().as_micros() as u64, parts_us, aside: self.slow }
+    }
 }
 
 #[derive(Default)]
@@ -172,6 +213,7 @@ impl Driver {
             }
             return false;
         };
+        self.poll(state);
         let settings = &state.settings.placement.contact;
         let seen = Seen {
             objs: now.objs.clone(),
@@ -184,6 +226,9 @@ impl Driver {
             return false;
         }
         let span = Span::new("contact_live");
+        if self.busy.is_some() && self.seen.as_ref().is_some_and(|s| s.objs == seen.objs && s.revision == seen.revision) {
+            return false;
+        }
         let current = shared.scene_of(&now.objs).filter(|s| {
             self.built.as_ref().is_some_and(|(r, m)| *r == now.revision && *m == settings.mode)
                 && s.scene.levels() == &settings.levels()
@@ -207,21 +252,58 @@ impl Driver {
                 s
             }
         };
-        let started = Instant::now();
-        let mut parts_us = [0; 4];
-        let report = self.measure(state, &scene, &now, &mut parts_us);
-        let us = started.elapsed().as_micros() as u64;
-        {
-            let mut l = shared.lock();
-            l.cost.probe(us);
-            for (sum, us) in l.cost.parts_us.iter_mut().zip(parts_us) {
-                *sum += us;
+        let job = Job { scene, now, settings: settings.clone(), before: self.before.clone(), slow: !self.quick };
+        if self.quick {
+            let done = job.run();
+            self.finish(state, done, seen);
+        } else if self.busy.is_none() {
+            // Dear to measure (inside a dense model): on another thread, the frame never waits for it.
+            let (tx, rx) = channel();
+            let spawned = std::thread::Builder::new().name("contact".to_owned()).spawn(move || {
+                let _ = tx.send(job.run());
+            });
+            match spawned {
+                Ok(_) => self.busy = Some((rx, seen)),
+                Err(e) => log::warn!("contact: {e}"),
             }
-            l.report = Some(report);
         }
-        self.seen = Some(seen);
         drop(span);
         false
+    }
+
+    /// Takes in what the other thread measured.
+    fn poll(&mut self, state: &AppState) {
+        let Some((rx, _)) = &self.busy else { return };
+        match rx.try_recv() {
+            Ok(done) => {
+                if let Some((_, seen)) = self.busy.take() {
+                    self.finish(state, done, seen);
+                }
+            }
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => self.busy = None,
+        }
+    }
+
+    fn finish(&mut self, state: &AppState, done: Done, seen: Seen) {
+        // Back to measuring in the frame only once it is clearly cheap again.
+        self.quick = done.us <= if self.quick { SLOW_US } else { SLOW_US / 2 };
+        let mut l = state.runtime.contact_live.lock();
+        if done.aside {
+            l.cost.aside += 1;
+        } else {
+            l.cost.frame_worst_us = l.cost.frame_worst_us.max(done.us);
+        }
+        l.cost.probe(done.us);
+        for (sum, us) in l.cost.parts_us.iter_mut().zip(done.parts_us) {
+            *sum += us;
+        }
+        // A result for objects that are no longer the moving ones is dropped.
+        if l.scene.as_ref().is_some_and(|s| s.objs == seen.objs) {
+            l.report = Some(done.report);
+        }
+        drop(l);
+        self.seen = Some(seen);
     }
 
     fn rested(&mut self, now: &Now) -> bool {
@@ -261,26 +343,38 @@ impl Driver {
         let us = started.elapsed().as_micros() as u64;
         let mut l = state.runtime.contact_live.lock();
         l.cost.build(us);
-        let live = LiveScene { scene: Arc::new(scene?), objs: now.objs.clone(), base };
+        let scene = scene?;
+        let sides = own_axes(state, &now.objs, &scene).0.into();
+        let live = LiveScene { scene: Arc::new(scene), objs: now.objs.clone(), sides, base };
         l.scene = Some(live.clone());
         drop(l);
         self.built = Some((now.revision, s.mode.clone()));
         self.before = if now.dragging {
             let tolerance = live.scene.levels().tolerance;
             let start = live.scene.probe_near(&live.pose(&DMat4::IDENTITY), 1);
-            start.contacts.iter().filter(|c| c.distance < -tolerance).map(|c| c.id).collect()
+            start.contacts.iter().filter(|c| c.distance < -tolerance).map(|c| (c.id, c.distance)).collect()
         } else {
             Vec::new()
         };
         Some(live)
     }
+}
 
-    fn measure(&self, state: &AppState, live: &LiveScene, now: &Now, us: &mut [u64; 4]) -> LiveReport {
-        let s = &state.settings.placement.contact;
+impl Job {
+    fn measure(&self, us: &mut [u64; 4]) -> LiveReport {
+        let (live, now, s) = (&self.scene, &self.now, &self.settings);
         let scene = &*live.scene;
         let pose = live.pose(&now.matrix);
         let probe = timed(&mut us[0], || scene.probe_near(&pose, PARTS + 2));
-        let state_of = |c: &ReceiverContact| ContactState::of(scene.levels().status(c.distance));
+        let deep = scene.levels().deep;
+        let state_of = |c: &ReceiverContact| {
+            let as_before = self.before.iter().any(|(id, d)| *id == c.id && c.distance >= *d - deep);
+            match ContactState::of(scene.levels().status(c.distance)) {
+                s if s.overlaps() && as_before => ContactState::Embedded,
+                s => s,
+            }
+        };
+        let xray = s.xray && (now.dragging || s.xray_at_rest);
         let mut out = LiveReport { mode: s.mode.clone(), ..LiveReport::default() };
         if let Some(c) = self.primary(scene, &probe.contacts, now, s.magnet_distance()) {
             out.distance = Some(c.distance);
@@ -297,7 +391,7 @@ impl Driver {
                 let others = probe.contacts.iter().filter(near).take(PARTS - 1);
                 for (i, x) in std::iter::once(c).chain(others).enumerate() {
                     let state = if i == 0 { out.state } else { state_of(x) };
-                    out.parts.push(part(scene, &pose, x, state, s.xray, us));
+                    out.parts.push(part(scene, &pose, x, state, xray, us));
                 }
             }
         }
@@ -324,7 +418,7 @@ impl Driver {
             return list.first();
         }
         let way = way.normalize();
-        let old = |c: &&ReceiverContact| self.before.contains(&c.id) && c.distance < -tolerance;
+        let old = |c: &&ReceiverContact| c.distance < -tolerance && self.before.iter().any(|(id, _)| *id == c.id);
         let mut fresh = list.iter().filter(|c| !old(c));
         let ahead = |c: &&ReceiverContact| c.distance <= near && c.normal.dot(way).abs() > 0.2;
         fresh.clone().find(ahead).or_else(|| fresh.next()).or(list.first())
@@ -438,7 +532,8 @@ fn landing(scene: &ContactScene, pose: &DMat4, near: f64, r: &LiveReport) -> Opt
     if matches!(r.state, ContactState::Contact | ContactState::Locked) && r.distance.is_some() {
         return None;
     }
-    let toward = r.distance.filter(|d| *d > 0.0 && *d <= near).map(|_| r.normal);
+    // Toward a wall it is close to; on everything else it falls.
+    let toward = r.distance.filter(|d| *d > 0.0 && *d <= near && r.normal.z.abs() < 0.2).map(|_| r.normal);
     let hit = toward
         .and_then(|n| scene.cast(pose, -n, scene.reach()).map(|h| (h, -n)))
         .or_else(|| scene.cast(pose, DVec3::NEG_Z, LANDING_REACH).map(|h| (h, DVec3::NEG_Z)))?;
@@ -494,6 +589,9 @@ impl OverlayLayer for ContactLiveLayer {
     fn paint(&self, state: &AppState, view: &ViewInfo, painter: &egui::Painter) {
         if self.driver.borrow().waiting.is_some() && self.driver.borrow_mut().update(state) {
             painter.ctx().request_repaint_after(REST);
+        }
+        if self.driver.borrow().busy.is_some() {
+            painter.ctx().request_repaint();
         }
         draw::paint_report(state, view, painter);
     }
