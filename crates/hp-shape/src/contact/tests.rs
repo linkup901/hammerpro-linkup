@@ -321,3 +321,21 @@ fn the_quick_probe_agrees_with_the_full_one() {
         assert!(quick.contacts.len() <= full.contacts.len());
     }
 }
+
+#[test]
+fn a_book_that_sticks_out_over_the_table_edge_stays_on_the_table() {
+    let table = block(1, v(-40.0, -40.0, 28.0), v(40.0, 40.0, 30.0));
+    let book = TriMesh::convex_box(v(35.0, -3.0, 30.4), v(43.0, 3.0, 32.0), 0);
+    let s = scene(book, vec![table, floor()]);
+    let feet = s.feet(DVec3::NEG_Z, DVec3::X);
+    let (m, how) = s.best_seat(&I, &feet, DVec3::NEG_Z, 100.0, 45.0).expect("seat");
+    assert_eq!(how, "settle");
+    assert!((m.w_axis.z + 0.4).abs() < 1e-9, "{}", m.w_axis);
+}
+
+#[test]
+fn a_hair_of_gap_within_the_tolerance_is_closed_too() {
+    let s = scene(crate_at(0.008), vec![floor()]);
+    let m = s.settle(&I, DVec3::NEG_Z, 10.0).expect("settled");
+    assert!((m.w_axis.z + 0.008).abs() < 1e-9);
+}

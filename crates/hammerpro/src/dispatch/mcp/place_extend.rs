@@ -2,7 +2,7 @@
 //! or not) to the ceiling, platform, wall, terrain or model ahead of it, with no gap and no
 //! texture stretching.
 
-use glam::{DMat4, DVec3};
+use glam::DVec3;
 use hp_app::AppState;
 use hp_editor::{FaceRef, ObjRef};
 use hp_geom::{Aabb, SolidGeom};
@@ -338,10 +338,27 @@ fn inside(end: &BeamEnd, targets: &[Target]) -> Vec<usize> {
     out
 }
 
-/// Measures the brushes as they are in the map now: the signed distance to the surface met.
+/// Measures an extended end as it is in the map now: the largest gap (+) left between it and
+/// what it was made to meet, or else (-) how deep it goes in.
 pub(crate) fn measured(state: &AppState, r: &EndReport) -> Option<f64> {
+    let n = state.doc.scene().solid(r.solid)?;
+    let end = ext::beam_ends(&n.geom).into_iter().find(|e| e.side == r.side)?;
     let refs = [ObjRef::Solid(r.solid)];
-    let opts = ContactOptions { reach: r.gap_after + 8.0, travel: 0.0, ..ContactOptions::default() };
+    let back = (r.depth_after + 2.0).min(end.length * 0.9);
+    let opts = ContactOptions { reach: 16.0, travel: 0.0, ..ContactOptions::default() };
     let s = contact_scene(state, &refs, &opts)?;
-    s.probe(&DMat4::IDENTITY).of(r.target).map(|c| c.distance)
+    let targets: Vec<Target> = s
+        .receivers()
+        .iter()
+        .filter(|x| x.id == r.target)
+        .map(|x| Target { id: x.id, kind: x.kind, mesh: x.mesh(), bvh: x.bvh() })
+        .collect();
+    let met = ext::first_layer(&end, ext::surface_ahead(&end, &targets, back, 16.0));
+    let height = |p: DVec3| (p - end.center).dot(end.normal) / end.axis.dot(end.normal);
+    let (lo, hi) = met
+        .iter()
+        .flat_map(|p| p.points.iter())
+        .map(|p| height(*p))
+        .fold((f64::MAX, f64::MIN), |a, h| (a.0.min(h), a.1.max(h)));
+    (lo <= hi).then_some(if hi > 1e-4 { hi } else { lo.min(0.0) })
 }
