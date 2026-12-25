@@ -132,6 +132,7 @@ New to Hammer Pro? Read [Installation](getting-started/installation.md), [Game s
 | [Transition sync](features/transition-sync.md) | Changelevel pairs, compare and copy the landmark area with the next map, mod map order, full fog visibility. |
 | [Audio audit](features/audio-audit.md) | Audio QA, footstep surfaceprops, acoustic probes and dsp presets, sounds heard through walls, soundscape zoning, ambient sound suggestions, loudness. |
 | [Lighting audit](features/lighting-audit.md) | Lightmap cost and budget, coarser lightmap scales, light consistency and usage, compile logs, tonemap, glow sprites, lightmap top-down, visgroup check. |
+| [Sky alignment on screen](features/sky-alignment-view.md) | The 3D skybox drawn in its real place around the map, coloured marks on the map's edge (steps, gaps, floating trees), the Sky alignment window, walking the edge. |
 | [Leaks and pointfiles](features/leaks-pointfiles.md) | Leak checks, leak path, portal files, visibility, areaportals. |
 | [Cubemaps](features/cubemaps.md) | Cubemap placement assistant: reflective rooms, which face takes which env_cubemap, missing, misplaced and wasteful cubemaps, suggestions at eye height and sides fixes you accept, and a cubemap assignment view. |
 | [BSP tools](features/bsp-tools.md) | The BSP Decompiler, archives (BSP, GMA, VPK), OBJ export, comparing maps. |
