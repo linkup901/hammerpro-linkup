@@ -60,14 +60,14 @@ impl ContactState {
 
     pub fn label_key(self) -> &'static str {
         match self {
-            ContactState::Separated => "contact.live.separated",
-            ContactState::Approaching => "contact.live.approaching",
-            ContactState::AlmostTouching => "contact.live.almost",
-            ContactState::Contact => "contact.live.contact",
-            ContactState::Penetrating => "contact.live.penetrating",
-            ContactState::Intersecting => "contact.live.intersecting",
-            ContactState::Locked => "contact.live.locked",
-            ContactState::Embedded => "contact.live.embedded",
+            ContactState::Separated => "viewport.contact_separated",
+            ContactState::Approaching => "viewport.contact_approaching",
+            ContactState::AlmostTouching => "viewport.contact_almost",
+            ContactState::Contact => "viewport.contact_contact",
+            ContactState::Penetrating => "viewport.contact_penetrating",
+            ContactState::Intersecting => "viewport.contact_intersecting",
+            ContactState::Locked => "viewport.contact_locked",
+            ContactState::Embedded => "viewport.contact_embedded",
         }
     }
 

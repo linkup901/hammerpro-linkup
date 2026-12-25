@@ -11,14 +11,14 @@ use hp_render::{Overlay, OverlayLine, OverlayPoint, OverlayTri};
 use crate::overlay::{pixel_world_size, thick_line_on_top};
 
 pub(crate) const TR: TrTable = &[
-    ("contact.live.separated", "Separated", "S\u{e9}par\u{e9}"),
-    ("contact.live.approaching", "Approaching", "En approche"),
-    ("contact.live.almost", "Almost touching", "Presque en contact"),
-    ("contact.live.contact", "Contact", "Contact"),
-    ("contact.live.penetrating", "Penetrating", "P\u{e9}n\u{e8}tre"),
-    ("contact.live.intersecting", "Intersecting", "Intersection"),
-    ("contact.live.embedded", "Embedded as before", "Enfonc\u{e9} comme avant"),
-    ("contact.live.locked", "Locked to surface", "Verrouill\u{e9} \u{e0} la surface"),
+    ("viewport.contact_separated", "Separated", "S\u{e9}par\u{e9}"),
+    ("viewport.contact_approaching", "Approaching", "En approche"),
+    ("viewport.contact_almost", "Almost touching", "Presque en contact"),
+    ("viewport.contact_contact", "Contact", "Contact"),
+    ("viewport.contact_penetrating", "Penetrating", "P\u{e9}n\u{e8}tre"),
+    ("viewport.contact_intersecting", "Intersecting", "Intersection"),
+    ("viewport.contact_embedded", "Embedded as before", "Enfonc\u{e9} comme avant"),
+    ("viewport.contact_locked", "Locked to surface", "Verrouill\u{e9} \u{e0} la surface"),
 ];
 
 /// Triangles drawn at most per part, so a huge mesh never costs a frame.
