@@ -1522,3 +1522,28 @@ fn collision_only_draws_hulls_instead_of_models() {
     assert!(count_pixels(&only, green) > 200, "the hull is drawn green");
     assert_ne!(normal.2, only.2, "the models are not drawn");
 }
+
+/// CSEET Contact X-ray: a receiving object is drawn as a dither that shows what is behind, and comes back whole.
+#[test]
+fn xray_objects_are_see_through_until_the_list_is_cleared() {
+    let (device, queue) = gpu_or_skip!();
+    let mut r = Renderer::new(&device, &queue);
+    build_scene(&mut r);
+    let p = params(persp(), RenderMode::Textured, false);
+    let shot = |r: &mut Renderer, name: &str| {
+        r.render_view(0, &p, &Overlay::default());
+        save(r, 0, name)
+    };
+    let before = shot(&mut r, "xray_off");
+    r.set_xray_objects(&[OBJ_CUBE]);
+    let on = shot(&mut r, "xray_on");
+    let changed = before.2.chunks_exact(4).zip(on.2.chunks_exact(4)).filter(|(a, b)| a != b).count();
+    r.set_xray_objects(&[]);
+    let after = shot(&mut r, "xray_cleared");
+    assert!(changed > 1000, "the cube lets the floor through: {changed} pixels");
+    assert!(before.2 == after.2, "an empty list draws it whole again");
+    r.set_object_flags(OBJ_CUBE, ObjectFlags::empty());
+    r.set_xray_objects(&[OBJ_CUBE]);
+    r.set_object_flags(OBJ_CUBE, ObjectFlags::HOVERED);
+    assert!(r.object_flags(OBJ_CUBE).is_some_and(|f| f.contains(ObjectFlags::XRAY)), "other flags do not end it");
+}
