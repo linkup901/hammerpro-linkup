@@ -76,6 +76,8 @@ pub(crate) struct Options {
     pub(crate) together: bool,
     /// Custom contact points, world space.
     pub(crate) points: Vec<DVec3>,
+    /// Best seat may move the object this far sideways to a place where its whole base stands.
+    pub(crate) slide: f64,
 }
 
 impl Default for Options {
@@ -89,6 +91,7 @@ impl Default for Options {
             accepted: Vec::new(),
             together: false,
             points: Vec::new(),
+            slide: 0.0,
         }
     }
 }
@@ -116,12 +119,32 @@ pub(crate) struct UnitReport {
     pub(crate) moved: DVec3,
     pub(crate) tilt: f64,
     pub(crate) supports: Vec<SupportPoint>,
+    /// What carries it afterwards (ground commands).
+    pub(crate) rest: Option<RestReport>,
     /// The pose Best seat chose.
     pub(crate) pose: Option<&'static str>,
     /// The collision model goes into something the visible mesh does not.
     pub(crate) collision: Vec<Measure>,
     pub(crate) stayed: Option<String>,
 }
+
+/// What an object stands on after a ground command.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct RestReport {
+    pub(crate) on: Vec<String>,
+    pub(crate) area: f64,
+    pub(crate) stable: bool,
+    pub(crate) whole_base: bool,
+    pub(crate) feet_carried: usize,
+    pub(crate) feet: usize,
+    /// How far to move it so its whole base stands, when it does not.
+    pub(crate) better_spot: Option<DVec3>,
+}
+
+/// How far beside an object a place for its whole base is looked for.
+const SPOT_REACH: f64 = 16.0;
+/// Best seat does not drop things farther than this unless a distance is asked for.
+pub(crate) const SEAT_DROP: f64 = 48.0;
 
 impl UnitReport {
     pub(crate) fn changed(&self) -> bool {
@@ -229,7 +252,19 @@ fn solve(
         Command::Balance => s.balance(&i, &feet(), down, o.max, o.max_tilt),
         Command::Conform => s.conform(&i, &feet(), down, o.max),
         Command::Seat => {
-            let (m, how) = s.best_seat(&i, &feet(), down, o.max, o.max_tilt).map_err(e)?;
+            if dir.is_none()
+                && let Some(why) = hangs_on_wall(s, o.max)
+            {
+                return Err(why);
+            }
+            let feet = feet();
+            let (mut m, mut how) = s.best_seat(&i, &feet, down, o.max, o.max_tilt).map_err(e)?;
+            if o.slide > 0.0
+                && !s.rest(&m, &feet, down).whole_base
+                && let Some(spot) = s.flat_spot(&m, &feet, down, o.slide)
+            {
+                (m, how) = (spot, "slide");
+            }
             return Ok((m, Some(how)));
         }
         Command::Step(d) => Ok(DMat4::from_translation(d)),
@@ -259,6 +294,27 @@ fn solve(
         }
     };
     m.map(|m| (m, None)).map_err(e)
+}
+
+/// Why Best seat must not drop this object: it hangs on a wall, or nothing is near below it.
+fn hangs_on_wall(s: &ContactScene, max: f64) -> Option<String> {
+    let i = DMat4::IDENTITY;
+    let below = s.cast(&i, DVec3::NEG_Z, max.max(SEAT_DROP)).map(|h| h.t);
+    if below.is_some_and(|t| t <= 1.0) || s.probe(&i).contacts.iter().any(|c| c.distance < 0.0 && c.normal.z > 0.5) {
+        return None;
+    }
+    let wall = s.probe(&i).contacts.into_iter().find(|c| c.distance.abs() <= 1.5 && c.normal.z.abs() < 0.3);
+    let far = below.map_or("nothing is below it".to_owned(), |t| format!("the surface below is {t:.1} units down"));
+    if let Some(w) = wall {
+        let name = s.receiver(w.receiver).map(|r| r.label.clone()).unwrap_or_default();
+        return Some(format!("it hangs on a wall ({name}); {far}. Use Place against wall (Alt+L) for it"));
+    }
+    if below.is_none_or(|t| t > max) {
+        return Some(format!(
+            "{far}: too far for Best seat. If it belongs on a wall use Place against wall (Alt+L); to drop it use Settle"
+        ));
+    }
+    None
 }
 
 fn flat_centre(mesh: &hp_shape::TriMesh, face: u32, normal: DVec3) -> DVec3 {
@@ -368,6 +424,9 @@ fn run_with(
 }
 
 fn one(state: &mut AppState, refs: &[ObjRef], cmd: Command, o: &Options) -> Result<UnitReport, String> {
+    // Best seat looks near; an explicit distance under the default is respected as it is.
+    let near = Options { max: o.max.min(SEAT_DROP), ..o.clone() };
+    let o = if cmd == Command::Seat && o.dir.is_none() { &near } else { o };
     // The points of this object where it is now (objects are handled one after the other).
     let mine = Options { points: super::place_contact::custom_points(state, refs), ..o.clone() };
     let o = if o.mode == ShapeMode::CustomPoints { &mine } else { o };
@@ -405,7 +464,19 @@ fn finish(state: &AppState, refs: &[ObjRef], cmd: Command, o: &Options, m: &DMat
         r.after = measures(&s, &i);
         if cmd.one_by_one() {
             let down = o.dir.unwrap_or(DVec3::NEG_Z);
-            r.supports = s.supports(&i, &feet_for(state, refs, &s, down, &now), down, 64.0);
+            let feet = feet_for(state, refs, &s, down, &now);
+            r.supports = s.supports(&i, &feet, down, 64.0);
+            let rest = s.rest(&i, &feet, down);
+            let spot = if rest.whole_base { None } else { s.flat_spot(&i, &feet, down, SPOT_REACH) };
+            r.rest = Some(RestReport {
+                on: rest.on.iter().filter_map(|k| s.receiver(*k)).map(|x| x.label.clone()).collect(),
+                area: rest.area,
+                stable: rest.stable,
+                whole_base: rest.whole_base,
+                feet_carried: rest.feet_carried,
+                feet: rest.feet,
+                better_spot: spot.map(|m| m.w_axis.truncate()),
+            });
         }
     }
     if o.mode == ShapeMode::Auto || o.mode == ShapeMode::RenderMesh {

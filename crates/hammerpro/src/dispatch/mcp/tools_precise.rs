@@ -48,10 +48,12 @@ domain! { "precision placement";
         intended overlap), centre (centres on the face it is on, along it only), settle (lowers to first \
         contact, or lifts out of the ground), balance (tilts so three feet carry the weight and none is in the \
         ground), conform (turns to the slope under it), seat (best of settle, balance and conform: for lamps, \
-        books and gauges on desks and shelves, flat or sloped), step (moves by delta, for steps below the grid), \
+        books and gauges on desks and shelves, flat or sloped; it leaves things that hang on a wall or have no \
+        surface within 48 units below where they are and says so: use place_object mode against for those), step (moves by delta, for steps below the grid), \
         step_out (distance along the nearest normal). direction goes toward a surface that is not the nearest \
         one. The receiving object never moves. settle, balance, conform and seat handle each object by itself, \
-        lowest first, so stacks follow. before and after are measured on the map itself. Brushes stay valid; \
+        lowest first, so stacks follow; rests_on says what carries the object, whether it is stable and stands with \
+        its whole base, and better_spot the move that would give it a full stand. before and after are measured on the map itself. Brushes stay valid; \
         for brushes keep steps on whole units where you can (vbsp rounds planes).",
         {
             "ids": target_ids(), "solid_ids": target_solid_ids(),
@@ -61,6 +63,7 @@ domain! { "precision placement";
             "direction": vec3("Way toward the surface (default: the nearest surface; down for settle, balance, conform, seat)."),
             "max_distance": number("Farthest surface looked for (default 1024).", 0.1, 65536.0),
             "max_tilt": number("Most degrees balance and seat may tilt (default 45).", 0.0, 90.0),
+            "slide": number("seat: may move the object this far sideways to where its whole base stands (default 0: only says better_spot).", 0.0, 64.0),
             "together": boolean("Handle several objects as one rigid object (default false)."),
             "accept_ids": ids("remove_intersection: overlaps with these objects are intended and stay."),
             "mode": choice("Shapes measured (default auto).", MODES),
@@ -94,6 +97,7 @@ domain! { "precision placement";
             "face": faces("Move this end face (one brush)."),
             "end": choice("match cuts the end to the surface (default), square keeps its angle and pushes it in.", &["match", "square"]),
             "max_distance": number("Farthest surface looked for (default 1024).", 0.1, 65536.0),
+            "include_props": boolean("Also meet trees, plants, small and loose props (default false: such ends stay and are listed as skipped)."),
             "trim": boolean("Also cut back ends that go into a surface (default false)."),
             "mode": choice("Shapes met (default auto).", MODES),
             "dry_run": boolean("Only answer what would happen (default false)."),
@@ -109,7 +113,7 @@ domain! { "precision placement";
         also shows in the Precision Placement panel. Each finding has an index for contact_inspector_fix.",
         {
             "kinds": strings("Only these kinds: floating, buried, unsupported, beam_gap, brush_gap, model_gap, misaligned, coplanar (default all).", 8),
-            "max_gap": number("Largest gap between brushes or models reported (default 1).", 0.02, 16.0),
+            "max_gap": number("Largest gap between brushes or models reported (default 0.25; floor boards are often laid 0.5 or 1 apart on purpose).", 0.02, 16.0),
             "beam_gap": number("Largest distance a beam may stop short (default 8).", 0.05, 64.0),
             "all_coplanar": boolean("Also coplanar faces of world and detail brushes (default false)."),
             "natural": boolean("Also props sunk into terrain, like trees and rocks (default false)."),
@@ -208,6 +212,12 @@ fn unit_json(u: &UnitReport) -> Value {
     }
     if let Some(p) = u.pose {
         v["pose"] = json!(p);
+    }
+    if let Some(r) = &u.rest {
+        v["rests_on"] = json!({
+            "names": r.on, "area": r4(r.area), "stable": r.stable, "whole_base": r.whole_base,
+            "feet_carried": r.feet_carried, "feet": r.feet, "better_spot": r.better_spot.map(p3),
+        });
     }
     if !u.supports.is_empty() {
         v["supports"] = json!(u.supports.iter().map(support_json).collect::<Vec<_>>());
@@ -315,6 +325,7 @@ fn precise_place(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         mode: mode_of(a)?,
         accepted: accepted.iter().flat_map(|i| [ReceiverId::Solid(*i), ReceiverId::Entity(*i)]).collect(),
         together: a.opt_bool("together")?.unwrap_or(false),
+        slide: a.opt_f64("slide", 0.0, 64.0)?.unwrap_or(0.0),
         ..Options::default()
     };
     let mut o = o;
@@ -395,6 +406,7 @@ fn extend_to_meet(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         },
         max: a.opt_f64("max_distance", 0.1, 65536.0)?.unwrap_or(1024.0),
         trim: a.opt_bool("trim")?.unwrap_or(false),
+        include_props: a.opt_bool("include_props")?.unwrap_or(false),
         mode: mode_of(a)?,
     };
     let dry = a.opt_bool("dry_run")?.unwrap_or(false);
@@ -636,6 +648,56 @@ mod tests {
         assert_eq!((n.x, n.y), (5000.0, 0.0));
         err(&mut s, "precise_place", json!({ "solid_ids": [b], "command": "embed" }));
         err(&mut s, "precise_place", json!({ "solid_ids": [b], "command": "offset", "distance": -1 }));
+    }
+
+    #[test]
+    fn best_seat_leaves_a_wall_gauge_on_its_wall() {
+        use hp_shape::{ModelShape, TriMesh};
+        let mut s = hp_app::testing::test_state();
+        block(&mut s, [4800.0, -200.0, -16.0], [5200.0, 200.0, 0.0]);
+        block(&mut s, [4800.0, 100.0, 0.0], [5200.0, 116.0, 128.0]);
+        let gauge = "models/test/precise_wall_gauge.mdl";
+        let mesh = TriMesh::convex_box(glam::DVec3::new(-6.0, -3.0, -6.0), glam::DVec3::new(6.0, 0.0, 6.0), 0);
+        super::super::place_world::pin_shape(gauge, 0, ModelShape { path: gauge.to_owned(), render: mesh, ..ModelShape::default() });
+        let mut make = |origin: [f64; 3]| {
+            let e = ok(&mut s, "create_entity", json!({ "classname": "prop_static", "origin": origin, "keyvalues": { "model": gauge } }));
+            e["id"].as_u64().unwrap()
+        };
+        let hung = make([5000.0, 100.0, 40.0]);
+        let high = make([5000.0, 0.0, 90.0]);
+        let low = make([5100.0, 0.0, 20.0]);
+        for (id, word) in [(hung, "hangs on a wall"), (high, "too far")] {
+            let r = ok(&mut s, "precise_place", json!({ "ids": [id], "command": "seat" }));
+            assert_eq!(r["moved"], 0, "{r}");
+            let why = r["objects"][0]["stayed"].as_str().unwrap();
+            assert!(why.contains(word) && why.contains("Place against wall"), "{why}");
+        }
+        let r = ok(&mut s, "precise_place", json!({ "ids": [low], "command": "seat" }));
+        let rest = &r["objects"][0]["rests_on"];
+        assert_eq!((rest["stable"].clone(), rest["whole_base"].clone()), (json!(true), json!(true)), "{r}");
+        // Settle is the plain drop and still does what it is told.
+        let r = ok(&mut s, "precise_place", json!({ "ids": [high], "command": "settle", "dry_run": true }));
+        assert_eq!(r["moved"], 1);
+    }
+
+    #[test]
+    fn beams_do_not_grow_to_trees() {
+        use hp_shape::{ModelShape, TriMesh};
+        let mut s = hp_app::testing::test_state();
+        let beam = block(&mut s, [5000.0, 0.0, 0.0], [5100.0, 8.0, 8.0]);
+        let tree = "models/test/precise_tree_pine.mdl";
+        let mesh = TriMesh::convex_box(glam::DVec3::new(-20.0, -20.0, -50.0), glam::DVec3::new(20.0, 20.0, 300.0), 0);
+        super::super::place_world::pin_shape(tree, 0, ModelShape { path: tree.to_owned(), render: mesh, ..ModelShape::default() });
+        ok(&mut s, "create_entity", json!({ "classname": "prop_static", "origin": [5150, 0, 0], "keyvalues": { "model": tree } }));
+        block(&mut s, [5300.0, -100.0, -100.0], [5316.0, 100.0, 100.0]);
+        let args = json!({ "solid_ids": [beam], "direction": [1, 0, 0] });
+        let r = ok(&mut s, "extend_to_meet", args.clone());
+        assert_eq!(r["changed"], 0);
+        assert!(r["stayed"][0]["reason"].as_str().unwrap().starts_with("skipped: "), "{r}");
+        let mut with = args;
+        with["include_props"] = json!(true);
+        let r = ok(&mut s, "extend_to_meet", with);
+        assert_eq!((r["changed"].clone(), r["ends"][0]["extended"].as_f64()), (json!(1), Some(30.0)), "{r}");
     }
 
     #[test]

@@ -37,7 +37,7 @@ pub(crate) struct InspectOptions {
 
 impl Default for InspectOptions {
     fn default() -> Self {
-        Self { kinds: InspectKind::ALL.to_vec(), max_gap: 1.0, beam_gap: 8.0, all_coplanar: false, natural: false }
+        Self { kinds: InspectKind::ALL.to_vec(), max_gap: 0.25, beam_gap: 8.0, all_coplanar: false, natural: false }
     }
 }
 
@@ -272,6 +272,17 @@ fn ground_finding(
     if buried && in_terrain && !natural && d < b.size().z * 0.6 {
         return None;
     }
+    let wild = super::place_extend::natural(&p.name) || p.name.contains("ragdoll");
+    if wild && !natural {
+        return None;
+    }
+    // A pine cone in a tree, a lantern on a rope: far up for its size is not a slip.
+    if !buried && !natural && d > 24.0 && d > b.size().z * 4.0 {
+        return None;
+    }
+    if buried && !natural && d < 1.0 {
+        return None;
+    }
     // Deep inside another model: crowns of trees that grow through each other, not a floor.
     if buried && !natural && !problem.fixable && !in_terrain {
         return None;
@@ -322,7 +333,8 @@ fn prop_findings(scene: &ContactScene, p: &Prop, o: &InspectOptions) -> Vec<Insp
         for c in s.probe(&i).contacts {
             let Some(r) = s.receiver(c.receiver) else { continue };
             let big = r.bounds().size().max_element() >= 64.0;
-            if r.kind == ReceiverKind::Model && big && c.distance > TOLERANCE * 2.0 && c.distance <= o.max_gap {
+            let made = |n: &str| !super::place_extend::natural(n);
+            if r.kind == ReceiverKind::Model && big && made(&p.name) && made(&r.label) && c.distance > TOLERANCE * 2.0 && c.distance <= o.max_gap {
                 // Every pair once.
                 if r.id.id() > p.id {
                     out.push(make(InspectKind::ModelGap, r.id, c.on_moving, c.normal, c.distance, &r.label));
@@ -330,7 +342,11 @@ fn prop_findings(scene: &ContactScene, p: &Prop, o: &InspectOptions) -> Vec<Insp
             }
         }
     }
-    if o.kinds.contains(&InspectKind::Unsupported) && size.max_element() <= 256.0 {
+    if o.kinds.contains(&InspectKind::Unsupported)
+        && size.max_element() <= 256.0
+        && !p.name.contains("ragdoll")
+        && !super::place_extend::natural(&p.name)
+    {
         let feet = s.feet(DVec3::NEG_Z, p.forward);
         if feet.len() < 3 {
             return out;
@@ -352,7 +368,8 @@ fn prop_findings(scene: &ContactScene, p: &Prop, o: &InspectOptions) -> Vec<Insp
         // that carry; props held from the side or above are left alone.
         if let Some(free) = free
             && !holds.is_empty()
-            && !over(&holds, b.center().truncate(), size.truncate().max_element() * 0.02)
+            && !over(&holds, s.moving().weight_point().truncate(), size.truncate().max_element() * 0.05)
+            && !s.rest(&i, &feet, DVec3::NEG_Z).stable
             && !s.probe(&i).contacts.iter().any(|c| c.distance < 0.25 && c.normal.z < 0.5)
         {
             let id = g.iter().find_map(|x| x.receiver).unwrap_or(ReceiverId::Entity(p.id));
@@ -400,7 +417,7 @@ fn beam_findings(scene: &ContactScene, b: &Brush, o: &InspectOptions) -> Vec<Ins
             .receivers_in(&way)
             .into_iter()
             .filter_map(|i| scene.receiver(i))
-            .filter(|r| r.id != me[0])
+            .filter(|r| r.id != me[0] && (r.kind != ReceiverKind::Model || !super::place_extend::natural(&r.label)))
             .map(|r| Target { id: r.id, kind: r.kind, mesh: r.mesh(), bvh: r.bvh() })
             .collect();
         let patches = ext::first_layer(end, ext::surface_ahead(end, &targets, 0.02, o.beam_gap));
@@ -411,7 +428,8 @@ fn beam_findings(scene: &ContactScene, b: &Brush, o: &InspectOptions) -> Vec<Ins
         let height = |p: DVec3| (p - end.center).dot(end.normal) / end.axis.dot(end.normal);
         let gaps = patches.iter().flat_map(|p| p.points.iter()).map(|p| height(*p));
         let (lo, hi) = gaps.fold((f64::MAX, f64::MIN), |a, g| (a.0.min(g), a.1.max(g)));
-        if hi <= TOLERANCE * 2.0 || (lo <= TOLERANCE * 2.0 && hi < 0.25) {
+        // Touching somewhere is a joint; far for its thickness is a free end.
+        if lo <= TOLERANCE * 2.0 || lo > (other * 0.5).max(2.0) {
             continue;
         }
         let near = patches.iter().max_by(|a, b| a.area.total_cmp(&b.area)).map(|p| (p.id, p.normal));
@@ -517,7 +535,7 @@ fn pair_findings(scene: &ContactScene, a: &Brush, b: &Brush, o: &InspectOptions)
                             add(InspectKind::Coplanar, a, b, f.side, mid(&poly), f.n, area, false);
                         }
                     }
-                } else if d.abs() <= 0.5 {
+                } else if d.abs() <= o.max_gap {
                     // Side by side with a small lip between them.
                     let (_, inner) = common(f, g, 0.0);
                     let (poly, wide) = common(f, g, 0.5);

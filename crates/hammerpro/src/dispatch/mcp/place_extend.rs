@@ -34,12 +34,14 @@ pub(crate) struct ExtendOptions {
     pub(crate) max: f64,
     /// Also cut back ends that already go into a surface.
     pub(crate) trim: bool,
+    /// Also meet trees, plants, small and loose props.
+    pub(crate) include_props: bool,
     pub(crate) mode: ShapeMode,
 }
 
 impl Default for ExtendOptions {
     fn default() -> Self {
-        Self { pick: EndPick::Nearest, style: EndStyle::Match, max: 1024.0, trim: false, mode: ShapeMode::Auto }
+        Self { pick: EndPick::Nearest, style: EndStyle::Match, max: 1024.0, trim: false, include_props: false, mode: ShapeMode::Auto }
     }
 }
 
@@ -77,6 +79,43 @@ pub(crate) struct ExtendPlan {
     pub(crate) ends: Vec<EndReport>,
     /// Brushes that stay, with the reason.
     pub(crate) stayed: Vec<(u32, String)>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Prop {
+    /// A model a beam may end at.
+    Solid,
+    /// Something a beam should not be built against: trees, small and loose things.
+    Skip,
+    /// Grass and leaves: a beam goes on through them.
+    Through,
+}
+
+/// Trees, plants, rocks and forest debris: embedded, leaning and crossing on purpose.
+pub(super) fn natural(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    [
+        "tree", "pine", "birch", "spruce", "bush", "shrub", "branch", "foliage", "plant", "hedge", "trunk", "grass", "fern",
+        "leaf", "leaves", "ivy", "bramble", "cattail", "reed", "flower", "weed", "moss", "vine", "rock", "stone_", "boulder",
+        "cliff", "driftwood", "stump", "root", "log_", "twig", "stick", "mushroom", "debris", "rubble", "gravel",
+    ]
+    .iter()
+    .any(|w| n.contains(w))
+}
+
+fn prop_role(name: &str, size: f64) -> Prop {
+    let n = name.to_ascii_lowercase();
+    let has = |l: &[&str]| l.iter().any(|w| n.contains(w));
+    if has(&["grass", "fern", "leaf", "leaves", "ivy", "bramble", "cattail", "reed", "flower", "weed", "moss", "vine"]) {
+        Prop::Through
+    } else if has(&["tree", "pine", "birch", "spruce", "bush", "shrub", "branch", "foliage", "plant", "hedge", "trunk"])
+        || has(&["prop_physics", "prop_ragdoll", "item_", "weapon_", "npc_"])
+        || size < 48.0
+    {
+        Prop::Skip
+    } else {
+        Prop::Solid
+    }
 }
 
 struct Beam<'a> {
@@ -219,10 +258,17 @@ fn plan_one(
         &ContactOptions { reach: 1.0, travel: 1.0, also: Some(way), mode: opts.mode, ..ContactOptions::default() },
     )
     .ok_or("it has no geometry")?;
+    let role = |r: &hp_shape::contact::Receiver| {
+        if r.kind != ReceiverKind::Model || opts.include_props {
+            Prop::Solid
+        } else {
+            prop_role(&r.label, r.bounds().size().max_element())
+        }
+    };
     let targets: Vec<Target> = scene
         .receivers()
         .iter()
-        .filter(|r| r.bounds().intersects(&way))
+        .filter(|r| r.bounds().intersects(&way) && role(r) != Prop::Through)
         .map(|r| Target { id: r.id, kind: r.kind, mesh: r.mesh(), bvh: r.bvh() })
         .collect();
     let holders: Vec<usize> = inside(&end, &targets);
@@ -243,6 +289,13 @@ fn plan_one(
         return Err(format!("no surface within {} units ahead of this end", opts.max));
     }
     let new = ext::plan_end(&end, &patches, opts.style).ok_or("no surface ahead of this end")?;
+    if let Some(r) = patches
+        .iter()
+        .filter_map(|p| scene.receivers().iter().find(|r| r.id == p.id))
+        .find(|r| role(r) == Prop::Skip)
+    {
+        return Err(format!("skipped: {} is ahead, and beams are not built against plants, small or loose props", r.label));
+    }
     if new.depth > ext::deepest_fit(&end) && opts.style == EndStyle::Match {
         return Err(format!(
             "the surface ahead is too uneven or runs along the beam: closing the gap would push the end {:.1} units in",

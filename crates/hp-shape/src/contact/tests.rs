@@ -339,3 +339,21 @@ fn a_hair_of_gap_within_the_tolerance_is_closed_too() {
     let m = s.settle(&I, DVec3::NEG_Z, 10.0).expect("settled");
     assert!((m.w_axis.z + 0.008).abs() < 1e-9);
 }
+
+#[test]
+fn a_lamp_half_on_a_record_player_says_so_and_knows_a_better_place() {
+    // A cabinet top with a player on it, 2 higher; the lamp stands across its edge.
+    let top = block(1, v(-60.0, -20.0, 0.0), v(60.0, 20.0, 30.0));
+    let player = block(2, v(-60.0, -20.0, 30.0), v(0.0, 20.0, 32.0));
+    let lamp = |x: f64| TriMesh::convex_box(v(x - 4.0, -4.0, 32.0), v(x + 4.0, 4.0, 40.0), 0);
+    let s = scene(lamp(-1.0), vec![top.clone(), player.clone()]);
+    let feet = s.feet(DVec3::NEG_Z, DVec3::X);
+    let r = s.rest(&I, &feet, DVec3::NEG_Z);
+    assert!(r.stable && !r.whole_base && r.feet_carried == 2, "{r:?}");
+    let m = s.flat_spot(&I, &feet, DVec3::NEG_Z, 12.0).expect("a place beside it");
+    assert!((m.w_axis.truncate() - v(-3.0, 0.0, 0.0)).length() < 0.51, "{}", m.w_axis);
+    assert!(s.rest(&m, &feet, DVec3::NEG_Z).whole_base);
+    // Mostly over the edge it would tip.
+    let s = scene(lamp(3.0), vec![top, player]);
+    assert!(!s.rest(&I, &s.feet(DVec3::NEG_Z, DVec3::X), DVec3::NEG_Z).stable);
+}

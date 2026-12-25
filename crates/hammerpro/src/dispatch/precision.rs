@@ -45,6 +45,8 @@ enum Press {
     Run(PreciseCommand),
     Extend,
     Flush,
+    /// The existing Place against wall.
+    Wall,
 }
 
 #[derive(Default)]
@@ -223,6 +225,7 @@ fn extend_options(state: &AppState) -> ExtendOptions {
         style: if p.square_end { EndStyle::Square } else { EndStyle::Match },
         max: p.max,
         trim: p.trim,
+        include_props: false,
         mode: match state.settings.placement.contact.shape_mode() {
             ShapeMode::CustomPoints => ShapeMode::Auto,
             m => m,
@@ -293,6 +296,10 @@ fn press(app: &mut HammerProApp, what: Press) {
     if what == Press::Flush {
         return flush(app);
     }
+    if what == Press::Wall {
+        super::placement_ops::handle(app, Action::PlaceAgainstWall);
+        return;
+    }
     if !app.require_selection() {
         return;
     }
@@ -307,7 +314,7 @@ fn press(app: &mut HammerProApp, what: Press) {
             }
         }
         Press::Extend => extend(app, &sel),
-        Press::Flush => {}
+        Press::Flush | Press::Wall => {}
     }
     app.state.runtime.health.recheck = true;
 }
@@ -325,7 +332,17 @@ fn told(app: &mut HammerProApp, name: &str, r: &[PreciseReport]) {
         Some(d) => tf!("precise.done", name, moved, signed(d)),
         None => tf!("precise.done_plain", name, moved),
     };
-    app.state.notify(Severity::Success, text);
+    let rests: Vec<_> = r.iter().filter(|u| u.changed()).filter_map(|u| u.rest.as_ref()).collect();
+    let tips = rests.iter().filter(|x| !x.stable).count();
+    let part = rests.iter().filter(|x| x.stable && !x.whole_base).count();
+    let mut text = text;
+    if tips > 0 {
+        text.push_str(&tf!("precise.would_tip", tips));
+    }
+    if part > 0 {
+        text.push_str(&tf!("precise.part_base", part));
+    }
+    app.state.notify(if tips > 0 { Severity::Warning } else { Severity::Success }, text);
 }
 
 fn extend(app: &mut HammerProApp, sel: &[ObjRef]) {
@@ -471,7 +488,7 @@ fn preview(app: &mut HammerProApp, what: Press) -> Option<PrecisionGhost> {
             }
             g.clear = plan.ends.iter().all(|e| e.gap_after <= 0.01);
         }
-        Press::Flush => return None,
+        Press::Flush | Press::Wall => return None,
     }
     (!g.lines.is_empty()).then_some(g)
 }
@@ -535,6 +552,7 @@ fn window(app: &mut HammerProApp, ctx: &egui::Context) {
                 ui.strong(t!("precise.section_ground"));
                 ui.horizontal_wrapped(|ui| {
                     button(ui, has_sel, t!("precise.seat"), t!("precise.seat_tip"), run(C::Seat));
+                    button(ui, has_sel, t!("precise.wall"), t!("precise.wall_tip"), Press::Wall);
                     button(ui, has_sel, t!("precise.settle"), t!("precise.settle_tip"), run(C::Settle));
                     button(ui, has_sel, t!("precise.balance"), t!("precise.balance_tip"), run(C::Balance));
                     button(ui, has_sel, t!("precise.conform"), t!("precise.conform_tip"), run(C::Conform));

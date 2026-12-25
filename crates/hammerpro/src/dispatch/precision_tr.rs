@@ -115,5 +115,9 @@ pub(crate) const TR: TrTable = &[
     ("precise.points_clear", "Clear", "Effacer"),
     ("precise.points_count", "{0} points for this model", "{0} points pour ce modèle"),
     ("precise.points_none", "This model has no contact points yet.", "Ce modèle n'a pas encore de points de contact."),
+    ("precise.wall", "Against wall", "Contre le mur"),
+    ("precise.wall_tip", "For gauges, pictures and shelves that hang: slide against the nearest wall", "Pour cadrans, tableaux et étagères suspendus : glisser contre le mur le plus proche"),
+    ("precise.would_tip", "; {0} would tip over", " ; {0} basculeraient"),
+    ("precise.part_base", "; {0} stand on a part of their base only", " ; {0} ne posent que sur une partie de leur base"),
     ("precise.flushed", "Faces flush ({0} HU left)", "Faces affleurantes (reste {0} HU)"),
 ];
