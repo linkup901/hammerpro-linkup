@@ -58,6 +58,7 @@ impl RenderConfig {
         let grid_size = frames[0].nominal();
         let fov = f64::from(v.fov_deg);
         let far = f64::from(v.far_plane);
+        let far = if state.sky_in_place() { far.max(hp_app::sky_view::IN_PLACE_FAR) } else { far };
         let sel = rgb_f32(v.selection_color);
         let r = &state.settings.render;
         let plan = state.runtime.render.perf.plan(r.performance_mode);
@@ -82,6 +83,9 @@ impl RenderConfig {
             show_sky: r.sky_preview,
             show_sky_3d: r.skybox_3d && !light,
             sky_see_through: r.sky_see_through,
+            sky_in_place: state.sky_in_place(),
+            sky_in_place_tint: hp_app::sky_view::in_place_tint(state),
+            sky_in_place_opacity: state.settings.sky_align.opacity(),
             water_preview: r.water_preview,
             water_detail,
             normal_maps: r.normal_maps && plan.normal_maps,

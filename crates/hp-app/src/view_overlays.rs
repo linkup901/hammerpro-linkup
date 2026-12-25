@@ -349,6 +349,7 @@ pub fn items() -> &'static [OverlayItem] {
             item("perf_budget", G::Diagnostics, Backing::Action(Action::TogglePerfOverlay), None, Some(false), false),
             item("budget_heatmap", G::Diagnostics, setting!(budget.heat_view), None, Some(false), false),
             item("skybox_3d", G::Environment, Backing::Action(Action::ToggleSkybox3d), None, None, true),
+            item("sky_in_place", G::Environment, Backing::Action(Action::ToggleSkyInPlace), None, Some(false), false),
             item("sky_preview", G::Environment, Backing::Action(Action::ToggleSkyPreview), None, None, false),
             item("fog_preview", G::Environment, Backing::Action(Action::ToggleFogPreview), None, None, false),
             item("entity_fx", G::Environment, Backing::Action(Action::ToggleEntityFx), None, Some(false), false),
@@ -651,6 +652,12 @@ pub const TR: TrTable = &[
         "overlays.compiled_triangles.tip",
         "The triangle split of the last compile",
         "Le découpage en triangles de la dernière compilation",
+    ),
+    ("overlays.sky_in_place", "3D skybox in place", "Skybox 3D en place"),
+    (
+        "overlays.sky_in_place.tip",
+        "The 3D skybox at its real size around the map, tinted blue, so you can fly to the seam",
+        "La skybox 3D à sa taille réelle autour de la map, teintée en bleu, pour voler jusqu'à la jonction",
     ),
     ("overlays.skybox_3d", "3D skybox", "Skybox 3D"),
     (

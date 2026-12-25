@@ -150,7 +150,7 @@ macro_rules! settings_fields {
             selection, brush, workflow, instances, visibility, helpers, mesh, entities, render, lighting, placement,
             physics, startup, launch, content, health, lab, mcp, grid, discord, scan, update, sniffer, blender, vtf,
             input, livelink, vertex, automation, transitions, layout, overlays, tour, privacy, seamless, budget,
-            mod_profiles, mods
+            mod_profiles, mods, sky_align
         )
     };
 }

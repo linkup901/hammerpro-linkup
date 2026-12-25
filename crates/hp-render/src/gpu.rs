@@ -172,6 +172,9 @@ pub(crate) struct ViewUniform {
     pub bs2: [u32; 4],
     pub lit_response: [f32; 4],
     pub lit_material: [f32; 4],
+    /// CSEET: tint (RGB, strength) and transparency of the 3D skybox drawn in place. Zero: nothing changes.
+    pub sky_tint: [f32; 4],
+    pub sky_place: [f32; 4],
 }
 
 pub(crate) const BLEND_PAINTED: u32 = 1 << 30;

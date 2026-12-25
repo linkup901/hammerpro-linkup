@@ -43,6 +43,7 @@ action_list! { render_actions {
     ToggleObjectColors3d => "toggle_object_colors_3d", View, ViewDisplay2d, None, Ready;
     RebuildCubemaps => "rebuild_cubemaps", Map, MapCubemaps, None, Ready;
     WriteCubemaps => "write_cubemaps", Map, MapCubemaps, None, Ready;
+    ToggleSkyInPlace => "toggle_sky_in_place", View, ViewSky, None, Ready;
 }}
 
 pub(super) const REPEATS: &[Action] = &[Action::FarPlaneCloser, Action::FarPlaneFarther];
@@ -70,6 +71,7 @@ pub(super) fn check(state: &AppState, action: Action) -> Option<Check> {
         Action::ToggleRenderEffects => Check::Toggle(r.render_effects),
         Action::ToggleSkyPreview => Check::Toggle(r.sky_preview),
         Action::ToggleSkybox3d => Check::Toggle(r.skybox_3d),
+        Action::ToggleSkyInPlace => Check::Toggle(state.settings.sky_align.in_place),
         Action::ToggleCollisionModels => Check::Toggle(r.collision_models),
         Action::ToggleCollisionOnly => Check::Toggle(r.collision_only),
         Action::ToggleFogPreview => Check::Toggle(r.fog_preview),
@@ -102,7 +104,7 @@ pub(super) fn check(state: &AppState, action: Action) -> Option<Check> {
 pub(super) fn icon(action: Action) -> Option<&'static str> {
     match action {
         Action::ToggleGrid3d => Some("⊞"),
-        Action::ToggleSkyPreview | Action::ToggleSkybox3d => Some("☁"),
+        Action::ToggleSkyPreview | Action::ToggleSkybox3d | Action::ToggleSkyInPlace => Some("☁"),
         Action::ToggleDispMesh2d => Some("#"),
         Action::ToggleDispWalkable => Some("🚶"),
         Action::ToggleNodraw => Some("🚫"),
@@ -135,6 +137,7 @@ pub(super) const TR: TrTable = &[
     ("action.toggle_render_effects", "Render effects", "Effets de rendu"),
     ("action.toggle_sky_preview", "Sky preview", "Aperçu du ciel"),
     ("action.toggle_skybox_3d", "3D skybox", "Skybox 3D"),
+    ("action.toggle_sky_in_place", "3D skybox in place (around the map)", "Skybox 3D en place (autour de la map)"),
     ("action.toggle_collision_models", "Collision models", "Modèles de collision"),
     ("action.toggle_collision_only", "Show model collisions", "Afficher les collisions des modèles"),
     ("action.toggle_fog_preview", "Fog preview", "Aperçu du brouillard"),

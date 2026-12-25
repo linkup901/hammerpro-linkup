@@ -1086,6 +1086,12 @@ pub struct ViewOptions {
     pub show_sky: bool,
     pub show_sky_3d: bool,
     pub sky_see_through: bool,
+    /// CSEET: the 3D skybox drawn scaled up in its real place, depth tested against the world.
+    pub sky_in_place: bool,
+    /// Tint of the sky drawn in place: RGB and strength.
+    pub sky_in_place_tint: [f32; 4],
+    /// Opacity of the sky drawn in place (a dither pattern below 1).
+    pub sky_in_place_opacity: f32,
     pub water_preview: bool,
     pub water_detail: WaterDetail,
     pub show_fog: bool,
@@ -1157,6 +1163,9 @@ impl Default for ViewOptions {
             show_sky: false,
             show_sky_3d: false,
             sky_see_through: false,
+            sky_in_place: false,
+            sky_in_place_tint: [0.0; 4],
+            sky_in_place_opacity: 1.0,
             water_preview: false,
             water_detail: WaterDetail::ReflectAll,
             show_fog: false,

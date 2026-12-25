@@ -72,6 +72,7 @@ pub(crate) fn reflected_options(o: &ViewOptions, plane: &WaterPlane) -> ViewOpti
         walkable: false,
         walk_marks: false,
         show_sky_3d: o.show_sky_3d && plane.sky_3d,
+        sky_in_place: false,
         ..*o
     }
 }

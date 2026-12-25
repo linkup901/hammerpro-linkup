@@ -152,7 +152,7 @@ fn hammer_order(group: MenuGroup) -> &'static [Action] {
             A::RenderColorCorrected,
         ],
         MenuGroup::ViewShow => &[A::ToggleModels, A::ToggleHelpers, A::ToggleToolTextures],
-        MenuGroup::ViewSky => &[A::ToggleSkyPreview, A::ToggleSkybox3d, A::UseSkyCameraInGame],
+        MenuGroup::ViewSky => &[A::ToggleSkyPreview, A::ToggleSkybox3d, A::ToggleSkyInPlace, A::UseSkyCameraInGame],
         MenuGroup::ViewFog => &[A::ToggleFogPreview, A::ToggleFogVolumes, A::ToggleFogVolumeTexture],
         MenuGroup::ViewHide => &[
             A::HideSelected,

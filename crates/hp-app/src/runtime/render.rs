@@ -108,7 +108,7 @@ impl RenderDisplay {
             disp_walk_mode: r.disp_walk_mode,
             disp_walk_limit: walk_limit(r.disp_walk_angle),
             sky: r.sky_preview,
-            sky_3d: r.skybox_3d,
+            sky_3d: r.skybox_3d || s.sky_align.in_place,
             fog: r.fog_preview.then_some(rt.fog_controller.unwrap_or(0)),
             fog_volumes: r.fog_volume_preview,
             fog_volume_texture: r.fog_volume_texture,

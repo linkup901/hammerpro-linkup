@@ -3104,6 +3104,8 @@ impl Renderer {
             bs2: [0; 4],
             lit_response: [1.0, 0.0, 1.0, 0.0],
             lit_material: [1.0; 4],
+            sky_tint: [0.0; 4],
+            sky_place: [0.0; 4],
         }
     }
 
@@ -3347,7 +3349,7 @@ impl Renderer {
         let env = self.environment;
         let sky_cam = match env.sky_3d {
             Some(s)
-                if opts.show_sky_3d
+                if (opts.show_sky_3d || opts.sky_in_place)
                     && shaded_3d
                     && (self.scene.sky_3d > 0 || (opts.compiled_lighting && !self.compiled_sky.objects.is_empty())) =>
             {
@@ -3355,7 +3357,19 @@ impl Renderer {
             }
             _ => None,
         };
-        let sky_uniform = sky_cam.as_ref().map(|sc| self.view_uniform(sc, &params, &opts, None, None, true, tone));
+        // CSEET: in place, the sky pass keeps its depth and the world is tested against it. The sky camera's near and
+        // far planes are the view's divided by the scale, so a sky point and the world point it stands for get the
+        // same depth.
+        let in_place = opts.sky_in_place && sky_cam.is_some();
+        let sky_uniform = sky_cam.as_ref().map(|sc| {
+            let mut u = self.view_uniform(sc, &params, &opts, None, None, true, tone);
+            if in_place {
+                let t = opts.sky_in_place_tint.map(|v| finite_or(v, 0.0).clamp(0.0, 1.0));
+                u.sky_tint = [srgb_to_linear(t[0]), srgb_to_linear(t[1]), srgb_to_linear(t[2]), t[3]];
+                u.sky_place = [1.0 - finite_or(opts.sky_in_place_opacity, 1.0).clamp(0.0, 1.0), 0.0, 0.0, 0.0];
+            }
+            u
+        });
         let game_wire = if cam.is_ortho { 0 } else { opts.game_wireframe.min(3) };
         if !cam.is_ortho {
             self.ensure_detail_pipes(samples);
@@ -3548,6 +3562,7 @@ impl Renderer {
                 hook_cx: &hook_cx,
                 bind_group,
                 sky_holes: (opts.sky_see_through
+                    || in_place
                     || self.baked_view(&cam)
                     || (params.mode == RenderMode::Lit && !cam.is_ortho))
                     && (sky_bg.is_some() || sky_cam.is_some()),
@@ -3557,9 +3572,10 @@ impl Renderer {
                 frame: None,
             };
             let depth = || {
+                let store = if in_place { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
                 Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &view.depth_view,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store }),
                     stencil_ops: None,
                 })
             };
@@ -3611,6 +3627,8 @@ impl Renderer {
                 color_load = wgpu::LoadOp::Load;
                 sky_drawn = true;
             }
+            let main_depth_load =
+                if in_place && sky_drawn { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(0.0) };
             let two_phase = occ_args.is_some();
             let split = (water_frame.is_some() || fog_frame.is_some() || sun_frame.is_some() || particle_refraction)
                 && !cam.is_ortho;
@@ -3633,7 +3651,7 @@ impl Renderer {
                     })],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &view.depth_view,
-                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: depth_store }),
+                        depth_ops: Some(wgpu::Operations { load: main_depth_load, store: depth_store }),
                         stencil_ops: None,
                     }),
                     timestamp_writes: None,

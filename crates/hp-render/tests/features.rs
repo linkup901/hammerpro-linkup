@@ -621,6 +621,41 @@ fn sky_background_and_3d_skybox() {
 }
 
 #[test]
+fn the_3d_skybox_in_place_is_depth_tested_against_the_world() {
+    let (device, queue) = gpu_or_skip!();
+    for msaa in [false, true] {
+        let mut r = Renderer::new(&device, &queue);
+        mat(&mut r, 3, [0, 200, 0, 255], MaterialFlags::empty());
+        mat(&mut r, 4, [200, 0, 0, 255], MaterialFlags::empty());
+        // Seen from 0 0 0 the green sky box stands at x 640..768, 128 units wide.
+        r.upsert_object(2, box_mesh([10_040.0, -4.0, -4.0], [10_048.0, 4.0, 4.0], 3, [255; 3]));
+        r.set_object_flags(2, ObjectFlags::SKY_3D);
+        let sky_3d = Some(Sky3d { origin: [10_000.0, 0.0, 0.0], scale: 16.0 });
+        r.set_environment(Environment { sky_3d, ..Default::default() });
+        let view = ViewParams { msaa, ..persp([0.0, 0.0, 0.0], [64.0, 0.0, 0.0], [64, 64], RenderMode::Unshaded) };
+        let mut shot = |r: &mut Renderer, o: ViewOptions, name: &str| {
+            r.set_view_options(1, o);
+            r.render_view(1, &view, &Overlay::default());
+            pixel(&save(r, 1, &format!("in_place_{name}_{msaa}")), 32, 32)
+        };
+        let place = ViewOptions { sky_in_place: true, ..Default::default() };
+        r.upsert_object(1, box_mesh([900.0, -400.0, -400.0], [910.0, 400.0, 400.0], 4, [255; 3]));
+        let c = shot(&mut r, place, "sky_nearer");
+        assert!(c[1] > 90 && c[0] < 60, "the sky stands in front of the world wall behind it: {c:?}");
+        let c = shot(&mut r, ViewOptions { show_sky_3d: true, ..Default::default() }, "background");
+        assert!(c[0] > 90 && c[1] < 60, "as a background the world always covers it: {c:?}");
+        let blue = ViewOptions { sky_in_place_tint: [0.0, 0.0, 1.0, 1.0], ..place };
+        let c = shot(&mut r, blue, "tint");
+        assert!(c[2] > 60 && c[1] < 40, "tinted: {c:?}");
+        let c = shot(&mut r, ViewOptions { sky_in_place_opacity: 0.0, ..place }, "clear");
+        assert!(c[0] > 90 && c[1] < 60, "fully transparent: {c:?}");
+        r.upsert_object(1, box_mesh([500.0, -400.0, -400.0], [510.0, 400.0, 400.0], 4, [255; 3]));
+        let c = shot(&mut r, place, "world_nearer");
+        assert!(c[0] > 90 && c[1] < 60, "a nearer world wall hides the sky: {c:?}");
+    }
+}
+
+#[test]
 fn models_in_2d_fill_dots_and_icons() {
     let (device, queue) = gpu_or_skip!();
     let mut r = Renderer::new(&device, &queue);

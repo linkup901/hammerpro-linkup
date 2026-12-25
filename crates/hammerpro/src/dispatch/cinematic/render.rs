@@ -260,6 +260,7 @@ fn render_params(
     fx: &FrameFx,
 ) -> R<image::RgbaImage> {
     let mut options = view_options(cfg, time);
+    options.sky_in_place = false;
     effects::apply_env_options(&mut options, fx);
     if overview {
         options.show_sky = false;

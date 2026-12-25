@@ -38,6 +38,8 @@ pub mod settings;
 /// CSEET: several windows share one settings.toml (save only what changed, take in the others' changes).
 pub mod settings_sync;
 pub mod sidecar;
+/// CSEET: the 3D skybox alignment check on screen (Sky in place, overlay, walk).
+pub mod sky_view;
 pub mod source_filter;
 pub mod state;
 pub mod storage;

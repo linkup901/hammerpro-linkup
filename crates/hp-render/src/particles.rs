@@ -426,6 +426,7 @@ impl Renderer {
         opts.bs2_ssao = false;
         opts.show_sky = false;
         opts.show_sky_3d = false;
+        opts.sky_in_place = false;
         opts.compiled_lighting = false;
         opts.occlusion_culling = false;
         let cam = Camera::new(&params);
