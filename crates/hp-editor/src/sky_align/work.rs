@@ -12,11 +12,11 @@ use rayon::prelude::*;
 
 use super::field::{Field, Ground, Kind, Tri, triangles};
 use super::scene::{SkyProp, SkyScene};
-use super::{ShapeFn, SkyAlignError, SkyAlignOptions};
+use super::{EdgeSample, EdgeStatus, ShapeFn, SkyAlignError, SkyAlignOptions};
 
 /// Places a player may look from, and the heights that hide things from there.
 pub(super) struct Sight {
-    eyes: Vec<DVec3>,
+    pub eyes: Vec<DVec3>,
     org: DVec2,
     cell: f64,
     nx: usize,
@@ -34,8 +34,7 @@ impl Sight {
         // Spread over the map: every so many cells along a zigzag of coarse blocks.
         inside.sort_by_key(|i| (i / g.nx / 6, i % g.nx / 6, *i));
         let step = (inside.len() / EYES).max(1);
-        let eyes =
-            inside.iter().step_by(step).map(|i| g.center(*i).extend(g.ground[*i] + eye_height)).collect();
+        let eyes = inside.iter().step_by(step).map(|i| g.center(*i).extend(g.ground[*i] + eye_height)).collect();
         let b = w.sky.bounds;
         let size = b.size().truncate();
         let cell = (size.max_element() / 400.0).max(64.0);
@@ -45,10 +44,48 @@ impl Sight {
             .into_par_iter()
             .map(|i| {
                 let q = org + DVec2::new((i % nx) as f64 + 0.5, (i / nx) as f64 + 0.5) * cell;
-                w.sky.column(q).filter(|g| g.kind == Kind::Disp).map(|g| g.z).fold(f64::NAN, f64::max)
+                w.sky.column(q).filter(|g| matches!(g.kind, Kind::Disp | Kind::Model)).map(|g| g.z).fold(f64::NAN, f64::max)
             })
             .collect();
         Self { eyes, org, cell, nx, ny, sky }
+    }
+
+    /// Height of the ground seen at `q`: the map's inside its outline, else the sky ground. NaN: none.
+    fn ground(&self, w: &Work, q: DVec2) -> f64 {
+        if let Some(i) = w.grid.index(q).filter(|i| w.grid.inside[*i]) {
+            return w.grid.ground[i];
+        }
+        let r = (q - self.org) / self.cell;
+        if r.x < 0.0 || r.y < 0.0 || r.x >= self.nx as f64 || r.y >= self.ny as f64 {
+            f64::NAN
+        } else {
+            self.sky[r.y as usize * self.nx + r.x as usize]
+        }
+    }
+
+    /// The skyline from `eye` in `n` directions: how high the ground reaches (rise over run) and how far away.
+    pub fn skyline(&self, w: &Work, eye: DVec3, n: usize) -> Vec<(f64, f64)> {
+        let end = self.org + DVec2::new(self.nx as f64, self.ny as f64) * self.cell;
+        (0..n)
+            .map(|k| {
+                let dir = DVec2::from_angle(k as f64 / n as f64 * std::f64::consts::TAU);
+                let mut top = (f64::NEG_INFINITY, 0.0);
+                let mut d = 96.0;
+                loop {
+                    let q = eye.truncate() + dir * d;
+                    let left = q.x < self.org.x || q.y < self.org.y || q.x > end.x || q.y > end.y;
+                    if (left && w.grid.index(q).is_none()) || d > 131_072.0 {
+                        break;
+                    }
+                    let up = (self.ground(w, q) - eye.z) / d;
+                    if up > top.0 {
+                        top = (up, d);
+                    }
+                    d += (self.cell * 0.7).max(d * 0.004);
+                }
+                top
+            })
+            .collect()
     }
 
     /// Does `p` show against the sky from one of the places? The sky room is drawn behind everything of the map:
@@ -215,8 +252,7 @@ fn shapes_of(props: &[SkyProp], shapes: ShapeFn<'_>) -> HashMap<(String, u32), O
 }
 
 fn body_of(scene: &SkyScene, p: &SkyProp, s: &Shape) -> Option<Body> {
-    let pts: Vec<DVec3> =
-        s.verts.iter().map(|v| scene.space.to_world(p.origin + p.rot * (*v * p.scale))).collect();
+    let pts: Vec<DVec3> = s.verts.iter().map(|v| scene.space.to_world(p.origin + p.rot * (*v * p.scale))).collect();
     let bounds = Aabb::from_points(pts.iter().copied());
     if bounds.is_empty() {
         return None;
@@ -279,10 +315,8 @@ impl Work {
             vec![None; scene.props.len()]
         };
         check(cancel)?;
-        let (mut sky, world) = rayon::join(
-            || triangles(&scene.sky, |p| scene.space.to_world(p)),
-            || triangles(&scene.world, |p| p),
-        );
+        let (mut sky, world) =
+            rayon::join(|| triangles(&scene.sky, |p| scene.space.to_world(p)), || triangles(&scene.world, |p| p));
         let mut is_ground = vec![false; scene.props.len()];
         for (i, b) in bodies.iter().enumerate() {
             let Some((b, s)) = b else { continue };
@@ -303,8 +337,7 @@ impl Work {
             return Err(SkyAlignError::NoWorldGround);
         }
         let shell = world.iter().any(|t| t.kind == Kind::Sky && t.normal().z.abs() > 0.5);
-        let (world, sky) =
-            rayon::join(|| Field::new(world, opts.edge_step), || Field::new(sky, opts.edge_step));
+        let (world, sky) = rayon::join(|| Field::new(world, opts.edge_step), || Field::new(sky, opts.edge_step));
         check(cancel)?;
         let grid = outline(&world, shell, opts);
         check(cancel)?;
@@ -329,6 +362,54 @@ impl Work {
     /// The ground a prop of the sky room stands on at `q`: the map's own inside its outline, else the sky ground.
     pub fn floor(&self, q: DVec2) -> Option<f64> {
         self.world_ground(q).or_else(|| self.sky_ground(q)).map(|g| g.z)
+    }
+
+    /// Points on the rim of the map, just inside the open edge, with the height of what is seen there.
+    pub fn rim(&self, samples: &[EdgeSample]) -> Vec<DVec3> {
+        samples
+            .par_iter()
+            .filter(|s| s.status != EdgeStatus::Closed)
+            .flat_map_iter(|s| {
+                let out = s.outward.truncate();
+                let along = out.perp();
+                (-2..=2).flat_map(move |a| {
+                    [4.0, 24.0, 48.0, 80.0, 112.0].map(|d| s.world_pos.truncate() + along * f64::from(a) * 28.0 - out * d)
+                })
+            })
+            .filter_map(|q| {
+                let g = self.world_ground(q)?;
+                Some(q.extend(self.world.water(q).map_or(g.z, |w| w.z.max(g.z))))
+            })
+            .collect()
+    }
+
+    /// On the map's ground or within 64 units of it.
+    pub fn near_map(&self, q: DVec2) -> bool {
+        [DVec2::ZERO, DVec2::X, DVec2::NEG_X, DVec2::Y, DVec2::NEG_Y]
+            .iter()
+            .any(|d| self.world_ground(q + *d * 64.0).is_some())
+    }
+
+    /// Slope of the sky ground around `q`, in degrees.
+    pub fn slope(&self, q: DVec2) -> Option<f64> {
+        const R: f64 = 48.0;
+        let z = |x: f64, y: f64| self.sky_ground(q + DVec2::new(x, y)).map(|g| g.z);
+        let dx = (z(R, 0.0)? - z(-R, 0.0)?) / (2.0 * R);
+        let dy = (z(0.0, R)? - z(0.0, -R)?) / (2.0 * R);
+        Some(dx.hypot(dy).atan().to_degrees())
+    }
+
+    /// Is the ground at `q` under sky water?
+    pub fn wet(&self, q: DVec2) -> bool {
+        self.sky.water(q).is_some_and(|w| self.sky_ground(q).is_none_or(|g| g.kind == Kind::Water || g.z < w.z))
+    }
+
+    /// Why nothing should stand at `q`: Some(0) in water, Some(slope) on ground steeper than `limit`.
+    pub fn bad_ground(&self, q: DVec2, limit: f64) -> Option<f64> {
+        if self.wet(q) {
+            return Some(0.0);
+        }
+        self.slope(q).filter(|s| *s > limit)
     }
 
     /// The surface a point of a prop's base stands on: something it rests on (a bridge, a model) when that is
@@ -378,10 +459,8 @@ fn outline(world: &Field, shell: bool, opts: &SkyAlignOptions) -> Grid {
         inside: Vec::new(),
         outside: vec![false; nx * ny],
     };
-    g.ground = (0..nx * ny)
-        .into_par_iter()
-        .map(|i| playable(world, shell, g.center(i)).map_or(f64::NAN, |x| x.z))
-        .collect();
+    g.ground =
+        (0..nx * ny).into_par_iter().map(|i| playable(world, shell, g.center(i)).map_or(f64::NAN, |x| x.z)).collect();
     // One missed cell between covered ones is a crack, not an edge.
     let before = g.ground.clone();
     for i in 0..nx * ny {

@@ -2,6 +2,7 @@
 
 use glam::{DVec2, DVec3};
 
+use super::field::Kind;
 use super::scene::{Mat, SkyScene};
 use super::work::Work;
 use super::{EdgeSample, EdgeStatus};
@@ -12,6 +13,11 @@ const INWARD: f64 = 512.0;
 pub(super) const TOUCH: f64 = 8.0;
 /// Longest gap in a river that is still a gap (and not two rivers).
 const LONGEST: f64 = 2048.0;
+
+/// Ground this much above the water is a hill the river ends behind, not something lying in it.
+pub(super) const HILL: f64 = 160.0;
+/// ... and so is ground that covers it for longer than this.
+const LONG_LIP: f64 = 1024.0;
 
 /// A rectangle in the world, seen from above.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -31,7 +37,6 @@ pub(super) struct Strip {
 /// A stretch of the map's edge where its water leaves.
 #[derive(Clone, Debug)]
 pub(super) struct Mouth {
-    pub samples: Vec<usize>,
     pub sheet: Sheet,
     /// 0 = x, 1 = y; and the sign of the way out.
     pub axis: usize,
@@ -151,7 +156,7 @@ pub(super) fn mouths(w: &Work, samples: &[EdgeSample]) -> Vec<Mouth> {
             sheet.lo[k] -= w.grid.cell * 0.5;
             sheet.hi[k] += w.grid.cell * 0.5;
             let visible = list.iter().any(|i| samples[*i].visible);
-            out.push(Mouth { samples: list, sheet, axis, sign: dir[axis].signum(), visible });
+            out.push(Mouth { sheet, axis, sign: dir[axis].signum(), visible });
         }
     }
     out
@@ -193,10 +198,75 @@ pub(super) fn gaps(w: &Work, strips: &[Strip]) -> Vec<Missing> {
             // A sheet that begins inside another one's length is not the next piece of a river.
             let b = &strips[j].sheet;
             let mid = (a.sheet.lo.max(b.lo) + a.sheet.hi.min(b.hi)) * 0.5;
-            if w.grid.is_inside(mid) {
+            if w.grid.is_inside(mid) || under_a_hill(w, &a.sheet, b, axis, mid) {
                 continue;
             }
             out.push(Missing { from: a.sheet, to: *b, axis, sign: 1.0, length: d });
+        }
+    }
+    out
+}
+
+/// Does the river end behind a hill between the two sheets? Then nothing is missing.
+fn under_a_hill(w: &Work, a: &Sheet, b: &Sheet, axis: usize, mid: DVec2) -> bool {
+    (0..=16).any(|k| {
+        let mut q = mid;
+        q[axis] = a.hi[axis] + (b.lo[axis] - a.hi[axis]) * f64::from(k) / 16.0;
+        w.sky_ground(q).is_some_and(|g| g.kind == Kind::Disp && g.z > a.z + HILL)
+    })
+}
+
+/// Sky ground that lies across the water of a river.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Lips {
+    /// Points of it, with the height of the water there.
+    pub points: Vec<DVec3>,
+    /// Highest point above the water.
+    pub rise: f64,
+    pub worst: DVec3,
+}
+
+/// Follows the river out of the map from `m`: ground that comes out of the water in the middle of it and goes under
+/// again. Where a hill closes the valley the river ends.
+pub(super) fn lips(w: &Work, m: &Mouth) -> Lips {
+    let mut out = Lips::default();
+    let k = 1 - m.axis;
+    let wide = m.sheet.hi[k] - m.sheet.lo[k];
+    let start = if m.sign > 0.0 { m.sheet.hi[m.axis] } else { m.sheet.lo[m.axis] };
+    for c in 0..9 {
+        let mut q = DVec2::ZERO;
+        q[k] = m.sheet.lo[k] + wide * (0.2 + 0.6 * f64::from(c) / 8.0);
+        let mut dry: Vec<(DVec3, f64)> = Vec::new();
+        let mut d = 8.0;
+        while d < 16384.0 {
+            q[m.axis] = start + m.sign * d;
+            d += 32.0;
+            if w.world_ground(q).is_some() {
+                continue;
+            }
+            let water = w.sky.water(q).map(|g| g.z);
+            let ground = w
+                .sky
+                .column(q)
+                .filter(|g| g.kind == Kind::Disp && g.z <= w.ceiling)
+                .map(|g| g.z)
+                .reduce(f64::max);
+            let Some(ground) = ground else { break };
+            let z = water.unwrap_or(m.sheet.z);
+            if ground >= z {
+                dry.push((q.extend(z), ground - z));
+                if ground - z > HILL || dry.len() as f64 * 32.0 > LONG_LIP {
+                    break;
+                }
+            } else if water.is_some() {
+                for (p, up) in dry.drain(..) {
+                    out.points.push(p);
+                    if up >= out.rise {
+                        out.rise = up;
+                        out.worst = p;
+                    }
+                }
+            }
         }
     }
     out

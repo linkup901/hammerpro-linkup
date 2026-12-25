@@ -77,8 +77,20 @@ impl SkyAlignJob {
     /// Plans a repair from this job's report (`state` must still be at `revision`).
     pub fn plan(&self, state: &AppState, report: &SkyAlignReport, req: &SkyFixRequest) -> SkyFixPlan {
         let fs = self.fs.as_ref();
-        core::plan_fix(&state.doc, &self.scene, report, req, &|m, b| load_shape(fs, m, b))
+        let mut req = req.clone();
+        if req.kind == SkyFixKind::PlantProps && req.only.is_empty() {
+            req.only = new_tiles(state, VISGROUP);
+        }
+        core::plan_fix(&state.doc, &self.scene, report, &req, &|m, b| load_shape(fs, m, b))
     }
+}
+
+/// The sky tiles that earlier repairs put into `visgroup`.
+fn new_tiles(state: &AppState, visgroup: &str) -> Vec<hp_editor::ObjRef> {
+    let doc = &state.doc;
+    let Some(v) = doc.visgroup_by_name(visgroup) else { return Vec::new() };
+    let tile = |o: &hp_editor::ObjRef| matches!(o, hp_editor::ObjRef::Solid(id) if doc.scene().solid(*id).is_some_and(|n| n.has_disp()));
+    doc.visgroup_members(v).into_iter().filter(tile).collect()
 }
 
 /// Water by the material itself (shader, `$surfaceprop`), by its name when the material cannot be read.
@@ -172,11 +184,32 @@ pub fn repair_all(
     cliffs: bool,
     apply: bool,
 ) -> Result<RepairAll, String> {
+    repair_all_with(state, opts, visgroup, label, RepairOptions { cliffs, plant: false }, apply)
+}
+
+/// Choices of [`repair_all_with`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RepairOptions {
+    /// Also smooth steep sky ground near the map.
+    pub cliffs: bool,
+    /// Plant the new sky tiles like the ground around them.
+    pub plant: bool,
+}
+
+/// [`repair_all`] with every choice.
+pub fn repair_all_with(
+    state: &mut AppState,
+    opts: &SkyAlignOptions,
+    visgroup: Option<&str>,
+    label: &str,
+    choice: RepairOptions,
+    apply: bool,
+) -> Result<RepairAll, String> {
     if state.doc.in_transaction() {
         return Err("another edit is still open".to_owned());
     }
     state.doc.begin(label.to_owned());
-    let done = repair_steps(state, opts, visgroup, label, cliffs);
+    let done = repair_steps(state, opts, visgroup, label, choice);
     if done.is_ok() && apply {
         state.doc.commit();
     } else {
@@ -192,7 +225,7 @@ fn repair_steps(
     opts: &SkyAlignOptions,
     visgroup: Option<&str>,
     label: &str,
-    cliffs: bool,
+    choice: RepairOptions,
 ) -> Result<RepairAll, String> {
     let mut out = RepairAll::default();
     let go = AtomicBool::new(false);
@@ -225,7 +258,7 @@ fn repair_steps(
                 fresh = Some((job, report));
                 continue;
             }
-            let plan = job.plan(state, &report, &SkyFixRequest { cliffs, ..SkyFixRequest::new(kind) });
+            let plan = job.plan(state, &report, &SkyFixRequest { cliffs: choice.cliffs, ..SkyFixRequest::new(kind) });
             out.skipped.extend(plan.skipped.iter().copied());
             let n = state.doc.apply_sky_fix(&plan, label, visgroup).map_err(|e| e.to_string())?;
             if n > 0 {
@@ -237,6 +270,18 @@ fn repair_steps(
         }
         if changed == 0 || round + 1 == ROUNDS {
             break;
+        }
+    }
+    let tiles = visgroup.map(|v| new_tiles(state, v)).unwrap_or_default();
+    if choice.plant && !tiles.is_empty() {
+        let kind = SkyFixKind::PlantProps;
+        let job = SkyAlignJob::new(state, &fine).map_err(|e| e.to_string())?;
+        let report = job.run(&go).map_err(|e| e.to_string())?;
+        let plan = job.plan(state, &report, &SkyFixRequest { only: tiles, ..SkyFixRequest::new(kind) });
+        out.skipped.extend(plan.skipped.iter().copied());
+        let n = state.doc.apply_sky_fix(&plan, label, visgroup).map_err(|e| e.to_string())?;
+        if n > 0 {
+            out.steps.push((kind, n));
         }
     }
     out.after = Some(SkyAlignJob::new(state, opts).and_then(|j| j.run(&go)).map_err(|e| e.to_string())?);
@@ -262,8 +307,10 @@ fn code(k: FindingKind) -> &'static str {
         FindingKind::UnsewnSkySeam => "sky_align_unsewn_sky_seam",
         FindingKind::FloatingSkyProp => "sky_align_floating_sky_prop",
         FindingKind::SunkSkyProp => "sky_align_sunk_sky_prop",
+        FindingKind::MisplacedSkyProp => "sky_align_misplaced_sky_prop",
         FindingKind::SkyPropInsideMap => "sky_align_sky_prop_inside_map",
         FindingKind::WaterBreak => "sky_align_water_break",
+        FindingKind::SkyBelowHorizon => "sky_align_sky_below_horizon",
         FindingKind::OutsideRoom => "sky_align_outside_room",
     }
 }
