@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use glam::{DVec2, DVec3};
 use rayon::prelude::*;
 
-use super::analyse::{BANK, edge_line};
+use super::analyse::{BANK, STEEP_BANK, edge_line};
 use super::field::{Field, Kind, Tri};
 use super::fix::tile_with;
 use super::scene::SkyScene;
@@ -429,7 +429,7 @@ pub(super) fn match_edge(
         .par_iter()
         .map(|q| {
             open.iter()
-                .map(|s| edge_z(s) - UNDER - (s.world_pos.truncate().distance(*q) - RIM).max(0.0) * BANK)
+                .map(|s| edge_z(s) - UNDER - (s.world_pos.truncate().distance(*q) - RIM * 2.0).max(0.0) * STEEP_BANK)
                 .fold(f64::NEG_INFINITY, f64::max)
         })
         .collect();
@@ -518,12 +518,20 @@ pub(super) fn match_edge(
     }
     // Laid new, not moved: there is no change to spread.
     let fresh: Vec<bool> = (0..count).map(|i| sunk[i] || under_roof[i] || inside[i]).collect();
-    let steepest: Vec<f64> = (0..count).map(|i| if sunk[i] || under_roof[i] { BANK } else { STEEPEST }).collect();
+    let new_ground: Vec<bool> = (0..count).map(|i| loose[i] && (sunk[i] || under_roof[i] || roof[i] < old[i] + 64.0)).collect();
+    let steepest: Vec<f64> = (0..count)
+        .map(|i| match (under_roof[i], sunk[i]) {
+            (true, _) => STEEP_BANK,
+            (_, true) => BANK,
+            _ => STEEPEST,
+        })
+        .collect();
     let keep_wet = |n: &mut Net| n.z.iter_mut().zip(lid.iter().zip(&roof)).for_each(|(z, (l, r))| *z = z.min(*l).min(*r));
     keep_wet(&mut n);
     for _ in 0..4 {
         flatten(&mut n, &loose, &cap, &steepest);
         even_out(&mut n, &loose, &fresh);
+        relax(&mut n, &new_ground, &inside);
         settle(&mut n, &spots, &cap, &held);
         settle(&mut n, &ties, &cap, &none);
         keep_wet(&mut n);
@@ -533,6 +541,7 @@ pub(super) fn match_edge(
         settle(&mut n, &below, &cap, &none);
         settle(&mut n, &spots, &cap, &held);
         flatten(&mut n, &loose, &cap, &steepest);
+        relax(&mut n, &new_ground, &inside);
         keep_wet(&mut n);
     }
     settle(&mut n, &spots, &cap, &held);
@@ -728,6 +737,23 @@ fn settle(n: &mut Net, ties: &[Tie], cap: &[f64], held: &[bool]) {
         }
         if worst < 2.0 {
             break;
+        }
+    }
+}
+
+/// Smooths ground that is laid new: every vertex half way to the middle of its neighbours, a few times.
+fn relax(n: &mut Net, new: &[bool], inside: &[bool]) {
+    let list: Vec<usize> = (0..n.z.len()).filter(|i| new[*i] && n.next[*i].iter().any(|j| !inside[*j])).collect();
+    for _ in 0..8 {
+        let z: Vec<f64> = list
+            .par_iter()
+            .map(|&i| {
+                let near = || n.next[i].iter().filter(|j| !inside[**j]);
+                (n.z[i] + near().map(|j| n.z[*j]).sum::<f64>() / near().count() as f64) * 0.5
+            })
+            .collect();
+        for (i, z) in list.iter().zip(z) {
+            n.z[*i] = z;
         }
     }
 }
@@ -1022,12 +1048,13 @@ pub(super) fn extend_map_water(doc: &Document, scene: &SkyScene, report: &SkyAli
         for (obj, s) in &tops {
             let end = if m.sign > 0.0 { s.hi[axis] } else { s.lo[axis] };
             let gap = (edge - end) * m.sign;
+            // Beside the mouth, or next to it.
             let over = s.hi[k].min(m.sheet.hi[k]) - s.lo[k].max(m.sheet.lo[k]);
             let further = tops.iter().any(|(_, o)| {
                 let start = if m.sign > 0.0 { o.lo[axis] } else { o.hi[axis] };
                 (start - end) * m.sign > -1.0 && (start - end).abs() < 64.0 && o.hi[k].min(s.hi[k]) - o.lo[k].max(s.lo[k]) > 1.0
             });
-            if gap <= water::TOUCH || gap > 1024.0 || over < 16.0 || further {
+            if gap <= water::TOUCH || gap > 1024.0 || over < -w.grid.cell || further {
                 continue;
             }
             let ObjRef::Solid(id) = *obj else {
@@ -1038,6 +1065,17 @@ pub(super) fn extend_map_water(doc: &Document, scene: &SkyScene, report: &SkyAli
             let (mut lo, mut hi) = (s.lo, s.hi);
             lo[axis] = end.min(edge).round();
             hi[axis] = end.max(edge).round();
+            // Only where the map's own bed lies under the water, not inside a bank.
+            let n = ((hi - lo) / 32.0).ceil();
+            let bed = (0..n.x as usize).any(|x| {
+                (0..n.y as usize).any(|y| {
+                    let q = lo + (hi - lo) * DVec2::new((x as f64 + 0.5) / n.x, (y as f64 + 0.5) / n.y);
+                    w.world_ground(q).is_some_and(|g| g.kind != Kind::Water && g.z < s.z)
+                })
+            });
+            if !bed {
+                continue;
+            }
             match box_copy(node, lo, hi, 0.0) {
                 Some(solid) => {
                     let c = [lo, DVec2::new(hi.x, lo.y), hi, DVec2::new(lo.x, hi.y)].map(|q| q.extend(s.z));

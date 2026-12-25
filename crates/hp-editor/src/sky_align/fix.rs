@@ -256,7 +256,7 @@ fn plant(doc: &Document, scene: &SkyScene, w: &Work, only: &[ObjRef], plan: &mut
                     .map(|v| (q + turn.rotate((*v - from).truncate())).extend(v.z))
                     .collect();
                 let thick = b.bounds.size().truncate().max_element();
-                let free = taken.iter().all(|t| t.distance(q) > (thick * 0.3).clamp(48.0, 400.0));
+                let free = taken.iter().all(|t| t.distance(q) > (thick * 0.55).clamp(64.0, 512.0));
                 let good = free
                     && feet.iter().all(|v| {
                         let v = v.truncate();
