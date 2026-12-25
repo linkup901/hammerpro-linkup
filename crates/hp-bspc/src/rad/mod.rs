@@ -594,7 +594,7 @@ fn run_with(
             .collect()
     });
     let colors = ambient::FaceColors { light: &light, average };
-    let ambient = runner.par(|| ambient::leaf_ambient(&ctx, &colors));
+    let ambient = runner.par(|| ambient::leaf_ambient(&ctx, &colors, false));
     phases.mark("leaf ambient");
     let probes = opts.probes.as_ref().and_then(|po| runner.par(|| ambient::probe_volume(&ctx, &colors, po)));
     if probes.is_some() {

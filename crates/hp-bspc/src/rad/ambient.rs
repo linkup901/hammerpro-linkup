@@ -136,11 +136,17 @@ fn fraction(v: f64, lo: f64, hi: f64) -> u8 {
     ((v - lo) / (hi - lo) * 255.0).clamp(0.0, 255.0).round() as u8
 }
 
+fn ambient_coordinate(v: f32, size: usize, truncate: bool) -> usize {
+    let v = if truncate { v } else { v.round() };
+    (v as usize).min(size - 1)
+}
+
 struct Sampler<'a> {
     ctx: &'a Ctx<'a>,
     colors: &'a FaceColors<'a>,
     sky: Vec<Vec3A>,
     tan_theta: f32,
+    truncate_luxels: bool,
 }
 
 impl<'a> Sampler<'a> {
@@ -157,7 +163,7 @@ impl<'a> Sampler<'a> {
                     / 255.0
             })
             .collect();
-        Self { ctx, colors, sky, tan_theta: 7.275f32.to_radians().tan() }
+        Self { ctx, colors, sky, truncate_luxels: false, tan_theta: 7.275f32.to_radians().tan() }
     }
 
     fn radiance(&self, from: Vec3A, set: &[Vec3A]) -> Vec<Vec3A> {
@@ -173,7 +179,8 @@ impl<'a> Sampler<'a> {
                 SurfHit::Face(fi, s, t, dist) => {
                     let Some(f) = self.ctx.faces.get(fi as usize) else { continue };
                     let scale_avg = ((dist * self.tan_theta - 20.0) / 20.0).clamp(0.0, 1.0);
-                    let (x, y) = ((s.round() as usize).min(f.w - 1), (t.round() as usize).min(f.h - 1));
+                    let x = ambient_coordinate(s, f.w, self.truncate_luxels);
+                    let y = ambient_coordinate(t, f.h, self.truncate_luxels);
                     for p in 0..passes {
                         let avg = self.colors.average[fi as usize][p];
                         let point = self.colors.luxel(f, fi as usize, p, y * f.w + x).unwrap_or(avg);
@@ -307,7 +314,7 @@ pub(crate) fn probe_volume(
     volume.is_consistent().then_some(volume)
 }
 
-pub(crate) fn leaf_ambient(ctx: &Ctx<'_>, colors: &FaceColors<'_>) -> Vec<(Vec<u8>, Vec<u8>)> {
+pub(crate) fn leaf_ambient(ctx: &Ctx<'_>, colors: &FaceColors<'_>, truncate_luxels: bool) -> Vec<(Vec<u8>, Vec<u8>)> {
     let map = ctx.map;
     let passes = ctx.passes;
     let mut leaf_parent = vec![-1i32; map.leafs.len()];
@@ -328,7 +335,8 @@ pub(crate) fn leaf_ambient(ctx: &Ctx<'_>, colors: &FaceColors<'_>) -> Vec<(Vec<u
     } else {
         sphere_dirs(ctx.params.leaf_dirs)
     };
-    let sampler = Sampler::new(ctx, colors);
+    let mut sampler = Sampler::new(ctx, colors);
+    sampler.truncate_luxels = truncate_luxels;
     let in_cube: Vec<Vec<&Light>> =
         (0..passes).map(|p| ctx.lights.list.iter().filter(|l| l.in_ambient_cube(p)).collect()).collect();
     let screen = sphere_dirs(SCREEN_DIRS);
@@ -603,6 +611,14 @@ mod tests {
             true
         }));
         assert_eq!(asked, 8);
+    }
+
+    #[test]
+    fn bs2_ambient_luxels_truncate_and_clamp() {
+        assert_eq!(super::ambient_coordinate(1.9, 4, true), 1);
+        assert_eq!(super::ambient_coordinate(1.9, 4, false), 2);
+        assert_eq!(super::ambient_coordinate(-1.6, 4, true), 0);
+        assert_eq!(super::ambient_coordinate(4.0, 4, true), 3);
     }
 
     #[test]

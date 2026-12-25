@@ -807,11 +807,15 @@ mod tests {
             ("render.lit_grade_weight", json!(0.5)),
             ("render.lit_leaf_rolloff", json!(0.5)),
             ("render.lit_leaf_indirect", json!(0.5)),
+            ("render.lit_leaf_vertex", json!(0.25)),
+            ("render.lit_leaf_ambient", json!(0.75)),
             ("render.lit_probe_confidence", json!(0.5)),
             ("render.lit_leaf_fill", json!(0.75)),
             ("render.lit_sst_saturation", json!(0.75)),
             ("render.lit_meter_trim", json!(true)),
             ("render.lit_final_rad", json!(true)),
+            ("render.lit_prop_falloff", json!(true)),
+            ("render.lit_ambient_luxels", json!(true)),
             ("render.lit_incremental_props", json!(true)),
             ("render.lit_fast_props", json!(true)),
             ("render.lit_sky_floor", json!(true)),
@@ -833,9 +837,13 @@ mod tests {
         let cfg = hp_ui_viewports::params::RenderConfig::from_state(&state);
         assert_eq!(cfg.options_3d.lit_probe_gain, 0.75);
         assert_eq!(state.settings.render.lit_grade_weight, 0.5);
+        assert!(state.settings.render.lit_prop_falloff);
+        assert!(state.settings.render.lit_ambient_luxels);
         assert!(state.settings.render.lit_incremental_props);
         assert_eq!(cfg.options_3d.lit_leaf_rolloff, 0.5);
         assert_eq!(cfg.options_3d.lit_leaf_indirect, 0.5);
+        assert_eq!(cfg.options_3d.lit_leaf_vertex, 0.25);
+        assert_eq!(cfg.options_3d.lit_leaf_ambient, 0.75);
         assert_eq!(cfg.options_3d.lit_probe_confidence, 0.5);
         assert_eq!(cfg.options_3d.lit_leaf_fill, 0.75);
         assert_eq!(cfg.options_3d.lit_sst_saturation, 0.75);

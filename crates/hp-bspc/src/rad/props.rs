@@ -90,6 +90,8 @@ pub struct PropOptions {
     pub fast: bool,
     pub sample_scale: f32,
     pub sky_sample_scale: f32,
+    pub source_falloff: bool,
+    pub ambient_luxels: bool,
     pub sun_alpha: bool,
     pub ignore_walls: bool,
 }
@@ -106,6 +108,8 @@ impl Default for PropOptions {
             fast: false,
             sample_scale: 1.0,
             sky_sample_scale: 1.0,
+            source_falloff: false,
+            ambient_luxels: false,
             sun_alpha: false,
             ignore_walls: false,
         }
@@ -1099,6 +1103,13 @@ fn candidates(list: &[super::lights::Light], bounds: Option<(Vec3A, Vec3A)>) -> 
         .collect()
 }
 
+// BS2 VRAD ComputeIndirectLightingAtPoint accumulates attenuated
+// radiance and divides by total cosine weight after tracing all rays.
+fn source_prop_weight(distance: f32) -> f32 {
+    let d = distance / 128.0;
+    1.0 / (1.0 + d * d)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn indirect_at(
     trace: &[std::sync::atomic::AtomicU64],
@@ -1126,7 +1137,7 @@ fn indirect_at(
                 && ctx.blockers.occluded(start, dir, t - 0.5, |_| true)
                 && ctx.blockers.closest(start, dir, t - 0.5, |_| true).is_some_and(|h| !h.front)
         };
-        let SurfHit::Face(fi, s, t, _) = ctx.trace_surface_if(start, dir, &blocked) else { continue };
+        let SurfHit::Face(fi, s, t, distance) = ctx.trace_surface_if(start, dir, &blocked) else { continue };
         let (Some(f), Some(l)) = (ctx.faces.get(fi as usize), light.get(fi as usize)) else { continue };
         if let Some(word) = trace.get(fi as usize / 64) {
             word.fetch_or(1 << (fi % 64), std::sync::atomic::Ordering::Relaxed);
@@ -1137,7 +1148,13 @@ fn indirect_at(
         let x = (s as i32).clamp(0, f.w as i32 - 1) as usize;
         let y = (t as i32).clamp(0, f.h as i32 - 1) as usize;
         let lux = f.luxels();
-        let weight = if force_fast { 1.0 } else { dot };
+        let weight = if opts.source_falloff {
+            source_prop_weight(distance)
+        } else if force_fast {
+            1.0
+        } else {
+            dot
+        };
         for (p, o) in sum.iter_mut().enumerate() {
             let c = encode(finish(Vec3A::from(l.values[l.index(p, 0, 0, lux) + y * f.w + x]), f.minlight));
             let scale = super::output::pow2(i32::from(c[3] as i8));
@@ -1759,6 +1776,14 @@ mod tests {
         let theta = 2.0 * std::f32::consts::PI / 9.0;
         assert!((v.z - 0.5).abs() < 1e-6);
         assert!((v.y - theta.sin() * r).abs() < 1e-5 && (v.x - theta.cos() * r).abs() < 1e-5);
+    }
+
+    #[test]
+    fn source_prop_bounce_distance_matches_vrad() {
+        for (d, expected) in [(0.0, 1.0), (64.0, 0.8), (128.0, 0.5), (256.0, 0.2), (384.0, 0.1)] {
+            assert!((source_prop_weight(d) - expected).abs() < 1e-6);
+        }
+        assert!(!PropOptions::default().source_falloff);
     }
 
     #[test]

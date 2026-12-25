@@ -3333,6 +3333,8 @@ impl Renderer {
             ];
             uniform.lit_foliage[1] = finite_or(opts.lit_probe_confidence, 0.0).clamp(0.0, 1.0);
             uniform.lit_foliage[0] = finite_or(opts.lit_leaf_indirect, 0.0).clamp(0.0, 1.0);
+            uniform.lit_foliage[2] = finite_or(opts.lit_leaf_vertex, 0.0).clamp(0.0, 1.0);
+            uniform.lit_foliage[3] = finite_or(opts.lit_leaf_ambient, 0.0).clamp(0.0, 1.0);
             uniform.lit_material = [
                 finite_or(opts.lit_cutout_light, 1.0).clamp(0.0, 2.0),
                 finite_or(opts.lit_haze_density, 1.0).clamp(0.0, 4.0),

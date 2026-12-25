@@ -140,12 +140,18 @@ impl SettingsPage for RenderPage {
         changed |= ui.add(egui::Slider::new(&mut r.lit_grade_weight, 0.0..=1.0).text("Lit color correction strength")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_rolloff, 0.0..=1.0).text("Foliage highlight rolloff")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_indirect, 0.0..=1.0).text("Foliage indirect blend")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_vertex, 0.0..=1.0).text("Preserve baked leaf vertex light")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_ambient, 0.0..=1.0).text("Preserve baked leaf ambient light")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_probe_confidence, 0.0..=1.0).text("Sparse probe rejection")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_fill, 0.0..=2.0).text("Foliage shadow fill")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_sst_saturation, 0.0..=2.0).text("SST terrain saturation")).changed();
         changed |= ui.checkbox(&mut r.lit_meter_trim, "Adapt Lit exposure to midtones").changed();
         changed |= ui.checkbox(&mut r.lit_final_rad, "Lit final RAD sampling (slower)")
             .on_hover_text("Use Final quality, static prop lighting, polygon and texture shadows in Lit. Keeps the quick first pass and the map's bounce settings.").changed();
+        changed |= ui.checkbox(&mut r.lit_ambient_luxels, "BS2 baked ambient sampling")
+            .on_hover_text("Use VRAD's truncated lightmap coordinates when sampling leaf ambient cubes in Lit.").changed();
+        changed |= ui.checkbox(&mut r.lit_prop_falloff, "BS2 prop bounce falloff")
+            .on_hover_text("Use BS2 VRAD distance attenuation for indirect vertex lighting in Lit. Requires a fresh prop bake.").changed();
         changed |= ui.checkbox(&mut r.lit_incremental_props, "Reuse unchanged Lit prop lighting")
             .on_hover_text("Reuse unchanged model data across geometry edits and vertex lighting after local light edits when geometry, influencing lights and sampled bounce faces are unchanged.").changed();
         changed |= ui.checkbox(&mut r.lit_fast_props, "Use full preview thread budget for props").changed();

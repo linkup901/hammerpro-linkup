@@ -488,6 +488,9 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
     }
     // Attenuate thin model cutouts before reflections and atmospheric scattering.
     if ALPHA_TEST && in.state.z != 0u && !unlit && all(glow == vec3<f32>(0.0)) {
+        // Keep the unadjusted linear result, including local and styled lights.
+        // VHV and ambient-cube props are distinct Source lighting paths.
+        let source_leaf = rgb;
         // Preserve the leaf texture in deep shade. Use only a lower bound,
         // so sunlit fragments never get a second contribution.
         if view.lit_response.y > 0.0 {
@@ -515,6 +518,10 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
             let peak = max(rgb.r, max(rgb.g, rgb.b));
             let excess = max(peak - 0.14, 0.0);
             rgb /= 1.0 + view.lit_response.w * excess * 2.0;
+        }
+        if in.baked.w > 0.5 && (view.opts.x & OPT_COMPILED_FULLBRIGHT) == 0u {
+            let preserve = select(view.lit_foliage.w, view.lit_foliage.z, in.static_light.w > 0.5);
+            rgb = mix(rgb, source_leaf, preserve);
         }
     }
     if (material.flags & M_SST_TERRAIN) != 0u && !unlit {

@@ -399,6 +399,8 @@ impl Engine {
             o.prop_lighting,
             tuning,
         );
+        opts.props.source_falloff = o.prop_falloff;
+        opts.props.ambient_luxels = o.ambient_luxels;
         let world = self.geometry.as_ref().and_then(|g| {
             g.entities
                 .first()

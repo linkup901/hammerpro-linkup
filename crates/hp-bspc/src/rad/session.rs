@@ -1348,7 +1348,7 @@ fn write(
             })
             .collect();
         let colors = ambient::FaceColors { light: &light, average };
-        let ambient = ambient::leaf_ambient(&ctx, &colors);
+        let ambient = ambient::leaf_ambient(&ctx, &colors, opts.props.ambient_luxels);
         let probes = opts.probes.as_ref().and_then(|po| ambient::probe_volume(&ctx, &colors, po));
         log(&format!("leaf ambient in {} ms", t.elapsed().as_millis()));
         if (ctl.cancelled)() {

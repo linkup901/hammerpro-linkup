@@ -1075,6 +1075,37 @@ fn lit_ldr_light_values_shade_like_the_game_ldr_lightmaps() {
 }
 
 #[test]
+fn leaf_bake_controls_separate_vertex_colors_from_directional_ambient() {
+    let (device, queue) = gpu_or_skip!();
+    let mut r = Renderer::new(&device, &queue);
+    mat(&mut r, PROP, [200, 200, 200, 255], MaterialFlags::ALPHA_TEST);
+    let model = square_model(&mut r);
+    r.set_model_instances(&[facing_eye(model, MODEL_OBJ)]);
+    r.set_lightmap_display(LightmapDisplay::Baked, 1.0);
+    r.set_lights(&[], [0.0; 3]);
+    let view = front_view();
+    let sample = |r: &mut Renderer, vertex, ambient, name| {
+        r.set_view_options(1, ViewOptions {
+            lit_cutout_light: 0.25, lit_leaf_vertex: vertex, lit_leaf_ambient: ambient, ..Default::default()
+        });
+        px(&shot(r, 1, &view, name), 100, 100)[0]
+    };
+    let mut ambient = [[0.0; 3]; 6];
+    ambient[3] = [0.4; 3];
+    let mut rec = ModelLighting { object: MODEL_OBJ, ambient, ..Default::default() };
+    r.set_model_lighting(std::slice::from_ref(&rec));
+    let a = linear(200);
+    close(sample(&mut r, 1.0, 0.0, "cube_dim"), srgb(a * 0.1), 4.0, "cube only");
+    close(sample(&mut r, 0.0, 1.0, "cube_raw"), srgb(a * 0.4), 4.0, "oriented cube");
+    rec.model = Some(model);
+    rec.vertex_colors = vec![[0, 0, 128, 255]; 4];
+    r.set_model_lighting(&[rec]);
+    close(sample(&mut r, 0.0, 1.0, "vhv_dim"), srgb(a * 0.25), 4.0, "no double ambient");
+    close(sample(&mut r, 1.0, 0.0, "vhv_raw"), 200.0, 4.0, "VHV overbright");
+    close(sample(&mut r, 0.5, 0.0, "vhv_half"), srgb(a * 0.625), 4.0, "linear blend");
+}
+
+#[test]
 fn thin_cutouts_use_both_probe_faces_and_fall_back_without_coverage() {
     let (device, queue) = gpu_or_skip!();
     let mut r = Renderer::new(&device, &queue);
