@@ -109,7 +109,7 @@ domain! { "precision placement";
         coplanar faces that can flicker (coplanar; between world and func_detail only with all_coplanar, because \
         the compiler cuts those itself). Left out unless natural is true: trees, plants and rocks, posts and signs in \
         the ground, loose physics props, things held by a wall or ceiling, and a model that stands equally high or \
-        deep three times or more (a habit of the map, not a slip). Tool textures, hidden objects and the 3D skybox room are left out. The \
+        deep, or a beam joint with the same gap, three times or more (a habit of the map, not a slip). Tool textures, hidden objects and the 3D skybox room are left out. The \
         places marked as accepted are counted, not listed, unless show_accepted. Runs in the background; on a \
         very big map it can answer running: ask again with rescan false. The list also shows in the Precision Placement panel. Each finding has an index for contact_inspector_fix.",
         {

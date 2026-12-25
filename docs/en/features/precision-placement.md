@@ -106,7 +106,7 @@ Select one or more beams (any brush, turned or not) and press **Extend to meet**
 | Misaligned | two faces side by side with a lip of up to 0.25 unit | level the lower face |
 | Coplanar overlap | two visible faces in one plane that overlap and can flicker | by hand |
 
-Left out as intended: trees, plants and rocks, posts and signs in the ground, loose physics props, things a wall or a ceiling holds, and a model that stands equally high or deep three times or more. The MCP tool lists them too with `natural`.
+Left out as intended: trees, plants and rocks, posts and signs in the ground, loose physics props, things a wall or a ceiling holds, and a model that stands equally high or deep three times or more (the same for a gap between beams). The MCP tool lists them too with `natural`.
 
 A click on a line selects the object and looks at the place from the side. **Fix** corrects it in one undo step. **Intended** marks it as accepted for this map (kept in the map's sidecar file, not in the VMF).
 
