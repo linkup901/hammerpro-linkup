@@ -13,6 +13,8 @@ pub mod stretch;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_contact;
+#[cfg(test)]
 mod tests_live;
 #[cfg(test)]
 mod tests_qa;

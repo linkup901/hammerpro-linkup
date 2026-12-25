@@ -363,6 +363,9 @@ impl SelectTool {
 
     fn drag_value_text(&self, d: &super::Drag) -> String {
         let copy = |s: String| if d.is_clone() { format!("{} {s}", t!("seltool.label.copy")) } else { s };
+        if let Some(offset) = d.contact_offset() {
+            return copy(hp_app::widgets::fmt_vec3(offset));
+        }
         match &d.op {
             DragOp::GizmoMove { delta, .. } | DragOp::Move { delta, .. } => copy(hp_app::widgets::fmt_vec3(*delta)),
             DragOp::GizmoRotate { angle, .. } | DragOp::Rotate { angle, .. } => {

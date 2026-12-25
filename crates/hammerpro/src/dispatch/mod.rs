@@ -12,6 +12,8 @@ pub(crate) mod combine;
 mod compile;
 pub(crate) mod deform;
 pub(crate) mod deform_panel;
+pub(crate) mod contact_camera;
+pub(crate) mod contact_live;
 mod content;
 pub(crate) mod detail_split;
 mod entities;
@@ -119,6 +121,8 @@ const PACKAGES: &[&dyn Package] = &[
 #[allow(dead_code)]
 #[derive(Default)]
 pub(crate) struct Packages {
+    /// CSEET Precision Placement: the contact camera window.
+    pub contact_camera: contact_camera::ContactCamera,
     pub shell: shell::State,
     pub selection: selection::State,
     pub brush: brush::State,
@@ -148,6 +152,7 @@ pub(crate) struct Packages {
 
 pub fn register_translations() {
     hp_app::i18n::register(TR);
+    hp_app::i18n::register(contact_camera::TR);
     hp_app::i18n::register(placement_ops::TR);
     hp_app::i18n::register(smart_ground::TR);
     for package in PACKAGES {
@@ -162,12 +167,14 @@ pub(crate) fn package_tools(out: &mut Vec<Box<dyn Tool>>) {
 }
 
 pub(crate) fn init(app: &mut HammerProApp) {
+    contact_live::init(app);
     for package in PACKAGES {
         package.init(app);
     }
 }
 
 pub(crate) fn tick(app: &mut HammerProApp, ctx: &egui::Context) {
+    contact_live::tick(app);
     for package in PACKAGES {
         let _span = hp_app::runtime::Span::new(package.name());
         package.tick(app, ctx);
@@ -181,6 +188,7 @@ pub(crate) fn map_loaded(app: &mut HammerProApp) {
 }
 
 pub(crate) fn dialogs(app: &mut HammerProApp, ctx: &egui::Context) {
+    contact_camera::dialog(app, ctx);
     for package in PACKAGES {
         package.dialogs(app, ctx);
     }

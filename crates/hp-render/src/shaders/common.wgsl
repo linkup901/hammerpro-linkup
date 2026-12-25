@@ -197,6 +197,7 @@ const F_NO_PROBE: u32 = 65536u;
 const F_NO_SHADOW: u32 = 131072u;
 const F_NO_BAKED_SHADOW: u32 = 524288u;
 const F_SURFACE_DECAL: u32 = 1048576u;
+const F_XRAY: u32 = 2097152u;
 
 const OPT_WALKABLE: u32 = 1u;
 const OPT_FOG: u32 = 2u;

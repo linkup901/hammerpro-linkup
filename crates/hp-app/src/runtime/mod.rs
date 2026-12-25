@@ -2,6 +2,7 @@ mod blender;
 mod brush;
 pub mod collaboration;
 mod compile;
+pub mod contact_live;
 mod content;
 mod cubemaps;
 mod discord;
@@ -45,6 +46,7 @@ mod workflow;
 pub use blender::{BlenderLink, BlenderNote, BlenderRuntime, BlenderTarget, DispSent};
 pub use brush::BrushRuntime;
 pub use compile::{CompileBadge, CompileBrowse, CompileProgress, CompileRuntime};
+pub use contact_live::{ContactLiveRuntime, ContactState, Landing, LiveReport, LiveScene};
 pub use content::{
     AssetCollectRequest, AssetCollectSummary, CaptureState, CapturedImage, ChecklistRow, ContentRuntime,
     MapAssetsRuntime, MissingCounts, ReleaseReport,
@@ -114,6 +116,8 @@ pub struct Runtime {
     pub lighting: LightingRuntime,
     pub placement: PlacementRuntime,
     pub precision: PrecisionRuntime,
+    /// CSEET Precision Placement: Contact Assist, the live mode.
+    pub contact_live: ContactLiveRuntime,
     pub roadside: RoadsideRuntime,
     pub compile: CompileRuntime,
     pub startup: StartupRuntime,

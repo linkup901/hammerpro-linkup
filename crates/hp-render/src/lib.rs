@@ -390,6 +390,7 @@ pub struct Renderer {
     view_redraws: ahash::AHashMap<u32, u64>,
     last_submit: Option<wgpu::SubmissionIndex>,
     game_hidden: ahash::AHashSet<ObjectId>,
+    xray: Vec<ObjectId>,
     compiled_objects: ahash::AHashSet<ObjectId>,
     play_hidden: ahash::AHashSet<ObjectId>,
     play_base: ahash::AHashMap<ObjectId, ObjectFlags>,
@@ -1202,6 +1203,7 @@ impl Renderer {
             view_redraws: ahash::AHashMap::default(),
             last_submit: None,
             game_hidden: ahash::AHashSet::default(),
+            xray: Vec::new(),
             compiled_objects: ahash::AHashSet::default(),
             play_hidden: ahash::AHashSet::default(),
             play_base: ahash::AHashMap::default(),
@@ -1807,6 +1809,7 @@ impl Renderer {
     pub fn set_object_flags(&mut self, id: ObjectId, flags: ObjectFlags) {
         let flags = if self.game_hidden.contains(&id) { flags | ObjectFlags::GAME_HIDDEN } else { flags };
         let flags = if self.compiled_objects.contains(&id) { flags | ObjectFlags::COMPILED_LIGHT } else { flags };
+        let flags = if self.xray.contains(&id) { flags | ObjectFlags::XRAY } else { flags };
         let flags = if self.play_hidden.contains(&id) {
             self.play_base.insert(id, flags);
             flags | ObjectFlags::HIDDEN
@@ -4089,6 +4092,24 @@ impl Renderer {
             if flags != old {
                 self.scene.set_flags(id, flags);
                 self.content_gen += 1;
+            }
+        }
+    }
+
+    /// CSEET Contact X-ray: these objects are drawn see-through (an empty list turns it off).
+    pub fn set_xray_objects(&mut self, ids: &[ObjectId]) {
+        if self.xray == ids {
+            return;
+        }
+        let old = std::mem::replace(&mut self.xray, ids.to_vec());
+        for id in old.iter().chain(ids) {
+            let Some(was) = self.scene.flags(*id) else { continue };
+            let mut now = was;
+            now.set(ObjectFlags::XRAY, ids.contains(id));
+            if now != was {
+                self.scene.set_flags(*id, now);
+                self.content_gen += 1;
+                self.state_only_bumps += 1;
             }
         }
     }

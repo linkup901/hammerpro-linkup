@@ -127,6 +127,7 @@ impl SelectTool {
             self.end_live(state);
             handled = true;
         }
+        handled |= self.contact_keys(state, ctx);
         if self.drag.as_ref().is_some_and(|d| d.rotates() && !d.elements) {
             handled |= self.typed_keys(state, ctx);
         }
@@ -187,7 +188,7 @@ impl SelectTool {
         true
     }
 
-    fn redo_drag(&mut self, state: &mut AppState, mods: Option<Modifiers>) {
+    pub(super) fn redo_drag(&mut self, state: &mut AppState, mods: Option<Modifiers>) {
         let Some(d) = &self.drag else { return };
         let Some(view) = self.views.get(d.view).copied().flatten() else { return };
         let (pos, mods) = (d.last_pos, mods.unwrap_or(d.mods));

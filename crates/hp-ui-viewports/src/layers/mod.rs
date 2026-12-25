@@ -1,6 +1,7 @@
 pub mod box_preview;
 pub mod brush_centers;
 pub mod compiled;
+pub mod contact_live;
 pub mod contours;
 pub mod cordon;
 pub mod cubemaps;
@@ -46,7 +47,7 @@ pub trait OverlayLayer {
 }
 
 pub(crate) const TABLES: &[TrTable] =
-    &[pointfile::TR, cordon::TR, portals::TR, instances::TR, helpers::TR, labels::TR, render::TR, fog::TR, terrain::TR];
+    &[pointfile::TR, cordon::TR, portals::TR, instances::TR, helpers::TR, labels::TR, render::TR, fog::TR, terrain::TR, contact_live::TR];
 
 pub fn default_layers() -> Vec<Box<dyn OverlayLayer>> {
     let mut list = pointfile::layers();
