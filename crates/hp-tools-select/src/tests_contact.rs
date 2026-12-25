@@ -229,6 +229,33 @@ fn a_box_on_a_floor_with_terrain_through_it_stays_on_the_floor() {
 }
 
 #[test]
+fn terrain_carries_it_again_where_the_floor_ends() {
+    // The floor ends 60 units ahead; the terrain goes on, 20 units higher than the floor.
+    let edge = |b: Aabb| {
+        let y = b.max.y + 60.0;
+        let floor = block(92, DVec3::new(-4096.0, -4096.0, b.min.z - 16.0), DVec3::new(4096.0, y, b.min.z));
+        let mut ground = TriMesh::convex_box(
+            DVec3::new(-4096.0, -4096.0, b.min.z - 64.0),
+            DVec3::new(4096.0, b.max.y + 8.0, b.min.z + 2.0),
+            0,
+        );
+        let ahead = DVec3::new(-4096.0, y, b.min.z - 64.0);
+        ground.append(&TriMesh::convex_box(ahead, DVec3::new(4096.0, 4096.0, b.min.z + 20.0), 0));
+        let ground = Piece::Mesh(Arc::new(ground));
+        vec![floor, Receiver::new(ReceiverId::Solid(97), ReceiverKind::Displacement, "terrain".to_owned(), ground)]
+    };
+    let (mut state, mut tool, b) = setup(edge);
+    state.settings.placement.contact.follow = true;
+    let hand = Hand::press(&mut tool, &mut state, view(ViewKind::Top), b);
+    let depth = b.max.y - b.min.y;
+    hand.to(&mut tool, &mut state, 0.0, 4.0);
+    assert!((bounds(&state).min.z - b.min.z).abs() < 0.01, "still on the floor");
+    hand.to(&mut tool, &mut state, 0.0, depth + 100.0);
+    let height = bounds(&state).min.z - b.min.z;
+    assert!((height - 20.0).abs() < 0.01, "on the terrain: {height}");
+}
+
+#[test]
 fn a_dear_place_is_worked_out_aside_and_the_release_still_counts() {
     let (mut state, mut tool, b) = setup(wall_ahead);
     let hand = Hand::press(&mut tool, &mut state, view(ViewKind::Top), b);
