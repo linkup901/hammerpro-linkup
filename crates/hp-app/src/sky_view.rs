@@ -130,6 +130,7 @@ pub fn options(state: &AppState) -> SkyAlignOptions {
     SkyAlignOptions {
         camera: crate::runtime::render::previewed_sky_camera(state),
         height_tolerance: state.settings.sky_align.tolerance(),
+        sink_tolerance: state.settings.sky_align.tolerance() * 2.0,
         eye_height: EYE,
         ..SkyAlignOptions::default()
     }

@@ -1925,6 +1925,11 @@ impl HammerProApp {
                         let stops = self.state.runtime.sky_align.stops.len();
                         eprintln!("script: sky_align {what} {index}: {went}, {} findings, {stops} stops", r.findings.len());
                         eprintln!("script: sky_align: {}", sky_view::summary(&r));
+                        let c = &self.state.cameras.cam3d;
+                        eprintln!(
+                            "script: camera {:.1} {:.1} {:.1} {:.2} {:.2}",
+                            c.pos.x, c.pos.y, c.pos.z, c.yaw_deg, c.pitch_deg
+                        );
                         if let Some(f) = r.findings.get(index).filter(|_| matches!(what.as_str(), "finding" | "closeup")) {
                             let (text, p) = (sky_view::describe(&self.state, f), f.world_pos);
                             eprintln!("script: sky_align: {} [{}] at {:.0} {:.0} {:.0}", text, f.severity.name(), p.x, p.y, p.z);
