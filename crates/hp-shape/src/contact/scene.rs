@@ -415,6 +415,34 @@ impl ContactScene {
         ContactReport { contacts, bounds: Some(m.bounds) }
     }
 
+    /// Only true gaps up to `max` to the receivers wanted: (receiver, distance, point on the
+    /// object, normal). Pairs that touch or cross are left out without working out their depth.
+    pub fn gaps(&self, matrix: &DMat4, max: f64, want: impl Fn(&Receiver) -> bool) -> Vec<(usize, f64, DVec3, DVec3)> {
+        let m = self.moving.at(matrix);
+        let mut out = Vec::new();
+        for (i, r) in self.near(&m.bounds.expand(max)).filter(|(_, r)| want(r)) {
+            let w = r.ready();
+            let limit = max * max + 1e-12;
+            let mut best: Option<(f64, DVec3, DVec3)> = None;
+            m.bvh.pairs(&w.bvh, limit, true, |a, b| {
+                let now = best.map_or(limit, |x| x.0);
+                if now <= 1e-8 {
+                    return -1.0;
+                }
+                let (d, p, q) = tri_tri(&m.mesh.tri(a as usize), &w.mesh.tri(b as usize));
+                if d < now {
+                    best = Some((d, p, q));
+                }
+                best.map_or(limit, |x| if x.0 <= 1e-8 { -1.0 } else { x.0 })
+            });
+            if let Some((d2, p, q)) = best.filter(|b| b.0 > 1e-8) {
+                let d = d2.sqrt();
+                out.push((i, d, p, (p - q) / d));
+            }
+        }
+        out
+    }
+
     /// The first receiver the object goes into by more than the tolerance, without working out
     /// how deep or which way is out: much cheaper than a probe for dense shapes in terrain.
     pub fn overlaps(&self, matrix: &DMat4, ignore: &[ReceiverId]) -> Option<ReceiverKind> {

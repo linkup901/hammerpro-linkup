@@ -218,16 +218,23 @@ pub(crate) fn run(job: InspectJob, fs: Option<&hp_fs::GameFs>, cancel: &AtomicBo
     use rayon::prelude::*;
     let work = || {
         let mut found: Vec<InspectFinding> = Vec::new();
+        let mut last = std::time::Instant::now();
+        let mut phase = |name: &str, n: usize| {
+            log::info!("contact inspector: {name} {} ms, {n} findings", last.elapsed().as_millis());
+            last = std::time::Instant::now();
+        };
         if wants(InspectKind::Unsupported) || wants(InspectKind::ModelGap) {
             found.par_extend(props.par_iter().filter(|p| !grounded.contains(&p.id)).flat_map_iter(|p| {
                 if cancel.load(Ordering::Relaxed) { Vec::new() } else { prop_findings(&scene, p, &opts) }
             }));
         }
+        phase("props", found.len());
         if wants(InspectKind::BeamGap) {
             found.par_extend(brushes.par_iter().flat_map_iter(|b| {
                 if cancel.load(Ordering::Relaxed) { Vec::new() } else { beam_findings(&scene, b, &opts) }
             }));
         }
+        phase("beams", found.len());
         let pairs = near_pairs(&brushes, opts.max_gap);
         found.par_extend(pairs.par_iter().flat_map_iter(|(a, b)| {
             if cancel.load(Ordering::Relaxed) {
@@ -236,6 +243,7 @@ pub(crate) fn run(job: InspectJob, fs: Option<&hp_fs::GameFs>, cancel: &AtomicBo
                 pair_findings(&scene, &brushes[*a], &brushes[*b], &opts)
             }
         }));
+        phase("brush pairs", found.len());
         found
     };
     let found = match hp_sched::builder("hp-inspect", hp_sched::background_threads(), hp_sched::Level::Idle).build() {
@@ -341,16 +349,18 @@ fn prop_findings(scene: &ContactScene, p: &Prop, o: &InspectOptions) -> Vec<Insp
         other: other.to_owned(),
         fixable: true,
     };
-    if o.kinds.contains(&InspectKind::ModelGap) && size.max_element() >= 64.0 {
-        for c in s.probe(&i).contacts {
-            let Some(r) = s.receiver(c.receiver) else { continue };
-            let big = r.bounds().size().max_element() >= 64.0;
-            let made = |n: &str| !super::place_extend::natural(n);
-            if r.kind == ReceiverKind::Model && big && made(&p.name) && made(&r.label) && c.distance > TOLERANCE * 2.0 && c.distance <= o.max_gap {
-                // Every pair once.
-                if r.id.id() > p.id {
-                    out.push(make(InspectKind::ModelGap, r.id, c.on_moving, c.normal, c.distance, &r.label));
-                }
+    let made = |n: &str| !super::place_extend::natural(n);
+    if o.kinds.contains(&InspectKind::ModelGap) && size.max_element() >= 64.0 && made(&p.name) {
+        // Every pair once.
+        let want = |r: &Receiver| {
+            r.kind == ReceiverKind::Model
+                && r.id.id() > p.id
+                && r.bounds().size().max_element() >= 64.0
+                && made(&r.label)
+        };
+        for (k, d, at, n) in s.gaps(&i, o.max_gap, want) {
+            if let Some(r) = s.receiver(k).filter(|_| d > TOLERANCE * 2.0) {
+                out.push(make(InspectKind::ModelGap, r.id, at, n, d, &r.label));
             }
         }
     }

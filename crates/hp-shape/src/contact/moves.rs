@@ -191,6 +191,11 @@ impl ContactScene {
             Err(e) => return Err(e),
         };
         let d = dir.and_then(DVec3::try_normalize);
+        // The surface it was nearest to, not another one that meets it at the corner.
+        let d = d.or_else(|| {
+            let c = self.probe(matrix).nearest().copied()?;
+            (c.distance > self.levels().tolerance).then_some(-c.normal)
+        });
         let c = self
             .probe(&touch)
             .contacts
@@ -201,7 +206,19 @@ impl ContactScene {
                 k(a).total_cmp(&k(b)).then(a.distance.abs().total_cmp(&b.distance.abs()))
             })
             .ok_or(MoveIssue::NoSurface)?;
-        Ok(shift(c.normal * distance) * touch)
+        let n = d.filter(|d| c.normal.dot(-*d) < 0.999 && dir.is_none()).map_or(c.normal, |d| -d);
+        let mut m = shift(n * distance) * touch;
+        // On a corner the depth is not the way it went in: go on until it measures right.
+        for _ in 0..24 {
+            let Some(now) = self.probe_one(&m, c.receiver) else { break };
+            let off = distance - now.distance;
+            let gone = (m.w_axis - touch.w_axis).truncate().length();
+            if off.abs() < 1e-7 || off.signum() != distance.signum() || gone > distance.abs() * 2.0 {
+                break;
+            }
+            m = shift(n * off) * m;
+        }
+        Ok(m)
     }
 
     /// Turns the object so the side that faces the surface lies flat on it, keeping its turn
@@ -252,12 +269,22 @@ impl ContactScene {
     /// Things it overlaps sideways are left as they are.
     pub fn settle(&self, matrix: &DMat4, down: DVec3, max: f64) -> Moved {
         let d = down.try_normalize().unwrap_or(DVec3::NEG_Z);
+        let m = self.lifted(matrix, d);
+        match self.cast(&m, d, max) {
+            // What the cast could not see (a face that looks inward) is still not left inside.
+            Some(h) => Ok(self.lifted(&(shift(d * h.t) * m), d)),
+            None if m != *matrix => Ok(m),
+            None => Err(MoveIssue::NoSurface),
+        }
+    }
+
+    /// Up out of what carries it, and out of a hair of overlap with anything else.
+    fn lifted(&self, matrix: &DMat4, d: DVec3) -> DMat4 {
         let tol = self.levels().tolerance;
         let mut m = *matrix;
         for _ in 0..4 {
             let mut lift = 0.0f64;
             for c in self.probe_near(&m, 1).contacts.iter().filter(|c| c.distance < -tol.min(1e-3)) {
-                // What carries it, and a hair of overlap with anything else.
                 let carries = c.normal.dot(d) < -0.5;
                 if let Some(t) = self.exit_way(&m, c.receiver, -d).filter(|t| carries || *t <= 0.25) {
                     lift = lift.max(t);
@@ -268,11 +295,7 @@ impl ContactScene {
             }
             m = shift(-d * lift) * m;
         }
-        match self.cast(&m, d, max) {
-            Some(h) => Ok(shift(d * h.t) * m),
-            None if m != *matrix => Ok(m),
-            None => Err(MoveIssue::NoSurface),
-        }
+        m
     }
 
     /// The feet of the object: separate low parts (legs, wheels), or the corners of a flat

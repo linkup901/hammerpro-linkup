@@ -359,6 +359,15 @@ fn a_lamp_half_on_a_record_player_says_so_and_knows_a_better_place() {
 }
 
 #[test]
+fn only_true_gaps_are_listed() {
+    let s = scene(crate_at(0.2), vec![floor()]);
+    let at = |z: f64| s.gaps(&DMat4::from_translation(v(0.0, 0.0, z)), 0.25, |_| true);
+    let g = at(0.0);
+    assert!(g.len() == 1 && (g[0].1 - 0.2).abs() < 1e-9 && g[0].3.z > 0.999, "{g:?}");
+    assert!(at(-0.2).is_empty() && at(-1.0).is_empty() && at(0.1).is_empty());
+}
+
+#[test]
 fn the_quick_overlap_test_agrees_with_the_probe() {
     let id = ReceiverId::Solid(1);
     let wave = terrain(|x, y| (x * 0.05).sin() * 6.0 + (y * 0.07).cos() * 4.0);
@@ -377,4 +386,19 @@ fn the_quick_overlap_test_agrees_with_the_probe() {
     let big = block(9, v(-500.0, -500.0, -500.0), v(500.0, 500.0, 500.0));
     assert!(scene(crate_at(0.0), vec![big]).overlaps(&I, &[]).is_some(), "swallowed");
     assert_eq!(s.overlaps(&DMat4::from_translation(v(0.0, 0.0, -0.5)), &[id, s.receivers()[0].id]), None);
+}
+
+#[test]
+fn embedding_over_a_corner_reaches_the_depth_asked() {
+    // A thin plate that meets the slanted corner of a post first.
+    let post = TriMesh::convex_box(v(-10.0, -10.0, 0.0), v(10.0, 10.0, 40.0), 0)
+        .transformed(&DMat4::from_rotation_z(0.9));
+    let plate = TriMesh::convex_box(v(20.0, -1.0, 10.0), v(22.0, 1.0, 12.0), 0);
+    let s = scene(plate, vec![Receiver::new(ReceiverId::Entity(1), ReceiverKind::Model, "post".into(), Piece::Mesh(std::sync::Arc::new(post)))]);
+    let m = s.set_distance(&I, None, -0.25, 100.0).expect("embedded");
+    let d = s.probe(&m).contacts[0].distance;
+    assert!((d + 0.25).abs() < 1e-5, "{d}");
+    let m = s.set_distance(&I, None, 0.5, 100.0).expect("offset");
+    let d = s.probe(&m).contacts[0].distance;
+    assert!((d - 0.5).abs() < 1e-5, "{d}");
 }
