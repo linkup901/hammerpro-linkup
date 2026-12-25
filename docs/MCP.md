@@ -397,7 +397,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 
 <!-- BEGIN TOOL LIST: generated from the registry, see tools_help.rs -->
 
-674 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
+675 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
 
 ### Help
 
@@ -1074,6 +1074,12 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 | `visgroup_check` | Entities added by tools (carrying one of the tag keys, default the settings' tags or the glow tag) that are in no visgroup. fix puts them into a visgroup per tag (the glow visgroup for the glow tag, else "Tagged: <tag>" or name), one undo step. | `dry_run`: true or false; `fix`: true or false; `name`: text; `tags`: list of text |
 | `lighting_audit` | The whole lighting audit in one report, by section, as the Lighting audit window shows it: fixtures (Optimize the map's light findings by code and the fix kinds of audit_lights), switch_groups (light_consistency), usage (light_usage, with the one switchable light count and its thresholds), lightmaps (the lightmap budget of lightmap_cost), glow (glow_sprites suggestions and the -rtglow double glow warning) and tonemap (tonemap_report). Counts only; each section names the tool that lists the details and applies the fixes. | `sections`: list of text |
 | `show_lighting_audit` | Opens (or closes with open false) the Lighting audit window (Map > Lighting > Lighting audit): lamps and wasted lights with the merge fix, switch groups with the harmonize switch group and falloff fixes, light usage, lightmaps, glow sprites and tonemap, each with select and fix buttons. | `open`: true or false |
+
+### Sky alignment view
+
+| Tool | What it does | Arguments |
+|---|---|---|
+| `show_sky_alignment` | Shows how well the 3D skybox continues the map, for looking at it with screenshot_view: opens (or closes) the Sky alignment window, switches the coloured edge marks and the 3D skybox drawn in its real place around the map, and flies the 3D camera to a finding or to a stop of the walk around the map's edge (player height, looking out). Checks the map first when it changed. Returns the summary, the finding or the stop, the camera, and how many findings and stops there are. Indices start at 0; findings are in the order of the report, worst first. | `close_up`: true or false; `edge_position`: integer 0 to 1000000; `finding`: integer 0 to 1000000; `game_look`: true or false; `open`: true or false; `overlay`: true or false; `preview_fix`: one of none, all, match_water, offset_ground, offset_camera, match_edge, drop_props, remove_inside_props, fill_holes; `sky_in_place`: true or false; `with_fix`: true or false |
 
 ### Audio audit
 

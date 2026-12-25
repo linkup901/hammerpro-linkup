@@ -728,6 +728,15 @@ pub fn describe(state: &AppState, f: &Finding) -> String {
     }
 }
 
+pub fn title() -> &'static str {
+    t!("skyalign.title")
+}
+
+/// What the window says when the map changed since the check or the preview.
+pub fn changed_text() -> &'static str {
+    t!("skyalign.changed_meanwhile")
+}
+
 pub fn kind_name(kind: FindingKind) -> &'static str {
     t!(&format!("skyalign.kind.{}", kind.name()))
 }
@@ -1042,14 +1051,15 @@ pub(crate) mod tests {
         set_result(&mut state, None, key, Ok(hand_made()));
         let ground = with_plan(&mut state);
         let z = |s: &AppState| s.doc.scene().solid(ground).unwrap().bounds.max.z;
-        let (start, text) = (z(&state), state.doc.to_vmf_string());
+        let (start, text, dirty) = (z(&state), state.doc.to_vmf_string(), state.doc.is_dirty());
         for _ in 0..3 {
             assert_eq!(show_fix(&mut state, true), Ok(true));
             assert!(fix_shown(&state) && (z(&state) - start - 2.0).abs() < 1e-9);
             assert_eq!(show_fix(&mut state, false), Ok(false));
             assert!(!fix_shown(&state));
             assert_eq!(state.doc.to_vmf_string(), text, "byte for byte the map from before");
-            assert!(!state.doc.is_dirty() && !out_of_date(&state), "the report still counts");
+            assert_eq!(state.doc.is_dirty(), dirty, "nothing to save because of it");
+            assert!(!out_of_date(&state), "the report still counts: {:?} {:?}", state.runtime.sky_align.key, key_of(&state));
         }
         show_fix(&mut state, true).unwrap();
         cancel_fix(&mut state);

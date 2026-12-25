@@ -67,7 +67,7 @@ pub(crate) fn select_objects(state: &mut AppState, f: &Finding) {
 pub(crate) fn preview(state: &mut AppState, kind: SkyFixKind, only: Vec<ObjRef>) {
     let request = SkyFixRequest { only, ..SkyFixRequest::new(kind) };
     if sky_view::preview_fix(state, request).is_none() {
-        state.notify(Severity::Info, t!("skyalign.changed_meanwhile"));
+        state.notify(Severity::Info, sky_view::changed_text());
     }
 }
 
@@ -111,7 +111,7 @@ impl SkyAlignDialog {
             return;
         }
         let mut open = true;
-        let response = hp_app::chrome::Window::new(icon_title("\u{26F0}", t!("skyalign.title")))
+        let response = hp_app::chrome::Window::new(icon_title("\u{26F0}", sky_view::title()))
             .id(egui::Id::unique("hp_sky_align_window"))
             .default_pos(ctx.content_rect().center_top() + egui::vec2(24.0, 150.0))
             .open(&mut open)
