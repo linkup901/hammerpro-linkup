@@ -200,6 +200,7 @@ pub(super) const TR: TrTable = &[
         "MCP: delete redundant brushwork",
         "MCP : suppression des objets redondants",
     ),
+    ("shell.undo.mcp_sky_alignment_fix", "MCP: repair 3D skybox alignment", "MCP : réparation de l'alignement de la skybox 3D"),
     ("shell.undo.mcp_use_sky_camera_in_game", "MCP: use sky camera in game", "MCP : sky_camera utilisée en jeu"),
     ("shell.undo.mcp_create_skybox_switch", "MCP: create skybox switch", "MCP : création d'un changement de skybox"),
     ("shell.undo.mcp_import_vmf", "MCP: import VMF", "MCP : import de VMF"),

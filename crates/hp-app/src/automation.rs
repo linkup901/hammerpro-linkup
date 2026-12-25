@@ -283,6 +283,8 @@ const BUILTIN: &[Entry] = &[
     Entry::safety("engine_limits", SAFETY_LIMITS),
     Entry::check("edicts"),
     Entry::check("leak"),
+    // 3D skybox alignment (crate::sky_align), run by hammerpro dispatch::health::sky_align.
+    Entry::check(crate::sky_align::CHECK_ID),
     Entry::task("budget_popup", Interval::Min15),
     // Smart ground's background suggestion (hammerpro dispatch::smart_ground) calls task_due/task_ran.
     Entry::task("smart_ground", Interval::Min15),

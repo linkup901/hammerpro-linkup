@@ -123,6 +123,7 @@ mod tools_roadside;
 mod tools_settings;
 mod tools_shader;
 mod tools_sky;
+mod tools_sky_align;
 mod tools_slice;
 mod tools_slope;
 mod tools_sniffer;

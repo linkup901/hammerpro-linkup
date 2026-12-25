@@ -6,9 +6,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 use hp_editor::sky_align::{
-    self as core, PlacedInstance, PropShape, SkyAlignError, SkyAlignOptions, SkyAlignReport, SkyFixPlan,
+    self as core, FindingKind, FindingSeverity, PlacedInstance, PropShape, SkyAlignError, SkyAlignOptions, SkyAlignReport, SkyFixPlan,
     SkyFixRequest, SkyScene,
 };
+use hp_editor::{Problem, Severity};
 
 use crate::AppState;
 
@@ -138,4 +139,73 @@ impl Drop for SkyAlignRun {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
     }
+}
+
+/// The row of this check in Checks and automation.
+pub const CHECK_ID: &str = "sky_alignment";
+/// Visgroup of new sky tiles.
+pub const VISGROUP: &str = "Sky alignment";
+/// Objects a problem row selects.
+const MAX_OBJECTS: usize = 256;
+
+fn code(k: FindingKind) -> &'static str {
+    match k {
+        FindingKind::WrongScaleOrCamera => "sky_align_wrong_scale_or_camera",
+        FindingKind::Gap => "sky_align_gap",
+        FindingKind::HoleInSky => "sky_align_hole_in_sky",
+        FindingKind::StepUp => "sky_align_step_up",
+        FindingKind::StepDown => "sky_align_step_down",
+        FindingKind::SkyCliff => "sky_align_sky_cliff",
+        FindingKind::SkyAboveWorld => "sky_align_sky_above_world",
+        FindingKind::UnsewnSkySeam => "sky_align_unsewn_sky_seam",
+        FindingKind::FloatingSkyProp => "sky_align_floating_sky_prop",
+        FindingKind::SunkSkyProp => "sky_align_sunk_sky_prop",
+        FindingKind::SkyPropInsideMap => "sky_align_sky_prop_inside_map",
+        FindingKind::OutsideRoom => "sky_align_outside_room",
+    }
+}
+
+/// The report as problem rows: one per kind, with the number of places and the worst of them. Kinds with only
+/// low findings (hardly ever seen by a player) are left to the report itself.
+pub fn problems(r: &SkyAlignReport) -> Vec<Problem> {
+    let mut out = Vec::new();
+    for k in FindingKind::ALL {
+        let list: Vec<_> = r.findings.iter().filter(|f| f.kind == k && f.severity > FindingSeverity::Low).collect();
+        let Some(worst) = list.first() else { continue };
+        let severity = if worst.severity == FindingSeverity::High { Severity::Warning } else { Severity::Info };
+        let mut objects = Vec::new();
+        for o in list.iter().flat_map(|f| f.objects.iter()) {
+            if objects.len() < MAX_OBJECTS && !objects.contains(o) {
+                objects.push(*o);
+            }
+        }
+        let value = format!("{:.0}", worst.value);
+        let p = worst.world_pos;
+        let at = format!("{:.0} {:.0} {:.0}", p.x, p.y, p.z);
+        let message = format!(
+            "3D skybox alignment: {} ({} places, worst {value} at {at})",
+            k.name().replace('_', " "),
+            list.len()
+        );
+        out.push(Problem::new(severity, code(k), message, objects, false).with_args(vec![
+            list.len().to_string(),
+            value,
+            at,
+        ]));
+    }
+    out
+}
+
+/// Runs the check now, on this thread (MCP `get_problems`).
+pub fn check_now(state: &mut AppState) {
+    let serial = state.doc.content_serial();
+    if !crate::automation::layers(state).check(CHECK_ID).enabled {
+        state.runtime.health.set_sky_align(Vec::new(), None);
+        return;
+    }
+    let found = SkyAlignJob::new(state, &SkyAlignOptions::default())
+        .and_then(|j| j.run(&AtomicBool::new(false)))
+        .map(|r| problems(&r))
+        .unwrap_or_default();
+    state.runtime.health.set_sky_align(found, Some(serial));
 }

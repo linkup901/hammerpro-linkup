@@ -146,6 +146,18 @@ fn descriptions_for_every_code() {
         "texture_seam",
         "footstep_no_surfaceprop",
         "footstep_wrong_surfaceprop",
+        "sky_align_wrong_scale_or_camera",
+        "sky_align_gap",
+        "sky_align_hole_in_sky",
+        "sky_align_step_up",
+        "sky_align_step_down",
+        "sky_align_sky_cliff",
+        "sky_align_sky_above_world",
+        "sky_align_unsewn_sky_seam",
+        "sky_align_floating_sky_prop",
+        "sky_align_sunk_sky_prop",
+        "sky_align_sky_prop_inside_map",
+        "sky_align_outside_room",
         "something_new",
     ];
     for lang in [hp_app::i18n::Lang::En, hp_app::i18n::Lang::Fr] {

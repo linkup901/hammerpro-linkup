@@ -5,6 +5,7 @@ mod live_tris;
 pub(crate) mod optimize;
 mod placement;
 pub(super) mod portals;
+mod sky_align;
 
 use hp_app::i18n::TrTable;
 use hp_app::runtime::HealthRuntime;
@@ -27,6 +28,7 @@ pub(crate) struct State {
     optimize: Option<optimize::Job>,
     auto: Option<auto_preview::Job>,
     placement: placement::PlacementChecks,
+    sky_align: sky_align::SkyChecks,
     smart: super::smart_ground::SmartChecks,
     cube_revision: u64,
     cube_changed: Option<std::time::Instant>,
@@ -195,12 +197,18 @@ impl Package for Health {
         drop(span);
         if app.state.runtime.health.recheck {
             app.pkg.health.placement.force();
+            app.pkg.health.sky_align.force();
         }
         let span = hp_app::runtime::Span::new("live_checks");
         let busy = HealthRuntime::tick(&mut app.state);
         drop(span);
         let span = hp_app::runtime::Span::new("placement_checks");
         let placing = app.pkg.health.placement.tick(&mut app.state);
+        drop(span);
+        let span = hp_app::runtime::Span::new("sky_alignment_check");
+        if app.pkg.health.sky_align.tick(&mut app.state) {
+            ctx.request_repaint_after(BACKGROUND_POLL);
+        }
         drop(span);
         hp_app::mod_profiles::discover::tick(&mut app.state);
         if app.state.runtime.mod_profiles.scanning() {
@@ -286,6 +294,7 @@ impl Package for Health {
             ..Default::default()
         };
         app.pkg.health.placement.map_loaded();
+        app.pkg.health.sky_align = sky_align::SkyChecks::default();
         app.pkg.health.smart.map_loaded();
     }
 

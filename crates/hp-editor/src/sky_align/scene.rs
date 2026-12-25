@@ -7,7 +7,7 @@ use glam::{DMat3, DVec3};
 use hp_geom::{Aabb, DispMesh, SolidGeom};
 
 use super::{PlacedInstance, SkyAlignError, SkyAlignOptions, SkySpace};
-use crate::{Document, FaceRef, Id, ObjRef};
+use crate::{Document, FaceRef, Id, ObjRef, Owner, PickOptions};
 
 /// What a face means here, from its material.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,6 +152,42 @@ fn looks_like_sky_model(model: &str) -> bool {
     model.contains("props_skybox") || model.contains("skybox") || model.rsplit('/').next().is_some_and(|n| n.starts_with("sky"))
 }
 
+/// The air of the sky room: from the camera to the first tools/toolsskybox face each way (the first world
+/// brush where there is none). Unlike the bounds of [`crate::sky::find_sky_room`] this never takes the size of a
+/// brush that is larger than the room, such as the ceiling of the map under a room without a sky floor.
+pub(super) fn room_of(doc: &Document, camera: DVec3) -> Option<Aabb> {
+    let hit = |dir: DVec3, sky: bool| {
+        let filter = |o: ObjRef| {
+            let ObjRef::Solid(id) = o else { return false };
+            doc.scene().solid(id).is_some_and(|n| {
+                if sky {
+                    n.solid.sides.iter().any(|s| classify(&s.material) == Mat::Sky)
+                } else {
+                    n.owner == Owner::World && !n.has_disp()
+                }
+            })
+        };
+        let opts = PickOptions {
+            include_solids: true,
+            include_entities: false,
+            ignore_hidden: false,
+            max_distance: 32768.0,
+            filter: Some(&filter),
+            ..PickOptions::default()
+        };
+        doc.pick_ray(&hp_geom::Ray::new(camera, dir), &opts, &|_| None).map(|h| h.point.distance(camera))
+    };
+    let mut b = Aabb::new(camera, camera);
+    for axis in 0..3 {
+        for sign in [-1.0, 1.0] {
+            let mut dir = DVec3::ZERO;
+            dir[axis] = sign;
+            b.extend(camera + dir * hit(dir, true).or_else(|| hit(dir, false))?);
+        }
+    }
+    Some(b.expand(1.0))
+}
+
 /// Copies the ground, the sky room and its props out of the document. Objects hidden in the editor are left
 /// out, like in a compile.
 pub fn collect(
@@ -167,11 +203,11 @@ pub fn collect(
     let space = SkySpace { camera: c.origin, scale: f64::from(c.scale) };
     let scene = doc.scene();
     let angles_ignored = scene.entity(c.id).and_then(|n| n.entity.angles()).is_some_and(|a| a.length() > 0.01);
-    let room = crate::sky::find_sky_room(doc, c.origin).map(|r| r.bounds);
+    let room = room_of(doc, c.origin);
     let others: Vec<Aabb> = cams
         .iter()
         .filter(|o| o.id != c.id)
-        .filter_map(|o| crate::sky::find_sky_room(doc, o.origin).map(|r| r.bounds))
+        .filter_map(|o| room_of(doc, o.origin))
         .filter(|b| room.is_none_or(|r| !r.contains_point(b.center())))
         .collect();
     // An open room: what lies around the camera, as far as a full-size map would reach in it.
@@ -190,13 +226,21 @@ pub fn collect(
         strays: Vec::new(),
         world_props: 0,
     };
+    // Sky ground sunk under the map often goes through the floor of the room.
+    let below = Aabb::new(area.min - DVec3::Z * area.size().z, area.max);
+    let mut sunk: Vec<Tile> = Vec::new();
     let mut place = |s: &SolidIn<'_>, b: &Aabb| {
         if b.is_empty() {
             return;
         }
         let p = b.center();
-        if area.contains_point(p) {
+        let base = s.geom.aabb.center();
+        if area.contains_point(p) || area.contains_point(base) {
             add_solid(&mut out.sky, s);
+        } else if s.disp.iter().any(Option::is_some) && below.contains_point(p) {
+            let mut part = Part::default();
+            add_solid(&mut part, s);
+            sunk.append(&mut part.tiles);
         } else if !others.iter().any(|o| o.contains_point(p)) {
             add_solid(&mut out.world, s);
         }
@@ -225,6 +269,17 @@ pub fn collect(
                 .collect();
             let b = geom.aabb;
             place(&SolidIn { solid, geom: Arc::new(geom), disp, instance: Some(inst.entity) }, &b);
+        }
+    }
+    // Such a tile has the size of the tiles that are surely in the room; a tile of the map does not.
+    let size = |t: &Tile| Aabb::from_points(t.mesh.base_positions.iter().copied()).size().truncate();
+    let known: Vec<glam::DVec2> = out.sky.tiles.iter().map(size).collect();
+    for t in sunk {
+        let s = size(&t);
+        if known.iter().any(|k| (*k - s).abs().max_element() < 0.5) {
+            out.sky.tiles.push(t);
+        } else {
+            out.world.tiles.push(t);
         }
     }
     let near = area.expand(area.size().max_element() * 0.25);

@@ -167,6 +167,7 @@ pub(crate) const DOMAINS: &[&Domain] = &[
     &super::tools_particles::DOMAIN,
     &super::tools_paths::DOMAIN,
     &super::tools_sky::DOMAIN,
+    &super::tools_sky_align::DOMAIN,
     &super::tools_fog::DOMAIN,
     &super::tools_transitions::DOMAIN,
     &super::tools_workshop::DOMAIN,

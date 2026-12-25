@@ -180,7 +180,7 @@ fn sample(w: &Work, opts: &SkyAlignOptions, i: usize) -> Option<EdgeSample> {
                 if first.is_none() && d <= opts.reach {
                     first = Some((d, k.z));
                 }
-                if delta.abs() <= opts.height_tolerance {
+                if level(opts, delta) {
                     recovers = d;
                     break;
                 }
@@ -197,7 +197,7 @@ fn sample(w: &Work, opts: &SkyAlignOptions, i: usize) -> Option<EdgeSample> {
     s.delta = Some(delta);
     s.status = if d > AT_EDGE {
         EdgeStatus::Gap
-    } else if delta.abs() <= opts.height_tolerance || (delta < 0.0 && recovers <= RECOVERS) {
+    } else if level(opts, delta) || (delta < 0.0 && recovers <= RECOVERS) {
         EdgeStatus::Ok
     } else if delta > 0.0 {
         EdgeStatus::StepUp
@@ -304,6 +304,11 @@ pub(super) fn clusters(points: &[DVec2], r: f64) -> Vec<Vec<usize>> {
         out.push(part);
     }
     out
+}
+
+/// Is a height difference at the edge fine?
+fn level(opts: &SkyAlignOptions, delta: f64) -> bool {
+    delta <= opts.height_tolerance && delta >= -opts.sink_tolerance.max(opts.height_tolerance)
 }
 
 fn graded(visible: bool, big: bool) -> FindingSeverity {
@@ -426,7 +431,7 @@ impl Analysis<'_> {
         let d = self.deltas();
         let Some(m) = self.median() else { return };
         let tol = self.opts.height_tolerance;
-        if d.len() < 8 || m.abs() <= tol {
+        if d.len() < 8 || level(self.opts, m) {
             return;
         }
         let near = d.iter().filter(|x| (*x - m).abs() <= tol.max(m.abs() * 0.1)).count();
@@ -604,6 +609,7 @@ impl Analysis<'_> {
             let mut extent = Aabb::EMPTY;
             let mut objects = BTreeSet::new();
             let mut seen = false;
+            let mut faulty = false;
             let mut tallest = (0.0, DVec3::ZERO);
             for &k in &part {
                 let (i, edge) = steep[k];
@@ -615,20 +621,27 @@ impl Analysis<'_> {
                 }
                 let e = &self.samples[edge as usize];
                 seen |= e.visible;
+                faulty |= e.status != EdgeStatus::Ok;
                 if let Some(tile) = self.scene.sky.tiles.get(t.src as usize) {
                     objects.insert(tile.obj());
                 }
             }
             let height = extent.size().z;
             if height >= self.opts.cliff_height {
+                // A river bank or a hillside that starts level with the edge can be meant.
+                let natural = !faulty && height < self.opts.cliff_height * 4.0;
+                let mut notes = vec![FindingNote::VisibilityGuess];
+                if natural {
+                    notes.push(FindingNote::MayBeOnPurpose);
+                }
                 self.push(
                     FindingKind::SkyCliff,
-                    graded(seen, true),
+                    graded(seen, !natural),
                     tallest.1,
                     extent,
                     height,
                     objects,
-                    vec![FindingNote::VisibilityGuess],
+                    notes,
                 );
             }
         }
@@ -932,13 +945,16 @@ impl Analysis<'_> {
     /// The surface a base point stands on: the highest one not more than `tol` above it, else the ground.
     fn support(&self, v: DVec3, tol: f64) -> Option<f64> {
         let q = v.truncate();
+        let world = self.w.grid.is_inside(q).then(|| self.w.world_ground(q)).flatten();
+        // At the very edge the map's own ground can carry it.
+        let world = world.map(|g| g.z).filter(|z| *z <= v.z + tol).unwrap_or(f64::NEG_INFINITY);
         let below = self
             .w
             .sky
             .column(q)
             .filter(|g| matches!(g.kind, Kind::Disp | Kind::Water | Kind::Brush | Kind::Model) && g.z <= v.z + tol)
             .map(|g| g.z)
-            .fold(f64::NEG_INFINITY, f64::max);
+            .fold(world, f64::max);
         if below.is_finite() { Some(below) } else { self.w.sky_ground(q).map(|g| g.z) }
     }
 }

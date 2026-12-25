@@ -120,6 +120,7 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
     ("World Mode live copies", &["world_stamp", "world_stamp_undo"]),
     ("Sky alignment on screen: window, overlay, 3D skybox in place, walk the edge", &["show_sky_alignment", "preview_sky_camera",
         "set_view_overlay", "set_setting"]),
+    ("3D skybox alignment", &["sky_alignment", "sky_alignment_fix", "get_problems", "get_automation", "set_automation"]),
 ];
 
 /// Setting tables only the user may change (AI permissions, the MCP server, game paths...).
