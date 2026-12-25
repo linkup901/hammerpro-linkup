@@ -56,6 +56,13 @@ All four options are local to Lit. Use set_setting with path and value. Check th
 * render.lit_leaf_vertex ranges from 0 to 1. It blends from the existing cutout adjustments to the shaded result with original baked per-vertex lighting.
 * render.lit_leaf_ambient ranges from 0 to 1. It provides the same blend for models using baked ambient cubes and local lights. The sliders default to zero and update without a bake. Both apply to alpha-tested model surfaces, including non-foliage cutouts. These controls do not force vertex lighting on a model that disables it.
 
-The recommended Estate profile enables the two BS2 bake switches. Its mean error was marginally lower in this run and varied across repeats. Use estate-previous.json to return to the prior calculation. Factory and Survey retain the previous settings. Each map also has a bs2-bake profile to exercise both switches with the old material settings. For Estate this is equivalent to the recommendation.
+The recommended Estate profile retains both BS2 bake switches. It uses visibility 0.9, threshold -0.11, fill 1.85, saturation 0.8, cutout light 0.45, rolloff 0.55 and four local lights. The optional tree profile favors the side canopy region with visibility 0.55, threshold -0.12, contrast 1.1, fill 1.8 and saturation 0.85. It scores slightly worse across the whole tree view. The previous profile restores the preceding release's recommendation. Factory and Survey retain their existing recommendations. The bs2-bake profiles exercise both bake switches with the older material settings.
 
-The optional Estate tree profile enables truncated ambient samples, disables prop falloff, sets fill to 1.48, cutout saturation to 0.8, cutout light to 0.45 and bias to -0.13 EV with trim off. This favors the tree shot over the entrance and lake. The raw vertex and ambient sliders stay at zero in the profiles because full preservation increased error on Estate.
+## Ambient-lit cutout controls
+
+Use set_setting with these paths. Check the returned values through get_lighting_status.realtime. Neutral values preserve the earlier rendering. These controls affect other alpha-tested model textures too, such as grilles.
+
+* render.lit_leaf_light_limit selects the first 0 to 4 ranked local lights, rounded to the nearest integer. The default is 4. Lower values discard contributions for diagnosis without changing the baked cube.
+* render.lit_leaf_visibility blends from 0 to 1. It applies the sun visibility map to matching directional light and scales the leaf fill using the two sides of the baked ambient cube. At 0 both adjustments are off.
+* render.lit_leaf_threshold offsets the alpha test by up to 0.35 in either direction. Negative values retain more coverage. The default is 0.
+* render.lit_leaf_contrast ranges from 0.5 to 2 with a default of 1. It adjusts linear brightness around 0.055 before highlight compression. Use render.lit_cutout_saturation separately for chroma.

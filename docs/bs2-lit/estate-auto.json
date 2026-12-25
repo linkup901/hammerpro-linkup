@@ -2,6 +2,34 @@
   {
     "name": "set_setting",
     "arguments": {
+      "path": "render.lit_leaf_light_limit",
+      "value": 4.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_contrast",
+      "value": 1.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_threshold",
+      "value": 0.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_visibility",
+      "value": 0.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
       "path": "render.lit_ambient_luxels",
       "value": false
     }

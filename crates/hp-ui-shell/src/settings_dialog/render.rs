@@ -141,6 +141,10 @@ impl SettingsPage for RenderPage {
         changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_rolloff, 0.0..=1.0).text("Foliage highlight rolloff")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_indirect, 0.0..=1.0).text("Foliage indirect blend")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_vertex, 0.0..=1.0).text("Preserve baked leaf vertex light")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_visibility, 0.0..=1.0).text("Baked foliage visibility")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_threshold, -0.35..=0.35).text("Cutout threshold offset")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_contrast, 0.5..=2.0).text("Foliage contrast")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_light_limit, 0.0..=4.0).step_by(1.0).text("Foliage local light limit")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_ambient, 0.0..=1.0).text("Preserve baked leaf ambient light")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_probe_confidence, 0.0..=1.0).text("Sparse probe rejection")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_fill, 0.0..=2.0).text("Foliage shadow fill")).changed();

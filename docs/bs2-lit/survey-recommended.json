@@ -280,6 +280,34 @@
     }
   },
   {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_visibility",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_threshold",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_contrast",
+      "value": 1
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_light_limit",
+      "value": 4
+    }
+  },
+  {
     "name": "set_render_mode",
     "arguments": {
       "mode": "lit"

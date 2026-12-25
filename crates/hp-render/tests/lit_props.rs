@@ -1075,6 +1075,42 @@ fn lit_ldr_light_values_shade_like_the_game_ldr_lightmaps() {
 }
 
 #[test]
+fn ambient_cutout_controls_select_lights_and_keep_sheltered_fill_dark() {
+    let (device, queue) = gpu_or_skip!();
+    let mut r = Renderer::new(&device, &queue);
+    mat(&mut r, PROP, [200, 200, 200, 255], MaterialFlags::ALPHA_TEST);
+    let model = square_model(&mut r);
+    r.set_model_instances(&[facing_eye(model, MODEL_OBJ)]);
+    r.set_lightmap_display(LightmapDisplay::Baked, 1.0);
+    r.set_lights(&[], [0.5; 3]);
+    let view = front_view();
+    let rec = ModelLighting {
+        object: MODEL_OBJ, ambient: [[0.04; 3]; 6],
+        lights: vec![ModelLocalLight {
+            kind: 0, origin: [0.0; 3], color: [0.8; 3], attenuation: [1.0, 0.0, 0.0], ..Default::default()
+        }], ..Default::default()
+    };
+    r.set_model_lighting(&[rec]);
+    let sample = |r: &mut Renderer, opts, name| {
+        r.set_view_options(1, opts);
+        px(&shot(r, 1, &view, name), 100, 100)[0]
+    };
+    let off = ViewOptions { lit_leaf_light_limit: 0.0, ..Default::default() };
+    let dark = sample(&mut r, off, "leaf_limit_zero");
+    let all = sample(&mut r, ViewOptions::default(), "leaf_all");
+    assert!(all > dark + 50, "all {all}, dark {dark}");
+    let fill = ViewOptions { lit_leaf_fill: 1.0, ..off };
+    let open = sample(&mut r, fill, "leaf_fill_open");
+    let sheltered = sample(&mut r, ViewOptions { lit_leaf_visibility: 1.0, ..fill }, "leaf_sheltered");
+    assert!(sheltered < open && sheltered >= dark);
+    assert!(sample(&mut r, ViewOptions { lit_leaf_contrast: 1.5, ..off }, "leaf_contrast") < dark);
+    mat(&mut r, PROP, [200, 200, 200, 150], MaterialFlags::ALPHA_TEST);
+    let visible = sample(&mut r, ViewOptions { lit_leaf_threshold: -0.3, ..fill }, "leaf_visible");
+    let hidden = sample(&mut r, ViewOptions { lit_leaf_threshold: 0.3, ..fill }, "leaf_hidden");
+    assert_ne!(visible, hidden);
+}
+
+#[test]
 fn leaf_bake_controls_separate_vertex_colors_from_directional_ambient() {
     let (device, queue) = gpu_or_skip!();
     let mut r = Renderer::new(&device, &queue);

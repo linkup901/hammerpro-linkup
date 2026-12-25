@@ -172,10 +172,10 @@ fn model_ambient(base: u32, n: vec3<f32>) -> vec3<f32> {
         + sq.z * model_lights[base + select(4u, 5u, n.z < 0.0)].rgb;
 }
 
-fn model_locals(base: u32, world: vec3<f32>, n: vec3<f32>, wrap: bool) -> vec3<f32> {
+fn model_locals(base: u32, world: vec3<f32>, n: vec3<f32>, wrap: bool, limit: u32, sun: vec4<f32>) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
-    let lights = min(u32(model_lights[base + 6u].z), 4u);
-    for (var i = 0u; i < lights; i++) {
+    let count = min(u32(model_lights[base + 6u].z), limit);
+    for (var i = 0u; i < count; i++) {
         let at = base + 8u + i * 5u;
         let p = model_lights[at];
         let d = model_lights[at + 1u];
@@ -185,6 +185,10 @@ fn model_locals(base: u32, world: vec3<f32>, n: vec3<f32>, wrap: bool) -> vec3<f
         let kind = u32(p.w);
         var to_light = -d.xyz;
         var f = 1.0;
+        // Surface emitters also use directional records. Only shadow the sun.
+        if kind == 2u && sun.w < 1.0 && dot(d.xyz, sun.xyz) > 0.999 {
+            f *= sun.w;
+        }
         if kind != 2u {
             let delta = p.xyz - world;
             let dist = max(length(delta), 1.0);
@@ -230,7 +234,7 @@ fn model_light(light: u32, vertex: u32, world: vec3<f32>, normal: vec3<f32>) -> 
     }
     let vc = model_vertex_color(base, vertex);
     var sum = select(model_ambient(base, n), vc.rgb, vc.w > 0.5);
-    sum += model_locals(base, world, n, false);
+    sum += model_locals(base, world, n, false, 4u, vec4<f32>(1.0));
     return vec4<f32>(sum * exposure, 1.0);
 }
 
@@ -245,7 +249,7 @@ fn model_static_light(light: u32, vertex: u32) -> vec4<f32> {
     return model_vertex_color(base, vertex);
 }
 
-fn model_light_px(light: u32, static_light: vec4<f32>, world: vec3<f32>, bn: vec3<f32>, wrap: bool) -> vec3<f32> {
+fn model_light_px(light: u32, static_light: vec4<f32>, world: vec3<f32>, bn: vec3<f32>, wrap: bool, limit: u32, sun: vec4<f32>) -> vec3<f32> {
     if (view.opts.x & OPT_COMPILED_FULLBRIGHT) != 0u {
         return vec3<f32>(1.0);
     }
@@ -256,7 +260,7 @@ fn model_light_px(light: u32, static_light: vec4<f32>, world: vec3<f32>, bn: vec
     let len = length(bn);
     let n = select(vec3<f32>(0.0, 0.0, 1.0), bn / len, len > 1e-5);
     var sum = select(model_ambient(base, n) * min(len, 1.0), static_light.rgb, static_light.w > 0.5);
-    sum += model_locals(base, world, bn, wrap);
+    sum += model_locals(base, world, bn, wrap, limit, sun);
     return sum * bitcast<f32>(view.misc.z);
 }
 
@@ -431,13 +435,16 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
     }
     albedo.a = material_texture_alpha(albedo.a);
     albedo = albedo * material_tint() * in.tint;
+    let cutout = ALPHA_TEST && in.state.z != 0u;
+    let threshold = select(material.alpha_ref, clamp(material.alpha_ref + view.lit_canopy.y, 0.001, 1.0),
+        cutout && view.lit_canopy.y != 0.0);
     if view.bs2.z != 0u && BLEND_MODE == 0u && (material.flags & M_ALPHA_COVERAGE) != 0u {
         // Four coverage steps around the authored cutout threshold.
-        let coverage = clamp(0.5 + (albedo.a - material.alpha_ref) / max(fwidth(albedo.a), 0.05), 0.0, 1.0);
+        let coverage = clamp(0.5 + (albedo.a - threshold) / max(fwidth(albedo.a), 0.05), 0.0, 1.0);
         let count = u32(round(coverage * 4.0));
         mask = array<u32, 5>(0u, 1u, 9u, 13u, 15u)[count];
         if mask == 0u { discard; }
-    } else if alpha_tested_out(ALPHA_TEST, albedo.a) {
+    } else if (ALPHA_TEST || (material.flags & M_ALPHA_TEST) != 0u) && albedo.a < threshold {
         discard;
     }
     if in.fade < 1.0 && in.fade < bayer4(in.clip.xy) {
@@ -459,8 +466,14 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
         rgb = mix(rgb, albedo.rgb * glow_tint * scale, glow);
     } else if in.baked.w > 0.5 && mode != MODE_FLAT {
         var baked = in.baked.rgb;
-        if bumped || wrap {
-            baked = model_light_px(in.light_rec, in.static_light, in.world, bn, wrap);
+        let ambient_leaf = cutout && in.static_light.w < 0.5 && !unlit;
+        let limit = select(4u, u32(view.lit_canopy.w), ambient_leaf);
+        var sun = vec4<f32>(1.0);
+        if ambient_leaf && view.lit_canopy.x > 0.0 && view.misc.y > 0u {
+            sun = vec4<f32>(lights[0].dir.xyz, mix(1.0, sun_visibility(in.world, n, in.clip.xy, (in.state.x & F_SKY_3D) != 0u), view.lit_canopy.x));
+        }
+        if bumped || wrap || limit < 4u || sun.w < 1.0 {
+            baked = model_light_px(in.light_rec, in.static_light, in.world, bn, wrap, limit, sun);
         }
         baked = max(baked + direct_lighting_from(in.world, n, bn, in.clip.xy, in.state.x, true, true, model_sample_origin(in.light_rec, in.world), wrap) * bitcast<f32>(view.misc.z), vec3<f32>(0.0));
         lit_by = select(baked / max(bitcast<f32>(view.misc.z), 1e-4), vec3<f32>(1.0), unlit);
@@ -504,6 +517,17 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
                 let bounce = (front.rgb + back.rgb) * (0.5 * view.lit_response.x);
                 ambient = mix(ambient, bounce, view.lit_foliage.x * clamp(coverage, 0.0, 1.0));
             }
+            // A uniform fill can erase the difference between sheltered and open leaves.
+            if view.lit_canopy.x > 0.0 && in.baked.w > 0.5 && in.static_light.w < 0.5 {
+                let base = model_record(in.light_rec);
+                if base != NO_MODEL_LIGHT {
+                    let local = (model_ambient(base, n) + model_ambient(base, -n)) * 0.5;
+                    let energy = dot(local, vec3<f32>(0.2126, 0.7152, 0.0722));
+                    let reference = dot(ambient, vec3<f32>(0.2126, 0.7152, 0.0722));
+                    let visibility = clamp(sqrt(energy / max(reference, 0.0001)), 0.15, 1.0);
+                    ambient *= mix(1.0, visibility, view.lit_canopy.x);
+                }
+            }
             let fill = albedo.rgb * ambient * view.lit_response.y;
             rgb = max(rgb, fill);
         }
@@ -512,6 +536,10 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
             rgb = max(mix(vec3<f32>(luma), rgb, view.lit_material.w), vec3<f32>(0.0));
         }
         rgb *= view.lit_material.x;
+        if view.lit_canopy.z != 1.0 {
+            let energy = max(dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0001);
+            rgb *= pow(energy / 0.055, view.lit_canopy.z - 1.0);
+        }
         // Compress only the bright end of shaded cutouts. A shared RGB
         // multiplier keeps the hue intact and leaves deep shadows alone.
         if view.lit_response.w > 0.0 {
@@ -751,7 +779,9 @@ fn fs_sky_peel(in: VsOut) {
 fn fs_shadow_alpha(in: VsOut) {
     let t = textureSample(tex, samp, in.uv * material.inv_tex_size).a;
     let a = material_texture_alpha(t) * material.tint.a;
-    if alpha_tested_out(true, a) || beyond_sky(in) {
+    let threshold = select(material.alpha_ref, clamp(material.alpha_ref + view.lit_canopy.y, 0.001, 1.0),
+        in.state.z != 0u && view.lit_canopy.y != 0.0);
+    if a < threshold || beyond_sky(in) {
         discard;
     }
 }
