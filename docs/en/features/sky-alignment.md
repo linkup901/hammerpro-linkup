@@ -27,8 +27,9 @@ geometry of the sky room back into the map and measures along the map's edge. Al
 | `sunk_sky_prop` | a sky prop is almost wholly buried | how deep |
 | `misplaced_sky_prop` | a sky prop stands in a river, across the rim of the map, or on ground steeper than 50 degrees | the slope (0: water or rim) |
 | `sky_prop_inside_map` | a sky prop stands where the map is and shows through its sky | how far it rises above the ground |
-| `water_break` | a river that leaves the map stops, goes on at another height, or (note `ground_over_water`) is crossed by sky ground. The river is followed round its bends | the height difference, the gap, or the height of the ground above the water |
+| `water_break` | a river that leaves the map stops, goes on at another height, or (note `ground_over_water`) is crossed by sky ground. The river is followed round its bends | the height difference, the gap, or the height of the ground above the water. With the note `map_water_ends` the map's own water stops short of the edge: the sky room cannot hide that |
 | `sky_below_horizon` | the 2D sky shows below the horizon through a slot in the ground, up to 12 degrees wide | its width in degrees |
+| `sky_in_front_of_map` | a sky hill stands between the player and another part of the map. The game draws the map over the sky room, so that part shows through the hill. Right under the rim a bank cannot be avoided: listed as *low* with `continues_the_edge` | how much too high |
 | `outside_room` | the sky room is not closed, `scale` is unusable, `angles` are set (Source ignores them), or a sky prop lies outside | - |
 
 The sky ground may be up to 16 units above the edge or 32 below it: it is usually laid a little lower on purpose, and
@@ -42,18 +43,19 @@ A map without any sky ground gets one finding that says it may be on purpose (cl
 
 ## Repairs
 
-Every repair can be previewed, is one undo step, and changes only the sky room.
+Every repair can be previewed and is one undo step. All but `extend_map_water` change only the sky room.
 
 | Repair | What it does |
 | --- | --- |
 | `all` | every repair below in a suitable order, again until nothing changes |
 | `offset_ground`, `offset_camera` | removes a constant height error by moving the sky room's contents, or only the sky_camera |
 | `fill_holes` | new sky tiles in holes and gaps, copied from the tile next to them (material, power, lightmap scale) and laid between their neighbours; they go into the visgroup *Sky alignment* |
-| `match_water` | brings the sky water that carries on a river to the river's height, closes gaps in it, lays the bed under it, digs out low ground that crosses it. Where a hill closes the valley, the river ends behind the hill |
-| `match_edge` | raises or lowers sky displacements to the map's edge, fades the change out, smooths cliffs near the map (`keep_cliffs` leaves them) and lowers what comes up through the map; props move with their ground. River beds stay under their water. Where the map paints steep ground differently (rock on a cliff), the blend follows the new slope |
+| `match_water` | brings the sky water that carries on a river to the river's height, closes gaps in it, lowers bed and banks with it so that the shoreline stays as it was, lays a bed under new pieces, digs out low ground that crosses it. Where a hill closes the valley, the river ends behind the hill |
+| `match_edge` | raises or lowers sky displacements to the map's edge, fades the change out, smooths cliffs near the map (`keep_cliffs` leaves them) and lowers what comes up through the map; props move with their ground. River beds stay under their water. Hills in front of another part of the map come down below the line of sight. Where the map paints steep ground differently (rock on a cliff), the blend follows the new slope |
 | `remove_inside_props` | deletes the sky props inside the map's outline |
 | `drop_props` | puts floating and sunk sky props on the sky ground, by their real shape. A cluster of trees on a slope goes down until its lowest tree stands; the uphill part goes into the hill. Nothing is put into a river, across the rim of the map or onto a cliff: it goes to the nearest dry, flatter ground beside it, or stays and is listed |
 | `plant_props` | plants the new tiles in the visgroup *Sky alignment* with copies of the `prop_static` around them, as dense as there. Only on request: `all` does it with `plant` |
+| `extend_map_water` | copies the last water brushes of the map to its edge, where its river stops short and the bed lies under the water. **This adds brushes to the playable map**, so it is never part of `all` and only runs when it is asked for by name |
 
 What cannot be repaired for certain is left alone and listed with the reason: sky ground made of brushes or models,
 objects inside instances (edit the instance file), models that cannot be read, holes between tiles of different powers.
@@ -70,8 +72,8 @@ objects inside instances (edit the instance file), models that cannot be read, h
 - A slot that is already cut into a sky hill is found, but not closed: undo the edit that cut it, or raise the tiles
   by hand.
 - Textures are not projected anew: on steep sky ground they stay stretched.
-- The game draws the whole map over the sky room. Where one part of the map can be seen from another past a sky hill
-  between them, the far part shows through that hill. The check does not look for this.
+- What a player can see is judged from places on foot (from the player starts, up slopes of 45 degrees). Ladders,
+  lifts, vehicles and clip brushes are not known.
 - Hidden objects are left out, like in a compile.
 - Whether materials, blends, fog and light match across the seam is not judged. Look at it in the
   [3D skybox preview](sky-cameras.md) and in the game.
