@@ -189,6 +189,7 @@ fn a_modal_move_is_live_and_escape_restores() {
 
 #[test]
 fn clicking_the_selection_in_3d_cycles_the_gizmo() {
+    let _lang = hp_app::testing::lang_lock();
     let mut state = state();
     let mut tool = SelectTool::new();
     let v = view3d();

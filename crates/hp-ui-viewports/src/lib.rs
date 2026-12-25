@@ -2072,6 +2072,9 @@ impl Viewports {
             layer.paint(state, view, painter);
         }
         tool.paint(state, view, painter);
+        for layer in &self.layers {
+            layer.paint_top(state, view, painter);
+        }
         if let Some(hint) = pick::hint(state, self.picker.faces().len()) {
             paint::text_pill(
                 painter,

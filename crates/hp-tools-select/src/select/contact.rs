@@ -1,6 +1,10 @@
 //! CSEET Precision Placement in a drag: magnetic snapping, sliding, surface following and landing.
 //! The measuring is `hp_shape::contact`; this file only decides where the held object goes.
 
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
 use glam::{DMat4, DQuat, DVec3};
 use hp_app::AppState;
 use hp_app::runtime::contact_live::{LiveDrag, LiveScene};
@@ -11,8 +15,8 @@ use crate::gizmo::GizmoPart;
 use crate::modal::{Lock, ModalKind};
 
 const PASSES: usize = 6;
-/// A place that takes longer than this to work out is not worked out for every mouse move.
-const DEAR: std::time::Duration = std::time::Duration::from_millis(8);
+/// A place that takes longer than this to work out is worked out on another thread.
+const DEAR: Duration = Duration::from_millis(6);
 /// Overlaps are always complete; of the gaps only the nearest matter.
 const NEAREST: usize = 4;
 /// Following looks this far for the surface under the object.
@@ -39,12 +43,17 @@ pub(super) struct ContactDrag {
     /// Overlaps from before the drag: never corrected, so nothing jumps.
     before: Option<Vec<ReceiverId>>,
     revision: Option<u64>,
-    /// When the last place was worked out and how long that took: a dear one skips some mouse moves.
-    worked: Option<(std::time::Instant, std::time::Duration)>,
-    /// Mouse moves were skipped since the place shown.
+    /// How long the last place took to work out. A dear one is worked out on another thread.
+    took: Option<Duration>,
+    away: Option<Arc<Away>>,
+    /// The hand and the mode the shown place was worked out for.
+    done_for: Option<(DVec3, bool)>,
+    /// The hand moved on since the place shown.
     behind: bool,
     /// Surface following: how the object sat when it began.
     seat: Option<Seat>,
+    /// Surface following: ground that comes up into an object at rest, passed until it is left.
+    pass: Option<Vec<ReceiverId>>,
 }
 
 /// A turn about the pivot, then a move.
@@ -129,11 +138,16 @@ impl Probe<'_> {
         list
     }
 
-    /// The kinds of things it is inside of.
-    fn blocks(&self, p: &Placed) -> Vec<ReceiverKind> {
-        let list = self.scene.scene.probe_near(&self.pose(p), 1).contacts;
-        let deep = |c: &&ReceiverContact| c.distance < -self.tolerance && !self.before.contains(&c.id);
-        list.iter().filter(deep).map(|c| c.kind).collect()
+    /// Whether it is inside anything that counts.
+    fn inside(&self, p: &Placed) -> bool {
+        self.scene.scene.overlaps(&self.pose(p), self.before).is_some()
+    }
+
+    /// Whether all it is inside of is terrain.
+    fn only_in_terrain(&self, p: &Placed) -> bool {
+        let terrain = self.scene.scene.receivers().iter().filter(|r| r.kind == ReceiverKind::Displacement);
+        let ignore: Vec<ReceiverId> = self.before.iter().copied().chain(terrain.map(|r| r.id)).collect();
+        self.scene.scene.overlaps(&self.pose(p), &ignore).is_none()
     }
 
     fn cast(&self, p: &Placed, dir: DVec3, max: f64) -> Option<(f64, Held)> {
@@ -254,7 +268,7 @@ fn magnetic(
 fn onto(probe: &Probe<'_>, p: Placed, axis: DVec3, reach: f64) -> Option<(Placed, Held)> {
     LIFTS.into_iter().find_map(|lift| {
         let up = p.moved(axis * lift);
-        if !probe.blocks(&up).is_empty() {
+        if probe.inside(&up) {
             return None;
         }
         let (t, h) = probe.cast(&up, -axis, lift + reach)?;
@@ -276,30 +290,35 @@ struct Seat {
 
 fn seat_of(probe: &Probe<'_>, p: &Placed) -> Option<Seat> {
     let list = probe.contacts(p);
-    let ground = |c: &&ReceiverContact| matches!(c.kind, ReceiverKind::Brush | ReceiverKind::Displacement);
-    let mut touching = list.iter().filter(|c| c.distance <= probe.tolerance.max(0.02));
-    // The ground rather than a plant it also touches.
-    let c = touching.clone().find(ground).or_else(|| touching.next())?;
-    let axis = if c.kind == ReceiverKind::Displacement { DVec3::Z } else { follow_axis(c.normal) };
-    let world = matches!(c.kind, ReceiverKind::Brush | ReceiverKind::Displacement);
+    let is_ground = |c: &ReceiverContact| matches!(c.kind, ReceiverKind::Brush | ReceiverKind::Displacement);
+    let axis_of = |c: &ReceiverContact| {
+        if c.kind == ReceiverKind::Displacement { DVec3::Z } else { follow_axis(c.normal) }
+    };
+    let touch = probe.tolerance.max(0.02);
+    // A floor it rests on carries it, also when terrain comes up through that floor: it stays at 0 there.
+    let resting: Vec<&ReceiverContact> = list.iter().filter(|c| c.distance.abs() <= touch).collect();
+    if let Some(c) = resting.iter().find(|c| is_ground(c)).or_else(|| resting.first()) {
+        return Some(Seat { axis: axis_of(c), sink: 0.0, normal: c.normal, world: is_ground(c) });
+    }
+    // Else the ground it is embedded in, rather than a plant it also goes through.
+    let mut deep = list.iter().filter(|c| c.distance < -touch);
+    let c = deep.clone().find(|c| is_ground(c)).or_else(|| deep.next())?;
+    let (axis, world) = (axis_of(c), is_ground(c));
     let props = probe.props(world);
     let (on, at) = onto(&Probe { before: &props, ..*probe }, *p, axis, FOLLOW_REACH)?;
     let sink = (on.offset - p.offset).dot(axis);
-    (sink > -0.05).then_some(Seat { axis, sink: if sink.abs() <= 0.02 { 0.0 } else { sink }, normal: at.normal, world })
+    (sink > 0.0).then_some(Seat { axis, sink, normal: at.normal, world })
 }
 
 /// Sets it down on the first surface below, from just above: up a step or a slope, never onto the roof above it.
 /// Only terrain may be higher than a step: it is climbed whatever its height.
 fn along(probe: &Probe<'_>, p: Placed, axis: DVec3) -> Option<(Placed, Held)> {
-    let mut only_terrain = true;
     for lift in LIFTS {
-        if lift > STEP && !only_terrain {
-            return None;
-        }
         let up = p.moved(axis * lift);
-        let blocks = probe.blocks(&up);
-        if !blocks.is_empty() {
-            only_terrain = blocks.iter().all(|k| *k == ReceiverKind::Displacement);
+        if probe.inside(&up) {
+            if lift >= STEP && !probe.only_in_terrain(&up) {
+                return None;
+            }
             continue;
         }
         let (t, h) = probe.cast(&up, -axis, lift + FOLLOW_REACH)?;
@@ -315,6 +334,7 @@ fn follow(
     align: bool,
     seat: &mut Option<Seat>,
     held: &mut Option<Held>,
+    pass: &mut Option<Vec<ReceiverId>>,
 ) -> Option<Placed> {
     // Following begins once the object touches something.
     let on = match *seat {
@@ -323,9 +343,24 @@ fn follow(
     };
     *seat = Some(on);
     let axis = on.axis;
+    // Ground that already comes up into an object at rest is passed until the object has left it.
+    let inside: Vec<ReceiverId> = match pass.as_ref() {
+        _ if on.sink > 0.0 => Vec::new(),
+        Some(p) if p.is_empty() => Vec::new(),
+        _ => {
+            let there = Probe { before: &[], ..*probe }.contacts(&was);
+            there.iter().filter(|c| c.distance < -probe.tolerance.max(0.02)).map(|c| c.id).collect()
+        }
+    };
+    let still = match pass.take() {
+        Some(old) => old.into_iter().filter(|id| inside.contains(id)).collect(),
+        None => inside,
+    };
     let world;
-    let props = probe.props(on.world && probe.scene.world.is_none());
-    let mut probe = Probe { before: &props, ..*probe };
+    let mut ignore = probe.props(on.world && probe.scene.world.is_none());
+    ignore.extend(still.iter().copied());
+    *pass = Some(still);
+    let mut probe = Probe { before: &ignore, ..*probe };
     if let Some(w) = probe.scene.world.as_ref().filter(|_| on.world) {
         world = LiveScene { scene: w.clone(), ..probe.scene.clone() };
         probe.scene = &world;
@@ -386,59 +421,159 @@ impl Drag {
     }
 
     fn adjust(&mut self, state: &AppState, magnet: bool, last: bool) {
-        // At most half of the time goes into steering; the last mouse move always counts.
-        let rest = self.contact.worked.is_some_and(|(at, took)| took > DEAR && at.elapsed() < took);
-        if !last && rest && self.contact.result.is_some() {
-            self.contact.behind = true;
-            return;
-        }
-        self.contact.behind = false;
-        self.contact.result = None;
         if self.elements {
             return;
         }
         let Some((raw, freedom)) = self.freedom() else { return };
         let s = &state.settings.placement.contact;
-        let was = self.contact.last.replace(Placed::at(raw));
         if !magnet && !s.follow {
-            self.contact.held = None;
-            self.contact.seat = None;
+            let old = std::mem::take(&mut self.contact);
+            self.contact = ContactDrag { last: Some(Placed::at(raw)), before: old.before, revision: old.revision, ..Default::default() };
             return;
         }
-        let Some(scene) = state.runtime.contact_live.scene_of(&self.objs) else { return };
-        let started = std::time::Instant::now();
+        let Some(scene) = state.runtime.contact_live.scene_of(&self.objs) else {
+            self.contact.last = Some(Placed::at(raw));
+            self.contact.result = None;
+            return;
+        };
+        self.take_steered(state);
+        if self.contact.done_for == Some((raw, magnet)) {
+            return;
+        }
+        let steer = Steer {
+            scene,
+            pivot: self.pivot,
+            freedom,
+            raw,
+            was: self.contact.last,
+            limit: s.magnet_distance(),
+            align: if magnet { s.magnet_align } else { s.follow_align },
+            magnet,
+            before: self.contact.before.clone(),
+            pass: self.contact.pass.clone(),
+            held: self.contact.held,
+            seat: self.contact.seat,
+        };
+        if last {
+            // The place where the hand lets go is always worked out, whatever is still under way.
+            self.contact.away = None;
+            self.steered(state, steer.run(), (raw, magnet));
+            return;
+        }
+        let known = state.runtime.contact_live.lock().cost.last_us;
+        let dear = self.contact.took.map_or(known > DEAR.as_micros() as u64, |t| t > DEAR);
+        if self.contact.away.is_some() {
+            self.contact.behind = true;
+            return;
+        }
+        if dear {
+            // Dear to work out: on another thread. The views stay quick, the object comes after the hand.
+            let (tx, rx) = std::sync::mpsc::channel();
+            let job = std::thread::Builder::new().name("contact-steer".to_owned()).spawn(move || {
+                let _ = tx.send(steer.run());
+            });
+            if job.is_ok() {
+                self.contact.away = Some(Arc::new(Away { asked: (raw, magnet), answer: Mutex::new(rx) }));
+                self.contact.behind = true;
+            }
+            return;
+        }
+        self.steered(state, steer.run(), (raw, magnet));
+    }
+
+    /// Takes in a place worked out on the other thread.
+    fn take_steered(&mut self, state: &AppState) {
+        let Some(away) = self.contact.away.clone() else { return };
+        let answer = away.answer.lock().unwrap_or_else(std::sync::PoisonError::into_inner).try_recv();
+        match answer {
+            Ok(done) => {
+                self.contact.away = None;
+                self.steered(state, done, away.asked);
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.contact.away = None,
+        }
+    }
+
+    fn steered(&mut self, state: &AppState, done: Steered, asked: (DVec3, bool)) {
+        state.runtime.contact_live.lock().cost.steer(done.took.as_micros() as u64);
+        let c = &mut self.contact;
+        c.took = Some(done.took);
+        c.before = Some(done.before);
+        c.pass = done.pass;
+        c.held = done.held;
+        c.seat = done.seat;
+        c.behind = false;
+        c.result = done.placed.filter(|p| p.offset.is_finite() && p.turn.is_finite());
+        c.last = Some(c.result.unwrap_or(Placed::at(asked.0)));
+        c.done_for = Some(asked);
+    }
+}
+
+/// Everything one step of the magnet or of surface following needs, so it can run on another thread.
+struct Steer {
+    scene: LiveScene,
+    pivot: DVec3,
+    freedom: Freedom,
+    raw: DVec3,
+    was: Option<Placed>,
+    limit: f64,
+    align: bool,
+    magnet: bool,
+    before: Option<Vec<ReceiverId>>,
+    pass: Option<Vec<ReceiverId>>,
+    held: Option<Held>,
+    seat: Option<Seat>,
+}
+
+struct Steered {
+    placed: Option<Placed>,
+    held: Option<Held>,
+    seat: Option<Seat>,
+    before: Vec<ReceiverId>,
+    pass: Option<Vec<ReceiverId>>,
+    took: Duration,
+}
+
+#[derive(Debug)]
+struct Away {
+    asked: (DVec3, bool),
+    answer: Mutex<Receiver<Steered>>,
+}
+
+impl std::fmt::Debug for Steered {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Steered").field("placed", &self.placed).finish_non_exhaustive()
+    }
+}
+
+impl Steer {
+    fn run(self) -> Steered {
+        let started = Instant::now();
+        let scene = &self.scene;
         let tolerance = scene.scene.levels().tolerance;
-        let mut before = self.contact.before.take().unwrap_or_else(|| {
+        let mut before = self.before.unwrap_or_else(|| {
             let start = scene.scene.probe_near(&scene.pose(&DMat4::IDENTITY), 1);
             // A hair of overlap is put right by the held key, anything deeper was meant.
             let meant = scene.scene.levels().almost.max(tolerance);
-            start.contacts.iter().filter(|c| c.distance < -meant).map(|c| c.id).collect::<Vec<_>>()
+            start.contacts.iter().filter(|c| c.distance < -meant).map(|c| c.id).collect()
         });
-        if let Some(p) = was.filter(|_| !before.is_empty()) {
+        if let Some(p) = self.was.filter(|_| self.magnet && !before.is_empty()) {
             // Once the object has left something it was embedded in, that surface holds it like any other.
             let there = scene.scene.probe_near(&scene.pose(&p.matrix(self.pivot)), 1);
             before.retain(|id| there.of(*id).is_some_and(|c| c.distance < -tolerance));
         }
-        let probe = Probe { scene: &scene, pivot: self.pivot, freedom, before: &before, tolerance };
-        let mut held = self.contact.held;
-        let mut seat = self.contact.seat;
-        let placed = if magnet {
-            magnetic(&probe, was, raw, s.magnet_distance(), s.magnet_align.then_some(&*scene.sides), &mut held)
+        let (mut held, mut seat, mut pass) = (self.held, self.seat, self.pass);
+        let probe = Probe { scene, pivot: self.pivot, freedom: self.freedom, before: &before, tolerance };
+        let placed = if self.magnet {
+            magnetic(&probe, self.was, self.raw, self.limit, self.align.then_some(&*scene.sides), &mut held)
         } else {
             // Nothing is left out here: an embedded object follows the very surface it is embedded in.
             let probe = Probe { before: &[], ..probe };
-            follow(&probe, was.unwrap_or(Placed::at(DVec3::ZERO)), raw, s.follow_align, &mut seat, &mut held)
+            let was = self.was.unwrap_or(Placed::at(DVec3::ZERO));
+            follow(&probe, was, self.raw, self.align, &mut seat, &mut held, &mut pass)
         };
-        let took = started.elapsed();
-        self.contact.worked = Some((std::time::Instant::now(), took));
-        state.runtime.contact_live.lock().cost.steer(took.as_micros() as u64);
-        self.contact.before = Some(before);
-        self.contact.held = held;
-        self.contact.seat = seat;
-        if let Some(p) = placed.filter(|p| p.offset.is_finite() && p.turn.is_finite()) {
-            self.contact.last = Some(p);
-            self.contact.result = Some(p);
-        }
+        Steered { placed, held, seat, before, pass, took: started.elapsed() }
     }
 }
 
@@ -454,7 +589,7 @@ impl SelectTool {
     /// The drag ends: catches up with the last mouse move.
     pub(super) fn contact_finish(&mut self, state: &AppState) {
         let magnet = state.runtime.contact_live.magnet;
-        if let Some(d) = self.drag.as_mut().filter(|d| d.contact.behind) {
+        if let Some(d) = self.drag.as_mut().filter(|d| d.contact.behind || d.contact.away.is_some()) {
             d.adjust(state, magnet, true);
         }
     }
@@ -537,6 +672,7 @@ impl SelectTool {
             let now = d.contact.last.unwrap_or(Placed::at(DVec3::ZERO));
             d.contact.result = Some(now.moved(offset));
             d.contact.behind = false;
+            d.contact.away = None;
             self.finish_drag(state);
             return true;
         }

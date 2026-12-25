@@ -1540,7 +1540,14 @@ fn xray_objects_are_see_through_until_the_list_is_cleared() {
     let changed = before.2.chunks_exact(4).zip(on.2.chunks_exact(4)).filter(|(a, b)| a != b).count();
     r.set_xray_objects(&[]);
     let after = shot(&mut r, "xray_cleared");
-    assert!(changed > 1000, "the cube lets the floor through: {changed} pixels");
+    r.set_object_flags(OBJ_CUBE, ObjectFlags::HIDDEN);
+    let gone = shot(&mut r, "xray_hidden");
+    r.set_object_flags(OBJ_CUBE, ObjectFlags::empty());
+    let whole = before.2.chunks_exact(4).zip(gone.2.chunks_exact(4)).filter(|(a, b)| a != b).count();
+    assert!(
+        changed * 10 > whole * 4 && changed * 10 < whole * 8,
+        "a part of the cube lets through what is behind it: {changed} of {whole} pixels"
+    );
     assert!(before.2 == after.2, "an empty list draws it whole again");
     r.set_object_flags(OBJ_CUBE, ObjectFlags::empty());
     r.set_xray_objects(&[OBJ_CUBE]);

@@ -39,6 +39,9 @@ pub trait OverlayLayer {
 
     fn paint(&self, _state: &AppState, _view: &ViewInfo, _painter: &egui::Painter) {}
 
+    /// CSEET: painted over the gizmo and the marks of the tool.
+    fn paint_top(&self, _state: &AppState, _view: &ViewInfo, _painter: &egui::Painter) {}
+
     fn retained_version(&self, _state: &AppState, _view: &ViewInfo) -> Option<u64> {
         None
     }

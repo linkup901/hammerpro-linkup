@@ -2,7 +2,7 @@
 
 # Precision Placement
 
-Puts models and brushes in exact contact with what is around them, on their real shapes, and extends beams so they meet a surface with no gap. **Tools > Placement and props > Precision Placement...** opens the panel; **Extend beam to meet surface** is also in **Tools > Vertices and edges**, the switches of Contact Assist in **View > Diagnostics**. Every command can be given a shortcut and is in the command palette.
+Puts models and brushes in exact contact with what is around them, on their real shapes, and extends beams so they meet a surface with no gap. **Tools > Placement and props > Precision Placement...** opens the panel; the single commands and the switches of Contact Assist are in **Tools > Arrange**.
 
 The assistant says precisely what is happening and leaves the decision to you: an overlap you want stays, and nothing moves unless you press a command. The receiving object never moves.
 
@@ -42,8 +42,6 @@ What is measured: the triangles of a model after its angles, `modelscale` and bo
 
 Best seat, Settle, Balance and Conform handle several selected objects one after the other, lowest first, so a book on a box follows the box. **Several objects as one** moves them as one rigid object instead.
 
-After Best seat the message says when an object would tip over or stands on a part of its base only. Best seat leaves a gauge, picture or shelf that hangs on a wall where it is, and anything with no surface within 48 units below it: use **Against wall** for those.
-
 Steps below 1 unit are meant for models. The compiler rounds brush planes, so a small step of a brush can open or close hairline gaps.
 
 ## Contact Assist, the live mode
@@ -71,7 +69,7 @@ A green outline shows where the object would come to rest: against a wall within
 
 ### Surface following
 
-Once the object touches a surface, a drag keeps it on that surface: up and down terrain, over steps, along walls and ceilings. A rock that was embedded in the ground stays embedded by the same depth, and an object on the ground or a wall passes props on its way instead of climbing them. **Follow the slope** (`follow_align`) also turns it with the surface; the turn around the normal stays.
+Once the object touches a surface, a drag keeps it on that surface: up and down terrain, over steps, along walls and ceilings. An object that rests on a floor stays on it, also where terrain comes up through that floor. A rock that was embedded in the ground stays embedded by the same depth, and an object on the ground or a wall passes props on its way instead of climbing them. **Follow the slope** (`follow_align`) also turns it with the surface; the turn around the normal stays.
 
 ### Contact camera
 
@@ -89,7 +87,6 @@ Select one or more beams (any brush, turned or not) and press **Extend to meet**
 - **Uneven surfaces** (terrain, models) are met by the best fitting flat cut, pushed in just far enough that no gap is left anywhere. The message says how far it goes in. **keep the end square** keeps the angle of the end instead.
 - **No texture stretching.** The long sides keep their planes and their texture exactly; the texture of the end turns with the end and keeps its scale.
 - An end that already goes into a surface stays as it is, because that may be intended. **also cut back** trims it to the surface.
-- Trees, plants, small and loose props are not something to build against: such an end stays and the message says it was skipped. Grass and leaves are passed.
 - An end joined to another selected brush stays, so a beam made of several brushes only grows at its outer ends.
 - Where only a part of the end has a surface ahead (the edge of a platform), it meets that surface and does not run on to something far behind it.
 
