@@ -11,8 +11,8 @@ use super::semantic::*;
 use super::tools::{Args, R, v3};
 
 const MAX_INDEX: i64 = 1_000_000;
-const PREVIEWS: [&str; 9] =
-    ["none", "all", "match_water", "offset_ground", "offset_camera", "match_edge", "drop_props", "remove_inside_props", "fill_holes"];
+const PREVIEWS: [&str; 10] =
+    ["none", "all", "plant_props", "match_water", "offset_ground", "offset_camera", "match_edge", "drop_props", "remove_inside_props", "fill_holes"];
 
 domain! { "sky alignment view";
     show_sky_alignment: Editor, "Show the sky alignment check",

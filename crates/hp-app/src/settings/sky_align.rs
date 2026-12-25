@@ -22,6 +22,8 @@ pub struct SkyAlignSettings {
     pub live: bool,
     /// Seconds per stop of "Walk the edge".
     pub walk_seconds: f32,
+    /// "Repair everything" also plants the new sky ground like the ground around it.
+    pub plant: bool,
 }
 
 impl Default for SkyAlignSettings {
@@ -34,6 +36,7 @@ impl Default for SkyAlignSettings {
             tolerance: 16.0,
             live: true,
             walk_seconds: 2.0,
+            plant: false,
         }
     }
 }

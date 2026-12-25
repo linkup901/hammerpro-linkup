@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use glam::DVec3;
 use hp_editor::sky::SkyRoom;
 use hp_editor::sky_align::{
-    EdgeSample, EdgeStatus, Finding, FindingKind, SkyAlignError, SkyAlignOptions, SkyAlignReport, SkyFixKind,
+    EdgeSample, EdgeStatus, Finding, FindingKind, FindingNote, SkyAlignError, SkyAlignOptions, SkyAlignReport, SkyFixKind,
     SkyFixRequest,
 };
 use hp_editor::{Hit, Id, ObjRef, PickOptions};
@@ -448,7 +448,8 @@ pub fn fixes_for(kind: FindingKind) -> &'static [SkyFixKind] {
         FindingKind::WrongScaleOrCamera => &[SkyFixKind::OffsetGround, SkyFixKind::OffsetCamera],
         FindingKind::StepUp | FindingKind::StepDown => &[SkyFixKind::MatchEdge],
         FindingKind::Gap | FindingKind::HoleInSky => &[SkyFixKind::FillHoles],
-        FindingKind::FloatingSkyProp | FindingKind::SunkSkyProp => &[SkyFixKind::DropProps],
+        FindingKind::FloatingSkyProp | FindingKind::SunkSkyProp | FindingKind::MisplacedSkyProp => &[SkyFixKind::DropProps],
+        FindingKind::SkyBelowHorizon => &[SkyFixKind::FillHoles],
         FindingKind::SkyPropInsideMap => &[SkyFixKind::RemoveInsideProps],
         FindingKind::WaterBreak => &[SkyFixKind::MatchWater],
         FindingKind::SkyCliff => &[SkyFixKind::MatchEdge],
@@ -499,7 +500,7 @@ pub fn show_fix(state: &mut AppState, on: bool) -> Result<bool, String> {
             state.doc.redo();
         } else if p.all.is_some() {
             let opts = options(state);
-            crate::sky_align::repair_all(state, &opts, Some(VISGROUP), FIX_LABEL, true, true)?;
+            repair_all(state, &opts)?;
         } else {
             state.doc.apply_sky_fix(&p.plan, FIX_LABEL, Some(VISGROUP)).map_err(|e| e.to_string())?;
         }
@@ -529,6 +530,11 @@ pub fn show_fix(state: &mut AppState, on: bool) -> Result<bool, String> {
     Ok(on)
 }
 
+fn repair_all(state: &mut AppState, opts: &SkyAlignOptions) -> Result<crate::sky_align::RepairAll, String> {
+    let choice = crate::sky_align::RepairOptions { cliffs: true, plant: state.settings.sky_align.plant };
+    crate::sky_align::repair_all_with(state, opts, Some(VISGROUP), FIX_LABEL, choice, true)
+}
+
 /// Runs every repair and shows the map with all of them, to be compared, kept or dropped like one fix.
 /// Returns the number of changed objects.
 pub fn preview_all(state: &mut AppState) -> Result<usize, String> {
@@ -538,7 +544,7 @@ pub fn preview_all(state: &mut AppState) -> Result<usize, String> {
     }
     let opts = options(state);
     let revision = state.doc.scene_revision();
-    let done = crate::sky_align::repair_all(state, &opts, Some(VISGROUP), FIX_LABEL, true, true)?;
+    let done = repair_all(state, &opts)?;
     let n = done.steps.iter().map(|(_, n)| n).sum();
     let now = state.doc.scene_revision();
     let mut plan = hp_editor::sky_align::SkyFixPlan { skipped: done.skipped.clone(), ..Default::default() };
@@ -605,7 +611,7 @@ pub fn apply_preview(state: &mut AppState) -> Result<usize, String> {
                 return s.doc.apply_sky_fix(&p.plan, FIX_LABEL, Some(VISGROUP)).map_err(|e| e.to_string());
             }
             let opts = options(s);
-            crate::sky_align::repair_all(s, &opts, Some(VISGROUP), FIX_LABEL, true, true)
+            repair_all(s, &opts)
                 .map(|a| a.steps.iter().map(|(_, n)| n).sum())
         },
     );
@@ -684,6 +690,8 @@ pub fn summary(report: &SkyAlignReport) -> String {
         (FindingKind::FloatingSkyProp, "skyalign.sum.floating"),
         (FindingKind::SunkSkyProp, "skyalign.sum.sunk"),
         (FindingKind::SkyPropInsideMap, "skyalign.sum.inside"),
+        (FindingKind::MisplacedSkyProp, "skyalign.sum.misplaced"),
+        (FindingKind::SkyBelowHorizon, "skyalign.sum.slot"),
     ] {
         let n = report.count(kind);
         if n > 0 {
@@ -732,7 +740,16 @@ pub fn describe(state: &AppState, f: &Finding) -> String {
         FindingKind::FloatingSkyProp => tf!("skyalign.say.floating", model_name(state, f), v),
         FindingKind::SunkSkyProp => tf!("skyalign.say.sunk", model_name(state, f), v),
         FindingKind::SkyPropInsideMap => tf!("skyalign.say.inside", model_name(state, f)),
+        FindingKind::WaterBreak if f.notes.contains(&FindingNote::GroundOverWater) => tf!("skyalign.say.lip", v),
         FindingKind::WaterBreak => tf!("skyalign.say.water", v),
+        FindingKind::MisplacedSkyProp if f.notes.contains(&FindingNote::InWater) => {
+            tf!("skyalign.say.in_water", model_name(state, f))
+        }
+        FindingKind::MisplacedSkyProp if f.notes.contains(&FindingNote::AtTheEdge) => {
+            tf!("skyalign.say.on_rim", model_name(state, f))
+        }
+        FindingKind::MisplacedSkyProp => tf!("skyalign.say.on_slope", model_name(state, f), v),
+        FindingKind::SkyBelowHorizon => t!("skyalign.say.slot").to_owned(),
         FindingKind::OutsideRoom => t!("skyalign.say.room").to_owned(),
     }
 }
@@ -836,6 +853,15 @@ pub const TR: TrTable = &[
     ("skyalign.sum.water", "rivers that break off or change height: {0}", "rivières interrompues ou à une autre hauteur : {0}"),
     ("skyalign.say.water", "Water that leaves the map does not go on in the sky: {0} units", "L'eau qui quitte la map ne continue pas dans le ciel : {0} unités"),
     ("skyalign.kind.water_break", "Water breaks off at the edge", "Eau interrompue au bord"),
+    ("skyalign.sum.misplaced", "sky trees and props in water, on the rim or on cliffs: {0}", "arbres et props du ciel dans l'eau, sur le bord ou sur des falaises : {0}"),
+    ("skyalign.sum.slot", "slots that show sky below the horizon: {0}", "fentes laissant voir le ciel sous l'horizon : {0}"),
+    ("skyalign.say.lip", "Sky ground {0} units above the river it crosses", "Sol du ciel {0} unités au-dessus de la rivière qu'il traverse"),
+    ("skyalign.say.in_water", "{0}: stands in the river", "{0} : se trouve dans la rivière"),
+    ("skyalign.say.on_rim", "{0}: stands across the rim of the map", "{0} : se trouve à cheval sur le bord de la map"),
+    ("skyalign.say.on_slope", "{0}: stands on ground {1} degrees steep", "{0} : se trouve sur un sol incliné à {1} degrés"),
+    ("skyalign.say.slot", "Sky below the horizon, seen through a slot in the ground", "Du ciel sous l'horizon, vu par une fente dans le sol"),
+    ("skyalign.kind.misplaced_sky_prop", "Sky trees where none would stand", "Arbres du ciel mal placés"),
+    ("skyalign.kind.sky_below_horizon", "Sky below the horizon", "Ciel sous l'horizon"),
     ("skyalign.sum.cliffs", "steep sky cliffs: {0}", "falaises abruptes du ciel : {0}"),
     ("skyalign.sum.above", "places where the sky ground covers the map: {0}", "endroits où le sol du ciel couvre la map : {0}"),
     ("skyalign.sum.unsewn", "open joins between sky tiles: {0}", "jonctions ouvertes entre tuiles du ciel : {0}"),

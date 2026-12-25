@@ -36,7 +36,7 @@ sentence what is wrong. Below it:
 | **Keep checking while I edit** | Checks again half a second after each change, in the background. |
 | **Allowed step** | A height difference up to this many world units counts as seamless. |
 | **As in the game** | The 3D views as a player sees them, to judge the seam: no tool brushes, helpers or marks, the 3D skybox behind the world, the fog of the map and of the `sky_camera`. |
-| **Repair everything...** | Runs every repair and shows the result, to compare with **Before**. Nothing is kept until **Apply**. |
+| **Repair everything...** | Runs every repair and shows the result, to compare with **Before**. Nothing is kept until **Apply**. **Plant new ground** also covers new sky ground with copies of the trees around it; **Plant it now...** does that for tiles added earlier. |
 | **3D skybox in place**, **Opacity**, **Blue tint** | The view above. |
 | **Keep the marks when this window is closed** | The same switch as **View > Show / hide > Sky alignment marks**. |
 | **Walk the edge** | Steps the camera round the map's edge at player height, looking out; play goes on by itself. |
@@ -62,7 +62,9 @@ They are on while the window is open. Each colour also has a shape or a number.
 | Pink dashes, crosses, hatching | No sky ground here. |
 | Orange triangle up, line to the ground | A sky prop floats, with its height. |
 | Blue triangle down | A sky prop is sunk. |
-| Pink box | A sky prop stands inside the map. |
+| Pink box | A sky prop stands inside the map, in water, across the rim or on a cliff. |
+| Orange-red cross | A steep sky cliff, or an open join between sky tiles. |
+| Pink cross | Sky shows below the horizon here. |
 | Blue box | A river breaks off or changes height here. |
 | Thin grey line | A wall closes the map here; not compared. |
 
@@ -70,7 +72,7 @@ They are drawn in the 3D and the Top view, and never in the player view.
 
 ## Settings
 
-Table `sky_align`: `in_place`, `in_place_opacity`, `in_place_tint`, `overlay`, `tolerance`, `live`, `walk_seconds`.
+Table `sky_align`: `in_place`, `in_place_opacity`, `in_place_tint`, `overlay`, `tolerance`, `live`, `walk_seconds`, `plant`.
 
 ## For AI tools and scripts
 

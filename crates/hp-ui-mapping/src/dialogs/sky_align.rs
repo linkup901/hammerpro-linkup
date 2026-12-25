@@ -138,12 +138,8 @@ impl SkyAlignDialog {
         view_switches(ui, state);
         walk(ui, state);
         ui.separator();
-        if state.runtime.sky_align.preview.is_none()
-            && report.as_ref().is_some_and(|r| !r.findings.is_empty())
-            && ui.button(RichText::new(t!("skywin.repair_all")).strong()).on_hover_text(t!("skywin.repair_all_tip")).clicked()
-            && let Err(e) = sky_view::preview_all(state)
-        {
-            state.notify(Severity::Error, tf!("skywin.failed", e));
+        if state.runtime.sky_align.preview.is_none() && report.is_some() {
+            repair_all_row(ui, state);
         }
         fix_bar(ui, state);
         let Some(report) = report else { return };
@@ -324,6 +320,25 @@ fn walk(ui: &mut Ui, state: &mut AppState) {
     });
 }
 
+/// "Repair everything" and "Plant the new ground".
+fn repair_all_row(ui: &mut Ui, state: &mut AppState) {
+    ui.horizontal_wrapped(|ui| {
+        let button = egui::Button::new(RichText::new(t!("skywin.repair_all")).strong());
+        if ui.add(button).on_hover_text(t!("skywin.repair_all_tip")).clicked()
+            && let Err(e) = sky_view::preview_all(state)
+        {
+            state.notify(Severity::Error, tf!("skywin.failed", e));
+        }
+        let plant = &mut state.settings.sky_align.plant;
+        if ui.checkbox(plant, t!("skywin.plant")).on_hover_text(t!("skywin.plant_tip")).changed() {
+            state.settings_dirty = true;
+        }
+        if ui.small_button(fix_name(SkyFixKind::PlantProps)).on_hover_text(fix_tip(SkyFixKind::PlantProps)).clicked() {
+            preview(state, SkyFixKind::PlantProps, Vec::new());
+        }
+    });
+}
+
 /// The previewed fix: what it would do, Apply and Cancel.
 fn fix_bar(ui: &mut Ui, state: &mut AppState) {
     let Some(p) = state.runtime.sky_align.preview.clone() else { return };
@@ -341,7 +356,7 @@ fn fix_bar(ui: &mut Ui, state: &mut AppState) {
                 ui.label(tf!("skywin.all_result", sky_view::visible_count(b), sky_view::visible_count(a)));
             }
         } else {
-            ui.label(tf!("skywin.plan", p.plan.moves.len(), p.plan.tiles.len(), p.plan.create.len(), p.plan.remove.len()));
+            ui.label(tf!("skywin.plan", p.plan.moves.len(), p.plan.tiles.len(), p.plan.create.len() + p.plan.plant.len(), p.plan.remove.len()));
         }
         let mut why: Vec<(SkyFixSkip, usize)> = Vec::new();
         for (_, s) in &p.plan.skipped {
@@ -482,6 +497,10 @@ mod tests {
             FindingNote::NoGroundBelow,
             FindingNote::CameraAnglesIgnored,
             FindingNote::BadScale,
+            FindingNote::ContinuesTheEdge,
+            FindingNote::InWater,
+            FindingNote::AtTheEdge,
+            FindingNote::GroundOverWater,
         ] {
             keys.push(format!("skywin.note.{}", n.name()));
         }
@@ -493,6 +512,8 @@ mod tests {
             SkyFixSkip::InInstance,
             SkyFixSkip::NoTileFits,
             SkyFixSkip::NotABox,
+            SkyFixSkip::NoSensibleGround,
+            SkyFixSkip::NothingToCopy,
         ] {
             keys.push(format!("skywin.skip.{}", s.name()));
         }
