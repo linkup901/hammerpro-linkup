@@ -273,6 +273,24 @@ fn repair_steps(
             break;
         }
     }
+    // Once more at the points the check itself looks at.
+    let job = SkyAlignJob::new(state, opts).map_err(|e| e.to_string())?;
+    let report = job.run(&go).map_err(|e| e.to_string())?;
+    let left = |f: &core::Finding| {
+        f.severity > FindingSeverity::Low
+            && matches!(f.kind, FindingKind::SkyAboveWorld | FindingKind::StepUp | FindingKind::StepDown | FindingKind::SkyCliff)
+    };
+    if report.findings.iter().any(left) {
+        for kind in [SkyFixKind::MatchEdge, SkyFixKind::DropProps] {
+            let job = SkyAlignJob::new(state, opts).map_err(|e| e.to_string())?;
+            let report = job.run(&go).map_err(|e| e.to_string())?;
+            let plan = job.plan(state, &report, &SkyFixRequest { cliffs: choice.cliffs, ..SkyFixRequest::new(kind) });
+            let n = state.doc.apply_sky_fix(&plan, label, visgroup).map_err(|e| e.to_string())?;
+            if n > 0 {
+                out.steps.push((kind, n));
+            }
+        }
+    }
     let tiles = visgroup.map(|v| new_tiles(state, v)).unwrap_or_default();
     if choice.plant && !tiles.is_empty() {
         let kind = SkyFixKind::PlantProps;

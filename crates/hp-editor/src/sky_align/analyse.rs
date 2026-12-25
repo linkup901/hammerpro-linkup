@@ -32,6 +32,8 @@ const RIM_OVER: f64 = 2.0;
 pub(super) const WATERSIDE: f64 = 96.0;
 /// Slope (rise over run) of a bank under the rim of the map.
 pub(super) const BANK: f64 = 0.84;
+/// The same where the ground has to get out of a line of sight: as steep as it can be without being a cliff.
+pub(super) const STEEP_BANK: f64 = 1.4;
 /// Objects listed per finding.
 const MAX_OBJECTS: usize = 64;
 /// Base points of a prop this far under the ground (share of its height) make it sunk.
@@ -786,7 +788,7 @@ impl Analysis<'_> {
         let bank = |p: DVec3| {
             self.samples.iter().any(|s| {
                 let d = s.world_pos.truncate().distance(p.truncate());
-                d < 1536.0 && p.z <= s.world_pos.z - d * BANK + 32.0
+                d < 1536.0 && p.z <= s.world_pos.z - (d - 96.0).max(0.0) * STEEP_BANK + 32.0
             })
         };
         let (banks, hills): (Vec<_>, Vec<_>) = found.into_iter().partition(|h| bank(h.at));

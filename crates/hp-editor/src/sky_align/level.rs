@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use glam::{DVec2, DVec3};
 use rayon::prelude::*;
 
-use super::analyse::{BANK, edge_line};
+use super::analyse::{BANK, STEEP_BANK, edge_line};
 use super::field::{Field, Kind, Tri};
 use super::fix::tile_with;
 use super::scene::SkyScene;
@@ -160,6 +160,14 @@ impl Net {
         out
     }
 
+    fn follow(&mut self, chords: &[(usize, usize, usize, f64)]) {
+        for (v, a, b, t) in chords {
+            if self.changed(*a) || self.changed(*b) || self.changed(*v) {
+                self.z[*v] = self.z[*a] * (1.0 - t) + self.z[*b] * t;
+            }
+        }
+    }
+
     /// Slope at every vertex in degrees, with the heights `z`.
     fn slopes(&self, scene: &SkyScene, z: &[f64]) -> Vec<f64> {
         let mut sum = vec![DVec3::ZERO; z.len()];
@@ -214,11 +222,8 @@ impl Net {
 
     /// Writes the changed tiles into `plan` and takes the props that stand on them along.
     pub fn commit(mut self, doc: &Document, scene: &SkyScene, w: &Work, plan: &mut SkyFixPlan) {
-        for (v, a, b, t) in self.chords(scene) {
-            if self.changed(a) || self.changed(b) || self.changed(v) {
-                self.z[v] = self.z[a] * (1.0 - t) + self.z[b] * t;
-            }
-        }
+        let chords = self.chords(scene);
+        self.follow(&chords);
         let (was, now) = (self.slopes(scene, &self.old), self.slopes(scene, &self.z));
         let blends = self.blends(doc, scene, &was);
         for (t, ids) in scene.sky.tiles.iter().zip(&self.tiles) {
@@ -417,14 +422,24 @@ pub(super) fn match_edge(
     let river: Vec<f64> = ashore.iter().map(|d| fade((d - SHORE * 0.25) / (SHORE * 1.75))).collect();
     // Sky ground between a player and another part of the map stays below what shows of that part.
     let front = super::front::Front::new(w, &scene.starts, SkyAlignOptions::default().eye_height);
+    // Under the rim there is always a bank: the highest of those that go down from every point of it, so that it is
+    // nowhere steeper than one of them.
+    let bank: Vec<f64> = n
+        .xy
+        .par_iter()
+        .map(|q| {
+            open.iter()
+                .map(|s| edge_z(s) - UNDER - (s.world_pos.truncate().distance(*q) - RIM * 2.0).max(0.0) * STEEP_BANK)
+                .fold(f64::NEG_INFINITY, f64::max)
+        })
+        .collect();
     let roof: Vec<f64> = (0..count)
         .into_par_iter()
         .map(|i| {
             if inside[i] || pulls[i].d < RIM {
                 return f64::INFINITY;
             }
-            // Under the rim there is always a bank.
-            (front.roof(n.xy[i]) - 12.0).max(pulls[i].target - pulls[i].d * BANK)
+            (front.roof(n.xy[i]) - 12.0).max(bank[i])
         })
         .collect();
     let old = n.old.clone();
@@ -461,6 +476,7 @@ pub(super) fn match_edge(
             }
         }
     }
+    let at_cliff = shore(&n, |i| in_cliff[i], 192.0);
     let by_cliff = shore(&n, |i| in_cliff[i], 512.0);
     let border: Vec<bool> = (0..count).map(|i| inside[i] && n.next[i].iter().any(|j| !inside[*j])).collect();
     for i in 0..count {
@@ -483,11 +499,9 @@ pub(super) fn match_edge(
         .filter(|v| v.iter().any(|i| roof[*i].is_finite()) && v.iter().all(|i| !inside[*i]))
         .flat_map_iter(|v| {
             let at = |b: [f64; 3]| n.xy[v[0]] * b[0] + n.xy[v[1]] * b[1] + n.xy[v[2]] * b[2];
-            // The bank under the rim, from corner to corner.
-            let bank = v.map(|i| pulls[i].target - if pulls[i].d < RIM { 0.0 } else { pulls[i].d * BANK });
             let third = 1.0 / 3.0;
             [[third; 3], [0.5, 0.5, 0.0], [0.0, 0.5, 0.5], [0.5, 0.0, 0.5]]
-                .map(|b| (v, b, (front.roof(at(b)) - 12.0).max((0..3).map(|k| bank[k] * b[k]).sum()), true))
+                .map(|b| (v, b, (front.roof(at(b)) - 12.0).max((0..3).map(|k| bank[v[k]] * b[k]).sum()), true))
         })
         .filter(|t| t.2.is_finite())
         .collect();
@@ -500,16 +514,24 @@ pub(super) fn match_edge(
     }
     for i in 0..count {
         loose[i] |= hill[i] < 2048.0;
-        loose[i] &= !inside[i] && pulls[i].d >= RIM && (river[i] >= 1.0 || in_cliff[i]);
+        loose[i] &= !inside[i] && pulls[i].d >= RIM && (river[i] >= 1.0 || at_cliff[i] < 192.0);
     }
     // Laid new, not moved: there is no change to spread.
     let fresh: Vec<bool> = (0..count).map(|i| sunk[i] || under_roof[i] || inside[i]).collect();
-    let steepest: Vec<f64> = (0..count).map(|i| if sunk[i] || under_roof[i] { BANK } else { STEEPEST }).collect();
+    let new_ground: Vec<bool> = (0..count).map(|i| loose[i] && (sunk[i] || under_roof[i] || roof[i] < old[i] + 64.0)).collect();
+    let steepest: Vec<f64> = (0..count)
+        .map(|i| match (under_roof[i], sunk[i]) {
+            (true, _) => STEEP_BANK,
+            (_, true) => BANK,
+            _ => STEEPEST,
+        })
+        .collect();
     let keep_wet = |n: &mut Net| n.z.iter_mut().zip(lid.iter().zip(&roof)).for_each(|(z, (l, r))| *z = z.min(*l).min(*r));
     keep_wet(&mut n);
     for _ in 0..4 {
         flatten(&mut n, &loose, &cap, &steepest);
         even_out(&mut n, &loose, &fresh);
+        relax(&mut n, &new_ground, &inside);
         settle(&mut n, &spots, &cap, &held);
         settle(&mut n, &ties, &cap, &none);
         keep_wet(&mut n);
@@ -519,9 +541,16 @@ pub(super) fn match_edge(
         settle(&mut n, &below, &cap, &none);
         settle(&mut n, &spots, &cap, &held);
         flatten(&mut n, &loose, &cap, &steepest);
+        relax(&mut n, &new_ground, &inside);
         keep_wet(&mut n);
     }
     settle(&mut n, &spots, &cap, &held);
+    // A fine tile follows its coarse neighbour in the end; the rim has to hold with that as well.
+    let chords = n.chords(scene);
+    for _ in 0..4 {
+        settle(&mut n, &below, &cap, &none);
+        n.follow(&chords);
+    }
     settle(&mut n, &below, &cap, &none);
     keep_wet(&mut n);
     n.commit(doc, scene, w, plan);
@@ -708,6 +737,23 @@ fn settle(n: &mut Net, ties: &[Tie], cap: &[f64], held: &[bool]) {
         }
         if worst < 2.0 {
             break;
+        }
+    }
+}
+
+/// Smooths ground that is laid new: every vertex half way to the middle of its neighbours, a few times.
+fn relax(n: &mut Net, new: &[bool], inside: &[bool]) {
+    let list: Vec<usize> = (0..n.z.len()).filter(|i| new[*i] && n.next[*i].iter().any(|j| !inside[*j])).collect();
+    for _ in 0..8 {
+        let z: Vec<f64> = list
+            .par_iter()
+            .map(|&i| {
+                let near = || n.next[i].iter().filter(|j| !inside[**j]);
+                (n.z[i] + near().map(|j| n.z[*j]).sum::<f64>() / near().count() as f64) * 0.5
+            })
+            .collect();
+        for (i, z) in list.iter().zip(z) {
+            n.z[*i] = z;
         }
     }
 }
@@ -1002,12 +1048,13 @@ pub(super) fn extend_map_water(doc: &Document, scene: &SkyScene, report: &SkyAli
         for (obj, s) in &tops {
             let end = if m.sign > 0.0 { s.hi[axis] } else { s.lo[axis] };
             let gap = (edge - end) * m.sign;
+            // Beside the mouth, or next to it.
             let over = s.hi[k].min(m.sheet.hi[k]) - s.lo[k].max(m.sheet.lo[k]);
             let further = tops.iter().any(|(_, o)| {
                 let start = if m.sign > 0.0 { o.lo[axis] } else { o.hi[axis] };
                 (start - end) * m.sign > -1.0 && (start - end).abs() < 64.0 && o.hi[k].min(s.hi[k]) - o.lo[k].max(s.lo[k]) > 1.0
             });
-            if gap <= water::TOUCH || gap > 1024.0 || over < 16.0 || further {
+            if gap <= water::TOUCH || gap > 1024.0 || over < -w.grid.cell || further {
                 continue;
             }
             let ObjRef::Solid(id) = *obj else {
@@ -1018,6 +1065,17 @@ pub(super) fn extend_map_water(doc: &Document, scene: &SkyScene, report: &SkyAli
             let (mut lo, mut hi) = (s.lo, s.hi);
             lo[axis] = end.min(edge).round();
             hi[axis] = end.max(edge).round();
+            // Only where the map's own bed lies under the water, not inside a bank.
+            let n = ((hi - lo) / 32.0).ceil();
+            let bed = (0..n.x as usize).any(|x| {
+                (0..n.y as usize).any(|y| {
+                    let q = lo + (hi - lo) * DVec2::new((x as f64 + 0.5) / n.x, (y as f64 + 0.5) / n.y);
+                    w.world_ground(q).is_some_and(|g| g.kind != Kind::Water && g.z < s.z)
+                })
+            });
+            if !bed {
+                continue;
+            }
             match box_copy(node, lo, hi, 0.0) {
                 Some(solid) => {
                     let c = [lo, DVec2::new(hi.x, lo.y), hi, DVec2::new(lo.x, hi.y)].map(|q| q.extend(s.z));

@@ -432,6 +432,14 @@ mod tests {
             let before = hp_vmf::write(&s.doc.to_map());
             let p = ok(&mut s, "sky_alignment_fix", json!({ "fix": "all", "apply": true, "limit": 40, "plant": true }));
             eprintln!("  ALL in {} ms: {p}", t.elapsed().as_millis());
+            // The river of the map itself, only when asked for: CSEET_SKY_RIVER=<visgroup>.
+            let river = std::env::var("CSEET_SKY_RIVER").ok().filter(|_| path.contains("mill_stream"));
+            let mut extended = false;
+            if let Some(v) = &river {
+                let r = ok(&mut s, "sky_alignment_fix", json!({ "fix": "extend_map_water", "apply": true, "visgroup": v }));
+                eprintln!("  RIVER {r}");
+                extended = r["applied"] == true;
+            }
             for k in super::KINDS {
                 let r = ok(&mut s, "sky_alignment", json!({ "kind": k, "limit": 12 }));
                 for f in r["findings"].as_array().unwrap() {
@@ -447,6 +455,9 @@ mod tests {
                 hp_vmf::save(&s.doc.to_map(), &out).expect("save");
                 // The same map opened and saved without a repair, to compare with.
                 hp_vmf::save(&load().to_map(), &out.with_file_name(format!("{name}_plain.vmf"))).expect("save");
+            }
+            if extended {
+                assert!(s.doc.undo());
             }
             if p["applied"] == true {
                 assert!(s.doc.undo());
