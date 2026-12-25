@@ -2874,6 +2874,7 @@ dependencies = [
  "hp-fs",
  "hp-geom",
  "hp-render",
+ "hp-shape",
  "hp-vmf",
  "log",
 ]
