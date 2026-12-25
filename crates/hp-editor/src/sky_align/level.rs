@@ -160,6 +160,17 @@ impl Net {
         out
     }
 
+    /// Where a fine vertex was taken down below the coarse edge it lies on, the coarse edge goes down with it.
+    fn drag(&mut self, chords: &[(usize, usize, usize, f64)]) {
+        for (v, a, b, t) in chords {
+            let over = self.z[*a] * (1.0 - t) + self.z[*b] * t - self.z[*v];
+            if over > 0.25 && (self.changed(*a) || self.changed(*b) || self.changed(*v)) {
+                self.z[*a] -= over;
+                self.z[*b] -= over;
+            }
+        }
+    }
+
     fn follow(&mut self, chords: &[(usize, usize, usize, f64)]) {
         for (v, a, b, t) in chords {
             if self.changed(*a) || self.changed(*b) || self.changed(*v) {
@@ -547,12 +558,12 @@ pub(super) fn match_edge(
     settle(&mut n, &spots, &cap, &held);
     // A fine tile follows its coarse neighbour in the end; the rim has to hold with that as well.
     let chords = n.chords(scene);
-    for _ in 0..4 {
-        settle(&mut n, &below, &cap, &none);
-        n.follow(&chords);
-    }
-    settle(&mut n, &below, &cap, &none);
     keep_wet(&mut n);
+    for _ in 0..6 {
+        n.follow(&chords);
+        settle(&mut n, &below, &cap, &none);
+        n.drag(&chords);
+    }
     n.commit(doc, scene, w, plan);
     super::fix::brush_notes(scene, w, report, plan);
 }
@@ -702,8 +713,9 @@ fn ties(scene: &SkyScene, w: &Work, n: &Net, open: &[&EdgeSample], fix: &[bool],
         })
         .collect();
     out.extend(rim.iter().filter_map(|p| {
-        let (v, b, z) = corners(scene, w, n, p.truncate())?;
-        (z > p.z || v.iter().any(|i| n.changed(*i))).then_some((v, b, p.z - UNDER, true))
+        // Every one of them: a vertex that is right now may be lifted by what is done around it.
+        let (v, b, _) = corners(scene, w, n, p.truncate())?;
+        Some((v, b, p.z - UNDER, true))
     }));
     out
 }
@@ -715,7 +727,7 @@ fn settle(n: &mut Net, ties: &[Tie], cap: &[f64], held: &[bool]) {
         for (v, b, target, lower) in ties {
             let now: f64 = (0..3).map(|k| n.z[v[k]] * b[k]).sum();
             let err = target - now;
-            if *lower && err >= 0.0 {
+            if *lower && err >= -UNDER {
                 continue;
             }
             worst = worst.max(err.abs());
