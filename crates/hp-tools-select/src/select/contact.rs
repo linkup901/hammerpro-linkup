@@ -17,6 +17,9 @@ const DEAR: std::time::Duration = std::time::Duration::from_millis(8);
 const NEAREST: usize = 4;
 /// Following looks this far for the surface under the object.
 const FOLLOW_REACH: f64 = 1024.0;
+/// The highest step it climbs at once, and the longest way it goes between two looks at the surface.
+const STEP: f64 = 64.0;
+const MAX_STEPS: f64 = 8.0;
 /// How far outside a surface an object is put before it comes back to it.
 const LIFTS: [f64; 5] = [2.0, 16.0, 64.0, 256.0, 1024.0];
 
@@ -126,10 +129,11 @@ impl Probe<'_> {
         list
     }
 
-    /// Whether it is inside anything that counts.
-    fn inside(&self, p: &Placed) -> bool {
+    /// The kinds of things it is inside of.
+    fn blocks(&self, p: &Placed) -> Vec<ReceiverKind> {
         let list = self.scene.scene.probe_near(&self.pose(p), 1).contacts;
-        list.iter().any(|c| c.distance < -self.tolerance && !self.before.contains(&c.id))
+        let deep = |c: &&ReceiverContact| c.distance < -self.tolerance && !self.before.contains(&c.id);
+        list.iter().filter(deep).map(|c| c.kind).collect()
     }
 
     fn cast(&self, p: &Placed, dir: DVec3, max: f64) -> Option<(f64, Held)> {
@@ -250,7 +254,7 @@ fn magnetic(
 fn onto(probe: &Probe<'_>, p: Placed, axis: DVec3, reach: f64) -> Option<(Placed, Held)> {
     LIFTS.into_iter().find_map(|lift| {
         let up = p.moved(axis * lift);
-        if probe.inside(&up) {
+        if !probe.blocks(&up).is_empty() {
             return None;
         }
         let (t, h) = probe.cast(&up, -axis, lift + reach)?;
@@ -272,7 +276,10 @@ struct Seat {
 
 fn seat_of(probe: &Probe<'_>, p: &Placed) -> Option<Seat> {
     let list = probe.contacts(p);
-    let c = list.iter().find(|c| c.distance <= probe.tolerance.max(0.02))?;
+    let ground = |c: &&ReceiverContact| matches!(c.kind, ReceiverKind::Brush | ReceiverKind::Displacement);
+    let mut touching = list.iter().filter(|c| c.distance <= probe.tolerance.max(0.02));
+    // The ground rather than a plant it also touches.
+    let c = touching.clone().find(ground).or_else(|| touching.next())?;
     let axis = if c.kind == ReceiverKind::Displacement { DVec3::Z } else { follow_axis(c.normal) };
     let world = matches!(c.kind, ReceiverKind::Brush | ReceiverKind::Displacement);
     let props = probe.props(world);
@@ -281,17 +288,24 @@ fn seat_of(probe: &Probe<'_>, p: &Placed) -> Option<Seat> {
     (sink > -0.05).then_some(Seat { axis, sink: if sink.abs() <= 0.02 { 0.0 } else { sink }, normal: at.normal, world })
 }
 
-/// The first surface it can be set down on from just above, then from higher: up a step or a slope, never onto
-/// the roof above it. `reach` limits how far up or down it may go at once.
-fn along(probe: &Probe<'_>, p: Placed, axis: DVec3, reach: f64) -> Option<(Placed, Held)> {
-    LIFTS.into_iter().filter(|l| *l < reach).chain([reach]).find_map(|lift| {
-        let up = p.moved(axis * lift);
-        if probe.inside(&up) {
+/// Sets it down on the first surface below, from just above: up a step or a slope, never onto the roof above it.
+/// Only terrain may be higher than a step: it is climbed whatever its height.
+fn along(probe: &Probe<'_>, p: Placed, axis: DVec3) -> Option<(Placed, Held)> {
+    let mut only_terrain = true;
+    for lift in LIFTS {
+        if lift > STEP && !only_terrain {
             return None;
         }
-        let (t, h) = probe.cast(&up, -axis, lift + reach)?;
-        Some((up.moved(-axis * t), h))
-    })
+        let up = p.moved(axis * lift);
+        let blocks = probe.blocks(&up);
+        if !blocks.is_empty() {
+            only_terrain = blocks.iter().all(|k| *k == ReceiverKind::Displacement);
+            continue;
+        }
+        let (t, h) = probe.cast(&up, -axis, lift + FOLLOW_REACH)?;
+        return Some((up.moved(-axis * t), h));
+    }
+    None
 }
 
 fn follow(
@@ -309,24 +323,32 @@ fn follow(
     };
     *seat = Some(on);
     let axis = on.axis;
-    let props = probe.props(on.world);
-    let probe = &Probe { before: &props, ..*probe };
-    let side = raw - axis * (raw - was.offset).dot(axis);
-    let start = Placed { offset: side, turn: if align { was.turn } else { DQuat::IDENTITY } };
-    // From where it would touch now, not from its embedded place; steep ground needs room, a jump does not fit.
-    let start = start.moved(axis * on.sink);
-    let room = (side - was.offset).length() * 3.0 + 48.0;
-    let Some((mut p, mut now)) = along(probe, start, axis, room.min(FOLLOW_REACH)) else {
-        return Some(start.moved(-axis * on.sink));
-    };
-    if align && now.normal.dot(axis) > 0.3 {
-        // Turn with the surface, the turn around its normal stays; then touch again.
-        let turned = Placed { turn: DQuat::from_rotation_arc(on.normal, now.normal), ..p };
-        if let Some((q, h)) = along(probe, turned, axis, room.min(FOLLOW_REACH)) {
-            (p, now) = (q, h);
-        }
+    let world;
+    let props = probe.props(on.world && probe.scene.world.is_none());
+    let mut probe = Probe { before: &props, ..*probe };
+    if let Some(w) = probe.scene.world.as_ref().filter(|_| on.world) {
+        world = LiveScene { scene: w.clone(), ..probe.scene.clone() };
+        probe.scene = &world;
     }
-    *held = Some(now);
+    let way = raw - was.offset;
+    let way = way - axis * way.dot(axis);
+    let steps = (way.length() / STEP).ceil().clamp(1.0, MAX_STEPS);
+    // From where it would touch, not from its embedded place.
+    let mut p = Placed { turn: if align { was.turn } else { DQuat::IDENTITY }, ..was }.moved(axis * on.sink);
+    for _ in 0..steps as usize {
+        p = p.moved(way / steps);
+        // Something across the way is passed at the same height.
+        let Some((mut q, mut now)) = along(&probe, p, axis) else { continue };
+        if align && now.normal.dot(axis) > 0.3 {
+            // Turn with the surface, the turn around its normal stays; then touch again.
+            let turned = Placed { turn: DQuat::from_rotation_arc(on.normal, now.normal), ..q };
+            if let Some((r, h)) = along(&probe, turned, axis) {
+                (q, now) = (r, h);
+            }
+        }
+        p = q;
+        *held = Some(now);
+    }
     Some(p.moved(-axis * on.sink))
 }
 
