@@ -145,6 +145,11 @@ fn drop_props(
         // Every foot meets the ground; on a slope the uphill part goes into it.
         let down = gaps.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let d = DVec3::Z * (-down / scene.space.scale);
+        // Ground that was sunk through the floor of the room is no ground to stand on.
+        if scene.room.is_some_and(|r| scene.space.to_sky(b.bounds.min).z + d.z < r.min.z) {
+            plan.skipped.push((Some(p.obj), SkyFixSkip::NoGroundBelow));
+            continue;
+        }
         if d.z.abs() > 0.01 {
             plan.moves.push((p.obj, d));
             plan.preview.push([p.origin, p.origin + d]);

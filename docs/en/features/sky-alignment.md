@@ -20,7 +20,7 @@ geometry of the sky room back into the map and measures along the map's edge. Al
 | `gap` | no sky ground beyond the edge | width of the gap |
 | `hole_in_sky` | a tile is missing in the sky ground | area |
 | `step_up`, `step_down` | the sky ground is higher or lower than the edge | the step |
-| `sky_cliff` | sky ground steeper than 60 degrees close to the map: sunk ground with no map above it, or a sky hill cut off | its height |
+| `sky_cliff` | sky ground steeper than 60 degrees close to the map: sunk ground with no map above it, or a sky hill cut off (not where the edge of the map itself runs up a bank that steep) | its height |
 | `sky_above_world` | sky ground above the playable ground inside the outline | how much |
 | `unsewn_sky_seam` | two sky tiles do not meet on their shared edge | the opening |
 | `floating_sky_prop` | a foot of a sky prop hangs above the ground | how far |
