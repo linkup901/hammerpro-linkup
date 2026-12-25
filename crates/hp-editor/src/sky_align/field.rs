@@ -168,15 +168,15 @@ impl Field {
         })
     }
 
-    /// The ground at `q`: the highest displacement or water surface, else the highest other surface that
-    /// faces up and is not above `ceiling`.
+    /// The ground at `q`: the highest displacement, else the highest other surface that faces up and is not
+    /// above `ceiling` (water too: see [`Field::water`] for what floats on the ground).
     pub fn ground(&self, q: DVec2, ceiling: f64) -> Option<Ground> {
         let mut terrain: Option<Ground> = None;
         let mut other: Option<Ground> = None;
         for g in self.column(q) {
             let slot = match g.kind {
-                Kind::Disp | Kind::Water => &mut terrain,
-                Kind::Brush | Kind::Model if g.z <= ceiling => &mut other,
+                Kind::Disp => &mut terrain,
+                Kind::Brush | Kind::Model | Kind::Water if g.z <= ceiling => &mut other,
                 _ => continue,
             };
             if slot.is_none_or(|s| g.z > s.z) {
@@ -184,6 +184,11 @@ impl Field {
             }
         }
         terrain.or(other)
+    }
+
+    /// The highest water surface at `q`.
+    pub fn water(&self, q: DVec2) -> Option<Ground> {
+        self.column(q).filter(|g| g.kind == Kind::Water).max_by(|a, b| a.z.total_cmp(&b.z))
     }
 
     /// True when a tools/toolsskybox face lies above `z` in the column.

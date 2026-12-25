@@ -20,7 +20,7 @@ pub(super) enum Mat {
     Solid,
 }
 
-pub(super) fn classify(material: &str) -> Mat {
+pub(super) fn classify(material: &str, water: WaterFn<'_>) -> Mat {
     let m = material.trim().replace('\\', "/").to_ascii_lowercase();
     if m.contains("toolsskybox") {
         return Mat::Sky;
@@ -32,7 +32,15 @@ pub(super) fn classify(material: &str) -> Mat {
     if name.contains("cloud") {
         return Mat::None;
     }
-    if m.contains("water") && !m.contains("waterfall") && !m.contains("underwater") { Mat::Water } else { Mat::Solid }
+    if water(&m) { Mat::Water } else { Mat::Solid }
+}
+
+/// Is this material (lower case, forward slashes) a water surface? `hp_app::sky_align` asks the material itself.
+pub type WaterFn<'a> = &'a dyn Fn(&str) -> bool;
+
+/// The guess from the name alone, for callers without materials.
+pub fn water_by_name(m: &str) -> bool {
+    m.contains("water") && !m.contains("waterfall") && !m.contains("underwater")
 }
 
 /// One brush without displacements.
@@ -102,11 +110,11 @@ struct SolidIn<'a> {
     instance: Option<Id>,
 }
 
-fn add_solid(part: &mut Part, s: &SolidIn<'_>) {
+fn add_solid(part: &mut Part, s: &SolidIn<'_>, water: WaterFn<'_>) {
     if s.solid.sides.iter().any(|x| x.disp.is_some()) {
         for (i, side) in s.solid.sides.iter().enumerate() {
             let (Some(d), Some(Some(mesh))) = (&side.disp, s.disp.get(i)) else { continue };
-            if classify(&side.material) != Mat::None {
+            if classify(&side.material, water) != Mat::None {
                 part.tiles.push(Tile {
                     face: FaceRef::new(s.solid.id, i),
                     mesh: Arc::clone(mesh),
@@ -121,7 +129,7 @@ fn add_solid(part: &mut Part, s: &SolidIn<'_>) {
         .geom
         .faces
         .iter()
-        .map(|f| s.solid.sides.get(f.side_index).map_or(Mat::None, |x| classify(&x.material)))
+        .map(|f| s.solid.sides.get(f.side_index).map_or(Mat::None, |x| classify(&x.material, water)))
         .collect();
     if mats.iter().any(|m| *m != Mat::None) {
         let obj = s.instance.map_or(ObjRef::Solid(s.solid.id), ObjRef::Entity);
@@ -161,7 +169,7 @@ pub(super) fn room_of(doc: &Document, camera: DVec3) -> Option<Aabb> {
             let ObjRef::Solid(id) = o else { return false };
             doc.scene().solid(id).is_some_and(|n| {
                 if sky {
-                    n.solid.sides.iter().any(|s| classify(&s.material) == Mat::Sky)
+                    n.solid.sides.iter().any(|s| s.material.to_ascii_lowercase().contains("toolsskybox"))
                 } else {
                     n.owner == Owner::World && !n.has_disp()
                 }
@@ -194,6 +202,7 @@ pub fn collect(
     doc: &Document,
     opts: &SkyAlignOptions,
     instances: &[PlacedInstance],
+    water: WaterFn<'_>,
 ) -> Result<SkyScene, SkyAlignError> {
     let cams = crate::sky::sky_cameras(doc);
     let c = match opts.camera {
@@ -226,23 +235,20 @@ pub fn collect(
         strays: Vec::new(),
         world_props: 0,
     };
-    // Sky ground sunk under the map often goes through the floor of the room.
-    let below = Aabb::new(area.min - DVec3::Z * area.size().z, area.max);
-    let mut sunk: Vec<Tile> = Vec::new();
     let mut place = |s: &SolidIn<'_>, b: &Aabb| {
         if b.is_empty() {
             return;
         }
         let p = b.center();
-        let base = s.geom.aabb.center();
-        if area.contains_point(p) || area.contains_point(base) {
-            add_solid(&mut out.sky, s);
-        } else if s.disp.iter().any(Option::is_some) && below.contains_point(p) {
-            let mut part = Part::default();
-            add_solid(&mut part, s);
-            sunk.append(&mut part.tiles);
+        // Sky ground sunk under the map often goes through the floor of the room; as long as it reaches into the
+        // room it is drawn. What lies wholly below the floor is in the void: nobody sees it.
+        let sunk = s.disp.iter().any(Option::is_some)
+            && b.intersects(&area)
+            && area.contains_point(p.with_z(area.center().z));
+        if area.contains_point(p) || sunk {
+            add_solid(&mut out.sky, s, water);
         } else if !others.iter().any(|o| o.contains_point(p)) {
-            add_solid(&mut out.world, s);
+            add_solid(&mut out.world, s, water);
         }
     };
     for (id, n) in scene.solids() {
@@ -269,17 +275,6 @@ pub fn collect(
                 .collect();
             let b = geom.aabb;
             place(&SolidIn { solid, geom: Arc::new(geom), disp, instance: Some(inst.entity) }, &b);
-        }
-    }
-    // Such a tile has the size of the tiles that are surely in the room; a tile of the map does not.
-    let size = |t: &Tile| Aabb::from_points(t.mesh.base_positions.iter().copied()).size().truncate();
-    let known: Vec<glam::DVec2> = out.sky.tiles.iter().map(size).collect();
-    for t in sunk {
-        let s = size(&t);
-        if known.iter().any(|k| (*k - s).abs().max_element() < 0.5) {
-            out.sky.tiles.push(t);
-        } else {
-            out.world.tiles.push(t);
         }
     }
     let near = area.expand(area.size().max_element() * 0.25);

@@ -187,7 +187,8 @@ pub(crate) fn current_problems(state: &mut AppState) -> (Vec<Problem>, &'static 
     if !placement_fresh {
         super::place_scan::scan_now(state);
     }
-    if state.runtime.health.sky_align_serial != Some(serial) {
+    let sky_on = hp_app::automation::layers(state).check(hp_app::sky_align::CHECK_ID).enabled;
+    if state.runtime.health.sky_align_serial != sky_on.then_some(serial) {
         hp_app::sky_align::check_now(state);
     }
     if fresh {

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 use hp_editor::sky_align::{
-    self as core, FindingKind, FindingSeverity, PlacedInstance, PropShape, SkyAlignError, SkyAlignOptions, SkyAlignReport, SkyFixPlan,
+    self as core, FindingKind, FindingSeverity, PlacedInstance, PropShape, SkyAlignError, SkyAlignOptions, SkyAlignReport, SkyFixKind, SkyFixPlan,
     SkyFixRequest, SkyScene,
 };
 use hp_editor::{Problem, Severity};
@@ -58,8 +58,11 @@ impl SkyAlignJob {
     /// Copies what is needed out of the open map (UI thread, fast).
     pub fn new(state: &AppState, opts: &SkyAlignOptions) -> Result<Self, SkyAlignError> {
         let instances = placed_instances(state);
+        let known = std::cell::RefCell::new(HashMap::<String, bool>::new());
+        let fs = state.assets.fs();
+        let water = |m: &str| *known.borrow_mut().entry(m.to_owned()).or_insert_with(|| is_water(fs, m));
         Ok(Self {
-            scene: core::collect(&state.doc, opts, &instances)?,
+            scene: core::collect(&state.doc, opts, &instances, &water)?,
             opts: opts.clone(),
             revision: state.doc.scene_revision(),
             fs: state.assets.fs().cloned(),
@@ -75,6 +78,14 @@ impl SkyAlignJob {
     pub fn plan(&self, state: &AppState, report: &SkyAlignReport, req: &SkyFixRequest) -> SkyFixPlan {
         let fs = self.fs.as_ref();
         core::plan_fix(&state.doc, &self.scene, report, req, &|m, b| load_shape(fs, m, b))
+    }
+}
+
+/// Water by the material itself (shader, `$surfaceprop`), by its name when the material cannot be read.
+fn is_water(fs: Option<&hp_fs::GameFs>, material: &str) -> bool {
+    match fs.and_then(|f| f.material(material)) {
+        Some(m) => m.is_water() || m.surface_prop().is_some_and(|s| s.eq_ignore_ascii_case("water")),
+        None => core::water_by_name(material),
     }
 }
 
@@ -141,6 +152,95 @@ impl Drop for SkyAlignRun {
     }
 }
 
+/// What [`repair_all`] did, repair by repair.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RepairAll {
+    /// (repair, objects changed), in the order they ran.
+    pub steps: Vec<(SkyFixKind, usize)>,
+    pub skipped: Vec<(Option<hp_editor::ObjRef>, hp_editor::sky_align::SkyFixSkip)>,
+    pub before: Option<SkyAlignReport>,
+    pub after: Option<SkyAlignReport>,
+}
+
+/// Every repair in the order that suits them, again until nothing changes any more (at most `ROUNDS` times), as one
+/// undo step `label`. `cliffs` also smooths steep sky ground near the map. With `apply` false the map is put back afterwards: a preview with real results.
+pub fn repair_all(
+    state: &mut AppState,
+    opts: &SkyAlignOptions,
+    visgroup: Option<&str>,
+    label: &str,
+    cliffs: bool,
+    apply: bool,
+) -> Result<RepairAll, String> {
+    if state.doc.in_transaction() {
+        return Err("another edit is still open".to_owned());
+    }
+    state.doc.begin(label.to_owned());
+    let done = repair_steps(state, opts, visgroup, label, cliffs);
+    if done.is_ok() && apply {
+        state.doc.commit();
+    } else {
+        state.doc.cancel();
+    }
+    done
+}
+
+const ROUNDS: usize = 4;
+
+fn repair_steps(
+    state: &mut AppState,
+    opts: &SkyAlignOptions,
+    visgroup: Option<&str>,
+    label: &str,
+    cliffs: bool,
+) -> Result<RepairAll, String> {
+    let mut out = RepairAll::default();
+    let go = AtomicBool::new(false);
+    // A closer look along the edge than the check itself needs.
+    let fine = SkyAlignOptions { edge_step: opts.edge_step.min(64.0), ..opts.clone() };
+    out.before = Some(SkyAlignJob::new(state, opts).and_then(|j| j.run(&go)).map_err(|e| e.to_string())?);
+    let mut fresh: Option<(SkyAlignJob, SkyAlignReport)> = None;
+    for round in 0..ROUNDS {
+        let mut changed = 0;
+        out.skipped.clear();
+        for kind in [
+            SkyFixKind::OffsetCamera,
+            SkyFixKind::FillHoles,
+            SkyFixKind::MatchWater,
+            SkyFixKind::MatchEdge,
+            SkyFixKind::RemoveInsideProps,
+            SkyFixKind::DropProps,
+        ] {
+            let (job, report) = match fresh.take() {
+                Some(f) => f,
+                None => {
+                    let job = SkyAlignJob::new(state, &fine).map_err(|e| e.to_string())?;
+                    let report = job.run(&go).map_err(|e| e.to_string())?;
+                    (job, report)
+                }
+            };
+            if kind == SkyFixKind::OffsetCamera && report.worst(FindingKind::WrongScaleOrCamera).is_none() {
+                fresh = Some((job, report));
+                continue;
+            }
+            let plan = job.plan(state, &report, &SkyFixRequest { cliffs, ..SkyFixRequest::new(kind) });
+            out.skipped.extend(plan.skipped.iter().copied());
+            let n = state.doc.apply_sky_fix(&plan, label, visgroup).map_err(|e| e.to_string())?;
+            if n > 0 {
+                changed += n;
+                out.steps.push((kind, n));
+            } else {
+                fresh = Some((job, report));
+            }
+        }
+        if changed == 0 || round + 1 == ROUNDS {
+            break;
+        }
+    }
+    out.after = Some(SkyAlignJob::new(state, opts).and_then(|j| j.run(&go)).map_err(|e| e.to_string())?);
+    Ok(out)
+}
+
 /// The row of this check in Checks and automation.
 pub const CHECK_ID: &str = "sky_alignment";
 /// Visgroup of new sky tiles.
@@ -161,6 +261,7 @@ fn code(k: FindingKind) -> &'static str {
         FindingKind::FloatingSkyProp => "sky_align_floating_sky_prop",
         FindingKind::SunkSkyProp => "sky_align_sunk_sky_prop",
         FindingKind::SkyPropInsideMap => "sky_align_sky_prop_inside_map",
+        FindingKind::WaterBreak => "sky_align_water_break",
         FindingKind::OutsideRoom => "sky_align_outside_room",
     }
 }

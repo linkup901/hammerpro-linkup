@@ -1,0 +1,70 @@
+# 3D skybox alignment
+
+The 3D skybox should carry the map on: its ground starts where the map's ground ends, at the same height, and its
+trees stand on it. This check compares the two without compiling or starting the game, and repairs what does not fit.
+
+A point `P` of the map shows in the sky room at `sky_camera + P / scale`. The check goes the other way: it maps the
+geometry of the sky room back into the map and measures along the map's edge. All heights it reports are in map units.
+
+## Two rules that pull against each other
+
+- **Under the map** the sky ground must be *lower* than the playable ground. Otherwise VRAD's sky rays hit it and the
+  map is baked black. Sunk ground there is right and is never reported.
+- **At the edge and beyond** the sky ground must *meet* the map's ground. Otherwise there is a gap or a step.
+
+## What it finds
+
+| Finding | Meaning | Value |
+| --- | --- | --- |
+| `wrong_scale_or_camera` | the same height error along the whole edge | how much too high (negative: too low) |
+| `gap` | no sky ground beyond the edge | width of the gap |
+| `hole_in_sky` | a tile is missing in the sky ground | area |
+| `step_up`, `step_down` | the sky ground is higher or lower than the edge | the step |
+| `sky_cliff` | sky ground steeper than 60 degrees close to the map: sunk ground with no map above it, or a sky hill cut off | its height |
+| `sky_above_world` | sky ground above the playable ground inside the outline | how much |
+| `unsewn_sky_seam` | two sky tiles do not meet on their shared edge | the opening |
+| `floating_sky_prop` | a foot of a sky prop hangs above the ground | how far |
+| `sunk_sky_prop` | a sky prop is almost wholly buried | how deep |
+| `sky_prop_inside_map` | a sky prop stands where the map is and shows through its sky | how far it rises above the ground |
+| `water_break` | a river that leaves the map stops, or goes on at another height | the height difference or the gap |
+| `outside_room` | the sky room is not closed, `scale` is unusable, `angles` are set (Source ignores them), or a sky prop lies outside | - |
+
+The sky ground may be up to 16 units above the edge or 32 below it: it is usually laid a little lower on purpose, and
+the edge of the map hides that.
+
+**Severity.** *High* and *medium* findings can probably be seen from the map's ground; *low* ones probably not. This
+is an estimate: it looks from about 120 places at eye height and lets only terrain hide things. Buildings, props and
+places a player cannot reach are not considered.
+
+A map without any sky ground gets one finding that says it may be on purpose (cliffs, open water, a city).
+
+## Repairs
+
+Every repair can be previewed, is one undo step, and changes only the sky room.
+
+| Repair | What it does |
+| --- | --- |
+| `all` | every repair below in a suitable order, again until nothing changes |
+| `offset_ground`, `offset_camera` | removes a constant height error by moving the sky room's contents, or only the sky_camera |
+| `fill_holes` | new sky tiles in holes and gaps, copied from the tile next to them (material, power, lightmap scale) and laid between their neighbours; they go into the visgroup *Sky alignment* |
+| `match_water` | brings the sky water that carries on a river to the river's height, closes gaps in it, lays the bed under it |
+| `match_edge` | raises or lowers sky displacements to the map's edge, fades the change out, smooths cliffs near the map (`keep_cliffs` leaves them) and lowers what comes up through the map; props move with their ground |
+| `remove_inside_props` | deletes the sky props inside the map's outline |
+| `drop_props` | puts floating and sunk sky props on the sky ground, by their real shape. A cluster of trees on a slope goes down until its lowest tree stands; the uphill part goes into the hill |
+
+What cannot be repaired for certain is left alone and listed with the reason: sky ground made of brushes or models,
+objects inside instances (edit the instance file), models that cannot be read, holes between tiles of different powers.
+
+## Where to find it
+
+- [Check for problems](check-problems.md) shows one row per kind with the number of places and the worst of them. Kinds
+  with only low findings are left out. The row *3D skybox alignment* in
+  [Checks and automation](checks-automation.md) turns it off or sets when it runs.
+- MCP: `sky_alignment` (report) and `sky_alignment_fix` (repairs; a preview unless `apply` is true).
+
+## Limits
+
+- Hidden objects are left out, like in a compile.
+- Whether materials, blends, fog and light match across the seam is not judged. Look at it in the
+  [3D skybox preview](sky-cameras.md) and in the game.
+- The water of a river is recognised by its material. Only straight sheets (box brushes) are continued.

@@ -14,6 +14,72 @@ use super::field::{Field, Ground, Kind, Tri, triangles};
 use super::scene::{SkyProp, SkyScene};
 use super::{ShapeFn, SkyAlignError, SkyAlignOptions};
 
+/// Places a player may look from, and the heights that hide things from there.
+pub(super) struct Sight {
+    eyes: Vec<DVec3>,
+    org: DVec2,
+    cell: f64,
+    nx: usize,
+    ny: usize,
+    /// Sky ground heights, NaN where there is none.
+    sky: Vec<f64>,
+}
+
+const EYES: usize = 120;
+
+impl Sight {
+    pub fn new(w: &Work, eye_height: f64) -> Self {
+        let g = &w.grid;
+        let mut inside: Vec<usize> = (0..g.inside.len()).filter(|i| g.inside[*i]).collect();
+        // Spread over the map: every so many cells along a zigzag of coarse blocks.
+        inside.sort_by_key(|i| (i / g.nx / 6, i % g.nx / 6, *i));
+        let step = (inside.len() / EYES).max(1);
+        let eyes =
+            inside.iter().step_by(step).map(|i| g.center(*i).extend(g.ground[*i] + eye_height)).collect();
+        let b = w.sky.bounds;
+        let size = b.size().truncate();
+        let cell = (size.max_element() / 400.0).max(64.0);
+        let (nx, ny) = ((size.x / cell) as usize + 1, (size.y / cell) as usize + 1);
+        let org = b.min.truncate();
+        let sky = (0..nx * ny)
+            .into_par_iter()
+            .map(|i| {
+                let q = org + DVec2::new((i % nx) as f64 + 0.5, (i / nx) as f64 + 0.5) * cell;
+                w.sky.column(q).filter(|g| g.kind == Kind::Disp).map(|g| g.z).fold(f64::NAN, f64::max)
+            })
+            .collect();
+        Self { eyes, org, cell, nx, ny, sky }
+    }
+
+    /// Can `p` be seen from one of the places? Only the ground of the map and of the sky room hides it.
+    pub fn sees(&self, w: &Work, p: DVec3) -> bool {
+        self.eyes.iter().any(|e| {
+            let flat = e.truncate().distance(p.truncate());
+            let n = (flat / 96.0).ceil().max(1.0) as usize;
+            (1..n).all(|k| {
+                let t = k as f64 / n as f64;
+                if t * flat < 128.0 || (1.0 - t) * flat < 192.0 {
+                    return true;
+                }
+                let at = e.lerp(p, t);
+                let q = at.truncate();
+                let ground = match w.grid.index(q).filter(|i| w.grid.inside[*i]) {
+                    Some(i) => w.grid.ground[i],
+                    None => {
+                        let r = (q - self.org) / self.cell;
+                        if r.x < 0.0 || r.y < 0.0 || r.x >= self.nx as f64 || r.y >= self.ny as f64 {
+                            f64::NAN
+                        } else {
+                            self.sky[r.y as usize * self.nx + r.x as usize]
+                        }
+                    }
+                };
+                ground.is_nan() || ground <= at.z + 8.0
+            })
+        })
+    }
+}
+
 /// A model reduced to what the checks need.
 #[derive(Clone, Debug)]
 pub(super) struct Shape {
@@ -59,6 +125,11 @@ impl Grid {
 
     pub fn is_inside(&self, q: DVec2) -> bool {
         self.index(q).is_some_and(|i| self.inside[i])
+    }
+
+    /// Inside, or in a cell next to one that is.
+    pub fn near_inside(&self, q: DVec2) -> bool {
+        self.index(q).is_some_and(|i| self.around(i, 1).any(|(_, _, k)| self.inside[k]))
     }
 
     /// Cells around `i`, within `r` cells.
@@ -118,6 +189,8 @@ fn body_of(scene: &SkyScene, p: &SkyProp, s: &Shape) -> Option<Body> {
     let band = bounds.min.z + bounds.size().z * 0.05 + 1e-6;
     let low: Vec<DVec3> = pts.into_iter().filter(|v| v.z <= band).collect();
     let mut base: Vec<DVec3> = Vec::new();
+    // Points inside the outline as well: a cluster of trees has many feet.
+    base.extend(low.iter().copied().step_by((low.len() / 24).max(1)));
     for k in 0..12 {
         let a = f64::from(k) * std::f64::consts::TAU / 12.0;
         let d = DVec3::new(a.cos(), a.sin(), 0.0);
@@ -208,6 +281,36 @@ impl Work {
     /// The playable ground at `q`.
     pub fn world_ground(&self, q: DVec2) -> Option<Ground> {
         playable(&self.world, self.shell, q)
+    }
+
+    /// Clearly inside the outline: the ground goes on 64 units further each way.
+    pub fn well_inside(&self, q: DVec2) -> bool {
+        self.grid.is_inside(q)
+            && [DVec2::ZERO, DVec2::X, DVec2::NEG_X, DVec2::Y, DVec2::NEG_Y]
+                .iter()
+                .all(|d| self.world_ground(q + *d * 64.0).is_some())
+    }
+
+    /// The ground a prop of the sky room stands on at `q`: the map's own inside its outline, else the sky ground.
+    pub fn floor(&self, q: DVec2) -> Option<f64> {
+        self.world_ground(q).or_else(|| self.sky_ground(q)).map(|g| g.z)
+    }
+
+    /// The surface a point of a prop's base stands on: something it rests on (a bridge, a model) when that is
+    /// nearer than the ground, else the ground. A point below the ground is buried, whatever lies deeper.
+    pub fn support(&self, v: DVec3, tol: f64) -> Option<f64> {
+        let q = v.truncate();
+        let floor = self.floor(q);
+        if floor.is_some_and(|z| z >= v.z - tol) {
+            return floor;
+        }
+        let on = self
+            .sky
+            .column(q)
+            .filter(|g| matches!(g.kind, Kind::Disp | Kind::Water | Kind::Brush | Kind::Model) && g.z <= v.z + tol)
+            .map(|g| g.z)
+            .fold(floor.unwrap_or(f64::NEG_INFINITY), f64::max);
+        on.is_finite().then_some(on)
     }
 
     pub fn sky_ground(&self, q: DVec2) -> Option<Ground> {
