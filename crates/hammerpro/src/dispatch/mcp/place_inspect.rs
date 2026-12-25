@@ -277,12 +277,18 @@ pub(crate) fn run(job: InspectJob, fs: Option<&hp_fs::GameFs>, cancel: &AtomicBo
         phase("brush pairs", found.len());
         found
     };
-    let found = match hp_sched::builder("hp-inspect", hp_sched::background_threads(), hp_sched::Level::Idle).build() {
+    let mut found = match hp_sched::builder("hp-inspect", hp_sched::background_threads(), hp_sched::Level::Idle).build() {
         Ok(pool) => pool.install(work),
         Err(_) => work(),
     };
     if cancel.load(Ordering::Relaxed) {
         return None;
+    }
+    if !opts.natural {
+        let (mut beams, rest): (Vec<_>, Vec<_>) = found.into_iter().partition(|f| f.kind == InspectKind::BeamGap);
+        leave_out_habits(&mut beams);
+        found = rest;
+        found.extend(beams);
     }
     out.extend(found);
     // A beam that stops short is one finding, not also a brush gap on the same pair.
@@ -360,10 +366,10 @@ fn ground_finding(
 }
 
 /// The same model as high or as deep three times or more is how it is meant to stand in this
-/// map, not a slip of the hand.
+/// map, not a slip of the hand; so is the same joint between beams.
 fn leave_out_habits(list: &mut Vec<InspectFinding>) {
     let key = |f: &InspectFinding| {
-        let model = f.name.rsplit_once('(').map_or(f.name.as_str(), |x| x.1).to_owned();
+        let model = f.name.rsplit_once('(').map_or("", |x| x.1).to_owned();
         (f.kind, model, (f.value * 50.0).round() as i64)
     };
     let mut count: HashMap<_, usize> = HashMap::new();
@@ -783,6 +789,21 @@ mod tests {
         let f = scan(&s);
         let c: Vec<_> = f.iter().filter(|x| x.kind == InspectKind::Coplanar).collect();
         assert_eq!((c.len(), c[0].value), (1, 1600.0), "{f:?}");
+    }
+
+    #[test]
+    fn a_joint_used_all_over_the_map_is_no_finding() {
+        let mut s = hp_app::testing::test_state();
+        block(&mut s, [-200.0, -200.0, -16.0], [200.0, 200.0, 0.0]);
+        for x in [0.0, 40.0] {
+            block(&mut s, [x, 0.0, 1.0], [x + 8.0, 8.0, 100.0]);
+        }
+        let beams = |s: &AppState| scan(s).iter().filter(|f| f.kind == InspectKind::BeamGap).count();
+        assert_eq!(beams(&s), 2);
+        block(&mut s, [80.0, 0.0, 1.0], [88.0, 8.0, 100.0]);
+        assert_eq!(beams(&s), 0);
+        block(&mut s, [120.0, 0.0, 1.3], [128.0, 8.0, 100.0]);
+        assert_eq!(beams(&s), 1);
     }
 
     #[test]
