@@ -91,6 +91,7 @@ impl Freedom {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Probe<'a> {
     scene: &'a LiveScene,
     pivot: DVec3,
@@ -100,6 +101,15 @@ struct Probe<'a> {
 }
 
 impl Probe<'_> {
+    /// The props around, when they are to be passed: a rock dragged over terrain never climbs a tree.
+    fn props(&self, pass: bool) -> Vec<ReceiverId> {
+        if !pass {
+            return Vec::new();
+        }
+        let model = |k: ReceiverKind| matches!(k, ReceiverKind::Model | ReceiverKind::Instance);
+        self.scene.scene.receivers().iter().filter(|r| model(r.kind)).map(|r| r.id).collect()
+    }
+
     fn pose(&self, p: &Placed) -> DMat4 {
         self.scene.pose(&p.matrix(self.pivot))
     }
@@ -242,15 +252,19 @@ fn onto(probe: &Probe<'_>, p: Placed, axis: DVec3, reach: f64) -> Option<(Placed
 struct Seat {
     axis: DVec3,
     sink: f64,
+    /// It sits on the ground or a wall of the map (not on a prop): props in the way are passed.
+    world: bool,
 }
 
 fn seat_of(probe: &Probe<'_>, p: &Placed) -> Option<Seat> {
     let list = probe.contacts(p);
     let c = list.iter().find(|c| c.distance <= probe.tolerance.max(0.02))?;
     let axis = if c.kind == ReceiverKind::Displacement { DVec3::Z } else { follow_axis(c.normal) };
-    let (on, _) = onto(probe, *p, axis, FOLLOW_REACH)?;
+    let world = matches!(c.kind, ReceiverKind::Brush | ReceiverKind::Displacement);
+    let props = probe.props(world);
+    let (on, _) = onto(&Probe { before: &props, ..*probe }, *p, axis, FOLLOW_REACH)?;
     let sink = (on.offset - p.offset).dot(axis);
-    (sink > -0.05).then_some(Seat { axis, sink: if sink.abs() <= 0.02 { 0.0 } else { sink } })
+    (sink > -0.05).then_some(Seat { axis, sink: if sink.abs() <= 0.02 { 0.0 } else { sink }, world })
 }
 
 fn follow(
@@ -268,6 +282,8 @@ fn follow(
     };
     *seat = Some(on);
     let axis = on.axis;
+    let props = probe.props(on.world);
+    let probe = &Probe { before: &props, ..*probe };
     let side = raw - axis * (raw - was.offset).dot(axis);
     let start = Placed { offset: side, turn: if align { was.turn } else { DQuat::IDENTITY } };
     let (mut p, mut now) = onto(probe, start, axis, FOLLOW_REACH)?;

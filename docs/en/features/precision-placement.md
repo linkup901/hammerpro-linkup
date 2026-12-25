@@ -68,7 +68,7 @@ A green outline shows where the object would come to rest: on a surface within t
 
 ### Surface following
 
-Once the object touches a surface, a drag keeps it on that surface: up and down terrain, over steps, along walls and ceilings. A rock that was embedded in the ground stays embedded by the same depth. **Follow the slope** (`follow_align`) also turns it with the surface; the turn around the normal stays.
+Once the object touches a surface, a drag keeps it on that surface: up and down terrain, over steps, along walls and ceilings. A rock that was embedded in the ground stays embedded by the same depth, and an object on the ground or a wall passes props on its way instead of climbing them. **Follow the slope** (`follow_align`) also turns it with the surface; the turn around the normal stays.
 
 ### Contact camera
 

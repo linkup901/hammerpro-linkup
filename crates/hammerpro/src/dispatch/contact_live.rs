@@ -405,8 +405,12 @@ fn part(
     let radius = (mover.bounds().size().max_element() * 0.6).clamp(4.0, 64.0);
     if let Some(r) = scene.receiver(c.receiver) {
         let brush = c.kind == ReceiverKind::Brush;
-        let near = faces_near(r.mesh(), c.on_receiver, c.normal, radius, brush.then_some(c.face));
-        out.receiver_faces = cut_to_square(&near, c.on_receiver, c.normal, radius);
+        // Around the middle of the object, laid onto the surface.
+        let mid = pose.transform_point3(mover.bounds().center());
+        let mid = mid - c.normal * (mid - c.on_receiver).dot(c.normal);
+        let mid = if mid.distance(c.on_receiver) > radius * 2.0 { c.on_receiver } else { mid };
+        let near = faces_near(r.mesh(), mid, c.normal, radius, brush.then_some(c.face));
+        out.receiver_faces = cut_to_square(&near, mid, c.normal, radius);
     }
     let back = pose.inverse();
     let toward = back.transform_vector3(-c.normal).normalize_or_zero();

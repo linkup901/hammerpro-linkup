@@ -171,6 +171,23 @@ fn an_embedded_object_stays_as_embedded_while_it_follows() {
 }
 
 #[test]
+fn an_object_on_the_ground_never_climbs_a_prop_while_it_follows() {
+    let around = |b: Aabb| {
+        let low = DVec3::new(-4096.0, -4096.0, b.min.z - 64.0);
+        let ground = block(92, low, DVec3::new(4096.0, 4096.0, b.min.z));
+        let y = b.max.y + 40.0;
+        let tree = TriMesh::convex_box(DVec3::new(-4096.0, y, b.min.z), DVec3::new(4096.0, y + 64.0, b.max.z + 200.0), 0);
+        let tree = Piece::Mesh(Arc::new(tree));
+        vec![ground, Receiver::new(ReceiverId::Entity(94), ReceiverKind::Model, "tree".to_owned(), tree)]
+    };
+    let (mut state, mut tool, b) = setup(around);
+    state.settings.placement.contact.follow = true;
+    let hand = Hand::press(&mut tool, &mut state, view(ViewKind::Top), b);
+    hand.to(&mut tool, &mut state, 0.0, 70.0);
+    assert!((bounds(&state).min.z - b.min.z).abs() < 0.01, "{}", bounds(&state).min.z - b.min.z);
+}
+
+#[test]
 fn following_climbs_a_step_and_comes_down_again() {
     let stairs = |b: Aabb| {
         let step = |id, y0: f64, y1: f64, top: f64| {
