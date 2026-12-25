@@ -12014,5 +12014,18 @@
   "precise.kind_misaligned": "Смещение",
   "precise.kind_coplanar": "Наложение граней",
   "shell.undo.correct_contact": "Исправить контакт",
-  "shell.undo.mcp_contact_inspector_fix": "MCP: исправить контакты"
+  "shell.undo.mcp_contact_inspector_fix": "MCP: исправить контакты",
+  "contact.live.separated": "Отдельно",
+  "contact.live.approaching": "Приближается",
+  "contact.live.almost": "Почти касается",
+  "contact.live.contact": "Контакт",
+  "contact.live.penetrating": "Проникает",
+  "contact.live.intersecting": "Пересекается",
+  "contact.live.locked": "Удерживается на поверхности",
+  "contact.camera.title": "Камера контакта",
+  "contact.camera.freeze": "Закрепить угол",
+  "contact.camera.freeze_tip": "Смотреть с этой стороны, пока объект движется",
+  "contact.camera.second": "Вторая камера",
+  "contact.camera.second_tip": "Ещё один вид под прямым углом к первому",
+  "contact.camera.nothing": "Выберите или переместите объект рядом с поверхностью"
 }
