@@ -1212,11 +1212,12 @@ pub(super) enum Bad {
     Steep(f64),
 }
 
-/// Judged at the feet of a prop: a quarter of them in water, or half of them on the map's own rim or a steep slope.
+/// Judged at the feet of a prop: one of them in water (a tree of a cluster), or half of them on the map's own rim or
+/// a steep slope.
 pub(super) fn misplaced(w: &Work, body: &Body, limit: f64) -> Option<Bad> {
     let feet = body.base.len();
     let share = |f: &dyn Fn(DVec2) -> bool| body.base.iter().filter(|v| f(v.truncate())).count();
-    if share(&|q| w.wet(q)) * 4 >= feet {
+    if share(&|q| w.wet(q)) > 0 {
         return Some(Bad::Water);
     }
     // A single trunk also keeps off the waterline.
