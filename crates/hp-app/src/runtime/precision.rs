@@ -87,6 +87,8 @@ pub enum InspectKind {
     Buried,
     /// A prop stands on fewer feet than it needs to carry its weight.
     Unsupported,
+    /// A picture, a board or a shelf hangs in the air in front of its wall.
+    WallGap,
     /// The end of a beam stops just before the surface ahead of it.
     BeamGap,
     /// Two brushes nearly touch.
@@ -100,10 +102,11 @@ pub enum InspectKind {
 }
 
 impl InspectKind {
-    pub const ALL: [InspectKind; 8] = [
+    pub const ALL: [InspectKind; 9] = [
         InspectKind::Floating,
         InspectKind::Buried,
         InspectKind::Unsupported,
+        InspectKind::WallGap,
         InspectKind::BeamGap,
         InspectKind::BrushGap,
         InspectKind::ModelGap,
@@ -116,6 +119,7 @@ impl InspectKind {
             InspectKind::Floating => "floating",
             InspectKind::Buried => "buried",
             InspectKind::Unsupported => "unsupported",
+            InspectKind::WallGap => "wall_gap",
             InspectKind::BeamGap => "beam_gap",
             InspectKind::BrushGap => "brush_gap",
             InspectKind::ModelGap => "model_gap",
@@ -145,6 +149,17 @@ pub struct InspectFinding {
     pub name: String,
     pub other: String,
     pub fixable: bool,
+    /// Shown as one line with a count instead of one by one.
+    pub group: Option<InspectGroup>,
+}
+
+/// Findings that are one line together until the user opens them.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum InspectGroup {
+    /// The same model at the same height, or the same joint, three times or more.
+    Same { kind: InspectKind, what: String, hundredths: i64 },
+    /// Up to one unit: real, but hard to see.
+    Small,
 }
 
 impl InspectFinding {
@@ -173,5 +188,7 @@ pub struct InspectRuntime {
     pub selected: Option<usize>,
     pub kind: Option<InspectKind>,
     pub show_accepted: bool,
+    /// The groups that are listed one by one.
+    pub open: std::collections::BTreeSet<InspectGroup>,
     pub millis: u64,
 }

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use glam::{DMat4, DVec2, DVec3};
 use hp_app::AppState;
-use hp_app::runtime::{InspectFinding, InspectKind};
+use hp_app::runtime::{InspectFinding, InspectGroup, InspectKind};
 use hp_editor::{ObjRef, Owner};
 use hp_geom::Aabb;
 use hp_shape::contact::{
@@ -44,6 +44,8 @@ impl Default for InspectOptions {
 const TOLERANCE: f64 = 0.01;
 /// A wall or a ceiling this close can hold a picture, a curtain or a hood.
 const HOLD: f64 = 3.0;
+/// A flat upright thing in the air this close to a wall belongs on it.
+const OFF_WALL: f64 = 24.0;
 /// Smaller lips come from the rounding of brush planes and cannot be seen.
 const MIN_LIP: f64 = 0.05;
 /// Faces that overlap less than this are not worth a line.
@@ -76,6 +78,8 @@ struct Prop {
     wild: bool,
     /// Falls by itself in the game.
     loose: bool,
+    /// Turned to an odd angle against the ground.
+    leans: bool,
     name: String,
     pieces: Vec<Piece>,
     forward: DVec3,
@@ -144,6 +148,10 @@ pub(crate) fn prepare(state: &AppState, opts: InspectOptions) -> InspectJob {
         if !faces.iter().any(|f| f.shown) {
             continue;
         }
+        // Doors, lifts and other moving things need their clearance.
+        if super::place_extend::moving(&class) {
+            continue;
+        }
         let detail = class.to_ascii_lowercase().starts_with("func_detail");
         brushes.push(Brush {
             id: *id,
@@ -185,6 +193,10 @@ pub(crate) fn prepare(state: &AppState, opts: InspectOptions) -> InspectJob {
                 name,
                 pieces,
                 forward: o.rotation().x_axis,
+                leans: {
+                    let r = o.rotation();
+                    [r.x_axis, r.y_axis, r.z_axis].iter().map(|a| a.z.abs()).fold(0.0, f64::max) < 0.996
+                },
             });
         }
     }
@@ -232,10 +244,22 @@ pub(crate) fn run(job: InspectJob, fs: Option<&hp_fs::GameFs>, cancel: &AtomicBo
             first.extend(ground_finding(prop, &p, kind, &terrain, opts.natural));
         }
         if !opts.natural {
-            leave_out_habits(&mut first);
-            first.retain(|f| {
-                f.kind != InspectKind::Floating
-                    || f.objects.first().and_then(|o| ids.get(&o.id())).is_none_or(|p| !held(&scene, p, f.value))
+            first.retain_mut(|f| {
+                let Some(p) = f.objects.first().and_then(|o| ids.get(&o.id())) else { return true };
+                match f.kind {
+                    InspectKind::Floating => match hold(&scene, p, f.value) {
+                        Hold::Held => false,
+                        Hold::OffWall(gap, at, n, id, other) => {
+                            f.kind = InspectKind::WallGap;
+                            f.objects = vec![ObjRef::Entity(p.id), obj_of(id)];
+                            (f.value, f.at, f.normal, f.other, f.fixable) = (gap, at, n, other, true);
+                            true
+                        }
+                        Hold::Free => true,
+                    },
+                    InspectKind::Buried => !meant_in(&scene, p, f),
+                    _ => true,
+                }
             });
         }
         out.extend(first);
@@ -277,18 +301,12 @@ pub(crate) fn run(job: InspectJob, fs: Option<&hp_fs::GameFs>, cancel: &AtomicBo
         phase("brush pairs", found.len());
         found
     };
-    let mut found = match hp_sched::builder("hp-inspect", hp_sched::background_threads(), hp_sched::Level::Idle).build() {
+    let found = match hp_sched::builder("hp-inspect", hp_sched::background_threads(), hp_sched::Level::Idle).build() {
         Ok(pool) => pool.install(work),
         Err(_) => work(),
     };
     if cancel.load(Ordering::Relaxed) {
         return None;
-    }
-    if !opts.natural {
-        let (mut beams, rest): (Vec<_>, Vec<_>) = found.into_iter().partition(|f| f.kind == InspectKind::BeamGap);
-        leave_out_habits(&mut beams);
-        found = rest;
-        found.extend(beams);
     }
     out.extend(found);
     // A beam that stops short is one finding, not also a brush gap on the same pair.
@@ -302,6 +320,9 @@ pub(crate) fn run(job: InspectJob, fs: Option<&hp_fs::GameFs>, cancel: &AtomicBo
     out.sort_by(|a, b| a.kind.cmp(&b.kind).then(b.value.abs().total_cmp(&a.value.abs())));
     out.retain(|f| wants(f.kind) && seen.insert(f.key()));
     out.truncate(MAX_FINDINGS);
+    if !opts.natural {
+        group(&mut out);
+    }
     log::info!(
         "contact inspector: {} props, {} brushes, {} findings; grounding {ground_ms} ms, contacts {} ms",
         props.len(),
@@ -333,7 +354,7 @@ fn ground_finding(
         return None;
     }
     // Posts and signs stand in the ground.
-    let post = ["post", "sign", "delineator", "bollard", "fence", "pole", "pier", "pylon"];
+    let post = ["post", "sign", "delineator", "bollard", "fence", "pole", "pier", "pylon", "_tap", "faucet", "sink", "connect"];
     if buried && !natural && post.iter().any(|w| p.name.to_ascii_lowercase().contains(w)) {
         return None;
     }
@@ -362,34 +383,110 @@ fn ground_finding(
         name: p.name.clone(),
         other: problem.arg(2).to_owned(),
         fixable: problem.fixable,
+        group: None,
     })
 }
 
-/// The same model as high or as deep three times or more is how it is meant to stand in this
-/// map, not a slip of the hand; so is the same joint between beams.
-fn leave_out_habits(list: &mut Vec<InspectFinding>) {
+/// Findings that belong in one line: the same model as high or as deep (or the same joint
+/// between beams) three times or more, which is mostly how the map is meant, and those up to
+/// one unit, which are hard to see.
+fn group(list: &mut [InspectFinding]) {
     let key = |f: &InspectFinding| {
-        let model = f.name.rsplit_once('(').map_or("", |x| x.1).to_owned();
-        (f.kind, model, (f.value * 50.0).round() as i64)
+        let what = f.name.rsplit_once('(').map_or("", |x| x.1).trim_end_matches(')').to_owned();
+        InspectGroup::Same { kind: f.kind, what, hundredths: (f.value * 50.0).round() as i64 * 2 }
     };
-    let mut count: HashMap<_, usize> = HashMap::new();
-    for f in list.iter() {
+    let counts = |f: &InspectFinding| {
+        matches!(f.kind, InspectKind::Floating | InspectKind::Buried | InspectKind::WallGap | InspectKind::BeamGap)
+    };
+    let mut count: HashMap<InspectGroup, usize> = HashMap::new();
+    for f in list.iter().filter(|f| counts(f)) {
         *count.entry(key(f)).or_insert(0) += 1;
     }
-    list.retain(|f| count[&key(f)] < 3);
+    for f in list {
+        let k = key(f);
+        f.group = if counts(f) && count[&k] >= 3 {
+            Some(k)
+        } else if f.value.abs() <= 1.0 && !matches!(f.kind, InspectKind::Coplanar | InspectKind::Unsupported) {
+            Some(InspectGroup::Small)
+        } else {
+            None
+        };
+    }
 }
 
-/// Held by a wall beside it or a ceiling above it that is closer than the ground (`drop`), or
-/// touching something it stands on after all.
-fn held(scene: &ContactScene, p: &Prop, drop: f64) -> bool {
+enum Hold {
+    /// By a wall beside it, a ceiling above it, or something it stands on after all.
+    Held,
+    /// A flat thing in the air in front of a wall: how far, where, the wall's normal and the wall.
+    OffWall(f64, DVec3, DVec3, ReceiverId, String),
+    Free,
+}
+
+/// What keeps a prop up that has nothing under it for `drop` units.
+fn hold(scene: &ContactScene, p: &Prop, drop: f64) -> Hold {
     let shape = MovingShape::new(&p.pieces);
     let size = shape.bounds().size().max_element();
     let s = scene.with_moving(shape, vec![ReceiverId::Entity(p.id)]);
+    let big = |i: usize| {
+        s.receiver(i).is_some_and(|r| r.kind != ReceiverKind::Model || r.bounds().size().max_element() > size * 1.5)
+    };
+    let held = s.probe(&DMat4::IDENTITY).contacts.iter().any(|c| {
+        (big(c.receiver) && c.distance <= HOLD.min(drop) && c.normal.z < 0.3) || c.distance.abs() <= TOLERANCE * 2.0
+    });
+    if held {
+        return Hold::Held;
+    }
+    let cloth = ["curtain", "drape", "blind", "banner", "flag"];
+    if cloth.iter().any(|w| p.name.to_ascii_lowercase().contains(w)) {
+        return Hold::Held;
+    }
+    match off_wall(&s, p.forward, size) {
+        Some((gap, at, n, i)) if gap < drop => {
+            let r = &s.receivers()[i];
+            Hold::OffWall(gap, at, n, r.id, r.label.clone())
+        }
+        _ => Hold::Free,
+    }
+}
+
+/// The wall right behind a flat upright thing: how far, where, its normal, its receiver.
+fn off_wall(s: &ContactScene, forward: DVec3, size: f64) -> Option<(f64, DVec3, DVec3, usize)> {
+    let f = DVec3::new(forward.x, forward.y, 0.0).try_normalize()?;
+    let verts = s.moving().mesh().used_vertices();
+    let width = |d: DVec3| {
+        let (a, b) = verts.iter().map(|v| v.dot(d)).fold((f64::MAX, f64::MIN), |a, x| (a.0.min(x), a.1.max(x)));
+        b - a
+    };
+    let side = f.cross(DVec3::Z);
+    let thin = if width(f) < width(side) { f } else { side };
+    if width(thin) > width(thin.cross(DVec3::Z)).min(width(DVec3::Z)) * 0.4 {
+        return None;
+    }
+    [thin, -thin]
+        .into_iter()
+        .filter_map(|d| s.cast(&DMat4::IDENTITY, d, OFF_WALL))
+        .filter(|h| h.normal.z.abs() < 0.3)
+        .filter(|h| {
+            s.receiver(h.receiver)
+                .is_some_and(|r| r.kind != ReceiverKind::Model || r.bounds().size().max_element() > size * 1.5)
+        })
+        .min_by(|a, b| a.t.total_cmp(&b.t))
+        .map(|h| (h.t, h.point, h.normal, h.receiver))
+}
+
+/// Sunk on purpose: a pile in a pile of the same model, a leaning thing, or one that stands on
+/// the ground among something else it goes into.
+fn meant_in(scene: &ContactScene, p: &Prop, f: &InspectFinding) -> bool {
+    let model = |n: &str| n.rsplit_once('(').map(|x| x.1.to_owned());
+    if model(&f.name).is_some_and(|m| model(&f.other) == Some(m)) || p.leans {
+        return true;
+    }
+    if !f.other.starts_with("prop_") {
+        return false;
+    }
+    let s = scene.with_moving(MovingShape::new(&p.pieces), vec![ReceiverId::Entity(p.id)]);
     s.probe(&DMat4::IDENTITY).contacts.iter().any(|c| {
-        let holds = s.receiver(c.receiver).is_some_and(|r| {
-            r.kind != ReceiverKind::Model || r.bounds().size().max_element() > size * 1.5
-        });
-        (holds && c.distance <= HOLD.min(drop) && c.normal.z < 0.3) || c.distance.abs() <= TOLERANCE * 2.0
+        c.kind != ReceiverKind::Model && c.normal.z > 0.7 && c.distance.abs() <= 1.0
     })
 }
 
@@ -417,6 +514,7 @@ fn prop_findings(scene: &ContactScene, p: &Prop, o: &InspectOptions) -> Vec<Insp
         name: p.name.clone(),
         other: other.to_owned(),
         fixable: true,
+        group: None,
     };
     let made = |n: &str| !super::place_extend::natural(n);
     if o.kinds.contains(&InspectKind::ModelGap) && size.max_element() >= 64.0 && !p.wild {
@@ -507,7 +605,7 @@ fn beam_findings(scene: &ContactScene, b: &Brush, o: &InspectOptions) -> Vec<Ins
             .receivers_in(&way)
             .into_iter()
             .filter_map(|i| scene.receiver(i))
-            .filter(|r| r.id != me[0] && (r.kind != ReceiverKind::Model || !super::place_extend::natural(&r.label)))
+            .filter(|r| r.id != me[0] && !super::place_extend::moving(&r.label) && (r.kind != ReceiverKind::Model || !super::place_extend::natural(&r.label)))
             .map(|r| Target { id: r.id, kind: r.kind, mesh: r.mesh(), bvh: r.bvh() })
             .collect();
         let patches = ext::first_layer(end, ext::surface_ahead(end, &targets, 0.02, o.beam_gap));
@@ -535,6 +633,7 @@ fn beam_findings(scene: &ContactScene, b: &Brush, o: &InspectOptions) -> Vec<Ins
             name: b.name.clone(),
             other: label,
             fixable: true,
+            group: None,
         });
     }
     out
@@ -591,6 +690,7 @@ fn pair_findings(scene: &ContactScene, a: &Brush, b: &Brush, o: &InspectOptions)
             name: first.name.clone(),
             other: second.name.clone(),
             fixable,
+            group: None,
         });
     };
     let mut gap: Option<(f64, DVec3, &Face, &Face)> = None;
@@ -663,8 +763,20 @@ pub(crate) fn fix(state: &mut AppState, f: &InspectFinding, label: &str, dry: bo
         return Err("this finding has no automatic correction".to_owned());
     }
     match f.kind {
-        InspectKind::Floating | InspectKind::Buried | InspectKind::Unsupported | InspectKind::ModelGap => {
+        InspectKind::Floating
+        | InspectKind::Buried
+        | InspectKind::Unsupported
+        | InspectKind::ModelGap
+        | InspectKind::WallGap => {
+            // What hangs on a wall or a ceiling never goes down to the floor.
+            if f.kind == InspectKind::Floating
+                && let Some(s) = super::place_precise::scene_for(state, &[first], &Options::default(), None)
+                && let Some(why) = super::place_precise::hangs_on_wall(&s, f.value + 1.0)
+            {
+                return Err(why);
+            }
             let (cmd, dir) = match f.kind {
+                InspectKind::WallGap => (Command::MakeContact, Some(-f.normal)),
                 InspectKind::Unsupported => (Command::Balance, None),
                 InspectKind::ModelGap => (Command::MakeContact, Some(-f.normal)),
                 _ => (Command::Settle, None),
@@ -710,6 +822,17 @@ pub(crate) fn fix(state: &mut AppState, f: &InspectFinding, label: &str, dry: bo
     }
 }
 
+/// The lines that stand for several findings, with how many and the first of each.
+pub(crate) fn groups(list: &[InspectFinding]) -> std::collections::BTreeMap<InspectGroup, (usize, usize)> {
+    let mut out = std::collections::BTreeMap::new();
+    for (i, f) in list.iter().enumerate() {
+        if let Some(g) = &f.group {
+            out.entry(g.clone()).or_insert((0, i)).0 += 1;
+        }
+    }
+    out
+}
+
 /// Puts the result where the panel and the tools read it.
 pub(crate) fn store(state: &mut AppState, serial: u64, found: Vec<InspectFinding>, millis: u64) {
     let i = &mut state.runtime.precision.inspect;
@@ -733,10 +856,10 @@ pub(crate) fn accepted(state: &AppState) -> std::collections::BTreeSet<String> {
     state.sidecar.get::<hp_app::runtime::AcceptedContacts>().keys
 }
 
-/// Count per kind.
+/// Count per kind of those listed one by one.
 pub(crate) fn totals(list: &[InspectFinding]) -> HashMap<InspectKind, usize> {
     let mut out = HashMap::new();
-    for f in list {
+    for f in list.iter().filter(|f| f.group.is_none()) {
         *out.entry(f.kind).or_insert(0) += 1;
     }
     out
@@ -792,18 +915,52 @@ mod tests {
     }
 
     #[test]
-    fn a_joint_used_all_over_the_map_is_no_finding() {
+    fn a_joint_used_all_over_the_map_is_one_line() {
         let mut s = hp_app::testing::test_state();
         block(&mut s, [-200.0, -200.0, -16.0], [200.0, 200.0, 0.0]);
         for x in [0.0, 40.0] {
             block(&mut s, [x, 0.0, 1.0], [x + 8.0, 8.0, 100.0]);
         }
-        let beams = |s: &AppState| scan(s).iter().filter(|f| f.kind == InspectKind::BeamGap).count();
-        assert_eq!(beams(&s), 2);
+        let beams = |s: &AppState| {
+            let f = scan(s);
+            let of = |g: fn(&Option<InspectGroup>) -> bool| {
+                f.iter().filter(|f| f.kind == InspectKind::BeamGap && g(&f.group)).count()
+            };
+            (of(|g| matches!(g, Some(InspectGroup::Same { .. }))), of(|g| !matches!(g, Some(InspectGroup::Same { .. }))))
+        };
+        assert_eq!(beams(&s), (0, 2));
         block(&mut s, [80.0, 0.0, 1.0], [88.0, 8.0, 100.0]);
-        assert_eq!(beams(&s), 0);
+        assert_eq!(beams(&s), (3, 0));
         block(&mut s, [120.0, 0.0, 1.3], [128.0, 8.0, 100.0]);
-        assert_eq!(beams(&s), 1);
+        assert_eq!(beams(&s), (3, 1));
+    }
+
+    #[test]
+    fn a_picture_in_front_of_its_wall_goes_to_the_wall_and_a_box_stays_free() {
+        let wall = Receiver::new(
+            ReceiverId::Solid(1),
+            ReceiverKind::Brush,
+            "worldspawn #1".into(),
+            Piece::Mesh(Arc::new(hp_shape::TriMesh::convex_box(DVec3::new(-100.0, 0.0, 0.0), DVec3::new(100.0, 8.0, 200.0), 0))),
+        );
+        let all = Aabb::new(DVec3::splat(-1.0e6), DVec3::splat(1.0e6));
+        let scene = ContactScene::new(MovingShape::from_points(&[]), vec![wall], all, HOLD, ContactLevels::default());
+        let prop = |a: [f64; 3], b: [f64; 3]| Prop {
+            id: 7,
+            wild: false,
+            loose: false,
+            leans: false,
+            name: "prop_static #7 (art)".into(),
+            pieces: vec![Piece::Mesh(Arc::new(hp_shape::TriMesh::convex_box(a.into(), b.into(), 0)))],
+            forward: DVec3::X,
+        };
+        let picture = |gap: f64| prop([-20.0, -1.0 - gap, 80.0], [20.0, -gap, 110.0]);
+        match hold(&scene, &picture(7.0), 80.0) {
+            Hold::OffWall(d, _, n, id, _) => assert!((d - 7.0).abs() < 1e-9 && n.y < -0.99 && id == ReceiverId::Solid(1)),
+            _ => panic!("belongs on the wall"),
+        }
+        assert!(matches!(hold(&scene, &picture(1.0), 80.0), Hold::Held));
+        assert!(matches!(hold(&scene, &prop([-10.0, -27.0, 80.0], [10.0, -7.0, 100.0]), 80.0), Hold::Free));
     }
 
     #[test]

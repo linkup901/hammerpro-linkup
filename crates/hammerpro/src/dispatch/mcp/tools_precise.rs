@@ -104,21 +104,24 @@ domain! { "precision placement";
         }, [];
     contact_inspector: Read, "Inspect all contacts of the map",
         "Map-wide contact inspector: floating and buried props, props that stand on too few feet (unsupported), \
+        pictures and boards in the air in front of their wall (wall_gap; fixed against the wall, never dropped), \
         beams that stop just before a surface (beam_gap), brushes (brush_gap) and big modular models (model_gap) \
         that nearly touch, brushes side by side that are not quite in one plane (misaligned), and overlapping \
         coplanar faces that can flicker (coplanar; between world and func_detail only with all_coplanar, because \
         the compiler cuts those itself). Left out unless natural is true: trees, plants and rocks, posts and signs in \
-        the ground, loose physics props, things held by a wall or ceiling, and a model that stands equally high or \
-        deep, or a beam joint with the same gap, three times or more (a habit of the map, not a slip). Tool textures, hidden objects and the 3D skybox room are left out. The \
+        the ground, loose physics props, and things held by a wall or ceiling. \
+        The same model equally high or deep (or a beam joint with the same gap) three times or more, and what is \
+        smaller than 1 unit, are one line each in groups, with a count; show_grouped lists them. Tool textures, hidden objects and the 3D skybox room are left out. The \
         places marked as accepted are counted, not listed, unless show_accepted. Runs in the background; on a \
         very big map it can answer running: ask again with rescan false. The list also shows in the Precision Placement panel. Each finding has an index for contact_inspector_fix.",
         {
-            "kinds": strings("Only these kinds: floating, buried, unsupported, beam_gap, brush_gap, model_gap, misaligned, coplanar (default all).", 8),
+            "kinds": strings("Only these kinds: floating, buried, unsupported, wall_gap, beam_gap, brush_gap, model_gap, misaligned, coplanar (default all).", 9),
             "max_gap": number("Largest gap between brushes or models reported (default 0.25; floor boards are often laid 0.5 or 1 apart on purpose).", 0.02, 16.0),
             "beam_gap": number("Largest distance a beam may stop short (default 2).", 0.05, 64.0),
             "all_coplanar": boolean("Also coplanar faces of world and detail brushes (default false)."),
             "natural": boolean("Also what is left out as intended: trees, rocks, posts, wall items, repeated heights (default false)."),
             "show_accepted": boolean("List the accepted places too (default false)."),
+            "show_grouped": boolean("List the grouped places one by one too (default false)."),
             "rescan": boolean("false lists the last result again when the map did not change, or waits for a run that answered running (default true)."),
             "limit": integer("Most findings listed (default 50).", 1, 500),
             "offset": integer("Skip this many.", 0, 100000),
@@ -438,13 +441,16 @@ fn finding_json(i: usize, f: &hp_app::runtime::InspectFinding, accepted: bool) -
     });
     let what = if f.kind == hp_app::runtime::InspectKind::Coplanar { "overlap_area" } else { "distance" };
     v[what] = json!(r4(f.value));
+    if f.group.is_some() {
+        v["grouped"] = json!(true);
+    }
     if accepted {
         v["accepted"] = json!(true);
     }
     v
 }
 
-fn list_findings(state: &AppState, show: bool, offset: usize, limit: usize) -> Value {
+fn list_findings(state: &AppState, show: bool, grouped: bool, offset: usize, limit: usize) -> Value {
     let i = &state.runtime.precision.inspect;
     let ok = super::place_inspect::accepted(state);
     let is_ok = |f: &hp_app::runtime::InspectFinding| ok.contains(&f.key());
@@ -453,12 +459,22 @@ fn list_findings(state: &AppState, show: bool, offset: usize, limit: usize) -> V
         .findings
         .iter()
         .enumerate()
-        .filter(|(_, f)| show || !is_ok(f))
+        .filter(|(_, f)| (show || !is_ok(f)) && (grouped || f.group.is_none()))
         .skip(offset)
         .take(limit)
         .map(|(k, f)| finding_json(k, f, is_ok(f)))
         .collect();
+    let groups: Vec<Value> = super::place_inspect::groups(&i.findings)
+        .iter()
+        .map(|(g, (n, first))| match g {
+            hp_app::runtime::InspectGroup::Small => json!({ "why": "up to 1 unit, hard to see", "count": n }),
+            hp_app::runtime::InspectGroup::Same { kind, what, .. } => json!({
+                "why": "the same every time", "kind": kind.id(), "model": what, "distance": r4(i.findings[*first].value), "count": n }),
+        })
+        .collect();
     json!({
+        "listed": i.findings.iter().filter(|f| f.group.is_none()).count(),
+        "groups": groups,
         "found": i.findings.len(),
         "accepted": i.findings.iter().filter(|f| is_ok(f)).count(),
         "by_kind": hp_app::runtime::InspectKind::ALL.iter().filter_map(|k| Some((k.id().to_owned(), json!(counts.get(k)?)))).collect::<serde_json::Map<_, _>>(),
@@ -470,7 +486,7 @@ fn list_findings(state: &AppState, show: bool, offset: usize, limit: usize) -> V
 
 fn contact_inspector(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
     let mut o = super::place_inspect::InspectOptions::default();
-    let kinds = a.strings("kinds", 8)?;
+    let kinds = a.strings("kinds", 9)?;
     if !kinds.is_empty() {
         o.kinds = kinds
             .iter()
@@ -482,6 +498,7 @@ fn contact_inspector(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
     o.all_coplanar = a.opt_bool("all_coplanar")?.unwrap_or(false);
     o.natural = a.opt_bool("natural")?.unwrap_or(false);
     let show = a.opt_bool("show_accepted")?.unwrap_or(false);
+    let grouped = a.opt_bool("show_grouped")?.unwrap_or(false);
     let limit = a.opt_u64("limit", 1, 500)?.unwrap_or(50) as usize;
     let offset = a.opt_u64("offset", 0, 100_000)?.unwrap_or(0) as usize;
     let last = state.runtime.precision.inspect.serial;
@@ -489,7 +506,7 @@ fn contact_inspector(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
     let map = state.doc.path().map(std::path::Path::to_path_buf);
     let rescan = a.opt_bool("rescan")?.unwrap_or(true);
     if !rescan && last == Some(serial) {
-        return Ok(ToolResult::json(list_findings(state, show, offset, limit)).into());
+        return Ok(ToolResult::json(list_findings(state, show, grouped, offset, limit)).into());
     }
     // A long run that is still going is waited for, not started again.
     let running = LATE.lock().ok().and_then(|mut l| l.take())
@@ -519,7 +536,7 @@ fn contact_inspector(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
             Ok((found, ms)) => {
                 let apply: super::tools::ApplyFn = Box::new(move |state: &mut AppState| {
                     super::place_inspect::store(state, late.serial, found, ms);
-                    Some(ToolResult::json(list_findings(state, show, offset, limit)))
+                    Some(ToolResult::json(list_findings(state, show, grouped, offset, limit)))
                 });
                 (ToolResult::error("contact_inspector: no result"), Some(apply))
             }

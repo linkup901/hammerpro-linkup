@@ -718,6 +718,9 @@ fn feet_of(mesh: &crate::TriMesh, down: DVec3, forward: DVec3) -> Vec<Foot> {
         let r = root(&mut group, i);
         feet.entry(r).or_default().push(i);
     }
+    // The lowest board of a shelf hangs between its legs: not a foot.
+    let deepest = |list: &[usize]| list.iter().map(|i| depth(&low[*i])).fold(f64::MIN, f64::max);
+    feet.retain(|_, list| deepest(list) >= hi - 1.5);
     let mut out: Vec<Vec<DVec3>> = Vec::new();
     if feet.len() >= 3 && feet.len() <= 12 {
         for list in feet.values() {

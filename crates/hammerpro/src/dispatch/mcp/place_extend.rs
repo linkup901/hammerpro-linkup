@@ -104,6 +104,18 @@ pub(super) fn natural(name: &str) -> bool {
     .any(|w| n.contains(w))
 }
 
+/// Doors, lifts, buttons and trains, by class name (or a label that starts with it): nothing
+/// is built against what moves away.
+pub(super) fn moving(class: &str) -> bool {
+    let c = class.to_ascii_lowercase();
+    [
+        "func_door", "func_movelinear", "func_rot", "func_button", "func_tr", "func_plat", "func_physbox", "momentary_",
+        "func_tank", "func_pendulum", "func_breakable",
+    ]
+    .iter()
+    .any(|w| c.starts_with(w))
+}
+
 fn prop_role(name: &str, size: f64) -> Prop {
     let n = name.to_ascii_lowercase();
     let has = |l: &[&str]| l.iter().any(|w| n.contains(w));
@@ -259,8 +271,15 @@ fn plan_one(
         &ContactOptions { reach: 1.0, travel: 1.0, also: Some(way), mode: opts.mode, ..ContactOptions::default() },
     )
     .ok_or("it has no geometry")?;
+    // A part of a door may meet another part that moves.
+    let fixed = !doc.solid(beam.id).is_some_and(|n| match n.owner {
+        hp_editor::Owner::Entity(e) => doc.entity(e).is_some_and(|x| moving(&x.entity.classname)),
+        hp_editor::Owner::World => false,
+    });
     let role = |r: &hp_shape::contact::Receiver| {
-        if r.kind != ReceiverKind::Model || opts.include_props {
+        if fixed && !opts.include_props && r.kind == ReceiverKind::Brush && moving(&r.label) {
+            Prop::Skip
+        } else if r.kind != ReceiverKind::Model || opts.include_props {
             Prop::Solid
         } else {
             prop_role(&r.label, r.bounds().size().max_element())
@@ -295,7 +314,7 @@ fn plan_one(
         .filter_map(|p| scene.receivers().iter().find(|r| r.id == p.id))
         .find(|r| role(r) == Prop::Skip)
     {
-        return Err(format!("skipped: {} is ahead, and beams are not built against plants, small or loose props", r.label));
+        return Err(format!("skipped: {} is ahead, and beams are not built against plants, small or loose props, or things that move", r.label));
     }
     if new.depth > ext::deepest_fit(&end) && opts.style == EndStyle::Match {
         return Err(format!(

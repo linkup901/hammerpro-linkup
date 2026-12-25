@@ -755,6 +755,7 @@ fn kind_text(k: hp_app::runtime::InspectKind) -> &'static str {
         K::Floating => t!("precise.kind_floating"),
         K::Buried => t!("precise.kind_buried"),
         K::Unsupported => t!("precise.kind_unsupported"),
+        K::WallGap => t!("precise.kind_wall_gap"),
         K::BeamGap => t!("precise.kind_beam_gap"),
         K::BrushGap => t!("precise.kind_brush_gap"),
         K::ModelGap => t!("precise.kind_model_gap"),
@@ -789,7 +790,7 @@ fn inspector(
     }
     let totals = mcp::inspect_totals(&i.findings);
     ui.horizontal_wrapped(|ui| {
-        ui.selectable_value(&mut i.kind, None, tf!("precise.inspect_all", i.findings.len()));
+        ui.selectable_value(&mut i.kind, None, tf!("precise.inspect_all", i.findings.iter().filter(|f| f.group.is_none()).count()));
         for k in hp_app::runtime::InspectKind::ALL {
             if let Some(n) = totals.get(&k) {
                 ui.selectable_value(&mut i.kind, Some(k), format!("{} {n}", kind_text(k)));
@@ -801,9 +802,30 @@ fn inspector(
         .iter()
         .enumerate()
         .filter(|(_, f)| i.kind.is_none_or(|k| k == f.kind))
+        .filter(|(_, f)| f.group.as_ref().is_none_or(|g| i.open.contains(g)))
         .map(|(n, f)| (n, accepted.contains(&f.key())))
         .filter(|(_, ok)| i.show_accepted || !ok)
         .collect();
+    // What is left out of the list is never left out silently.
+    for (g, (n, first)) in mcp::inspect_groups(&i.findings) {
+        use hp_app::runtime::InspectGroup as G;
+        let text = match &g {
+            G::Small => tf!("precise.group_small", n),
+            G::Same { kind, what, .. } => {
+                let f = &i.findings[first];
+                let what = if what.is_empty() { kind_text(*kind).to_owned() } else { format!("{what}, {}", kind_text(*kind)) };
+                tf!("precise.group_same", n, what, format!("{} HU", signed(f.value)))
+            }
+        };
+        let mut on = i.open.contains(&g);
+        if ui.checkbox(&mut on, RichText::new(text).small()).on_hover_text(t!("precise.group_tip")).changed() {
+            if on {
+                i.open.insert(g);
+            } else {
+                i.open.remove(&g);
+            }
+        }
+    }
     let height = 40.0;
     egui::ScrollArea::vertical().id_salt("cseet_inspector_rows").max_height(260.0).auto_shrink([false, true]).show_rows(
         ui,

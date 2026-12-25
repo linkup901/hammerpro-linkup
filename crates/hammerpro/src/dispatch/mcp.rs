@@ -116,7 +116,7 @@ pub(crate) use place_smart::vec_text as smart_vec_text;
 pub(crate) use place_contact::{ContactOptions, contact_scene, custom_points, moving_shape, point_model, set_points};
 pub(crate) use place_inspect::{
     InspectOptions, accept as accept_finding, accepted as accepted_findings, fix as fix_finding,
-    prepare as prepare_inspect, run as run_inspect, store as store_inspect, totals as inspect_totals,
+    prepare as prepare_inspect, run as run_inspect, store as store_inspect, totals as inspect_totals, groups as inspect_groups,
 };
 pub(crate) use place_extend::{EndPick, ExtendOptions, plan as plan_extend};
 pub(crate) use place_precise::own_axes;

@@ -297,7 +297,7 @@ fn solve(
 }
 
 /// Why Best seat must not drop this object: it hangs on a wall, or nothing is near below it.
-fn hangs_on_wall(s: &ContactScene, max: f64) -> Option<String> {
+pub(super) fn hangs_on_wall(s: &ContactScene, max: f64) -> Option<String> {
     let i = DMat4::IDENTITY;
     let below = s.cast(&i, DVec3::NEG_Z, max.max(SEAT_DROP)).map(|h| h.t);
     let size = s.moving().bounds().size();
