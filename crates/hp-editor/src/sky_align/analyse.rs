@@ -28,6 +28,8 @@ const WALL_CHECK: f64 = 96.0;
 const SEAM: f64 = 2.0;
 /// Sky ground this much above the rim of the map shows over it.
 const RIM_OVER: f64 = 2.0;
+/// Trees keep this far off a river.
+pub(super) const WATERSIDE: f64 = 96.0;
 /// Slope (rise over run) of a bank under the rim of the map.
 pub(super) const BANK: f64 = 0.84;
 /// Objects listed per finding.
@@ -784,7 +786,7 @@ impl Analysis<'_> {
         let bank = |p: DVec3| {
             self.samples.iter().any(|s| {
                 let d = s.world_pos.truncate().distance(p.truncate());
-                s.status != EdgeStatus::Closed && d < 1536.0 && p.z <= s.world_pos.z - d * BANK + 32.0
+                d < 1536.0 && p.z <= s.world_pos.z - d * BANK + 32.0
             })
         };
         let (banks, hills): (Vec<_>, Vec<_>) = found.into_iter().partition(|h| bank(h.at));
@@ -1277,15 +1279,11 @@ pub(super) enum Bad {
 pub(super) fn misplaced(w: &Work, body: &Body, limit: f64) -> Option<Bad> {
     let feet = body.base.len();
     let share = |f: &dyn Fn(DVec2) -> bool| body.base.iter().filter(|v| f(v.truncate())).count();
-    if share(&|q| w.wet(q)) > 0 {
-        return Some(Bad::Water);
-    }
-    // A single trunk also keeps off the waterline.
-    let mid = body.base.iter().map(|v| v.truncate()).sum::<DVec2>() / feet.max(1) as f64;
-    let near = |q: DVec2| {
-        (0..8).any(|k| w.wet(q + DVec2::from_angle(f64::from(k) * std::f64::consts::TAU / 8.0) * 56.0))
+    // Not one tree of a cluster in the water, nor leaning over it.
+    let shore = |q: DVec2| {
+        w.wet(q) || (0..8).any(|k| w.wet(q + DVec2::from_angle(f64::from(k) * std::f64::consts::TAU / 8.0) * WATERSIDE))
     };
-    if body.base.iter().all(|v| v.truncate().distance(mid) < 128.0) && near(mid) {
+    if share(&shore) > 0 {
         return Some(Bad::Water);
     }
     let on_map = |q: DVec2| {

@@ -483,10 +483,11 @@ pub(super) fn match_edge(
         .filter(|v| v.iter().any(|i| roof[*i].is_finite()) && v.iter().all(|i| !inside[*i]))
         .flat_map_iter(|v| {
             let at = |b: [f64; 3]| n.xy[v[0]] * b[0] + n.xy[v[1]] * b[1] + n.xy[v[2]] * b[2];
-            let (d, target) = v.iter().map(|i| (pulls[*i].d, pulls[*i].target)).fold((f64::INFINITY, 0.0), |a, b| if b.0 < a.0 { b } else { a });
+            // The bank under the rim, from corner to corner.
+            let bank = v.map(|i| pulls[i].target - if pulls[i].d < RIM { 0.0 } else { pulls[i].d * BANK });
             let third = 1.0 / 3.0;
             [[third; 3], [0.5, 0.5, 0.0], [0.0, 0.5, 0.5], [0.5, 0.0, 0.5]]
-                .map(|b| (v, b, (front.roof(at(b)) - 12.0).max(target - d.max(RIM) * BANK), true))
+                .map(|b| (v, b, (front.roof(at(b)) - 12.0).max((0..3).map(|k| bank[k] * b[k]).sum()), true))
         })
         .filter(|t| t.2.is_finite())
         .collect();
@@ -499,7 +500,7 @@ pub(super) fn match_edge(
     }
     for i in 0..count {
         loose[i] |= hill[i] < 2048.0;
-        loose[i] &= !inside[i] && pulls[i].d >= RIM && river[i] >= 1.0;
+        loose[i] &= !inside[i] && pulls[i].d >= RIM && (river[i] >= 1.0 || in_cliff[i]);
     }
     // Laid new, not moved: there is no change to spread.
     let fresh: Vec<bool> = (0..count).map(|i| sunk[i] || under_roof[i] || inside[i]).collect();
