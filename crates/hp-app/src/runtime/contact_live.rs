@@ -212,6 +212,8 @@ impl LiveCost {
 #[derive(Clone)]
 pub struct LiveScene {
     pub scene: Arc<ContactScene>,
+    /// Only the brushes and the terrain of it, for surface following (quick, and it never climbs a prop).
+    pub world: Option<Arc<ContactScene>>,
     pub objs: Arc<[ObjRef]>,
     /// The directions of the object that may lie on a surface, where the scene was built.
     pub sides: Arc<[DVec3]>,

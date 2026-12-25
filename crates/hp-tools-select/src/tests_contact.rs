@@ -47,7 +47,7 @@ fn setup(receivers: impl Fn(Aabb) -> Vec<Receiver>) -> (AppState, SelectTool, Aa
     let moving = MovingShape::from_mesh(TriMesh::convex_box(b.min, b.max, 0));
     let scene = ContactScene::new(moving, receivers(b), b.expand(4096.0), 64.0, ContactLevels::default());
     state.runtime.contact_live.lock().scene =
-        Some(LiveScene { scene: Arc::new(scene), objs: vec![WALL].into(), sides: vec![DVec3::X, -DVec3::X].into(), base: DMat4::IDENTITY });
+        Some(LiveScene { scene: Arc::new(scene), world: None, objs: vec![WALL].into(), sides: vec![DVec3::X, -DVec3::X].into(), base: DMat4::IDENTITY });
     (state, SelectTool::new(), b)
 }
 

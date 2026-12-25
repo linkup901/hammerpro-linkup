@@ -114,7 +114,7 @@ struct Seen {
 struct Driver {
     seen: Option<Seen>,
     /// What the shared scene was built from.
-    built: Option<(u64, String)>,
+    built: Option<(u64, String, bool)>,
     /// A selection at rest waits here until it stays quiet.
     waiting: Option<(Vec<ObjRef>, u64, Instant)>,
     /// Overlaps of the objects where they were when the drag began.
@@ -230,7 +230,7 @@ impl Driver {
             return false;
         }
         let current = shared.scene_of(&now.objs).filter(|s| {
-            self.built.as_ref().is_some_and(|(r, m)| *r == now.revision && *m == settings.mode)
+            self.built.as_ref().is_some_and(|(r, m, f)| *r == now.revision && *m == settings.mode && *f == settings.follow)
                 && s.scene.levels() == &settings.levels()
                 && s.scene.reach() >= settings.reach()
                 && s.scene.covers(&s.pose(&now.matrix))
@@ -345,10 +345,16 @@ impl Driver {
         l.cost.build(us);
         let scene = scene?;
         let sides = own_axes(state, &now.objs, &scene).0.into();
-        let live = LiveScene { scene: Arc::new(scene), objs: now.objs.clone(), sides, base };
+        let ground = |k: ReceiverKind| matches!(k, ReceiverKind::Brush | ReceiverKind::Displacement);
+        let world = s.follow.then(|| {
+            let list = scene.receivers().iter().filter(|r| ground(r.kind)).cloned().collect();
+            let region = scene.moving().bounds().expand(s.reach() + TRAVEL);
+            Arc::new(ContactScene::new(scene.moving().clone(), list, region, s.reach(), s.levels()))
+        });
+        let live = LiveScene { scene: Arc::new(scene), world, objs: now.objs.clone(), sides, base };
         l.scene = Some(live.clone());
         drop(l);
-        self.built = Some((now.revision, s.mode.clone()));
+        self.built = Some((now.revision, s.mode.clone(), s.follow));
         self.before = if now.dragging {
             let tolerance = live.scene.levels().tolerance;
             let start = live.scene.probe_near(&live.pose(&DMat4::IDENTITY), 1);
@@ -369,6 +375,11 @@ impl Job {
         let deep = scene.levels().deep;
         let state_of = |c: &ReceiverContact| {
             let as_before = self.before.iter().any(|(id, d)| *id == c.id && c.distance >= *d - deep);
+            // Surface following keeps an object as deep as it was, whatever piece of ground it is on now.
+            let ground = matches!(c.kind, ReceiverKind::Brush | ReceiverKind::Displacement);
+            let deepest = self.before.iter().map(|b| b.1).fold(0.0, f64::min);
+            let follows = s.follow && now.held.is_some() && ground && c.distance >= deepest - deep;
+            let as_before = as_before || follows;
             match ContactState::of(scene.levels().status(c.distance)) {
                 s if s.overlaps() && as_before => ContactState::Embedded,
                 s => s,
