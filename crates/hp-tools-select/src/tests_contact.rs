@@ -95,7 +95,7 @@ fn the_magnet_stops_at_the_wall_slides_along_it_and_lets_go() {
     hand.to(&mut tool, &mut state, 90.0, 0.0);
     let gap = |state: &AppState| b.max.x + 100.3 - bounds(state).max.x;
     assert!(gap(&state).abs() < 0.01, "the last {} units close by themselves", gap(&state));
-    assert!(state.runtime.contact_live.drag.as_ref().is_some_and(|d| d.locked));
+    assert!(state.runtime.contact_live.drag.as_ref().is_some_and(|d| d.held.is_some()));
     hand.to(&mut tool, &mut state, 400.0, 64.0);
     assert!(gap(&state).abs() < 0.01, "pushing on never enters the wall: {}", gap(&state));
     assert!((bounds(&state).min.y - b.min.y - 64.0).abs() < 1e-6, "but it slides along it");
@@ -151,6 +151,40 @@ fn a_hair_of_overlap_is_put_right_by_the_held_key() {
     hand.to(&mut tool, &mut state, 0.0, -30.0);
     let now = bounds(&state);
     assert!((now.min.z - b.min.z - 0.02).abs() < 0.01, "{}", now.min.z - b.min.z);
+}
+
+#[test]
+fn an_embedded_object_stays_as_embedded_while_it_follows() {
+    let stairs = |b: Aabb| {
+        let step = |id, y0: f64, y1: f64, top: f64| {
+            block(id, DVec3::new(-4096.0, y0, b.min.z - 256.0), DVec3::new(4096.0, y1, b.min.z + top))
+        };
+        vec![step(92, -4096.0, b.max.y + 50.0, 3.0), step(93, b.max.y + 50.0, 4096.0, 27.0)]
+    };
+    let (mut state, mut tool, b) = setup(stairs);
+    state.settings.placement.contact.follow = true;
+    let hand = Hand::press(&mut tool, &mut state, view(ViewKind::Top), b);
+    hand.to(&mut tool, &mut state, 0.0, 20.0);
+    assert!((bounds(&state).min.z - b.min.z).abs() < 0.01, "no jump: still 3 units deep");
+    hand.to(&mut tool, &mut state, 0.0, 90.0);
+    assert!((bounds(&state).min.z - b.min.z - 24.0).abs() < 0.01, "3 deep on the step too");
+}
+
+#[test]
+fn an_object_on_the_ground_never_climbs_a_prop_while_it_follows() {
+    let around = |b: Aabb| {
+        let low = DVec3::new(-4096.0, -4096.0, b.min.z - 64.0);
+        let ground = block(92, low, DVec3::new(4096.0, 4096.0, b.min.z));
+        let y = b.max.y + 40.0;
+        let tree = TriMesh::convex_box(DVec3::new(-4096.0, y, b.min.z), DVec3::new(4096.0, y + 64.0, b.max.z + 200.0), 0);
+        let tree = Piece::Mesh(Arc::new(tree));
+        vec![ground, Receiver::new(ReceiverId::Entity(94), ReceiverKind::Model, "tree".to_owned(), tree)]
+    };
+    let (mut state, mut tool, b) = setup(around);
+    state.settings.placement.contact.follow = true;
+    let hand = Hand::press(&mut tool, &mut state, view(ViewKind::Top), b);
+    hand.to(&mut tool, &mut state, 0.0, 70.0);
+    assert!((bounds(&state).min.z - b.min.z).abs() < 0.01, "{}", bounds(&state).min.z - b.min.z);
 }
 
 #[test]

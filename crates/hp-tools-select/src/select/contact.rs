@@ -4,13 +4,15 @@
 use glam::{DMat4, DQuat, DVec3};
 use hp_app::AppState;
 use hp_app::runtime::contact_live::{LiveDrag, LiveScene};
-use hp_shape::contact::{ReceiverContact, ReceiverId};
+use hp_shape::contact::{ReceiverContact, ReceiverId, ReceiverKind};
 
 use super::{Drag, DragOp, SelectTool};
 use crate::gizmo::GizmoPart;
 use crate::modal::{Lock, ModalKind};
 
 const PASSES: usize = 6;
+/// Overlaps are always complete; of the gaps only the nearest matter.
+const NEAREST: usize = 4;
 /// Following looks this far for the surface under the object.
 const FOLLOW_REACH: f64 = 1024.0;
 /// How far outside a surface an object is put before it comes back to it.
@@ -32,6 +34,8 @@ pub(super) struct ContactDrag {
     /// Overlaps from before the drag: never corrected, so nothing jumps.
     before: Option<Vec<ReceiverId>>,
     revision: Option<u64>,
+    /// Surface following: how the object sat when it began.
+    seat: Option<Seat>,
 }
 
 /// A turn about the pivot, then a move.
@@ -87,6 +91,7 @@ impl Freedom {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Probe<'a> {
     scene: &'a LiveScene,
     pivot: DVec3,
@@ -96,12 +101,21 @@ struct Probe<'a> {
 }
 
 impl Probe<'_> {
+    /// The props around, when they are to be passed: a rock dragged over terrain never climbs a tree.
+    fn props(&self, pass: bool) -> Vec<ReceiverId> {
+        if !pass {
+            return Vec::new();
+        }
+        let model = |k: ReceiverKind| matches!(k, ReceiverKind::Model | ReceiverKind::Instance);
+        self.scene.scene.receivers().iter().filter(|r| model(r.kind)).map(|r| r.id).collect()
+    }
+
     fn pose(&self, p: &Placed) -> DMat4 {
         self.scene.pose(&p.matrix(self.pivot))
     }
 
     fn contacts(&self, p: &Placed) -> Vec<ReceiverContact> {
-        let mut list = self.scene.scene.probe(&self.pose(p)).contacts;
+        let mut list = self.scene.scene.probe_near(&self.pose(p), NEAREST + self.before.len()).contacts;
         list.retain(|c| !self.before.contains(&c.id));
         list
     }
@@ -232,14 +246,44 @@ fn onto(probe: &Probe<'_>, p: Placed, axis: DVec3, reach: f64) -> Option<(Placed
     })
 }
 
-fn follow(probe: &Probe<'_>, was: Placed, raw: DVec3, align: bool, held: &mut Option<Held>) -> Option<Placed> {
-    let touch = |p: &Placed| probe.contacts(p).into_iter().find(|c| c.distance.abs() <= probe.tolerance.max(0.02));
-    let normal = match *held {
-        Some(h) => h.normal,
-        // Following begins once the object touches something.
-        None => touch(&was).or_else(|| touch(&Placed::at(raw)))?.normal,
+/// How a followed object sits on its surface: the direction it is set down against, and how deep it was
+/// embedded when the drag began (0 when it only touched). A rock sunk into the terrain stays as sunk.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Seat {
+    axis: DVec3,
+    sink: f64,
+    /// It sits on the ground or a wall of the map (not on a prop): props in the way are passed.
+    world: bool,
+}
+
+fn seat_of(probe: &Probe<'_>, p: &Placed) -> Option<Seat> {
+    let list = probe.contacts(p);
+    let c = list.iter().find(|c| c.distance <= probe.tolerance.max(0.02))?;
+    let axis = if c.kind == ReceiverKind::Displacement { DVec3::Z } else { follow_axis(c.normal) };
+    let world = matches!(c.kind, ReceiverKind::Brush | ReceiverKind::Displacement);
+    let props = probe.props(world);
+    let (on, _) = onto(&Probe { before: &props, ..*probe }, *p, axis, FOLLOW_REACH)?;
+    let sink = (on.offset - p.offset).dot(axis);
+    (sink > -0.05).then_some(Seat { axis, sink: if sink.abs() <= 0.02 { 0.0 } else { sink }, world })
+}
+
+fn follow(
+    probe: &Probe<'_>,
+    was: Placed,
+    raw: DVec3,
+    align: bool,
+    seat: &mut Option<Seat>,
+    held: &mut Option<Held>,
+) -> Option<Placed> {
+    // Following begins once the object touches something.
+    let on = match *seat {
+        Some(s) => s,
+        None => seat_of(probe, &was).or_else(|| seat_of(probe, &Placed::at(raw)))?,
     };
-    let axis = follow_axis(normal);
+    *seat = Some(on);
+    let axis = on.axis;
+    let props = probe.props(on.world);
+    let probe = &Probe { before: &props, ..*probe };
     let side = raw - axis * (raw - was.offset).dot(axis);
     let start = Placed { offset: side, turn: if align { was.turn } else { DQuat::IDENTITY } };
     let (mut p, mut now) = onto(probe, start, axis, FOLLOW_REACH)?;
@@ -251,7 +295,7 @@ fn follow(probe: &Probe<'_>, was: Placed, raw: DVec3, align: bool, held: &mut Op
         }
     }
     *held = Some(now);
-    Some(p)
+    Some(p.moved(-axis * on.sink))
 }
 
 impl Drag {
@@ -297,30 +341,35 @@ impl Drag {
         let was = self.contact.last.replace(Placed::at(raw));
         if !magnet && !s.follow {
             self.contact.held = None;
+            self.contact.seat = None;
             return;
         }
         let Some(scene) = state.runtime.contact_live.scene_of(&self.objs) else { return };
         let tolerance = scene.scene.levels().tolerance;
         let mut before = self.contact.before.take().unwrap_or_else(|| {
-            let start = scene.scene.probe(&scene.pose(&DMat4::IDENTITY));
+            let start = scene.scene.probe_near(&scene.pose(&DMat4::IDENTITY), 1);
             // A hair of overlap is put right by the held key, anything deeper was meant.
             let meant = scene.scene.levels().almost.max(tolerance);
             start.contacts.iter().filter(|c| c.distance < -meant).map(|c| c.id).collect::<Vec<_>>()
         });
         if let Some(p) = was.filter(|_| !before.is_empty()) {
             // Once the object has left something it was embedded in, that surface holds it like any other.
-            let there = scene.scene.probe(&scene.pose(&p.matrix(self.pivot)));
+            let there = scene.scene.probe_near(&scene.pose(&p.matrix(self.pivot)), 1);
             before.retain(|id| there.of(*id).is_some_and(|c| c.distance < -tolerance));
         }
         let probe = Probe { scene: &scene, pivot: self.pivot, freedom, before: &before, tolerance };
         let mut held = self.contact.held;
+        let mut seat = self.contact.seat;
         let placed = if magnet {
             magnetic(&probe, was, raw, s.magnet_distance(), s.magnet_align.then_some(self.axes), &mut held)
         } else {
-            follow(&probe, was.unwrap_or(Placed::at(DVec3::ZERO)), raw, s.follow_align, &mut held)
+            // Nothing is left out here: an embedded object follows the very surface it is embedded in.
+            let probe = Probe { before: &[], ..probe };
+            follow(&probe, was.unwrap_or(Placed::at(DVec3::ZERO)), raw, s.follow_align, &mut seat, &mut held)
         };
         self.contact.before = Some(before);
         self.contact.held = held;
+        self.contact.seat = seat;
         if let Some(p) = placed.filter(|p| p.offset.is_finite() && p.turn.is_finite()) {
             self.contact.last = Some(p);
             self.contact.result = Some(p);
@@ -357,7 +406,7 @@ impl SelectTool {
                 matrix: d.matrix(),
                 applied: applied && !d.is_clone(),
                 revision: d.contact.revision.unwrap_or(state.doc.revision()),
-                locked: d.contact.result.is_some() && d.contact.held.is_some(),
+                held: d.contact.result.and(d.contact.held).map(|h| h.id),
             }
         });
         if next.is_none() {

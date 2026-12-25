@@ -221,7 +221,8 @@ pub struct LiveDrag {
     pub applied: bool,
     /// The revision of the map when the drag began.
     pub revision: u64,
-    pub locked: bool,
+    /// The surface it is held against by the magnet key or by surface following.
+    pub held: Option<ReceiverId>,
 }
 
 #[derive(Debug, Default)]
