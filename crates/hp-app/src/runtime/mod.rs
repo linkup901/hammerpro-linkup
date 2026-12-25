@@ -56,7 +56,9 @@ pub use gpu::{
     GpuHardware, GpuRelease, GpuReleased, GpuRuntime, MemoryTier, TextureStreaming, VramBreakdown, VramPressure,
     VramSource,
 };
-pub use precision::{PrecisionGhost, PrecisionRuntime};
+pub use precision::{
+    AcceptedContacts, ContactPoints, InspectFinding, InspectKind, InspectRuntime, PrecisionGhost, PrecisionRuntime,
+};
 pub use health::{BudgetMute, HealthRuntime, LeakResult, SmartGroundMute, SmartOffer, SmartOfferAction};
 pub use helpers::HelpersRuntime;
 pub use instances::InstancesRuntime;

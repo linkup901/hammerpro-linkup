@@ -75,6 +75,16 @@ impl Bvh {
         Self { nodes, items }
     }
 
+    /// The same tree for triangles that were only shifted.
+    pub fn shifted(&self, d: DVec3) -> Self {
+        let mut out = self.clone();
+        for n in &mut out.nodes {
+            n.bounds.min += d;
+            n.bounds.max += d;
+        }
+        out
+    }
+
     /// The same tree for the same triangles at other places (one pass over the vertices).
     pub fn refit(&self, mesh: &TriMesh) -> Self {
         let mut out = self.clone();

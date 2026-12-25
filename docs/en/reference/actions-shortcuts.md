@@ -335,6 +335,11 @@ Keys that are not actions (flying the 3D camera with `W A S D`, mouse gestures, 
 | Place next to target | `place_next_to` | `Alt+X` |  |  |
 | Drop to ground | `settle_floating` | `Alt+Shift+N` |  |  |
 | Fit to ground (supports) | `fit_to_ground` | `Alt+G` |  |  |
+| Precision Placement... | `show_precision` |  |  |  |
+| Make contact | `precise_make_contact` |  |  |  |
+| Remove intersection | `precise_remove_intersection` |  |  |  |
+| Best seat on the surface below | `precise_seat` |  |  |  |
+| Extend beam to meet surface | `extend_to_meet` |  |  |  |
 | Shape preview | `show_shape_preview` | `Alt+Shift+M` |  |  |
 | Create prefab... | `create_prefab` | `Ctrl+R` |  |  |
 | Insert prefab at original size | `insert_original_prefab` | `Alt+Shift+C` |  |  |

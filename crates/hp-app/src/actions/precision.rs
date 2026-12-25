@@ -62,6 +62,8 @@ pub(super) const TR: TrTable = &[
     ("shell.undo.precise_step", "Precise step", "Pas précis"),
     ("shell.undo.flush_faces", "Flush faces", "Faces alignées"),
     ("shell.undo.extend_to_meet", "Extend to meet", "Prolongement jusqu'à la surface"),
+    ("shell.undo.correct_contact", "Correct contact", "Correction du contact"),
+    ("shell.undo.mcp_contact_inspector_fix", "MCP: correct contacts", "MCP : correction des contacts"),
     ("shell.undo.mcp_precise_place", "MCP: precise placement", "MCP : placement de précision"),
     ("shell.undo.mcp_flush_faces", "MCP: flush faces", "MCP : faces alignées"),
     ("shell.undo.mcp_extend_to_meet", "MCP: extend to meet", "MCP : prolongement jusqu'à la surface"),

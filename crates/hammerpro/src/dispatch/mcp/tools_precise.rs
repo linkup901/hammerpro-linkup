@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::place_extend::{self, EndPick, EndReport, ExtendOptions};
 use super::place_precise::{self as pp, Command, Measure, Options, UnitReport};
 use super::semantic::*;
-use super::tools::{Args, R};
+use super::tools::{Args, Outcome, R, Worker};
 
 const MODES: &[&str] =
     &["auto", "bounding_box", "collision", "render_mesh", "brush_faces", "displacement", "custom_points"];
@@ -97,6 +97,48 @@ domain! { "precision placement";
             "trim": boolean("Also cut back ends that go into a surface (default false)."),
             "mode": choice("Shapes met (default auto).", MODES),
             "dry_run": boolean("Only answer what would happen (default false)."),
+        }, [];
+    contact_inspector: Read, "Inspect all contacts of the map",
+        "Map-wide contact inspector: floating and buried props, props that stand on too few feet (unsupported), \
+        beams that stop just before a surface (beam_gap), brushes (brush_gap) and big modular models (model_gap) \
+        that nearly touch, brushes side by side that are not quite in one plane (misaligned), and overlapping \
+        coplanar faces that can flicker (coplanar; between world and func_detail only with all_coplanar, because \
+        the compiler cuts those itself). Props sunk into terrain are left out unless natural is true: trees and rocks \
+        are embedded on purpose. Tool textures, hidden objects and the 3D skybox room are left out. The \
+        places marked as accepted are counted, not listed, unless show_accepted. Runs in the background; the list \
+        also shows in the Precision Placement panel. Each finding has an index for contact_inspector_fix.",
+        {
+            "kinds": strings("Only these kinds: floating, buried, unsupported, beam_gap, brush_gap, model_gap, misaligned, coplanar (default all).", 8),
+            "max_gap": number("Largest gap between brushes or models reported (default 1).", 0.02, 16.0),
+            "beam_gap": number("Largest distance a beam may stop short (default 8).", 0.05, 64.0),
+            "all_coplanar": boolean("Also coplanar faces of world and detail brushes (default false)."),
+            "natural": boolean("Also props sunk into terrain, like trees and rocks (default false)."),
+            "show_accepted": boolean("List the accepted places too (default false)."),
+            "rescan": boolean("false lists the last result again when the map did not change (default true)."),
+            "limit": integer("Most findings listed (default 50).", 1, 500),
+            "offset": integer("Skip this many.", 0, 100000),
+        }, [];
+    contact_inspector_fix: Destructive, "Correct, show or accept a contact finding",
+        "Acts on findings of the last contact_inspector run (index as listed): fix corrects them (settle, balance, \
+        close the gap, extend the beam, level the lip; coplanar faces have no automatic correction), goto selects \
+        the objects and looks at the place, accept marks them as intended for this map (kept in the map's sidecar, \
+        not in the VMF), unaccept takes that back. fix is one undo step per finding.",
+        {
+            "action": choice("What to do.", &["fix", "goto", "accept", "unaccept"]),
+            "index": integer("One finding.", 0, 100000),
+            "indices": json!({ "type": "array", "items": { "type": "integer", "minimum": 0 }, "maxItems": 500, "description": "Several findings (not for goto)." }),
+            "dry_run": boolean("fix: only say whether it can be corrected (default false)."),
+        }, ["action"];
+    contact_points: Editor, "Custom contact points of a model",
+        "Reads or sets the user's own contact points of a model, used by the custom_points mode of the Precision \
+        Placement tools: for example the four feet of a lamp or the hook of a sign. Points are in the model's own \
+        space (before angles and modelscale), or in world space with an entity id and world true. They are kept in \
+        the map's sidecar, not in the VMF. Without points it only reads; an empty list removes them.",
+        {
+            "model": string("Model path (models/...mdl)."),
+            "id": integer("A prop: its model is meant.", 1, i64::from(u32::MAX)),
+            "points": json!({ "type": "array", "maxItems": 64, "items": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }, "description": "The points; empty removes them." }),
+            "world": boolean("The points are world positions on the prop id (default false)."),
         }, [];
 }
 
@@ -203,7 +245,9 @@ fn contact_report(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let i = glam::DMat4::IDENTITY;
     let mut out = Vec::new();
     for set in sets {
-        let opts = super::place_contact::ContactOptions { reach, travel: 0.0, mode, levels: o.levels, ..Default::default() };
+        let points = if mode == ShapeMode::CustomPoints { super::place_contact::custom_points(state, &set) } else { Vec::new() };
+        o.points = points.clone();
+        let opts = super::place_contact::ContactOptions { points, reach, travel: 0.0, mode, levels: o.levels, ..Default::default() };
         let ids: Vec<u32> = set.iter().map(|r| r.id()).collect();
         let Some(s) = super::place_contact::contact_scene(state, &set, &opts) else {
             out.push(json!({ "ids": ids, "error": "no geometry" }));
@@ -243,6 +287,7 @@ fn contact_report(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
 fn precise_place(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let refs = targets(state, a)?;
     let distance = a.opt_f64("distance", -1024.0, 1024.0)?;
+    let delta = a.opt_vec3("delta")?;
     let need = |what: &str| distance.ok_or(format!("{what} needs distance"));
     let cmd = match a.opt_enum("command", COMMANDS)?.as_deref() {
         Some("make_contact") => Command::MakeContact,
@@ -255,7 +300,7 @@ fn precise_place(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         Some("balance") => Command::Balance,
         Some("conform") => Command::Conform,
         Some("seat") => Command::Seat,
-        Some("step") => Command::Step(a.opt_vec3("delta")?.ok_or("step needs delta")?),
+        Some("step") => Command::Step(delta.ok_or("step needs delta")?),
         Some("step_out") => Command::StepOut(need("step_out")?),
         _ => return Err("command is required".to_owned()),
     };
@@ -272,6 +317,13 @@ fn precise_place(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         together: a.opt_bool("together")?.unwrap_or(false),
         ..Options::default()
     };
+    let mut o = o;
+    if o.mode == ShapeMode::CustomPoints {
+        o.points = super::place_contact::custom_points(state, &refs);
+        if o.points.is_empty() {
+            return Err("the models have no custom contact points; set them with contact_points".to_owned());
+        }
+    }
     let dry = a.opt_bool("dry_run")?.unwrap_or(false);
     let done = pp::run(state, &refs, cmd, &o, &super::tools::undo_label("precise_place"), dry)?;
     Ok(ToolResult::json(json!({
@@ -361,6 +413,151 @@ fn extend_to_meet(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     Ok(ToolResult::json(json!({ "dry_run": dry, "changed": n, "ends": ends, "stayed": stayed })))
 }
 
+fn finding_json(i: usize, f: &hp_app::runtime::InspectFinding, accepted: bool) -> Value {
+    let mut v = json!({
+        "index": i,
+        "kind": f.kind.id(),
+        "ids": f.objects.iter().map(|o| o.id()).collect::<Vec<_>>(),
+        "name": f.name,
+        "other": f.other,
+        "at": p3(f.at),
+        "fixable": f.fixable,
+    });
+    let what = if f.kind == hp_app::runtime::InspectKind::Coplanar { "overlap_area" } else { "distance" };
+    v[what] = json!(r4(f.value));
+    if accepted {
+        v["accepted"] = json!(true);
+    }
+    v
+}
+
+fn list_findings(state: &AppState, show: bool, offset: usize, limit: usize) -> Value {
+    let i = &state.runtime.precision.inspect;
+    let ok = super::place_inspect::accepted(state);
+    let is_ok = |f: &hp_app::runtime::InspectFinding| ok.contains(&f.key());
+    let counts = super::place_inspect::totals(&i.findings);
+    let list: Vec<Value> = i
+        .findings
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| show || !is_ok(f))
+        .skip(offset)
+        .take(limit)
+        .map(|(k, f)| finding_json(k, f, is_ok(f)))
+        .collect();
+    json!({
+        "found": i.findings.len(),
+        "accepted": i.findings.iter().filter(|f| is_ok(f)).count(),
+        "by_kind": hp_app::runtime::InspectKind::ALL.iter().filter_map(|k| Some((k.id().to_owned(), json!(counts.get(k)?)))).collect::<serde_json::Map<_, _>>(),
+        "map_changed_since": i.serial != Some(state.doc.content_serial()),
+        "ms": i.millis,
+        "findings": list,
+    })
+}
+
+fn contact_inspector(state: &mut AppState, a: &Args<'_>) -> R<Outcome> {
+    let mut o = super::place_inspect::InspectOptions::default();
+    let kinds = a.strings("kinds", 8)?;
+    if !kinds.is_empty() {
+        o.kinds = kinds
+            .iter()
+            .map(|k| hp_app::runtime::InspectKind::from_id(k).ok_or(format!("unknown kind {k}")))
+            .collect::<R<_>>()?;
+    }
+    o.max_gap = a.opt_f64("max_gap", 0.02, 16.0)?.unwrap_or(o.max_gap);
+    o.beam_gap = a.opt_f64("beam_gap", 0.05, 64.0)?.unwrap_or(o.beam_gap);
+    o.all_coplanar = a.opt_bool("all_coplanar")?.unwrap_or(false);
+    o.natural = a.opt_bool("natural")?.unwrap_or(false);
+    let show = a.opt_bool("show_accepted")?.unwrap_or(false);
+    let limit = a.opt_u64("limit", 1, 500)?.unwrap_or(50) as usize;
+    let offset = a.opt_u64("offset", 0, 100_000)?.unwrap_or(0) as usize;
+    let last = state.runtime.precision.inspect.serial;
+    if !a.opt_bool("rescan")?.unwrap_or(true) && last == Some(state.doc.content_serial()) {
+        return Ok(ToolResult::json(list_findings(state, show, offset, limit)).into());
+    }
+    let start = std::time::Instant::now();
+    let job = super::place_inspect::prepare(state, o);
+    let fs = state.assets.fs().cloned();
+    Ok(Worker::spawn_then("contact_inspector", move || {
+        let serial = job.serial;
+        let never = std::sync::atomic::AtomicBool::new(false);
+        let found = super::place_inspect::run(job, fs.as_ref(), &never).unwrap_or_default();
+        let ms = start.elapsed().as_millis() as u64;
+        let apply: super::tools::ApplyFn = Box::new(move |state: &mut AppState| {
+            super::place_inspect::store(state, serial, found, ms);
+            Some(ToolResult::json(list_findings(state, show, offset, limit)))
+        });
+        (ToolResult::error("contact_inspector: no result"), Some(apply))
+    }))
+}
+
+fn contact_inspector_fix(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    let action = a.opt_enum("action", &["fix", "goto", "accept", "unaccept"])?.ok_or("action is required")?;
+    let mut list: Vec<usize> = a.opt_u64("index", 0, 100_000)?.map(|i| i as usize).into_iter().collect();
+    if let Some(v) = a.get("indices").and_then(Value::as_array) {
+        list.extend(v.iter().filter_map(Value::as_u64).map(|i| i as usize));
+    }
+    if list.is_empty() {
+        return Err("give index or indices".to_owned());
+    }
+    let dry = a.opt_bool("dry_run")?.unwrap_or(false);
+    let mut out = Vec::new();
+    for i in list {
+        let f = state.runtime.precision.inspect.findings.get(i).cloned().ok_or(format!("no finding {i}; run contact_inspector first"))?;
+        let done = match action.as_str() {
+            "fix" => super::place_inspect::fix(state, &f, &super::tools::undo_label("contact_inspector_fix"), dry),
+            "accept" | "unaccept" => {
+                super::place_inspect::accept(state, &f.key(), action == "accept");
+                Ok(())
+            }
+            _ => {
+                crate::dispatch::precision::go_to(state, i);
+                Ok(())
+            }
+        };
+        out.push(match done {
+            Ok(()) => json!({ "index": i, "ok": true }),
+            Err(e) => json!({ "index": i, "ok": false, "reason": e }),
+        });
+    }
+    Ok(ToolResult::json(json!({ "action": action, "dry_run": dry, "results": out })))
+}
+
+fn contact_points(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
+    let id = a.opt_u64("id", 1, u64::from(u32::MAX))?.map(|i| i as u32);
+    if a.get("points").is_some_and(|p| !p.is_array()) {
+        return Err("points must be a list of [x, y, z]".to_owned());
+    }
+    a.opt_bool("world")?;
+    let model = match (a.opt_str("model", 512)?, id) {
+        (Some(m), _) => m.trim().replace('\\', "/").to_ascii_lowercase(),
+        (None, Some(id)) => super::place_contact::point_model(state, id).ok_or("this object has no model")?.0,
+        (None, None) => {
+            let all: hp_app::runtime::ContactPoints = state.sidecar.get();
+            return Ok(ToolResult::json(json!({ "models": all.models })));
+        }
+    };
+    let world = a.opt_bool("world")?.unwrap_or(false);
+    if let Some(v) = a.get("points") {
+        let mut pts: Vec<[f64; 3]> = Vec::new();
+        for p in v.as_array().ok_or("points must be a list")? {
+            let c: Vec<f64> = p.as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+            let [x, y, z] = c.as_slice() else { return Err("each point needs three numbers".to_owned()) };
+            pts.push([*x, *y, *z]);
+        }
+        if world {
+            let id = id.ok_or("world points need id")?;
+            let m = super::place_contact::point_model(state, id).ok_or("this object has no model")?.1.inverse();
+            for p in &mut pts {
+                *p = m.transform_point3(DVec3::from_array(*p)).to_array();
+            }
+        }
+        super::place_contact::set_points(state, &model, pts);
+    }
+    let all: hp_app::runtime::ContactPoints = state.sidecar.get();
+    Ok(ToolResult::json(json!({ "model": model, "points": all.models.get(&model).cloned().unwrap_or_default() })))
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -414,8 +611,9 @@ mod tests {
     #[test]
     fn commands_measure_what_they_did() {
         let mut s = hp_app::testing::test_state();
-        let floor = block(&mut s, [-200.0, -200.0, -16.0], [200.0, 200.0, 0.0]);
-        let b = block(&mut s, [0.0, 0.0, 3.25], [32.0, 32.0, 35.25]);
+        // Far from what the test map holds.
+        let floor = block(&mut s, [4800.0, -200.0, -16.0], [5200.0, 200.0, 0.0]);
+        let b = block(&mut s, [5008.0, 0.0, 3.25], [5040.0, 32.0, 35.25]);
         let r = ok(&mut s, "contact_report", json!({ "solid_ids": [b], "supports": true }));
         let c = &r["objects"][0]["contacts"][0];
         assert_eq!((c["distance"].as_f64(), c["status"].as_str()), (Some(3.25), Some("approaching")), "{r}");
@@ -435,7 +633,7 @@ mod tests {
         assert_eq!(top(&s, b), 30.5);
         ok(&mut s, "precise_place", json!({ "solid_ids": [b], "command": "centre" }));
         let n = s.doc.scene().solid(b as u32).unwrap().bounds.center();
-        assert_eq!((n.x, n.y), (0.0, 0.0));
+        assert_eq!((n.x, n.y), (5000.0, 0.0));
         err(&mut s, "precise_place", json!({ "solid_ids": [b], "command": "embed" }));
         err(&mut s, "precise_place", json!({ "solid_ids": [b], "command": "offset", "distance": -1 }));
     }

@@ -365,6 +365,9 @@ fn run_with(
 }
 
 fn one(state: &mut AppState, refs: &[ObjRef], cmd: Command, o: &Options) -> Result<UnitReport, String> {
+    // The points of this object where it is now (objects are handled one after the other).
+    let mine = Options { points: super::place_contact::custom_points(state, refs), ..o.clone() };
+    let o = if o.mode == ShapeMode::CustomPoints { &mine } else { o };
     let dir = o.dir.or(cmd.default_dir());
     let s = scene_for(state, refs, o, dir).ok_or("the object has no geometry")?;
     let i = DMat4::IDENTITY;

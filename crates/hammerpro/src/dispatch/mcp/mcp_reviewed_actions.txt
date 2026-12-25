@@ -418,3 +418,8 @@ zoom_2d_out
 show_budget
 toggle_perf_overlay
 sample_budget_heatmap
+show_precision
+precise_make_contact
+precise_remove_intersection
+precise_seat
+extend_to_meet

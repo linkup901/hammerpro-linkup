@@ -58,6 +58,20 @@ pub(crate) struct State {
     hover: Option<(Press, Instant)>,
     shown: Option<Press>,
     step: usize,
+    job: Option<InspectJobHandle>,
+}
+
+type InspectResult = (u64, Vec<hp_app::runtime::InspectFinding>, u64);
+
+struct InspectJobHandle {
+    rx: std::sync::mpsc::Receiver<Option<InspectResult>>,
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for InspectJobHandle {
+    fn drop(&mut self) {
+        self.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 impl Package for Precision {
@@ -88,10 +102,12 @@ impl Package for Precision {
 
     fn map_loaded(&self, app: &mut HammerProApp) {
         app.state.runtime.precision.ghost = None;
+        app.state.runtime.precision.inspect = hp_app::runtime::InspectRuntime::default();
         app.pkg.precision = State { step: app.pkg.precision.step, ..State::default() };
     }
 
     fn tick(&self, app: &mut HammerProApp, ctx: &egui::Context) {
+        poll_inspect(app);
         if app.state.runtime.precision.open {
             refresh(app, ctx);
         }
@@ -106,6 +122,61 @@ impl Package for Precision {
     fn translations(&self) -> TrTable {
         super::precision_tr::TR
     }
+}
+
+fn start_inspect(app: &mut HammerProApp, ctx: &egui::Context) {
+    let start = Instant::now();
+    let job = mcp::prepare_inspect(&app.state, mcp::InspectOptions::default());
+    let fs = app.state.assets.fs().cloned();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (stop, waker) = (std::sync::Arc::clone(&cancel), ctx.clone());
+    let serial = job.serial;
+    let work = move || {
+        let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| mcp::run_inspect(job, fs.as_ref(), &stop)));
+        let _ = tx.send(found.ok().flatten().map(|f| (serial, f, start.elapsed().as_millis() as u64)));
+        waker.request_repaint();
+    };
+    if std::thread::Builder::new().name("hp-contact-inspector".into()).spawn(work).is_ok() {
+        app.pkg.precision.job = Some(InspectJobHandle { rx, cancel });
+        app.state.runtime.precision.inspect.running = true;
+    }
+}
+
+fn poll_inspect(app: &mut HammerProApp) {
+    let Some(j) = &app.pkg.precision.job else { return };
+    let done = match j.rx.try_recv() {
+        Ok(r) => r,
+        Err(std::sync::mpsc::TryRecvError::Empty) => return,
+        Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
+    };
+    app.pkg.precision.job = None;
+    app.state.runtime.precision.inspect.running = false;
+    if let Some((serial, found, ms)) = done {
+        mcp::store_inspect(&mut app.state, serial, found, ms);
+    }
+}
+
+/// Selects the objects of a finding and looks at the place from the side, so a gap shows in
+/// profile.
+pub(crate) fn go_to(state: &mut AppState, index: usize) {
+    let Some(f) = state.runtime.precision.inspect.findings.get(index).cloned() else { return };
+    let live: Vec<ObjRef> = f.objects.iter().take(1).copied().filter(|r| state.doc.scene().contains(*r)).collect();
+    if !live.is_empty() {
+        state.doc.set_selection(&live);
+    }
+    let n = f.normal.normalize_or(DVec3::Z);
+    let helper = if n.z.abs() < 0.9 { DVec3::Z } else { DVec3::new(0.6, 0.8, 0.0) };
+    let side = n.cross(helper).normalize_or(DVec3::X);
+    let away = match state.doc.scene().object_bounds(live.first().copied().unwrap_or(ObjRef::Solid(0)), &|_| None) {
+        Some(b) => (b.size().length() * 0.5).clamp(48.0, 160.0),
+        None => 80.0,
+    };
+    let cam = &mut state.cameras.cam3d;
+    cam.pos = f.at + side * away + n * (away * 0.25) + DVec3::Z * (away * 0.15);
+    cam.look_at(f.at);
+    state.cameras.center_2d(f.at);
+    state.runtime.precision.inspect.selected = Some(index);
 }
 
 /// The options of the panel for a command.
@@ -382,6 +453,9 @@ fn window(app: &mut HammerProApp, ctx: &egui::Context) {
     let info = app.pkg.precision.info.take();
     let mut step = app.pkg.precision.step.min(STEPS.len() - 1);
     let has_sel = !app.state.doc.selection().objects.is_empty();
+    let mut act = Inspect::None;
+    let accepted = mcp::accepted_findings(&app.state);
+    let serial = app.state.doc.content_serial();
     let brushes = has_sel && !app.state.doc.scene().expand_solids(&app.selected()).is_empty();
     hp_app::chrome::Window::new(t!("precise.title"))
         .id(egui::Id::unique("cseet_precision"))
@@ -470,6 +544,11 @@ fn window(app: &mut HammerProApp, ctx: &egui::Context) {
                 }
                 ui.add_space(4.0);
                 ui.label(RichText::new(t!("precise.hover")).small().weak());
+                ui.separator();
+                egui::CollapsingHeader::new(t!("precise.inspector")).id_salt("cseet_inspector").default_open(false).show(
+                    ui,
+                    |ui| act = inspector(ui, &mut p.inspect, &accepted, serial),
+                );
             });
         });
     app.pkg.precision.info = info;
@@ -479,12 +558,141 @@ fn window(app: &mut HammerProApp, ctx: &egui::Context) {
         app.state.runtime.precision.ghost = None;
         return;
     }
+    match act {
+        Inspect::None => {}
+        Inspect::Scan => start_inspect(app, ctx),
+        Inspect::Stop => app.pkg.precision.job = None,
+        Inspect::GoTo(i) => go_to(&mut app.state, i),
+        Inspect::Accept(k, on) => mcp::accept_finding(&mut app.state, &k, on),
+        Inspect::Fix(i) => fix(app, i),
+    }
+    if app.pkg.precision.job.is_none() {
+        app.state.runtime.precision.inspect.running = false;
+    }
     if let Some(what) = pressed {
         press(app, what);
         app.pkg.precision.hover = None;
         return;
     }
     hover(app, ctx, hovered);
+}
+
+enum Inspect {
+    None,
+    Scan,
+    Stop,
+    GoTo(usize),
+    Accept(String, bool),
+    Fix(usize),
+}
+
+fn fix(app: &mut HammerProApp, i: usize) {
+    let Some(f) = app.state.runtime.precision.inspect.findings.get(i).cloned() else { return };
+    let name = kind_text(f.kind);
+    match mcp::fix_finding(&mut app.state, &f, "Correct contact", false) {
+        Ok(()) => {
+            app.state.runtime.precision.inspect.findings.remove(i);
+            app.state.runtime.precision.inspect.selected = None;
+            app.state.notify(Severity::Success, tf!("precise.fixed", name, &f.name));
+        }
+        Err(e) => app.state.notify(Severity::Warning, tf!("precise.failed", name, e)),
+    }
+}
+
+fn kind_text(k: hp_app::runtime::InspectKind) -> &'static str {
+    use hp_app::runtime::InspectKind as K;
+    match k {
+        K::Floating => t!("precise.kind_floating"),
+        K::Buried => t!("precise.kind_buried"),
+        K::Unsupported => t!("precise.kind_unsupported"),
+        K::BeamGap => t!("precise.kind_beam_gap"),
+        K::BrushGap => t!("precise.kind_brush_gap"),
+        K::ModelGap => t!("precise.kind_model_gap"),
+        K::Misaligned => t!("precise.kind_misaligned"),
+        K::Coplanar => t!("precise.kind_coplanar"),
+    }
+}
+
+fn inspector(
+    ui: &mut egui::Ui,
+    i: &mut hp_app::runtime::InspectRuntime,
+    accepted: &std::collections::BTreeSet<String>,
+    serial: u64,
+) -> Inspect {
+    let mut act = Inspect::None;
+    ui.horizontal(|ui| {
+        if i.running {
+            hp_app::widgets::spinner(ui);
+            if ui.button(t!("precise.inspect_stop")).clicked() {
+                act = Inspect::Stop;
+            }
+        } else if ui.button(t!("precise.inspect_scan")).on_hover_text(t!("precise.inspect_tip")).clicked() {
+            act = Inspect::Scan;
+        }
+        ui.checkbox(&mut i.show_accepted, t!("precise.inspect_show_accepted"));
+    });
+    if i.serial.is_none() {
+        return act;
+    }
+    if i.serial != Some(serial) {
+        ui.label(RichText::new(t!("precise.inspect_changed")).small().color(hp_app::theme::warning()));
+    }
+    let totals = mcp::inspect_totals(&i.findings);
+    ui.horizontal_wrapped(|ui| {
+        ui.selectable_value(&mut i.kind, None, tf!("precise.inspect_all", i.findings.len()));
+        for k in hp_app::runtime::InspectKind::ALL {
+            if let Some(n) = totals.get(&k) {
+                ui.selectable_value(&mut i.kind, Some(k), format!("{} {n}", kind_text(k)));
+            }
+        }
+    });
+    let rows: Vec<(usize, bool)> = i
+        .findings
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| i.kind.is_none_or(|k| k == f.kind))
+        .map(|(n, f)| (n, accepted.contains(&f.key())))
+        .filter(|(_, ok)| i.show_accepted || !ok)
+        .collect();
+    let height = 40.0;
+    egui::ScrollArea::vertical().id_salt("cseet_inspector_rows").max_height(260.0).auto_shrink([false, true]).show_rows(
+        ui,
+        height,
+        rows.len(),
+        |ui, range| {
+            for (n, ok) in &rows[range] {
+                let f = &i.findings[*n];
+                let value = if f.kind == hp_app::runtime::InspectKind::Coplanar {
+                    tf!("precise.inspect_area", plain(f.value.round()))
+                } else {
+                    format!("{} HU", signed(f.value))
+                };
+                ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
+                    let text = RichText::new(format!("{}  {value}", kind_text(f.kind))).strong();
+                    ui.horizontal(|ui| {
+                        if ui.selectable_label(i.selected == Some(*n), text).clicked() {
+                            act = Inspect::GoTo(*n);
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let (label, tip) = if *ok {
+                                (t!("precise.inspect_unaccept"), "")
+                            } else {
+                                (t!("precise.inspect_accept"), t!("precise.inspect_accept_tip"))
+                            };
+                            if ui.small_button(label).on_hover_text(tip).clicked() {
+                                act = Inspect::Accept(f.key(), !ok);
+                            }
+                            if ui.add_enabled(f.fixable, egui::Button::new(t!("precise.inspect_fix")).small()).clicked() {
+                                act = Inspect::Fix(*n);
+                            }
+                        });
+                    });
+                    ui.add(egui::Label::new(RichText::new(format!("{} | {}", f.name, f.other)).small().weak()).truncate());
+                });
+            }
+        },
+    );
+    act
 }
 
 fn hover(app: &mut HammerProApp, ctx: &egui::Context, now: Option<Press>) {

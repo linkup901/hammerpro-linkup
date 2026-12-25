@@ -238,11 +238,17 @@ fn plan_one(
         back = (end.length - 1.0).max(0.0);
         holders.into_iter().map(|i| targets[i]).collect()
     };
-    let patches = ext::surface_ahead(&end, &used, back, opts.max);
+    let patches = ext::first_layer(&end, ext::surface_ahead(&end, &used, back, opts.max));
     if patches.is_empty() {
         return Err(format!("no surface within {} units ahead of this end", opts.max));
     }
     let new = ext::plan_end(&end, &patches, opts.style).ok_or("no surface ahead of this end")?;
+    if new.depth > ext::deepest_fit(&end) && opts.style == EndStyle::Match {
+        return Err(format!(
+            "the surface ahead is too uneven or runs along the beam: closing the gap would push the end {:.1} units in",
+            new.depth
+        ));
+    }
     // The gap now: how far the surface ahead is from the end as it is.
     let height = |p: DVec3| (p - end.center).dot(end.normal) / end.axis.dot(end.normal);
     let gap_before = patches.iter().flat_map(|p| p.points.iter()).map(|p| height(*p)).fold(0.0, f64::max);

@@ -158,6 +158,40 @@ fn hp_geom_clip(poly: &[DVec3], w: &Plane) -> Vec<DVec3> {
     hp_geom::clip_polygon(poly, w, 1e-7).1
 }
 
+/// Only the surface the end meets first: where the way ahead has steps deeper than the beam is
+/// thick (the edge of a platform with the ground far below), the parts behind the step are
+/// left out, so the beam does not run through the platform to reach them.
+pub fn first_layer(end: &BeamEnd, patches: Vec<Patch>) -> Vec<Patch> {
+    let total: f64 = patches.iter().map(|p| p.area).sum();
+    let height = |p: DVec3| (p - end.center).dot(end.normal) / end.axis.dot(end.normal);
+    let mut order: Vec<(f64, f64, Patch)> = patches
+        .into_iter()
+        .map(|p| {
+            let (lo, hi) = p.points.iter().map(|q| height(*q)).fold((f64::MAX, f64::MIN), |a, h| (a.0.min(h), a.1.max(h)));
+            (lo, hi, p)
+        })
+        .collect();
+    order.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let thick = end
+        .corners
+        .iter()
+        .map(|c| (*c - end.center).reject_from_normalized(end.axis).length())
+        .fold(f64::MAX, f64::min);
+    let step = thick.max(2.0);
+    let mut layers: Vec<(f64, Vec<Patch>)> = Vec::new();
+    let mut top = f64::NEG_INFINITY;
+    for (lo, hi, p) in order {
+        match layers.last_mut() {
+            Some(l) if lo <= top + step => l.1.push(p),
+            _ => layers.push((lo, vec![p])),
+        }
+        top = top.max(hi);
+    }
+    let share = |l: &[Patch]| l.iter().map(|p| p.area).sum::<f64>() / total.max(1e-9);
+    let first = layers.iter().position(|l| share(&l.1) >= 0.25).unwrap_or(0);
+    if layers.is_empty() { Vec::new() } else { layers.swap_remove(first).1 }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EndStyle {
     /// Cut the end to the angle of the surface.
@@ -193,6 +227,7 @@ pub fn plan_end(end: &BeamEnd, patches: &[Patch], style: EndStyle) -> Option<End
     if total <= 0.0 {
         return None;
     }
+    // Area per flat face: normal, distance, area, first patch.
     let mut groups: Vec<(DVec3, f64, f64, usize)> = Vec::new();
     for (i, p) in patches.iter().enumerate() {
         let d = p.normal.dot(p.points[0]);
@@ -204,47 +239,49 @@ pub fn plan_end(end: &BeamEnd, patches: &[Patch], style: EndStyle) -> Option<End
         }
     }
     groups.sort_by(|x, y| y.2.total_cmp(&x.2));
-    let main = groups[0];
-    let (normal, dist, share, lead) = main;
-    let brushes = patches.iter().all(|p| p.kind == ReceiverKind::Brush);
-    let flat_surface = share > total * 0.999 || (brushes && share > total * 0.5);
-    let along = |n: DVec3, d: f64, p: DVec3| (d - p.dot(n)) / end.axis.dot(n);
-    let points = || patches.iter().flat_map(|p| p.points.iter().copied());
-    let mut flat = false;
-    let plane = if style == EndStyle::Match && flat_surface && -normal.dot(end.axis) >= MIN_FACING {
-        flat = true;
-        Plane { normal: -normal, dist: -dist }
-    } else {
-        let mut n = end.normal;
-        if style == EndStyle::Match
-            && let Some(f) = fit_normal(patches, end.axis)
-            && f.dot(end.axis) >= MIN_FACING
-        {
-            n = f;
+    let outline = hp_geom::polygon_area_vector(&end.corners).dot(end.axis).abs().max(1e-9);
+    let build = |plane: Plane, flat: bool, lead: usize| {
+        // Along the axis: how far the surface is beyond the new end (+ gap, - depth).
+        let (mut gap, mut depth) = (0.0f64, 0.0f64);
+        for p in patches.iter().flat_map(|p| p.points.iter()) {
+            let s = (p.dot(plane.normal) - plane.dist) / end.axis.dot(plane.normal);
+            gap = gap.max(s);
+            depth = depth.max(-s);
         }
+        let p = &patches[lead];
+        let covered = (total / outline).min(1.0);
+        EndPlan { plane, flat, id: p.id, kind: p.kind, face: p.face, gap, depth, covered }
+    };
+    let pushed = |n: DVec3| {
         // Forward until the farthest point of the surface is reached.
-        let far = points().map(|p| p.dot(n)).fold(f64::NEG_INFINITY, f64::max);
+        let far = patches.iter().flat_map(|p| p.points.iter()).map(|p| p.dot(n)).fold(f64::NEG_INFINITY, f64::max);
         Plane { normal: n, dist: far }
     };
-    // Along the axis: how far the surface is beyond the new end (+ gap, - depth).
-    let (mut gap, mut depth) = (0.0f64, 0.0f64);
-    for p in points() {
-        let s = -along(plane.normal, plane.dist, p);
-        gap = gap.max(s);
-        depth = depth.max(-s);
+    let lead = groups[0].3;
+    if style == EndStyle::Square {
+        return Some(build(pushed(end.normal), false, lead));
     }
-    let outline = hp_geom::polygon_area_vector(&end.corners).dot(end.axis).abs().max(1e-9);
-    let p = &patches[lead];
-    Some(EndPlan {
-        plane,
-        flat,
-        id: p.id,
-        kind: p.kind,
-        face: p.face,
-        gap,
-        depth,
-        covered: (total / outline).min(1.0),
+    let mut options: Vec<EndPlan> = Vec::new();
+    for g in groups.iter().take(4).filter(|g| -g.0.dot(end.axis) >= MIN_FACING) {
+        options.push(build(Plane { normal: -g.0, dist: -g.1 }, true, g.3));
+    }
+    if let Some(n) = fit_normal(patches, end.axis).filter(|n| n.dot(end.axis) >= MIN_FACING) {
+        options.push(build(pushed(n), false, lead));
+    }
+    options.push(build(pushed(end.normal), false, lead));
+    // No gap first, then as little inside as possible; a flat face wins a tie.
+    options.into_iter().min_by(|a, b| {
+        let open = |p: &EndPlan| p.gap > 0.005;
+        let cost = |p: &EndPlan| if open(p) { p.gap.max(p.depth) } else { p.depth } - if p.flat { 0.01 } else { 0.0 };
+        open(a).cmp(&open(b)).then(cost(a).total_cmp(&cost(b)))
     })
+}
+
+/// How deep an end may go into an uneven surface before the way ahead is no surface to meet
+/// at all (a wall that runs along the beam, a pile of things).
+pub fn deepest_fit(end: &BeamEnd) -> f64 {
+    let thick = end.corners.iter().map(|c| (*c - end.center).reject_from_normalized(end.axis).length());
+    thick.fold(0.0, f64::max) * 2.0 + 2.0
 }
 
 /// Normal of the flat cut that follows the surface best, looking along `axis`.
@@ -480,6 +517,20 @@ mod tests {
         assert!(texture_stretch(&made, &geom) < 1.0 + 1e-6);
         let square = plan_end(&end, &patches, EndStyle::Square).expect("plan");
         assert!(square.gap < 1e-9 && square.depth > plan.depth && square.plane.normal.z > 0.999_999);
+    }
+
+    #[test]
+    fn a_platform_edge_with_the_ground_far_below_stops_the_beam() {
+        let (_, g) = beam(DQuat::IDENTITY, DVec3::ZERO);
+        let near = TriMesh::convex_box(v(-99.0, -99.0, 60.0), v(1.0, 99.0, 64.0), 5);
+        let far = TriMesh::convex_box(v(-99.0, -99.0, 300.0), v(99.0, 99.0, 310.0), 5);
+        let (a, b) = (Bvh::build(&near), Bvh::build(&far));
+        let t = |id, mesh, bvh| Target { id: ReceiverId::Solid(id), kind: ReceiverKind::Brush, mesh, bvh };
+        let end = beam_ends(&g).into_iter().find(|e| e.axis.z > 0.99).expect("top");
+        let patches = first_layer(&end, surface_ahead(&end, &[t(1, &near, &a), t(2, &far, &b)], 0.0, 512.0));
+        let plan = plan_end(&end, &patches, EndStyle::Match).expect("plan");
+        assert!(plan.flat && plan.id == ReceiverId::Solid(1), "{plan:?}");
+        assert!((plan.covered - 0.625).abs() < 1e-6 && plan.gap < 1e-9 && plan.depth < 1e-9, "{plan:?}");
     }
 
     #[test]

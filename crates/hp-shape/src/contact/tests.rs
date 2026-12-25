@@ -300,3 +300,24 @@ fn aligning_keeps_the_turn_around_the_normal() {
     assert!((r * DVec3::Y).distance(DVec3::Y) < 1e-9);
     assert!((s.contact_area(&m, 0).area - 1024.0).abs() < 0.5);
 }
+
+#[test]
+fn the_quick_probe_agrees_with_the_full_one() {
+    let bumps = |x: f64, y: f64| (x * 0.03).sin() * 6.0 + (y * 0.05).cos() * 4.0;
+    let mut rs = vec![terrain(bumps)];
+    for i in 0..40 {
+        let a = f64::from(i) * 0.7;
+        let c = v(a.cos() * (22.0 + f64::from(i)), a.sin() * (22.0 + f64::from(i)), 12.0);
+        rs.push(block(100 + i, c - DVec3::splat(3.0), c + DVec3::splat(3.0)));
+    }
+    let s = scene(crate_at(9.0), rs);
+    for k in 0..12 {
+        let m = DMat4::from_translation(v(f64::from(k) * 1.5, f64::from(k) * -0.8, f64::from(k) * 0.3 - 1.0));
+        let (full, quick) = (s.probe(&m), s.probe_near(&m, 3));
+        let deep = |r: &ContactReport| r.contacts.iter().filter(|c| c.distance < -0.01).copied().collect::<Vec<_>>();
+        assert_eq!(deep(&full), deep(&quick), "{k}");
+        let gaps = |r: &ContactReport| r.contacts.iter().filter(|c| c.distance >= -0.01).take(3).map(|c| (c.receiver, c.distance)).collect::<Vec<_>>();
+        assert_eq!(gaps(&full), gaps(&quick), "{k}");
+        assert!(quick.contacts.len() <= full.contacts.len());
+    }
+}

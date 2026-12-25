@@ -30,7 +30,7 @@ pub(crate) mod mesh_disp;
 mod placement;
 mod placement_ops;
 mod render;
-mod precision;
+pub(crate) mod precision;
 mod precision_tr;
 mod roadside;
 mod selection;
