@@ -81,6 +81,8 @@ pub(crate) struct InspectJob {
     props: Vec<Prop>,
     scene: ContactScene,
     ground: Option<place_scan::MapScan>,
+    /// The last grounding check of this map: only what changed since is scanned again.
+    known: Option<Arc<place_scan::ScanMemory>>,
     terrain: std::collections::HashSet<ObjRef>,
 }
 
@@ -182,18 +184,20 @@ pub(crate) fn prepare(state: &AppState, opts: InspectOptions) -> InspectJob {
         brushes,
         props,
         ground,
+        known: place_scan::remembered_scan(&place_scan::MemoryKey::of(state)),
         terrain,
     }
 }
 
 /// Runs the checks. `None` when cancelled.
 pub(crate) fn run(job: InspectJob, fs: Option<&hp_fs::GameFs>, cancel: &AtomicBool) -> Option<Vec<InspectFinding>> {
-    let InspectJob { opts, brushes, props, scene, ground, terrain, .. } = job;
+    let InspectJob { opts, brushes, props, scene, ground, known, terrain, .. } = job;
+    let start = std::time::Instant::now();
     let wants = |k: InspectKind| opts.kinds.contains(&k);
     let mut out: Vec<InspectFinding> = Vec::new();
     let ids: HashMap<u32, &Prop> = props.iter().map(|p| (p.id, p)).collect();
     if let Some(g) = ground {
-        let (problems, _) = place_scan::run_map_scan_since(g, fs, cancel, None)?;
+        let (problems, _) = place_scan::run_map_scan_since(g, fs, cancel, known.as_deref())?;
         for p in problems {
             let kind = match p.code {
                 "floating_object" => InspectKind::Floating,
@@ -208,6 +212,7 @@ pub(crate) fn run(job: InspectJob, fs: Option<&hp_fs::GameFs>, cancel: &AtomicBo
     if cancel.load(Ordering::Relaxed) {
         return None;
     }
+    let ground_ms = start.elapsed().as_millis();
     let grounded: std::collections::HashSet<u32> =
         out.iter().filter_map(|f| f.objects.first()).map(|o| o.id()).collect();
     use rayon::prelude::*;
@@ -252,6 +257,13 @@ pub(crate) fn run(job: InspectJob, fs: Option<&hp_fs::GameFs>, cancel: &AtomicBo
     out.sort_by(|a, b| a.kind.cmp(&b.kind).then(b.value.abs().total_cmp(&a.value.abs())));
     out.retain(|f| wants(f.kind) && seen.insert(f.key()));
     out.truncate(MAX_FINDINGS);
+    log::info!(
+        "contact inspector: {} props, {} brushes, {} findings; grounding {ground_ms} ms, contacts {} ms",
+        props.len(),
+        brushes.len(),
+        out.len(),
+        start.elapsed().as_millis() - ground_ms
+    );
     Some(out)
 }
 

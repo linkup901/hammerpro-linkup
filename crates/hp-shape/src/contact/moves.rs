@@ -444,7 +444,9 @@ impl ContactScene {
             on.push((a.area, c.receiver));
         }
         let mut out = Rest { feet: feet.len(), ..Rest::default() };
+        let mut worst = 0.0f64;
         for s in self.supports(matrix, feet, d, 1.0) {
+            worst = worst.max(s.distance.map_or(f64::INFINITY, f64::abs));
             if s.distance.is_some_and(|x| x.abs() <= CARRIED) {
                 out.feet_carried += 1;
                 points.push(f.p2(s.point));
@@ -457,7 +459,9 @@ impl ContactScene {
         let hull = crate::analyze::hull_2d(&points);
         let weight = f.p2(matrix.transform_point3(self.moving().weight_point()));
         // A thing made to stand on its base stands on it, however far a lamp's arm reaches.
+        // Nor does a hair under one corner tip it.
         out.stable = out.whole_base
+            || (out.feet >= 3 && !out.on.is_empty() && worst <= 0.3)
             || hull.len() >= 3
             && (0..hull.len()).all(|i| {
                 let e = hull[(i + 1) % hull.len()] - hull[i];
