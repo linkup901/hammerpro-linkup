@@ -109,6 +109,11 @@ pub fn distance_text(d: f64) -> String {
     }
 }
 
+/// Where the selection tool wrote the move of a drag (egui memory), so the distance never covers it.
+pub fn readout_id() -> egui::Id {
+    egui::Id::new("contact_live_readout")
+}
+
 pub type Tri = [DVec3; 3];
 
 /// Where a held object would land.
@@ -168,6 +173,13 @@ pub struct LiveCost {
     pub build_worst_us: u64,
     /// Where the time went: distances, touching area, buried part, landing.
     pub parts_us: [u64; 4],
+    /// Measurings done on another thread, and the longest one a frame had to wait for.
+    pub aside: u64,
+    pub frame_worst_us: u64,
+    /// The magnet key and surface following (they decide the place, so the frame waits for them).
+    pub steers: u64,
+    pub steer_us: u64,
+    pub steer_worst_us: u64,
 }
 
 impl LiveCost {
@@ -175,6 +187,12 @@ impl LiveCost {
         self.probes += 1;
         self.total_us += us;
         self.worst_us = self.worst_us.max(us);
+    }
+
+    pub fn steer(&mut self, us: u64) {
+        self.steers += 1;
+        self.steer_us += us;
+        self.steer_worst_us = self.steer_worst_us.max(us);
     }
 
     pub fn build(&mut self, us: u64) {

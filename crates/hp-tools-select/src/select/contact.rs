@@ -369,6 +369,7 @@ impl Drag {
             return;
         }
         let Some(scene) = state.runtime.contact_live.scene_of(&self.objs) else { return };
+        let started = std::time::Instant::now();
         let tolerance = scene.scene.levels().tolerance;
         let mut before = self.contact.before.take().unwrap_or_else(|| {
             let start = scene.scene.probe_near(&scene.pose(&DMat4::IDENTITY), 1);
@@ -391,6 +392,7 @@ impl Drag {
             let probe = Probe { before: &[], ..probe };
             follow(&probe, was.unwrap_or(Placed::at(DVec3::ZERO)), raw, s.follow_align, &mut seat, &mut held)
         };
+        state.runtime.contact_live.lock().cost.steer(started.elapsed().as_micros() as u64);
         self.contact.before = Some(before);
         self.contact.held = held;
         self.contact.seat = seat;
