@@ -955,6 +955,20 @@ fn displacement_blend_texture2() {
     assert!(left[0] > 150 && left[2] < 110, "left is mostly the first texture: {left:?}");
     assert!(right[2] > 150 && right[0] < 110, "right is mostly the second texture: {right:?}");
     assert!(mid[0] > 60 && mid[2] > 60, "middle is blended: {mid:?}");
+
+    r.set_material(1, &MaterialDesc {
+        texture: Some(red), texture2: Some(blue), tex_size: [4.0, 4.0],
+        flags: MaterialFlags::UNLIT | MaterialFlags::SST_TERRAIN, ..Default::default()
+    });
+    let lit = ViewParams { mode: RenderMode::Lit, ..p };
+    for enabled in [false, true] {
+        r.set_view_options(1, ViewOptions { bs2_terrain_blend: enabled, ..Default::default() });
+        r.render_view(1, &lit, &Overlay::default());
+        let img = save(&r, 1, if enabled { "sst_on" } else { "sst_off" });
+        let right = pixel(&img, 97, 50);
+        assert_eq!(right[2] > right[0], enabled, "SST blend enabled={enabled}: {right:?}");
+        assert!(pixel(&img, 2, 50)[0] > 150);
+    }
 }
 
 #[test]

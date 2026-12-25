@@ -97,7 +97,10 @@ impl Package for Helpers {
             // CSEET Cinematic Mode: a render job sets its own clean-capture display (see dispatch::cinematic).
             return;
         }
-        let game_look = app.state.runtime.lab.player.active;
+        // Camera helpers can sit exactly at the eye of a matched game capture.
+        // Respect both visibility switches while keeping real prop models enabled.
+        let game_look = app.state.runtime.lab.player.active
+            || (!app.state.settings.view.show_helpers && !app.state.settings.helpers.show_editor_objects);
         publish_scene_display(SceneDisplay { game_look, ..SceneDisplay::from_settings(&app.state.settings) });
     }
 

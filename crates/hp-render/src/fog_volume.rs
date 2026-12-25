@@ -204,18 +204,29 @@ impl Renderer {
         params: &ViewParams,
         opts: &ViewOptions,
     ) -> Option<FogFrame> {
-        if !applies(params, opts, cam.is_ortho) || self.fog_volumes.is_empty() {
+        // Share the depth-reading fullscreen pass. AO stays independent of the fog switches.
+        let ao = opts.bs2_ssao && !cam.is_ortho && (params.mode == RenderMode::Lit || opts.compiled_lighting);
+        let fog = applies(params, opts, cam.is_ortho) && !self.fog_volumes.is_empty();
+        if !fog && !ao {
             return None;
         }
         let eye = cam.eye.to_array();
         let around =
             opts.fog_volume_inside.then(|| self.fog_volumes.iter().position(|v| v.active && v.contains(eye))).flatten();
-        let mut order = draw_order(&self.fog_volumes, cam.eye, |min, max| cam.aabb_visible(min, max));
+        let mut order = if fog {
+            draw_order(&self.fog_volumes, cam.eye, |min, max| cam.aabb_visible(min, max))
+        } else {
+            Vec::new()
+        };
         order.retain(|i| Some(*i) != around);
         let (n, f) = (f64::from(cam.near.max(1e-3)), f64::from(cam.far.max(cam.near + 1.0)));
         let depth = [(n / (f - n)) as f32, (n * f / (f - n)) as f32];
-        let uniforms: Vec<FogVolumeUniform> =
+        let mut uniforms: Vec<FogVolumeUniform> =
             order.iter().filter_map(|&i| volume_uniform(&self.fog_volumes[i], depth)).collect();
+        if ao {
+            // depth.w selects the contact pass. Ordinary fog always has zero here.
+            uniforms.insert(0, FogVolumeUniform { depth: [depth[0], depth[1], 0.0, 1.0], ..Default::default() });
+        }
         if uniforms.is_empty() {
             return None;
         }
@@ -233,7 +244,7 @@ impl Renderer {
             let view = self.views.get(&view_id)?;
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("hp-render fog volume uniforms"),
-                size: stride * MAX_DRAWN as u64,
+                size: stride * (MAX_DRAWN as u64 + 1),
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });

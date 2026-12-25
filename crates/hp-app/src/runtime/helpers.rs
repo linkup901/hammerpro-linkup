@@ -127,6 +127,7 @@ pub struct SceneDisplay {
     pub editor_objects: bool,
     pub entity_icons: bool,
     pub game_look: bool,
+    pub lit_jeep_drop: i32,
 }
 
 impl Default for SceneDisplay {
@@ -138,6 +139,7 @@ impl Default for SceneDisplay {
             editor_objects: true,
             entity_icons: true,
             game_look: false,
+            lit_jeep_drop: 0,
         }
     }
 }
@@ -151,6 +153,11 @@ impl SceneDisplay {
             simulate_ropes: h.simulate_ropes,
             editor_objects: h.show_editor_objects,
             entity_icons: h.show_entity_icons,
+            lit_jeep_drop: if s.view.render_mode == crate::settings::RenderModeSetting::Lit {
+                s.render.lit_jeep_drop.clamp(-64, 64)
+            } else {
+                0
+            },
             game_look: false,
         }
     }

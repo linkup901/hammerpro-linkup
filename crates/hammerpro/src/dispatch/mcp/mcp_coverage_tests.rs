@@ -69,7 +69,7 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
         "cinematic_set_focus_key", "cinematic_set_motion_blur", "cinematic_set_environment", "cinematic_list_presets",
         "cinematic_apply_preset", "cinematic_save_preset", "cinematic_nudge_path", "cinematic_check_path"]),
     ("auto-nodraw modes", &["auto_nodraw", "get_automation", "set_automation", "get_problems"]),
-    ("nodraw sliver / player view", &["get_problems", "review_visgroup", "player_view", "fix_problems"]),
+    ("nodraw sliver / player view", &["get_problems", "review_visgroup", "player_view", "play_replay", "fix_problems"]),
     ("spline fence merge / corners", &["generate_along_spline", "combine_props"]),
     ("Combine cables (spline cable style combine)", &["create_cable", "edit_cable", "rebuild_cable", "import_cables",
         "get_spline"]),
@@ -82,7 +82,7 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
     ("grounding / smart ground", &["drop_to_ground", "smart_ground", "smart_ground_prompt"]),
     ("model inventory / review visgroups", &["model_inventory", "review_visgroup"]),
     ("integrity / repair ids / terrain tiling", &["get_problems", "fix_problems", "fix_terrain_tiling"]),
-    ("transitions / map order", &["transition_pairs", "transition_compare", "transition_copy_from_other", "map_order"]),
+    ("transitions / map order", &["world_graph", "world_retarget", "transition_pairs", "transition_compare", "transition_copy_from_other", "map_order"]),
     ("fog", &["get_problems"]),
     ("Smart Seamless", &["seamless_survey", "smart_sew", "seamless_tiling", "fix_terrain_tiling", "seamless_settings"]),
     ("lighting audit", &["lightmap_cost", "suggest_lightmap_scales", "light_consistency", "light_usage", "compile_log_report",
@@ -116,6 +116,7 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
     ("user-added mods and the new maps indicator", &["find_mods", "answer_mod_prompt", "list_new_maps", "mark_maps_seen",
         "update_mod_profile", "get_settings", "set_setting"]),
     ("privacy settings changed outside Settings (read only: only the user answers the start-up warning)", &["get_ai_permissions"]),
+    ("World Mode live copies", &["world_stamp", "world_stamp_undo"]),
 ];
 
 /// Setting tables only the user may change (AI permissions, the MCP server, game paths...).

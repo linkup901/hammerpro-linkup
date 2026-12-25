@@ -169,6 +169,9 @@ pub(crate) struct ViewUniform {
     pub control_params: [f32; 4],
     pub control_color: [f32; 4],
     pub quality: [u32; 4],
+    pub bs2: [u32; 4],
+    pub lit_response: [f32; 4],
+    pub lit_material: [f32; 4],
 }
 
 pub(crate) const BLEND_PAINTED: u32 = 1 << 30;
@@ -234,7 +237,7 @@ mod tests {
         assert_eq!(size_of::<ObjState>(), 16);
         assert_eq!(size_of::<MaterialUniform>(), 480);
         assert_eq!(size_of::<LightGpu>(), 112);
-        assert_eq!(size_of::<ViewUniform>(), 64 * 3 + 16 * 60);
+        assert_eq!(size_of::<ViewUniform>(), 64 * 3 + 16 * 63);
         assert_eq!(std::mem::offset_of!(ViewUniform, sky_march), 752);
     }
 

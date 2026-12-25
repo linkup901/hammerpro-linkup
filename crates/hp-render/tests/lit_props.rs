@@ -870,6 +870,10 @@ fn an_indirect_light_volume_lights_the_surfaces_it_covers() {
         px(&img, hole.0, hole.1)
     );
     assert!(px(&img, outside.0, outside.1)[0] < 4, "nothing outside the volume");
+    r.set_view_options(13, ViewOptions { indirect_light: true, lit_probe_gain: 0.5, ..Default::default() });
+    let dim = shot(&mut r, 13, &view, "indirect_half");
+    close(px(&dim, c.0, c.1)[0], srgb(0.25), 6.0, "probe gain scales irradiance");
+    assert!(px(&dim, hole.0, hole.1)[0] < 4);
     r.set_view_options(13, ViewOptions { indirect_light: false, ..ViewOptions::default() });
     let img = shot(&mut r, 13, &view, "indirect_off");
     assert!(px(&img, c.0, c.1)[0] < 4, "the view option turns it off");
@@ -1063,4 +1067,57 @@ fn lit_ldr_light_values_shade_like_the_game_ldr_lightmaps() {
             close(q[k], srgb(linear(byte) * light), 3.0, &format!("HDR channel {k} under {light}"));
         }
     }
+}
+
+#[test]
+fn bs2_prop_material_and_range_fog_are_independent() {
+    let (device, queue) = gpu_or_skip!();
+    let mut r = Renderer::new(&device, &queue);
+    mat(&mut r, PROP, [200, 200, 200, 255], MaterialFlags::HALF_LAMBERT);
+    let model = square_model(&mut r);
+    r.set_model_instances(&[facing_eye(model, MODEL_OBJ)]);
+    let mut view = front_view();
+    r.set_lights(&[point([50.5, 100.0, -0.5], 2500.0, Some(quadratic()))], [0.0; 3]);
+    let sample = |r: &mut Renderer, v: &ViewParams, name| px(&shot(r, 1, v, name), 100, 100)[0];
+    assert!(sample(&mut r, &view, "bs2_plain") < 3);
+    r.set_view_options(1, ViewOptions { bs2_prop_diffuse: true, ..Default::default() });
+    close(sample(&mut r, &view, "bs2_wrap"), srgb(linear(200) * 0.25), 4.0, "half Lambert grazing");
+    r.set_lights(&[], [0.0; 3]);
+    let fog = Fog {
+        color: [0.6; 3], color2: [0.6; 3], dir: [1.0, 0.0, 0.0], blend: false,
+        start: 0.0, end: 200.0, max_density: 1.0, far_z: 0.0,
+    };
+    r.set_environment(Environment { fog: Some(fog), ..Default::default() });
+    r.set_view_options(1, ViewOptions { show_fog: true, bs2_range_fog: true, ..Default::default() });
+    close(sample(&mut r, &view, "bs2_fog"), srgb(linear(153) * 0.25), 3.0, "linear fog at half range");
+    r.set_environment(Environment::default());
+    mat(&mut r, PROP, [200, 200, 200, 128], MaterialFlags::ALPHA_TEST | MaterialFlags::ALPHA_COVERAGE);
+    r.set_lights(&[], [1.0; 3]);
+    r.set_view_options(1, ViewOptions { bs2_alpha_coverage: true, ..Default::default() });
+    close(sample(&mut r, &view, "bs2_single"), 200.0, 3.0, "single sample cutout");
+    r.set_view_options(1, ViewOptions { lit_cutout_light: 0.25, ..Default::default() });
+    close(sample(&mut r, &view, "cutout_light"), srgb(linear(200) * 0.25), 3.0, "cutout attenuation");
+    r.set_view_options(1, ViewOptions { bs2_alpha_coverage: true, ..Default::default() });
+    r.set_view_options(1, ViewOptions { lit_leaf_rolloff: 1.0, ..Default::default() });
+    let compressed = sample(&mut r, &view, "cutout_highlights");
+    assert!((120..195).contains(&compressed), "highlight shoulder: {compressed}");
+    r.set_view_options(1, ViewOptions { lit_leaf_fill: 0.5, ..Default::default() });
+    close(sample(&mut r, &view, "cutout_floor"), 200.0, 3.0, "do not brighten sunlit leaves");
+    r.set_view_options(1, ViewOptions { bs2_alpha_coverage: true, ..Default::default() });
+    view.msaa = true;
+    let edge = sample(&mut r, &view, "bs2_coverage");
+    assert!((85..170).contains(&edge), "partial 4x coverage: {edge}");
+    view.msaa = false;
+    mat(&mut r, PROP, [200, 80, 20, 255], MaterialFlags::ALPHA_TEST);
+    r.set_view_options(1, ViewOptions { lit_cutout_saturation: 0.0, ..Default::default() });
+    let grey = px(&shot(&mut r, 1, &view, "cutout_grey"), 100, 100);
+    assert!(grey[0] > 50 && grey[0].abs_diff(grey[1]) <= 1 && grey[1].abs_diff(grey[2]) <= 1);
+    mat(&mut r, PROP, [200, 80, 20, 255], MaterialFlags::SST_TERRAIN);
+    r.set_view_options(1, ViewOptions { lit_sst_light: 0.25, ..Default::default() });
+    r.set_view_options(1, ViewOptions { lit_sst_saturation: 0.0, ..Default::default() });
+    let grey = px(&shot(&mut r, 1, &view, "sst_grey"), 100, 100);
+    assert!(grey[0] > 50 && grey[0].abs_diff(grey[1]) <= 1 && grey[1].abs_diff(grey[2]) <= 1);
+    r.set_view_options(1, ViewOptions { lit_sst_light: 0.25, ..Default::default() });
+    close(sample(&mut r, &view, "sst_light"), srgb(linear(200) * 0.25), 3.0, "SST light");
+
 }

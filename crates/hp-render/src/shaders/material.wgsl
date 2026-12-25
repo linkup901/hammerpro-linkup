@@ -61,6 +61,13 @@ fn base_uv_of(uv: vec2<f32>) -> vec2<f32> {
 @group(1) @binding(8) var tex_env_mask: texture_2d<f32>;
 @group(1) @binding(9) var tex_self_illum: texture_2d<f32>;
 
+const M_SST_TERRAIN: u32 = 1048576u;
+
+fn terrain_weight(alpha: f32) -> f32 {
+    let disabled = (material.flags & M_SST_TERRAIN) != 0u && view.bs2.w == 0u;
+    return select(alpha, 0.0, disabled);
+}
+
 const M_ALPHA_TEST: u32 = 2u;
 const M_UNLIT: u32 = 16u;
 const M_OPAQUE_TEXTURE: u32 = 256u;

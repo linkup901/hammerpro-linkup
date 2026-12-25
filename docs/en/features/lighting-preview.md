@@ -31,7 +31,84 @@ A bake retains its separate light style layers, including bumped lightmaps. Thos
 | **Cubemap reflections** | **View > Display options** | none |
 | Lighting tab | **View > Panels > Lighting** | none |
 
+### BS2 brush glass
+
+When a BS2_GlassBrush material has no preview texture, the viewport uses the mod's translucent
+`bs2_glass/stockfallback` if it is mounted. This approximates the glass without changing the VMT,
+the VMF or the compiled game. The custom shader's refraction and glossy highlights can still differ.
+
+## BS2 camera checks over MCP
+
+First record the current values with `get_settings` and the current camera and mode with `get_views`. The settings below persist. Restore them after comparison. Use the same game content, map revision and display aspect as the reference.
+
+| Tool | Example arguments |
+|---|---|
+| `set_setting` | `{"path":"render.performance_mode","value":"Off"}` |
+| `set_setting` | `{"path":"render.bs2_ssao","value":true}` |
+| `set_setting` | `{"path":"view.fov_deg","value":59.840444}` |
+| `set_setting` | `{"path":"view.show_helpers","value":false}` |
+| `set_setting` | `{"path":"helpers.show_editor_objects","value":false}` |
+| `set_setting` | `{"path":"view.show_tool_textures","value":false}` |
+| `set_setting` | `{"path":"helpers.show_entity_icons","value":false}` |
+| `set_camera` | `{"position":[-860,352,296],"yaw":22,"pitch":-6}` |
+| `set_render_mode` | `{"mode":"lit"}` |
+| `get_lighting_status` | `{}` |
+| `screenshot_view` | `{"view":"3d","width":1600,"height":900}` |
+
+Turning off both Show helpers and sprites and Show editor objects suppresses editor-only models such as the camera inside a point_viewcontrol. Real prop models remain visible.
+
+The example uses a standing eye in the Estate test map and Source FOV 75. For another FOV use twice the arctangent of 0.75 times the tangent of half the Source FOV, expressed in degrees. Use the real eye height for crouching, vehicles or scripted cameras. Negate Source pitch. Confirm `realtime.performance_level` is `full` and `realtime.indirect_enabled_in_view` is true. Wait for `realtime.indirect.state` to be `ready` before comparing settled Lit views. Capture again with `render.bs2_ssao` false for the control. Use `set_render_mode` with `{"mode":"baked"}` to check the bake separately.
+
+## Lit refinement and HDR compensation
+
+Read original values with `get_settings` and restore them after comparison. These settings apply across maps. For HDR surface comparisons use an HDR compile profile. On an isolated test window set `compile.lighting` to `Hdr` and `render.light_preview_match_compile` to true. This affects subsequent compiles in that window. In a working LDR project use probe mode with `render.light_preview_match_compile` false and `render.light_preview_hdr` true to preview HDR independently.
+
+| MCP tool | Example arguments |
+|---|---|
+| `set_setting` | `{"path":"render.lit_indirect","value":true}` |
+| `set_setting` | `{"path":"render.lit_sky_floor","value":true}` |
+| `set_setting` | `{"path":"render.lit_surface_refine","value":true}` |
+| `set_setting` | `{"path":"render.tone_mapping","value":"Auto"}` |
+| `set_setting` | `{"path":"render.lit_exposure_ev","value":0.5}` |
+
+With refinement off, Lit uses real-time direct lights and probes. Probe updates keep prop shadows and skip unused prop vertex colors. Sky protection uses the horizon visibility test as a lower bound for indirect light. It requires active probes and sky occlusion.
+
+With refinement on and bounced lighting enabled, Lit calculates incremental editor lightmaps and uses them as a baseline for live local-light changes. Geometry and sun changes require a surface update. This costs extra memory and CPU time. Keep incremental updates enabled in the map. Before measuring, check `get_lighting_status` for `realtime.surface_in_view` true, `preview.baked_faces` positive, `baking` null and `stale` false. The probe status tracks a separate calculation.
+
+In Auto HDR, Lit exposure compensation shifts the target and map exposure limits together. Each stop doubles or halves them. The renderer limits compensation to ±3 EV. Fixed exposure and LDR are unaffected. Check `tone.hdr`, `tone.effective_exposure_range` and `tone.scale` after moving the camera. The unadjusted limits are in `tone.exposure_range`. The MCP 3D screenshot inherits the perspective viewport exposure. Both new switches default to off and the bias defaults to zero.
+
+## BS2 material and atmosphere controls
+
+Five sliders in Rendering adjust the Lit preview. The jeep drop defaults to zero. The other four default to 1.0. Use MCP `get_settings` and `set_setting` with the paths below. Check `get_lighting_status.realtime` for the stored values. The renderer clamps values to the indicated ranges.
+
+| Setting | Range | Purpose |
+|---|---|---|
+| `render.lit_sst_light` | 0–2 | Scale linear illumination on lit BS2_SSTTerrain surfaces before reflections and fog. Affects both layers regardless of the blend switch. |
+| `render.lit_cutout_saturation` | 0–2 | Scale color around linear Rec. 709 luminance on lit, non-glowing cutout models. Zero gives grayscale. |
+| `render.lit_jeep_drop` | −64–64 integer | Move displayed prop_vehicle_jeep models down by this many Source units while Lit is active. Negative values raise them. A live play or physics transform takes precedence. |
+| `render.lit_cutout_light` | 0–2 | Multiply linear lighting on alpha-tested models before reflections and fog. Affects foliage and other cutout props, excluding unlit and glowing pixels. |
+| `render.lit_haze_density` | 0–4 | Scale optical depth on large alpha-blended particles. The effect fades in from 48 to 128 world units. It also affects large smoke or dust sprites. Additive particles, trails and ropes are excluded. |
+
+For example, send `set_setting` with `{"path":"render.lit_haze_density","value":2.0}` to double optical depth. Restore 1.0 before switching maps. The sliders are editor settings shared across documents. The controls leave VMF entities and the compiled game unchanged. Jeep drop is a visual approximation of settled ride height. It does not solve suspension, update collision or move selection handles. Reset it to zero before editing. The cinematic capture display keeps its original transforms.
+
+The Rendering panel and MCP expose four independent preview switches. They default to off. Use the same camera and HDR exposure when testing each change.
+
+| MCP tool | Arguments | Effect in Lit views |
+|---|---|---|
+| `set_setting` | `{"path":"render.bs2_terrain_blend","value":true}` | Use painted displacement weights for both base textures on BS2_SSTTerrain. This preview omits stochastic sampling, blend modulation, distance blending and macro tint. |
+| `set_setting` | `{"path":"lab.color_correction_preview","value":true}` | Preview the map's authored grading. Inspect the active zones, file and weight with `color_correction_zones`. |
+| `set_setting` | `{"path":"render.bs2_prop_diffuse","value":true}` | Respect `$halflambert` on models. Use the authored normals on reverse faces and the squared half-Lambert term for direct lighting. Keep baked vertex colors intact. |
+| `set_setting` | `{"path":"render.bs2_alpha_coverage","value":true}` | Approximate alpha-to-coverage for opaque cutouts with `$alphatest` and `$allowalphatocoverage`. The 4× sample mask uses the authored alpha threshold. Single-sample views retain hard cutouts. |
+| `set_setting` | `{"path":"view.msaa","value":true}` | Enable multisampling. Use full performance quality to avoid adaptive reductions. |
+| `set_setting` | `{"path":"render.bs2_range_fog","value":true}` | Square the capped distance factor and blend in linear light, following BS2 range fog. The global fog preview must also be on. |
+| `list_fog` | `{}` | Inspect controller IDs, chosen fog and `preview.bs2_range_fog`. |
+| `preview_fog` | `{"id":13945,"show":true}` | Example for the Factory comparison VMF only. Select the indoor controller used by the hall trigger. Use the actual controller ID from your map. |
+
+Check these settings with `get_settings` and the four BS2 switches under `get_lighting_status.realtime`. A clean 3D view with `view.show_helpers` and `helpers.show_editor_objects` both false hides magenta nodraw sliver diagnostics and their focus markers. To hide just these warnings set `overlays.problem_faces` false. The issue list remains available. No solid or texture is changed.
+
 ## Lit mode (Alt+5)
+
+**BS2 contact shadows (experimental)** in Rendering settings adds screen-space ambient occlusion to lit views. It defaults to off and leaves compiled lightmaps unchanged. This first version uses the BS2 capture preset (radius 48, strength 1, falloff 6, fade to 2500 units). It samples visible depth along twelve axes at full resolution, approximating the game's rotated half-resolution samples and depth-aware blur. Fine foliage and silhouettes can differ. The setting applies to all maps while enabled.
 
 The `light`, `light_spot`, `light_environment` and `light_dynamic` entities light the 3D view in real time, with their colors, brightness and falloff. It updates as you move a light. `point_spotlight` entities are previewed too (see [Spotlights and dynamic lights](#spotlights-and-dynamic-lights)).
 
@@ -262,3 +339,7 @@ The light the compiler bakes from the sun stays where it is in game: the Source 
 ## Smooth bounced light on fine lightmaps
 
 The bounced light is smoothed in world space over about 64 units across neighbouring faces of the same plane, in the compile and in the editor bake, never through walls. Faces with a fine lightmap scale (2 or 4) get bounced light as smooth as faces at 16, without noise or blotches.
+
+## Refinement across maps
+
+Keep render.lit_surface_refine and render.lit_indirect enabled when switching maps in Lit. Each map load discards the old preview worker and schedules a fresh surface pass. Before capturing, check get_lighting_status for realtime.surface_in_view, no active bake, no stale result, and preview.models.pending set to false. This last flag tracks outstanding surface-preview model lighting. It can remain true after all faces have arrived. Check the active document first and allow exposure to stabilize.

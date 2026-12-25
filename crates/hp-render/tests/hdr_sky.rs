@@ -248,3 +248,32 @@ fn lit_editor_uses_hdr_sky_while_textured_and_ldr_keep_their_sky() {
         );
     }
 }
+
+#[test]
+fn lit_auto_bias_moves_the_hdr_limits_and_leaves_fixed_and_ldr_alone() {
+    let Some((device, queue)) = gpu() else { return };
+    let mut r = Renderer::new(&device, &queue);
+    let mut v = view();
+    v.mode = RenderMode::Lit;
+    r.set_lit_hdr(true);
+    let settings = ToneSettings { exposure_min: 0.75, exposure_max: 0.75, bloom: 0.0, ..Default::default() };
+    r.set_tone_settings(settings);
+    for (ev, expected) in [(0.0, 0.75), (1.0, 1.5), (-1.0, 0.375)] {
+        r.set_view_options(1, ViewOptions { lit_exposure_ev: ev, ..Default::default() });
+        for _ in 0..4 {
+            r.render_view(1, &v, &Overlay::default());
+            r.read_view_rgba8(1).expect("GPU readback");
+            r.step_tone(1, 0.5);
+        }
+        assert!((r.tone_scale(1) - expected).abs() < 0.001, "EV {ev}");
+        r.inherit_tone(1, 2);
+        assert_eq!(r.tone_scale(1), r.tone_scale(2));
+    }
+    r.set_tone_settings(ToneSettings { mode: hp_render::ToneMode::Fixed, exposure: 1.25, ..settings });
+    r.render_view(1, &v, &Overlay::default());
+    assert_eq!(r.step_tone(1, 0.5), 1.25);
+    r.set_tone_settings(settings);
+    r.set_lit_hdr(false);
+    r.render_view(1, &v, &Overlay::default());
+    assert_eq!(r.step_tone(1, 0.5), 1.0);
+}

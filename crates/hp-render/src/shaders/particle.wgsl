@@ -14,6 +14,7 @@ struct ParticleOut {
     @location(7) sequence_uv: vec4<f32>,
     @location(8) animation_blend: vec2<f32>,
     @location(9) @interpolate(flat) animation_flags: u32,
+    @location(10) @interpolate(flat) haze_weight: f32,
 };
 
 var<private> P_CORNERS: array<vec2<f32>, 6> = array<vec2<f32>, 6>(
@@ -211,6 +212,7 @@ fn vs_particle(
     }
     out.world = world;
     var alpha = vertex_color.a;
+    out.haze_weight = select(0.0, smoothstep(48.0, 128.0, size), mode < P_TRAIL_CPU);
     let f0 = fade.x * 4.0;
     let f1 = fade.y * 4.0;
     if f1 > f0 {
@@ -310,7 +312,13 @@ fn fs_particle(in: ParticleOut) -> @location(0) vec4<f32> {
         }
         return vec4<f32>(rgb, 0.0);
     }
-    let a = t.a * in.color.a;
+    var a = t.a * in.color.a;
+    // Scale optical depth on large non-additive cards after texture sampling.
+    let density = mix(1.0, view.lit_material.y, in.haze_weight);
+    if density <= 0.0 { discard; }
+    if density != 1.0 && a > 0.0 {
+        a = 1.0 - pow(max(1.0 - a, 0.0), density);
+    }
     if a <= 0.0 {
         discard;
     }

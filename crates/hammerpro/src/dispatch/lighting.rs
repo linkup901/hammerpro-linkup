@@ -64,11 +64,26 @@ pub(crate) struct State {
     prepare_changed: f64,
     prepare_started: Option<f64>,
     rebake_after_reset: bool,
+    lit_surface_started: bool,
     last_cam: Option<(DVec3, f64, f64)>,
     cam_moved_at: f64,
 }
 
 impl State {
+    fn map_changed(&mut self, revision: u64, now: f64) {
+        // Jobs, deferred restarts and model replies belong to exactly one document.
+        // Dropping the worker also disconnects queued results with reused job IDs.
+        self.preview = None;
+        self.lit_surface_started = false;
+        self.failed = false;
+        self.rebake_after_reset = false;
+        self.inactive_since = None;
+        self.last_cam = None;
+        self.prepare_started = None;
+        self.prepare_revision = revision;
+        self.prepare_changed = now;
+    }
+
     fn note_lightmap_changes(&mut self, changed: Vec<u32>) {
         self.lightmap_changes.extend(changed.iter().copied());
         self.grid.note_changes(changed);
@@ -79,6 +94,23 @@ impl State {
 enum Scope {
     All,
     Around { center: DVec3, radius: f64 },
+}
+
+pub(super) fn final_rad(state: &AppState) -> bool {
+    state.settings.view.render_mode == RenderModeSetting::Lit && state.settings.render.lit_final_rad
+}
+
+// Override a copy only. Do not write preview policy to the VMF or compile preset.
+fn rad_preview_options(state: &AppState) -> (hp_editor::luxels::LightPlus, LightingQuality) {
+    let mut options = state.doc.light_plus();
+    if final_rad(state) {
+        options.prop_polys = true;
+        options.texture_shadows = true;
+        options.fast_ambient = false;
+        (options, LightingQuality::Final)
+    } else {
+        (options, state.settings.lighting.sanitized().quality)
+    }
 }
 
 fn rad_quality(q: LightingQuality) -> hp_bspc::rad::RadQuality {
@@ -546,7 +578,10 @@ impl Lighting {
     }
 
     fn start_bake(app: &mut HammerProApp, ctx: &egui::Context, around: bool, automatic: bool) {
-        if !app.state.settings.view.render_mode.shows_bake() {
+        let settings = &app.state.settings;
+        let surface = settings.view.render_mode == RenderModeSetting::Lit
+            && settings.render.lit_indirect && settings.render.lit_surface_refine;
+        if !surface && !settings.view.render_mode.shows_bake() {
             Self::set_mode(app, RenderModeSetting::Baked);
         }
         let radius = f64::from(app.state.doc.light_plus().bake_dist);
@@ -740,7 +775,11 @@ impl Lighting {
 }
 
 pub(crate) fn release_hidden(app: &mut HammerProApp) -> bool {
-    if display_of(app.state.settings.view.render_mode) != LightmapDisplay::Off {
+    let settings = &app.state.settings;
+    if display_of(settings.view.render_mode) != LightmapDisplay::Off
+        || (settings.view.render_mode == RenderModeSetting::Lit
+            && settings.render.lit_indirect && settings.render.lit_surface_refine)
+    {
         return false;
     }
     let shown = app.state.gfx.as_ref().is_some_and(|g| g.renderer.lightmap_stats().bytes > 0);
@@ -778,6 +817,7 @@ pub(crate) fn forget_for_new_device(app: &mut HammerProApp) {
     app.pkg.lighting.rebake_after_reset |= had;
     forget(app);
     app.pkg.lighting.preview = None;
+    app.pkg.lighting.lit_surface_started = false;
     app.pkg.lighting.cc_applied = None;
     app.pkg.lighting.cc_job = None;
 }
@@ -817,6 +857,8 @@ fn forget(app: &mut HammerProApp) {
     rt.progress = None;
     rt.last = None;
     rt.has_bake = false;
+    rt.reused_vertex_props = None;
+    rt.model_lighting_pending = false;
     rt.stale = false;
     rt.no_lights = false;
     rt.stats = PreviewStats::default();
@@ -885,7 +927,12 @@ impl Package for Lighting {
         let now = app.state.frame.time;
         hp_assets::set_designer_rad(rad_files(&app.state).lights.map(std::path::PathBuf::from));
         let mode = app.state.settings.view.render_mode;
-        let display = display_of(mode);
+        let render = &app.state.settings.render;
+        let surface = mode == RenderModeSetting::Lit && render.lit_indirect && render.lit_surface_refine;
+        let display = if surface { LightmapDisplay::Baked } else { display_of(mode) };
+        if !surface {
+            app.pkg.lighting.lit_surface_started = false;
+        }
         let options = app.state.doc.light_plus();
         let active = display != LightmapDisplay::Off;
         if let Some(gfx) = app.state.gfx.as_mut() {
@@ -983,6 +1030,16 @@ impl Package for Lighting {
         {
             p.request_costs(&app.state);
         }
+        // Start once per activation. The regular incremental scheduler keeps the
+        // surface cache fresh and evaluates edited local lights against its baseline.
+        if surface && !paused && !app.pkg.lighting.lit_surface_started
+            && app.pkg.lighting.preview.as_ref().is_some_and(|p| !p.no_lights && p.running.is_none() && !p.busy())
+        {
+            app.pkg.lighting.lit_surface_started = true;
+            if !app.pkg.lighting.preview.as_ref().is_some_and(|p| p.has_bake) {
+                Self::start_bake(app, ctx, false, true);
+            }
+        }
         if let Some(mut p) = app.pkg.lighting.preview.take() {
             if active && !paused {
                 p.schedule(&mut app.state, now);
@@ -1036,6 +1093,7 @@ impl Package for Lighting {
             }
             let prepared = p.holds_prepared() && p.prepared_current(&app.state);
             app.state.runtime.lighting.prepared.ready = prepared;
+            app.state.runtime.lighting.model_lighting_pending = p.models_for.as_ref().is_some_and(|m| !m.2);
             p.note_indirect(&mut app.state);
             app.pkg.lighting.preview = Some(p);
         }
@@ -1046,16 +1104,9 @@ impl Package for Lighting {
 
     fn map_loaded(&self, app: &mut HammerProApp) {
         forget(app);
-        let pkg = &mut app.pkg.lighting;
-        pkg.prepare_started = None;
-        pkg.prepare_revision = app.state.doc.revision();
-        pkg.prepare_changed = app.state.frame.time;
+        app.pkg.lighting.map_changed(app.state.doc.revision(), app.state.frame.time);
         if let Some(gfx) = app.state.gfx.as_mut() {
             gfx.renderer.set_indirect_volume(None);
-        }
-        if let Some(p) = app.pkg.lighting.preview.as_mut() {
-            p.indirect_serial = None;
-            p.indirect_scene = None;
         }
         app.state.runtime.lighting.indirect = IndirectStatus::default();
     }
@@ -1202,8 +1253,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn refinement_rearms_on_every_map_even_with_equal_revisions() {
+        let state = hp_app::testing::test_state();
+        let mut pkg = State::default();
+        for now in [3.0, 6.0] {
+            pkg.lit_surface_started = true;
+            pkg.failed = true;
+            pkg.rebake_after_reset = true;
+            let mut p = shown(&state);
+            p.models_for = Some((1, Scope::All, false, 1));
+            p.no_lights = true;
+            pkg.preview = Some(p);
+            pkg.map_changed(state.doc.revision(), now);
+            assert!(!pkg.lit_surface_started && !pkg.failed && !pkg.rebake_after_reset);
+            assert!(pkg.preview.is_none());
+            assert_eq!(pkg.prepare_changed, now);
+            assert_eq!(pkg.prepare_revision, state.doc.revision());
+        }
+    }
+
+    #[test]
     fn table_is_clean() {
         assert!(hp_app::i18n::lint_table(TR).is_empty());
+    }
+
+    #[test]
+    fn lit_final_rad_is_local_to_lit_and_preserves_the_map() {
+        let mut state = hp_app::testing::test_state();
+        state.settings.lighting.quality = LightingQuality::Draft;
+        let before = state.doc.light_plus();
+        state.settings.render.lit_final_rad = true;
+        state.settings.view.render_mode = RenderModeSetting::Lit;
+        let (options, quality) = rad_preview_options(&state);
+        assert!(options.prop_polys && options.texture_shadows && !options.fast_ambient);
+        assert_eq!(quality, LightingQuality::Final);
+        assert_eq!(before.bounce_count, options.bounce_count);
+        assert_eq!(before.prop_polys, state.doc.light_plus().prop_polys);
+        state.settings.render.lit_final_rad = false;
+        assert_eq!(rad_preview_options(&state).1, LightingQuality::Draft);
     }
 
     #[test]

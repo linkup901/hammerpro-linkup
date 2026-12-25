@@ -190,6 +190,9 @@ bitflags_u32! {
         PARTICLE_TINT_GAMMA22 = 1 << 15;
         PARTICLE_CLAMP_U = 1 << 16;
         PARTICLE_CLAMP_V = 1 << 17;
+        HALF_LAMBERT = 1 << 18;
+        ALPHA_COVERAGE = 1 << 19;
+        SST_TERRAIN = 1 << 20;
     }
 }
 
@@ -1087,6 +1090,22 @@ pub struct ViewOptions {
     pub water_detail: WaterDetail,
     pub show_fog: bool,
     pub fog_volumes: bool,
+    pub bs2_ssao: bool,
+    pub bs2_range_fog: bool,
+    pub bs2_prop_diffuse: bool,
+    pub lit_cutout_light: f32,
+    pub lit_cutout_saturation: f32,
+    pub lit_sst_light: f32,
+    pub lit_haze_density: f32,
+    pub bs2_alpha_coverage: bool,
+    pub bs2_terrain_blend: bool,
+    pub lit_exposure_ev: f32,
+    pub lit_probe_gain: f32,
+    pub lit_leaf_rolloff: f32,
+    pub lit_leaf_fill: f32,
+    pub lit_sst_saturation: f32,
+    pub lit_meter_trim: bool,
+    pub lit_sky_floor: bool,
     pub fog_volume_inside: bool,
     pub occlusion_culling: bool,
     pub force_opaque: bool,
@@ -1142,6 +1161,22 @@ impl Default for ViewOptions {
             water_detail: WaterDetail::ReflectAll,
             show_fog: false,
             fog_volumes: false,
+            bs2_ssao: false,
+            bs2_range_fog: false,
+            bs2_prop_diffuse: false,
+            lit_cutout_light: 1.0,
+            lit_cutout_saturation: 1.0,
+            lit_sst_light: 1.0,
+            lit_haze_density: 1.0,
+            bs2_alpha_coverage: false,
+            bs2_terrain_blend: false,
+            lit_exposure_ev: 0.0,
+            lit_probe_gain: 1.0,
+            lit_leaf_rolloff: 0.0,
+            lit_leaf_fill: 0.0,
+            lit_sst_saturation: 1.0,
+            lit_meter_trim: false,
+            lit_sky_floor: false,
             fog_volume_inside: false,
             occlusion_culling: false,
             force_opaque: false,

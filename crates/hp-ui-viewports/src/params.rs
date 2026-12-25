@@ -90,6 +90,26 @@ impl RenderConfig {
             indirect_light: r.lit_indirect && plan.indirect,
             model_lods: r.model_lods,
             sun_glow: r.sun_glow && plan.sun_glow,
+            bs2_ssao: r.bs2_ssao,
+            bs2_range_fog: r.bs2_range_fog,
+            bs2_prop_diffuse: r.bs2_prop_diffuse,
+            lit_sst_light: finite(r.lit_sst_light, 1.0).clamp(0.0, 2.0),
+            lit_cutout_saturation: finite(r.lit_cutout_saturation, 1.0).clamp(0.0, 2.0),
+            lit_cutout_light: finite(r.lit_cutout_light, 1.0).clamp(0.0, 2.0),
+            lit_haze_density: finite(r.lit_haze_density, 1.0).clamp(0.0, 4.0),
+            bs2_alpha_coverage: r.bs2_alpha_coverage,
+            bs2_terrain_blend: r.bs2_terrain_blend,
+            lit_probe_gain: finite(r.lit_probe_gain, 1.0).clamp(0.0, 2.0),
+            lit_leaf_rolloff: finite(r.lit_leaf_rolloff, 0.0).clamp(0.0, 1.0),
+            lit_leaf_fill: finite(r.lit_leaf_fill, 0.0).clamp(0.0, 2.0),
+            lit_sst_saturation: finite(r.lit_sst_saturation, 1.0).clamp(0.0, 2.0),
+            lit_meter_trim: r.lit_meter_trim,
+            lit_sky_floor: r.lit_sky_floor,
+            lit_exposure_ev: if v.render_mode == hp_app::settings::RenderModeSetting::Lit {
+                finite(r.lit_exposure_ev, 0.0).clamp(-3.0, 3.0)
+            } else {
+                0.0
+            },
             show_fog: r.fog_preview,
             fog_volumes: r.fog_volume_preview && plan.fog_volumes,
             occlusion_culling: r.occlusion_culling,

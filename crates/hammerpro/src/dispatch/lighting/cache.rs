@@ -88,6 +88,7 @@ fn settings_fingerprint(state: &AppState, lit: bool) -> u64 {
             state.settings.compile.static_prop_shadows,
             state.settings.compile.static_prop_lighting,
             state.settings.compile.no_skybox_recurse(),
+            super::final_rad(state),
             physical_options(state.doc.light_plus()),
             state.assets.lighting_generation(),
             super::rad_stamp(state),

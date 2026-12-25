@@ -35,6 +35,7 @@ pub(crate) fn capture_display() -> SceneDisplay {
         editor_objects: false,
         entity_icons: false,
         game_look: true,
+        lit_jeep_drop: 0,
     }
 }
 

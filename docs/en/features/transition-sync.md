@@ -104,3 +104,5 @@ See the [MCP tool reference](../../MCP.md).
 
 ---
 [Back to the documentation index](../README.md)
+
+See [Black Stasis World Mode](world-mode.md) for cross-folder campaign checks and undoable exit edits.

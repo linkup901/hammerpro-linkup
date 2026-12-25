@@ -1,3 +1,17 @@
+/// Deferred to the tab owner because the UI only borrows the active document.
+#[derive(Clone, Debug, Default)]
+pub struct WorldStamp {
+    pub source: u64,
+    pub revision: u64,
+    pub targets: Vec<u64>,
+    pub landmark: String,
+    pub apply: bool,
+    pub undo: bool,
+}
+impl WorldStamp {
+    pub fn key() -> egui::Id { egui::Id::new("world_stamp_request") }
+}
+
 mod autovis;
 mod compile;
 mod dialogs;

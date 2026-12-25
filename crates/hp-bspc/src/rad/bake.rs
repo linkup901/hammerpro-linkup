@@ -72,7 +72,7 @@ impl SkyboxShade {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Params {
     pub sky_dirs: usize,
     pub sun_samples: usize,

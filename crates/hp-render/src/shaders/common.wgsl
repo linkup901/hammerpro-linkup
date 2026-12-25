@@ -35,6 +35,9 @@ struct View {
     control_params: vec4<f32>,
     control_color: vec4<f32>,
     quality: vec4<u32>,
+    bs2: vec4<u32>,
+    lit_response: vec4<f32>,
+    lit_material: vec4<f32>,
 };
 
 struct ObjState {
@@ -339,6 +342,11 @@ fn fog_gamma(c: vec3<f32>) -> vec3<f32> {
 fn fog_blend(rgb: vec3<f32>, target_gamma: vec3<f32>, f: f32) -> vec3<f32> {
     if f <= 0.0 {
         return rgb;
+    }
+    if view.bs2.x != 0u {
+        // Source BlendPixelFog applies the clamped range factor twice
+        // in linear space, after exposure and before sRGB output.
+        return mix(rgb, srgb_to_linear(target_gamma), f * f);
     }
     return srgb_to_linear(mix(fog_gamma(rgb), target_gamma, f));
 }

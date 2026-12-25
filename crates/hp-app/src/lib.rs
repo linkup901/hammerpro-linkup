@@ -47,6 +47,7 @@ pub mod theme;
 pub mod tool;
 pub mod tour;
 pub mod transition_sync;
+pub mod world_mode;
 pub mod view;
 pub mod view_overlays;
 pub mod vtf_external;

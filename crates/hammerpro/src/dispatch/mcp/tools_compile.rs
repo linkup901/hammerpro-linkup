@@ -1509,13 +1509,17 @@ fn get_lighting_status(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         state.request(Action::MeasureLightCosts);
     }
     let l = &state.runtime.lighting;
+    let lit = state.settings.view.render_mode == hp_app::settings::RenderModeSetting::Lit;
+    let surface_in_view = lit && state.settings.render.lit_surface_refine && state.settings.render.lit_indirect
+        && state.gfx.as_ref().is_some_and(|g| g.renderer.has_baked_lightmaps());
     let r = &l.relight;
     let lower = |v: String| v.to_ascii_lowercase();
     Ok(ToolResult::json(json!({
         "options": lighting_options(&state.doc.light_plus()),
         "quality": quality_name(state.settings.lighting.quality),
-        "shown": state.settings.view.render_mode.shows_bake(),
+        "shown": state.settings.view.render_mode.shows_bake() || surface_in_view,
         "render_mode": match state.settings.view.render_mode {
+            hp_app::settings::RenderModeSetting::Lit => Some("lit"),
             hp_app::settings::RenderModeSetting::RayTraced => Some("ray_traced"),
             hp_app::settings::RenderModeSetting::Baked => Some("baked"),
             _ => None,
@@ -1569,12 +1573,43 @@ fn get_lighting_status(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
             "models": {
                 "world_lights": l.stats.world_lights, "static_props": l.stats.static_props,
                 "vertex_lit_props": l.stats.vertex_lit_props,
+                "reused_vertex_props": l.reused_vertex_props,
+                "pending": l.model_lighting_pending,
             },
         },
         "realtime": state.assets.light_preview().map(|r| json!({
             "lights": r.lights, "suns": r.directional, "left_out": r.left_out,
             "crowded_clusters": r.crowded_clusters, "max_lights_per_cluster": r.max_per_cluster,
             "hdr_values": r.hdr, "sky_occlusion": r.sky_occlusion,
+            "bs2_ssao": state.settings.render.bs2_ssao,
+            "bs2_range_fog": state.settings.render.bs2_range_fog,
+            "bs2_prop_diffuse": state.settings.render.bs2_prop_diffuse,
+            "bs2_alpha_coverage": state.settings.render.bs2_alpha_coverage,
+            "bs2_terrain_blend": state.settings.render.bs2_terrain_blend,
+            "problem_faces_visible": state.settings.overlays.problem_faces
+                && (state.settings.view.show_helpers || state.settings.helpers.show_editor_objects),
+            "lit_probe_gain": state.settings.render.lit_probe_gain,
+            "lit_grade_weight": state.settings.render.lit_grade_weight,
+            "lit_leaf_rolloff": state.settings.render.lit_leaf_rolloff,
+            "lit_leaf_fill": state.settings.render.lit_leaf_fill,
+            "lit_sst_saturation": state.settings.render.lit_sst_saturation,
+            "lit_meter_trim": state.settings.render.lit_meter_trim,
+            "lit_final_rad": state.settings.render.lit_final_rad,
+            "lit_rad_quality": if lit && state.settings.render.lit_final_rad { "final" } else { quality_name(state.settings.lighting.quality) },
+            "lit_incremental_props": state.settings.render.lit_incremental_props,
+            "lit_fast_props": state.settings.render.lit_fast_props,
+            "lit_sky_floor": state.settings.render.lit_sky_floor,
+            "lit_surface_refine": state.settings.render.lit_surface_refine,
+            "lit_sst_light": state.settings.render.lit_sst_light,
+            "lit_cutout_saturation": state.settings.render.lit_cutout_saturation,
+            "lit_jeep_drop": state.settings.render.lit_jeep_drop,
+            "lit_cutout_light": state.settings.render.lit_cutout_light,
+            "lit_haze_density": state.settings.render.lit_haze_density,
+            "lit_exposure_ev": state.settings.render.lit_exposure_ev,
+            "surface_in_view": surface_in_view,
+            "performance_level": state.runtime.render.perf.level(state.settings.render.performance_mode).id(),
+            "indirect_enabled_in_view": state.settings.render.lit_indirect
+                && state.runtime.render.perf.plan(state.settings.render.performance_mode).indirect,
             "projectors": state.gfx.as_ref().map_or(0, |g| g.renderer.projector_count()),
             "dynamic_lights": state.gfx.as_ref().map_or(0, |g| g.renderer.dynamic_light_count()),
             "sky_layers": { "sun": r.sky_layers[0], "sky_light": r.sky_layers[1] },
@@ -1592,10 +1627,25 @@ fn get_lighting_status(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         })),
         "tone": state.gfx.as_ref().map(|g| {
             let r = &g.renderer;
-            let view = state.ui.focused_view.unwrap_or(0) as u32;
+            let view = super::tools::perspective_tone_view(state).unwrap_or(0);
             let (settings, env) = (r.tone_settings(), r.tone_env());
             let (min, max) = settings.range(&env);
+            let hdr = state.settings.render.lighting_hdr(state.settings.view.render_mode, state.settings.compile.lighting);
+            let auto = lit && hdr && settings.mode == hp_render::ToneMode::Auto;
+            let trim = if auto && state.settings.render.lit_meter_trim {
+                r.tone_histogram(view).as_ref().map_or(0.0, hp_render::hdr::lit_meter_ev)
+            } else {
+                0.0
+            };
+            let bias = if auto {
+                (state.settings.render.lit_exposure_ev + trim).clamp(-3.0, 3.0).exp2()
+            } else {
+                1.0
+            };
             json!({
+                "hdr": hdr,
+                "meter_trim_ev": trim,
+                "effective_exposure_range": [(min * bias).clamp(0.001, 64.0), (max * bias).clamp(0.001, 64.0)],
                 "mode": lower(format!("{:?}", settings.mode)),
                 "scale": r.tone_scale(view),
                 "exposure_range": [min, max],

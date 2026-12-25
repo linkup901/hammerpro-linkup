@@ -46,7 +46,10 @@ impl OverlayLayer for ProblemFaceLayer {
     }
 
     fn add(&self, state: &AppState, view: &ViewInfo, out: &mut Overlay) {
-        if view.is_2d() || !state.settings.overlays.problem_faces {
+        // Clean perspective previews hide diagnostics, while the Problems
+        // panel keeps the original findings and normal editing keeps its markers.
+        let clean = !state.settings.view.show_helpers && !state.settings.helpers.show_editor_objects;
+        if view.is_2d() || !state.settings.overlays.problem_faces || clean {
             return;
         }
         let player = state.runtime.lab.player.active;

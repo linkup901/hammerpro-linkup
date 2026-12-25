@@ -404,6 +404,7 @@ fn probe_options(o: &ViewOptions, sky: bool) -> ViewOptions {
         cubemaps: false,
         fog_volumes: false,
         fog_volume_inside: false,
+        bs2_ssao: false,
         light_cap: 0,
         ..*o
     }

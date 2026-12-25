@@ -73,7 +73,32 @@ impl Textures {
         Some(hp_raytrace::AlphaTexture { width: t.width as u32, height: t.height as u32, alpha: t.alpha.clone() })
     }
 
-    pub(crate) fn coverage_for_triangle(&self, tex: usize, uv: &[[f32; 2]; 3]) -> f32 {
+    // The occluder builder only needs the original coverage < 1 decision.
+    // Once even an opaque remainder cannot round back to 1, stop reading.
+    pub(crate) fn needs_alpha(&self, tex: usize, uv: &[[f32; 2]; 3]) -> bool {
+        let Some(t) = self.list.get(tex) else { return false };
+        let lo = |c: usize| uv[0][c].min(uv[1][c]).min(uv[2][c]).clamp(0.0, 1.0);
+        let hi = |c: usize| uv[0][c].max(uv[1][c]).max(uv[2][c]).clamp(0.0, 1.0);
+        let (u0, u1) = ((lo(0) * (t.width - 1) as f32) as usize, (hi(0) * (t.width - 1) as f32) as usize);
+        let (v0, v1) = ((lo(1) * (t.height - 1) as f32) as usize, (hi(1) * (t.height - 1) as f32) as usize);
+        let area = (u1 + 1 - u0) as u64 * (v1 + 1 - v0) as u64;
+        let mut deficit = 0u64;
+        let denominator = area as f32 * 255.0;
+        for v in v0..=v1 {
+            let from = (v * t.width + u0).min(t.alpha.len());
+            let end = (v * t.width + u1 + 1).min(t.alpha.len());
+            for chunk in t.alpha[from..end].chunks(64) {
+                deficit += chunk.iter().map(|&a| u64::from(255 - a)).sum::<u64>();
+                if deficit > 0 && (area * 255 - deficit) as f32 / denominator < 1.0 {
+                    return true;
+                }
+            }
+        }
+        (area * 255 - deficit) as f32 / denominator < 1.0
+    }
+
+    #[cfg(test)]
+    fn coverage_for_triangle(&self, tex: usize, uv: &[[f32; 2]; 3]) -> f32 {
         let Some(t) = self.list.get(tex) else { return 1.0 };
         let lo = |c: usize| uv[0][c].min(uv[1][c]).min(uv[2][c]).clamp(0.0, 1.0);
         let hi = |c: usize| uv[0][c].max(uv[1][c]).max(uv[2][c]).clamp(0.0, 1.0);
@@ -102,6 +127,24 @@ impl Textures {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alpha_classification_matches_full_scan() {
+        let mut t = Textures::default();
+        for len in [5, 65536] {
+            for at in [0, 63, 512, 65535] {
+                for value in [0, 254, 255] {
+                    let mut alpha = vec![255; len];
+                    if at < len { alpha[at] = value; }
+                    t.list = vec![AlphaTexture { width: 256, height: 256, alpha }];
+                    for u in [-0.5, 0.0, 0.3, 0.9, 1.0] {
+                        let uv = [[u, 0.0], [1.0, 1.0], [u, 1.5]];
+                        assert_eq!(t.needs_alpha(0, &uv), t.coverage_for_triangle(0, &uv) < 1.0);
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn coverage_and_sample() {

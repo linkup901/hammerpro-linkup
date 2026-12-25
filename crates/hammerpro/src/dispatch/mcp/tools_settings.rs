@@ -794,6 +794,61 @@ mod tests {
         let mut state = hp_app::testing::test_state();
         let v = ok(&mut state, "get_settings", json!({ "path": "render" }));
         assert_eq!(v["value"]["lit_indirect"], true, "the bounced light of the Lit mode is on by default");
+        assert_eq!(v["value"]["bs2_ssao"], false);
+        set(&mut state, "render.bs2_ssao", json!(true));
+        let current = ok(&mut state, "get_settings", json!({ "path": "render.bs2_ssao" }));
+        assert_eq!(current["value"], true);
+        let cfg = hp_ui_viewports::params::RenderConfig::from_state(&state);
+        assert!(cfg.options_3d.bs2_ssao && !cfg.options_2d.bs2_ssao);
+        set(&mut state, "render.bs2_ssao", json!(false));
+        for (path, value) in [
+            ("render.lit_surface_refine", json!(true)),
+            ("render.lit_probe_gain", json!(0.75)),
+            ("render.lit_grade_weight", json!(0.5)),
+            ("render.lit_leaf_rolloff", json!(0.5)),
+            ("render.lit_leaf_fill", json!(0.75)),
+            ("render.lit_sst_saturation", json!(0.75)),
+            ("render.lit_meter_trim", json!(true)),
+            ("render.lit_final_rad", json!(true)),
+            ("render.lit_incremental_props", json!(true)),
+            ("render.lit_fast_props", json!(true)),
+            ("render.lit_sky_floor", json!(true)),
+            ("render.bs2_range_fog", json!(true)),
+            ("render.bs2_prop_diffuse", json!(true)),
+            ("render.bs2_alpha_coverage", json!(true)),
+            ("render.bs2_terrain_blend", json!(true)),
+            ("render.lit_sst_light", json!(0.25)),
+            ("render.lit_cutout_saturation", json!(0.5)),
+            ("render.lit_jeep_drop", json!(18)),
+            ("render.lit_cutout_light", json!(0.375)),
+            ("render.lit_haze_density", json!(2.25)),
+            ("render.lit_exposure_ev", json!(0.5)),
+        ] {
+            set(&mut state, path, value.clone());
+            assert_eq!(ok(&mut state, "get_settings", json!({ "path": path }))["value"], value);
+        }
+        state.settings.view.render_mode = hp_app::settings::RenderModeSetting::Lit;
+        let cfg = hp_ui_viewports::params::RenderConfig::from_state(&state);
+        assert_eq!(cfg.options_3d.lit_probe_gain, 0.75);
+        assert_eq!(state.settings.render.lit_grade_weight, 0.5);
+        assert!(state.settings.render.lit_incremental_props);
+        assert_eq!(cfg.options_3d.lit_leaf_rolloff, 0.5);
+        assert_eq!(cfg.options_3d.lit_leaf_fill, 0.75);
+        assert_eq!(cfg.options_3d.lit_sst_saturation, 0.75);
+        assert_eq!(cfg.options_3d.lit_meter_trim, true);
+        assert!(cfg.options_3d.lit_sky_floor);
+        assert!(cfg.options_3d.bs2_terrain_blend && !cfg.options_2d.bs2_terrain_blend);
+        assert!(cfg.options_3d.bs2_range_fog && cfg.options_3d.bs2_prop_diffuse && cfg.options_3d.bs2_alpha_coverage);
+        assert!(!cfg.options_2d.bs2_range_fog && !cfg.options_2d.bs2_prop_diffuse && !cfg.options_2d.bs2_alpha_coverage);
+        assert_eq!(cfg.options_3d.lit_sst_light, 0.25);
+        assert_eq!(cfg.options_3d.lit_cutout_saturation, 0.5);
+        assert_eq!(hp_app::runtime::helpers::SceneDisplay::from_settings(&state.settings).lit_jeep_drop, 18);
+        assert_eq!(cfg.options_3d.lit_cutout_light, 0.375);
+        assert_eq!(cfg.options_3d.lit_haze_density, 2.25);
+        assert_eq!(cfg.options_3d.lit_exposure_ev, 0.5);
+        state.settings.view.render_mode = hp_app::settings::RenderModeSetting::Baked;
+        assert_eq!(hp_ui_viewports::params::RenderConfig::from_state(&state).options_3d.lit_exposure_ev, 0.0);
+        assert!(!state.settings.render.bs2_ssao);
         assert_eq!(v["value"]["light_shadows"], 16);
         set(&mut state, "render.lit_indirect", json!(false));
         set(&mut state, "render.light_shadows", json!(64));

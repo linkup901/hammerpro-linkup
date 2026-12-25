@@ -136,6 +136,26 @@ impl SettingsPage for RenderPage {
         changed |=
             check(ui, &mut r.sky_occlusion, t!("shell.render.sky_occlusion"), t!("shell.render.sky_occlusion_tip"));
         changed |= check(ui, &mut r.lit_indirect, t!("shell.render.lit_indirect"), t!("shell.render.lit_indirect_tip"));
+        changed |= ui.add(egui::Slider::new(&mut r.lit_probe_gain, 0.0..=2.0).text("Indirect probe strength")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_grade_weight, 0.0..=1.0).text("Lit color correction strength")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_rolloff, 0.0..=1.0).text("Foliage highlight rolloff")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_fill, 0.0..=2.0).text("Foliage shadow fill")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_sst_saturation, 0.0..=2.0).text("SST terrain saturation")).changed();
+        changed |= ui.checkbox(&mut r.lit_meter_trim, "Adapt Lit exposure to midtones").changed();
+        changed |= ui.checkbox(&mut r.lit_final_rad, "Lit final RAD sampling (slower)")
+            .on_hover_text("Use Final quality, static prop lighting, polygon and texture shadows in Lit. Keeps the quick first pass and the map's bounce settings.").changed();
+        changed |= ui.checkbox(&mut r.lit_incremental_props, "Reuse unchanged Lit prop lighting")
+            .on_hover_text("Reuse vertex lighting after local light edits when geometry, influencing lights and sampled bounce faces are unchanged.").changed();
+        changed |= ui.checkbox(&mut r.lit_fast_props, "Use full preview thread budget for props").changed();
+        changed |= check(ui, &mut r.lit_sky_floor, t!("shell.render.sky_floor"), t!("shell.render.sky_floor_tip"));
+        changed |= check(ui, &mut r.lit_surface_refine, t!("shell.render.lit_refine"), t!("shell.render.lit_refine_tip"));
+        changed |= ui.add(egui::Slider::new(&mut r.lit_sst_light, 0.0..=2.0).text("Lit SST terrain light")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_cutout_saturation, 0.0..=2.0).text("Lit cutout saturation")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_jeep_drop, -64..=64).text("Lit jeep drop (units)")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_cutout_light, 0.0..=2.0).text("Lit cutout model light")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_haze_density, 0.0..=4.0).text("Lit large particle density")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_exposure_ev, -3.0..=3.0)
+            .text(t!("shell.render.lit_ev")).fixed_decimals(2)).changed();
         changed |= check(ui, &mut r.model_lods, t!("shell.render.model_lods"), t!("shell.render.model_lods_tip"));
         changed |= check(ui, &mut r.sun_glow, t!("shell.render.sun_glow"), t!("shell.render.sun_glow_tip"));
         changed |= check(
@@ -216,6 +236,11 @@ impl SettingsPage for RenderPage {
             changed |=
                 check(ui, &mut r.cubemaps_auto, t!("shell.render.cubemaps_auto"), t!("shell.render.cubemaps_auto_tip"));
         });
+        changed |= check(ui, &mut r.bs2_ssao, t!("shell.render.bs2_ao"), t!("shell.render.bs2_ao_tip"));
+        changed |= check(ui, &mut r.bs2_range_fog, t!("shell.render.bs2_fog"), t!("shell.render.bs2_fog_tip"));
+        changed |= check(ui, &mut r.bs2_prop_diffuse, t!("shell.render.bs2_props"), t!("shell.render.bs2_props_tip"));
+        changed |= check(ui, &mut r.bs2_alpha_coverage, t!("shell.render.bs2_alpha"), t!("shell.render.bs2_alpha_tip"));
+        changed |= check(ui, &mut r.bs2_terrain_blend, t!("shell.render.bs2_terrain"), t!("shell.render.bs2_terrain_tip"));
         subheading(ui, t!("shell.render.group_fog"));
         changed |= check(ui, &mut r.fog_preview, t!("shell.render.fog"), t!("shell.render.fog_tip"));
         changed |=
@@ -934,6 +959,21 @@ pub(crate) const TR: TrTable = &[
          clés (couleurs, mélange, début, fin, densité max, Fog Enable, Far Z Clip). Choisissez le contrôleur dans \
          Affichage > Aperçu du brouillard ; avec Fog Enable à No il n'y a pas de brouillard, comme en jeu.",
     ),
+    ("shell.render.lit_ev", "Lit auto exposure (EV)", "Exposition automatique en mode éclairé (EV)"),
+    ("shell.render.sky_floor", "Preserve visible sky light", "Préserver la lumière du ciel visible"),
+    ("shell.render.sky_floor_tip", "Keep occlusion-tested sky light when a probe is too dark.", "Préserver la lumière du ciel visible si une sonde est trop sombre."),
+    ("shell.render.lit_refine", "Refine Lit surfaces in the background", "Affiner les surfaces en arrière-plan"),
+    ("shell.render.lit_refine_tip", "With bounced light enabled, use incremental editor lightmaps and live local light changes. Uses more memory.", "Avec les rebonds activés, utiliser les lightmaps incrémentales et les changements locaux en direct. Consomme plus de mémoire."),
+    ("shell.render.bs2_fog", "BS2 range fog", "Brouillard de distance BS2"),
+    ("shell.render.bs2_fog_tip", "Use squared range fog in linear light in Lit views.", "Utiliser le brouillard quadratique en lumière linéaire."),
+    ("shell.render.bs2_props", "BS2 prop diffuse lighting", "Éclairage diffus des modèles BS2"),
+    ("shell.render.bs2_props_tip", "Use half-Lambert lighting on models that request it.", "Respecter les matériaux de modèle demi-Lambert."),
+    ("shell.render.bs2_terrain", "BS2 painted terrain", "Terrain peint BS2"),
+    ("shell.render.bs2_terrain_tip", "Blend both base textures of BS2_SSTTerrain using displacement alpha.", "Mélanger les deux textures BS2_SSTTerrain selon les poids peints."),
+    ("shell.render.bs2_alpha", "BS2 alpha coverage", "Couverture alpha BS2"),
+    ("shell.render.bs2_alpha_tip", "Smooth cutout edges at 4× MSAA when requested by the material.", "Lisser les contours en MSAA 4× selon le matériau."),
+    ("shell.render.bs2_ao", "BS2 contact shadows (experimental)", "Ombres de contact BS2 (expérimental)"),
+    ("shell.render.bs2_ao_tip", "Approximate BS2 ambient occlusion in lit views. Preview only.", "Occlusion ambiante BS2 approximative dans les vues éclairées. Aperçu uniquement."),
     ("shell.render.fog_volumes", "Fog volume preview", "Aperçu des fog_volume"),
     (
         "shell.render.fog_volumes_tip",

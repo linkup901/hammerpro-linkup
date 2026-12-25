@@ -172,7 +172,7 @@ fn model_ambient(base: u32, n: vec3<f32>) -> vec3<f32> {
         + sq.z * model_lights[base + select(4u, 5u, n.z < 0.0)].rgb;
 }
 
-fn model_locals(base: u32, world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+fn model_locals(base: u32, world: vec3<f32>, n: vec3<f32>, wrap: bool) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
     let lights = min(u32(model_lights[base + 6u].z), 4u);
     for (var i = 0u; i < lights; i++) {
@@ -206,7 +206,7 @@ fn model_locals(base: u32, world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
                 }
             }
         }
-        sum += color.rgb * (light_style(u32(color.w)) * f * max(dot(n, to_light), 0.0));
+        sum += color.rgb * (light_style(u32(color.w)) * f * prop_diffuse(dot(n, to_light), wrap));
     }
     return sum;
 }
@@ -230,7 +230,7 @@ fn model_light(light: u32, vertex: u32, world: vec3<f32>, normal: vec3<f32>) -> 
     }
     let vc = model_vertex_color(base, vertex);
     var sum = select(model_ambient(base, n), vc.rgb, vc.w > 0.5);
-    sum += model_locals(base, world, n);
+    sum += model_locals(base, world, n, false);
     return vec4<f32>(sum * exposure, 1.0);
 }
 
@@ -245,7 +245,7 @@ fn model_static_light(light: u32, vertex: u32) -> vec4<f32> {
     return model_vertex_color(base, vertex);
 }
 
-fn model_light_px(light: u32, static_light: vec4<f32>, world: vec3<f32>, bn: vec3<f32>) -> vec3<f32> {
+fn model_light_px(light: u32, static_light: vec4<f32>, world: vec3<f32>, bn: vec3<f32>, wrap: bool) -> vec3<f32> {
     if (view.opts.x & OPT_COMPILED_FULLBRIGHT) != 0u {
         return vec3<f32>(1.0);
     }
@@ -256,7 +256,7 @@ fn model_light_px(light: u32, static_light: vec4<f32>, world: vec3<f32>, bn: vec
     let len = length(bn);
     let n = select(vec3<f32>(0.0, 0.0, 1.0), bn / len, len > 1e-5);
     var sum = select(model_ambient(base, n) * min(len, 1.0), static_light.rgb, static_light.w > 0.5);
-    sum += model_locals(base, world, bn);
+    sum += model_locals(base, world, bn, wrap);
     return sum * bitcast<f32>(view.misc.z);
 }
 
@@ -337,8 +337,18 @@ fn controlled_shadow(world: vec3<f32>) -> vec3<f32> {
     return mix(vec3<f32>(1.0), srgb_to_linear(view.control_color.rgb), amount / 9.0);
 }
 
+struct MeshPixel {
+    @location(0) color: vec4<f32>,
+    @builtin(sample_mask) mask: u32,
+};
+
+const M_HALF_LAMBERT: u32 = 262144u;
+const M_ALPHA_COVERAGE: u32 = 524288u;
+
 @fragment
-fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
+    var mask = 0xffffffffu;
+    let wrap = view.bs2.y != 0u && in.state.z != 0u && (material.flags & M_HALF_LAMBERT) != 0u;
     let uv = in.uv * material.inv_tex_size;
     var albedo = textureSample(tex, samp, base_uv_of(uv));
     var cover = vec4<f32>(1.0, 0.0, 0.0, 0.0);
@@ -349,7 +359,7 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
             albedo = fw.color;
             cover = fw.cover;
         } else {
-            albedo = vec4<f32>(mix(albedo.rgb, b.rgb, in.alpha), albedo.a);
+            albedo = vec4<f32>(mix(albedo.rgb, b.rgb, terrain_weight(in.alpha)), albedo.a);
         }
     }
     let detail = detail_sample(uv);
@@ -365,7 +375,7 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     if len > 1e-5 {
         n = in.normal / len;
     }
-    if !front {
+    if !front && !wrap {
         n = -n;
     }
     let mode = view.misc.x;
@@ -413,15 +423,21 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
             discard;
         }
         if view.misc.x == MODE_FLAT {
-            return vec4<f32>(0.5, 0.5, 0.5, 1.0);
+            return MeshPixel(vec4<f32>(0.5, 0.5, 0.5, 1.0), mask);
         }
         fog_far_clip(in.world);
         let m = modulate_output(albedo, material.tint * in.tint);
-        return vec4<f32>(mix(m.rgb, vec3<f32>(0.5), fog_amount(in.world)), m.a);
+        return MeshPixel(vec4<f32>(mix(m.rgb, vec3<f32>(0.5), fog_amount(in.world)), m.a), mask);
     }
     albedo.a = material_texture_alpha(albedo.a);
     albedo = albedo * material_tint() * in.tint;
-    if alpha_tested_out(ALPHA_TEST, albedo.a) {
+    if view.bs2.z != 0u && BLEND_MODE == 0u && (material.flags & M_ALPHA_COVERAGE) != 0u {
+        // Four coverage steps around the authored cutout threshold.
+        let coverage = clamp(0.5 + (albedo.a - material.alpha_ref) / max(fwidth(albedo.a), 0.05), 0.0, 1.0);
+        let count = u32(round(coverage * 4.0));
+        mask = array<u32, 5>(0u, 1u, 9u, 13u, 15u)[count];
+        if mask == 0u { discard; }
+    } else if alpha_tested_out(ALPHA_TEST, albedo.a) {
         discard;
     }
     if in.fade < 1.0 && in.fade < bayer4(in.clip.xy) {
@@ -443,10 +459,10 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         rgb = mix(rgb, albedo.rgb * glow_tint * scale, glow);
     } else if in.baked.w > 0.5 && mode != MODE_FLAT {
         var baked = in.baked.rgb;
-        if bumped {
-            baked = model_light_px(in.light_rec, in.static_light, in.world, bn);
+        if bumped || wrap {
+            baked = model_light_px(in.light_rec, in.static_light, in.world, bn, wrap);
         }
-        baked = max(baked + direct_lighting_from(in.world, n, bn, in.clip.xy, in.state.x, true, true, model_sample_origin(in.light_rec, in.world)) * bitcast<f32>(view.misc.z), vec3<f32>(0.0));
+        baked = max(baked + direct_lighting_from(in.world, n, bn, in.clip.xy, in.state.x, true, true, model_sample_origin(in.light_rec, in.world), wrap) * bitcast<f32>(view.misc.z), vec3<f32>(0.0));
         lit_by = select(baked / max(bitcast<f32>(view.misc.z), 1e-4), vec3<f32>(1.0), unlit);
         rgb = select(albedo.rgb * baked, albedo.rgb * bitcast<f32>(view.misc.z), unlit);
         rgb = mix(rgb, albedo.rgb * glow_tint * bitcast<f32>(view.misc.z), glow);
@@ -456,7 +472,8 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         rgb = unpack_srgba(in.state.y).rgb * editor_shade(n);
     } else if mode == MODE_LIT {
         if !unlit {
-            lit_by = lighting(in.world, n, bn, in.clip.xy, in.state.x, in.state.z != 0u);
+            lit_by = lighting_world(in.world, n, bn, in.clip.xy, in.state.x, in.state.z != 0u, wrap)
+                + projector_light(in.world, bn);
         }
         if (view.opts.x & OPT_LIT_LDR) != 0u {
             rgb = select(ldr_lightmap_shade(albedo.rgb, lit_by), albedo.rgb, unlit);
@@ -468,6 +485,34 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         rgb = albedo.rgb;
     } else {
         rgb = select(albedo.rgb * textured_shade(bn), albedo.rgb, unlit);
+    }
+    // Attenuate thin model cutouts before reflections and atmospheric scattering.
+    if ALPHA_TEST && in.state.z != 0u && !unlit && all(glow == vec3<f32>(0.0)) {
+        // Preserve the leaf texture in deep shade. Use only a lower bound,
+        // so sunlit fragments never get a second contribution.
+        if view.lit_response.y > 0.0 {
+            let fill = albedo.rgb * view.ambient.rgb * view.lit_response.y;
+            rgb = max(rgb, fill);
+        }
+        if view.lit_material.w != 1.0 {
+            let luma = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+            rgb = max(mix(vec3<f32>(luma), rgb, view.lit_material.w), vec3<f32>(0.0));
+        }
+        rgb *= view.lit_material.x;
+        // Compress only the bright end of shaded cutouts. A shared RGB
+        // multiplier keeps the hue intact and leaves deep shadows alone.
+        if view.lit_response.w > 0.0 {
+            let peak = max(rgb.r, max(rgb.g, rgb.b));
+            let excess = max(peak - 0.14, 0.0);
+            rgb /= 1.0 + view.lit_response.w * excess * 2.0;
+        }
+    }
+    if (material.flags & M_SST_TERRAIN) != 0u && !unlit {
+        if view.lit_response.z != 1.0 {
+            let grey = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+            rgb = max(mix(vec3<f32>(grey), rgb, view.lit_response.z), vec3<f32>(0.0));
+        }
+        rgb *= view.lit_material.z;
     }
     if reflects {
         let scale = env_light_scale(in.cube, lit_by);
@@ -512,7 +557,7 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         rgb = apply_fog(rgb, in.world);
     }
     if BLEND_MODE == 0u {
-        return vec4<f32>(rgb, 1.0);
+        return MeshPixel(vec4<f32>(rgb, 1.0), mask);
     }
     if surface_lit {
         rgb = min(rgb, vec3<f32>(1.0));
@@ -527,9 +572,9 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         a = max(a, 0.6);
     }
     if BLEND_MODE == 2u {
-        return vec4<f32>(rgb * a, 0.0);
+        return MeshPixel(vec4<f32>(rgb * a, 0.0), mask);
     }
-    return vec4<f32>(rgb, a);
+    return MeshPixel(vec4<f32>(rgb, a), mask);
 }
 
 @fragment

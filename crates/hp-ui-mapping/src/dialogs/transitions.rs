@@ -14,10 +14,13 @@ use hp_app::{AppState, t, tf, theme};
 use hp_editor::transition::{self as tr, DiffStatus, MapSummary, PairIssue, TransitionCompare};
 use hp_editor::{Document, ObjRef, SelectOp};
 
+mod world;
+
 type CompareJob = Receiver<Result<Document, String>>;
 
 #[derive(Default)]
 pub(crate) struct TransitionsTab {
+    world: world::Panel,
     doc_key: Option<(crate::util::DocKey, String)>,
     pub(crate) issues: Vec<PairIssue>,
     pub(crate) summary: MapSummary,
@@ -54,6 +57,7 @@ impl TransitionsTab {
         if self.doc_key.as_ref() == Some(&key) {
             return;
         }
+        self.world.invalidate();
         self.summary = MapSummary::of_document(&state.doc);
         self.issues = tr::pair_issues_in_folder(&state.doc, &|a, b| order.confirmed(a, b));
         self.doc_key = Some(key);
@@ -116,6 +120,14 @@ impl TransitionsTab {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
         }
         egui::ScrollArea::vertical().id_salt("hp_map_info_transitions").auto_shrink([false, false]).show(ui, |ui| {
+            if self.world.ui(ui, state) {
+                self.world.invalidate();
+                self.compared = None;
+                self.job = None;
+                self.message = Some(t!("world.saved").to_owned());
+                return;
+            }
+            ui.add_space(8.0);
             self.changelevels_ui(ui, state);
             ui.add_space(8.0);
             self.compare_ui(ui, state);
