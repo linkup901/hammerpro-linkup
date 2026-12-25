@@ -129,11 +129,16 @@ impl Probe<'_> {
         list
     }
 
-    /// The kinds of things it is inside of.
-    fn blocks(&self, p: &Placed) -> Vec<ReceiverKind> {
-        let list = self.scene.scene.probe_near(&self.pose(p), 1).contacts;
-        let deep = |c: &&ReceiverContact| c.distance < -self.tolerance && !self.before.contains(&c.id);
-        list.iter().filter(deep).map(|c| c.kind).collect()
+    /// Whether it is inside anything that counts.
+    fn inside(&self, p: &Placed) -> bool {
+        self.scene.scene.overlaps(&self.pose(p), self.before).is_some()
+    }
+
+    /// Whether all it is inside of is terrain.
+    fn only_in_terrain(&self, p: &Placed) -> bool {
+        let terrain = self.scene.scene.receivers().iter().filter(|r| r.kind == ReceiverKind::Displacement);
+        let ignore: Vec<ReceiverId> = self.before.iter().copied().chain(terrain.map(|r| r.id)).collect();
+        self.scene.scene.overlaps(&self.pose(p), &ignore).is_none()
     }
 
     fn cast(&self, p: &Placed, dir: DVec3, max: f64) -> Option<(f64, Held)> {
@@ -254,7 +259,7 @@ fn magnetic(
 fn onto(probe: &Probe<'_>, p: Placed, axis: DVec3, reach: f64) -> Option<(Placed, Held)> {
     LIFTS.into_iter().find_map(|lift| {
         let up = p.moved(axis * lift);
-        if !probe.blocks(&up).is_empty() {
+        if probe.inside(&up) {
             return None;
         }
         let (t, h) = probe.cast(&up, -axis, lift + reach)?;
@@ -291,15 +296,12 @@ fn seat_of(probe: &Probe<'_>, p: &Placed) -> Option<Seat> {
 /// Sets it down on the first surface below, from just above: up a step or a slope, never onto the roof above it.
 /// Only terrain may be higher than a step: it is climbed whatever its height.
 fn along(probe: &Probe<'_>, p: Placed, axis: DVec3) -> Option<(Placed, Held)> {
-    let mut only_terrain = true;
     for lift in LIFTS {
-        if lift > STEP && !only_terrain {
-            return None;
-        }
         let up = p.moved(axis * lift);
-        let blocks = probe.blocks(&up);
-        if !blocks.is_empty() {
-            only_terrain = blocks.iter().all(|k| *k == ReceiverKind::Displacement);
+        if probe.inside(&up) {
+            if lift >= STEP && !probe.only_in_terrain(&up) {
+                return None;
+            }
             continue;
         }
         let (t, h) = probe.cast(&up, -axis, lift + FOLLOW_REACH)?;
