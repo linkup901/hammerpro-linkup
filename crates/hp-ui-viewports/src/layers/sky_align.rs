@@ -267,7 +267,7 @@ fn marks(pen: &mut Pen<'_>, r: &SkyAlignReport) {
         let (lo, hi) = (f.extent.min, f.extent.max);
         match f.kind {
             FindingKind::Gap | FindingKind::HoleInSky => hatch(pen, f, NO_SKY),
-            FindingKind::SkyAboveWorld => hatch(pen, f, STEP),
+            FindingKind::SkyAboveWorld | FindingKind::SkyInFrontOfMap => hatch(pen, f, STEP),
             // Often as large as the map: a cross here, the whole box only for the chosen one.
             FindingKind::SkyCliff | FindingKind::UnsewnSkySeam => cross(pen, f.world_pos, STEP),
             FindingKind::FloatingSkyProp => {

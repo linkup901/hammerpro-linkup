@@ -248,6 +248,13 @@ fn row(ui: &mut Ui, state: &mut AppState, f: &Finding, index: usize, chosen: boo
             if ui.add_enabled(some, egui::Button::new(t!("skywin.select")).small()).on_hover_text(t!("skywin.select_tip")).clicked() {
                 select_objects(state, f);
             }
+            // Changes the playable map, so it is offered for this finding only and never with the others.
+            if f.notes.contains(&FindingNote::MapWaterEnds) {
+                let fix = SkyFixKind::ExtendMapWater;
+                if ui.small_button(fix_name(fix)).on_hover_text(fix_tip(fix)).clicked() {
+                    preview(state, fix, Vec::new());
+                }
+            }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 let label = egui::Button::selectable(chosen, sky_view::describe(state, f)).truncate();
                 let r = ui.add(label).on_hover_ui(|ui| {
@@ -360,6 +367,9 @@ fn fix_bar(ui: &mut Ui, state: &mut AppState) {
                 ui.label(tf!("skywin.all_result", sky_view::visible_count(b), sky_view::visible_count(a)));
             }
         } else {
+            if p.request.kind == SkyFixKind::ExtendMapWater {
+                ui.label(RichText::new(t!("skywin.playable")).color(ui.visuals().warn_fg_color));
+            }
             ui.label(tf!("skywin.plan", p.plan.moves.len(), p.plan.tiles.len(), p.plan.create.len() + p.plan.plant.len(), p.plan.remove.len()));
         }
         let mut why: Vec<(SkyFixSkip, usize)> = Vec::new();
@@ -505,6 +515,7 @@ mod tests {
             FindingNote::InWater,
             FindingNote::AtTheEdge,
             FindingNote::GroundOverWater,
+            FindingNote::MapWaterEnds,
         ] {
             keys.push(format!("skywin.note.{}", n.name()));
         }

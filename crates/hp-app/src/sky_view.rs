@@ -450,6 +450,7 @@ pub fn fixes_for(kind: FindingKind) -> &'static [SkyFixKind] {
         FindingKind::Gap | FindingKind::HoleInSky => &[SkyFixKind::FillHoles],
         FindingKind::FloatingSkyProp | FindingKind::SunkSkyProp | FindingKind::MisplacedSkyProp => &[SkyFixKind::DropProps],
         FindingKind::SkyBelowHorizon => &[SkyFixKind::FillHoles],
+        FindingKind::SkyInFrontOfMap => &[SkyFixKind::MatchEdge],
         FindingKind::SkyPropInsideMap => &[SkyFixKind::RemoveInsideProps],
         FindingKind::WaterBreak => &[SkyFixKind::MatchWater],
         FindingKind::SkyCliff => &[SkyFixKind::MatchEdge],
@@ -692,6 +693,7 @@ pub fn summary(report: &SkyAlignReport) -> String {
         (FindingKind::SkyPropInsideMap, "skyalign.sum.inside"),
         (FindingKind::MisplacedSkyProp, "skyalign.sum.misplaced"),
         (FindingKind::SkyBelowHorizon, "skyalign.sum.slot"),
+        (FindingKind::SkyInFrontOfMap, "skyalign.sum.in_front"),
     ] {
         let n = report.count(kind);
         if n > 0 {
@@ -741,6 +743,7 @@ pub fn describe(state: &AppState, f: &Finding) -> String {
         FindingKind::SunkSkyProp => tf!("skyalign.say.sunk", model_name(state, f), v),
         FindingKind::SkyPropInsideMap => tf!("skyalign.say.inside", model_name(state, f)),
         FindingKind::WaterBreak if f.notes.contains(&FindingNote::GroundOverWater) => tf!("skyalign.say.lip", v),
+        FindingKind::WaterBreak if f.notes.contains(&FindingNote::MapWaterEnds) => tf!("skyalign.say.map_water", v),
         FindingKind::WaterBreak => tf!("skyalign.say.water", v),
         FindingKind::MisplacedSkyProp if f.notes.contains(&FindingNote::InWater) => {
             tf!("skyalign.say.in_water", model_name(state, f))
@@ -750,6 +753,7 @@ pub fn describe(state: &AppState, f: &Finding) -> String {
         }
         FindingKind::MisplacedSkyProp => tf!("skyalign.say.on_slope", model_name(state, f), v),
         FindingKind::SkyBelowHorizon => t!("skyalign.say.slot").to_owned(),
+        FindingKind::SkyInFrontOfMap => tf!("skyalign.say.in_front", v),
         FindingKind::OutsideRoom => t!("skyalign.say.room").to_owned(),
     }
 }
@@ -861,6 +865,10 @@ pub const TR: TrTable = &[
     ("skyalign.say.on_slope", "{0}: stands on ground {1} degrees steep", "{0} : se trouve sur un sol incliné à {1} degrés"),
     ("skyalign.say.slot", "Sky below the horizon, seen through a slot in the ground", "Du ciel sous l'horizon, vu par une fente dans le sol"),
     ("skyalign.kind.misplaced_sky_prop", "Sky trees where none would stand", "Arbres du ciel mal placés"),
+    ("skyalign.sum.in_front", "sky hills in front of parts of the map: {0}", "collines du ciel devant des parties de la map : {0}"),
+    ("skyalign.say.in_front", "Sky ground {0} units too high: parts of the map behind it show through", "Sol du ciel {0} unités trop haut : des parties de la map situées derrière se voient au travers"),
+    ("skyalign.say.map_water", "The map's own river stops {0} units short of the edge", "La rivière de la map s'arrête {0} unités avant le bord"),
+    ("skyalign.kind.sky_in_front_of_map", "Sky ground in front of the map", "Sol du ciel devant la map"),
     ("skyalign.kind.sky_below_horizon", "Sky below the horizon", "Ciel sous l'horizon"),
     ("skyalign.sum.cliffs", "steep sky cliffs: {0}", "falaises abruptes du ciel : {0}"),
     ("skyalign.sum.above", "places where the sky ground covers the map: {0}", "endroits où le sol du ciel couvre la map : {0}"),

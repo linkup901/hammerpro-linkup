@@ -37,6 +37,7 @@ sentence what is wrong. Below it:
 | **Allowed step** | A height difference up to this many world units counts as seamless. |
 | **As in the game** | The 3D views as a player sees them, to judge the seam: no tool brushes, helpers or marks, the 3D skybox behind the world, the fog of the map and of the `sky_camera`. |
 | **Repair everything...** | Runs every repair and shows the result, to compare with **Before**. Nothing is kept until **Apply**. **Plant new ground** also covers new sky ground with copies of the trees around it; **Plant it now...** does that for tiles added earlier. |
+| **Extend the map's river...** | Only on a finding that says the map's own river stops short of the edge. Adds water brushes to the **playable map**, not to the sky room; preview first, never part of **Repair everything**. |
 | **3D skybox in place**, **Opacity**, **Blue tint** | The view above. |
 | **Keep the marks when this window is closed** | The same switch as **View > Show / hide > Sky alignment marks**. |
 | **Walk the edge** | Steps the camera round the map's edge at player height, looking out; play goes on by itself. |
