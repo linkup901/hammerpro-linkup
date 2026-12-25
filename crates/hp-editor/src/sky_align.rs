@@ -12,12 +12,22 @@
 //! Sky ground that lies lower than the map INSIDE the map's outline is correct (VRAD bakes the map black
 //! otherwise) and is never reported.
 
-use std::sync::atomic::AtomicBool;
+mod analyse;
+mod field;
+mod fix;
+mod scene;
+#[cfg(test)]
+mod tests;
+mod work;
 
 use glam::DVec3;
 use hp_geom::Aabb;
 
-use crate::{Document, Id, ObjRef};
+use crate::{Id, ObjRef};
+
+pub use analyse::analyse;
+pub use fix::{plan_fix, spots};
+pub use scene::{SkyScene, collect};
 
 /// What the analysis looks for and how strict it is. All lengths in world units.
 #[derive(Clone, Debug, PartialEq)]
@@ -322,45 +332,6 @@ pub struct PlacedInstance {
     pub entities: Vec<hp_vmf::Entity>,
 }
 
-/// A copy of everything [`analyse`] needs. `Send`.
-#[derive(Clone, Debug)]
-pub struct SkyScene {
-    pub camera: Id,
-    pub space: SkySpace,
-}
-
-/// Copies the ground, the sky room and its props out of the document.
-pub fn collect(
-    doc: &Document,
-    opts: &SkyAlignOptions,
-    _instances: &[PlacedInstance],
-) -> Result<SkyScene, SkyAlignError> {
-    let cams = crate::sky::sky_cameras(doc);
-    let c = match opts.camera {
-        Some(id) => cams.iter().find(|c| c.id == id).ok_or(SkyAlignError::NotASkyCamera)?,
-        None => cams.last().ok_or(SkyAlignError::NoSkyCamera)?,
-    };
-    Ok(SkyScene { camera: c.id, space: SkySpace { camera: c.origin, scale: f64::from(c.scale) } })
-}
-
-/// The analysis. `cancel` stops it early with [`SkyAlignError::Cancelled`].
-pub fn analyse(
-    scene: &SkyScene,
-    _opts: &SkyAlignOptions,
-    _shapes: ShapeFn<'_>,
-    _cancel: &AtomicBool,
-) -> Result<SkyAlignReport, SkyAlignError> {
-    Ok(SkyAlignReport {
-        camera: scene.camera,
-        space: scene.space,
-        room: None,
-        footprint: Vec::new(),
-        samples: Vec::new(),
-        findings: Vec::new(),
-        stats: SkyAlignStats::default(),
-    })
-}
-
 /// The repairs, quickest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SkyFixKind {
@@ -472,29 +443,5 @@ impl SkyFixPlan {
     }
     pub fn is_empty(&self) -> bool {
         self.len() == 0
-    }
-}
-
-/// Plans a repair from a fresh report.
-pub fn plan_fix(
-    _doc: &Document,
-    _scene: &SkyScene,
-    _report: &SkyAlignReport,
-    _req: &SkyFixRequest,
-    _shapes: ShapeFn<'_>,
-) -> SkyFixPlan {
-    SkyFixPlan::default()
-}
-
-impl Document {
-    /// Applies a plan in one undo step `label`. Everything created goes into `visgroup`. Returns the number
-    /// of changed objects.
-    pub fn apply_sky_fix(
-        &mut self,
-        _plan: &SkyFixPlan,
-        _label: &str,
-        _visgroup: Option<&str>,
-    ) -> crate::EditResult<usize> {
-        Ok(0)
     }
 }
