@@ -11,6 +11,7 @@ hp-app = { path = "../hp-app" }
 hp-editor.workspace = true
 hp-fgd.workspace = true
 hp-geom.workspace = true
+hp-shape = { path = "../hp-shape" }
 hp-vmf.workspace = true
 hp-render.workspace = true
 egui.workspace = true

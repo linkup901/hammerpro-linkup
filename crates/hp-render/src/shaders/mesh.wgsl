@@ -348,6 +348,9 @@ const M_ALPHA_COVERAGE: u32 = 524288u;
 @fragment
 fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
     var mask = 0xffffffffu;
+    if (in.state.x & F_XRAY) != 0u && bayer4(in.clip.xy) < 0.6 {
+        discard;
+    }
     let wrap = view.bs2.y != 0u && in.state.z != 0u && (material.flags & M_HALF_LAMBERT) != 0u;
     let uv = in.uv * material.inv_tex_size;
     var albedo = textureSample(tex, samp, base_uv_of(uv));

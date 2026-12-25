@@ -219,6 +219,8 @@ bitflags_u32! {
         HULL_SHADOW = 1 << 18;
         NO_BAKED_SHADOW = 1 << 19;
         SURFACE_DECAL = 1 << 20;
+        /// CSEET Contact X-ray: the receiving object, drawn as a see-through dither.
+        XRAY = 1 << 21;
     }
 }
 

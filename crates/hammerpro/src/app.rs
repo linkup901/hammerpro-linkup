@@ -1849,6 +1849,7 @@ impl HammerProApp {
                     self.state.doc.selected_objects().len(),
                     self.state.assets.status()
                 );
+                eprintln!("script: {}", crate::dispatch::contact_live::cost_line(&self.state));
                 if let Some(gfx) = self.state.gfx.as_ref() {
                     eprintln!("script: render {:?}", gfx.renderer.stats());
                     eprintln!("script: particles {}", crate::dispatch::lab::particle_stats(self));

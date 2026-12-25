@@ -1,3 +1,4 @@
+mod contact;
 mod draw;
 mod element;
 mod extra;
@@ -131,6 +132,8 @@ struct Drag {
     live_slow: u8,
     /// CSEET: a scale drag on one prop (or one repeat group) that can repeat it instead of scaling.
     repeat: Option<RepeatDrag>,
+    /// CSEET Precision Placement: magnetic snapping and surface following.
+    contact: contact::ContactDrag,
 }
 
 #[derive(Clone, Debug)]
@@ -184,6 +187,9 @@ impl Drag {
     }
 
     fn matrix(&self) -> DMat4 {
+        if let Some(m) = self.contact_matrix() {
+            return m;
+        }
         match &self.op {
             DragOp::Band { .. }
             | DragOp::BoxEdit { .. }
@@ -203,6 +209,9 @@ impl Drag {
     }
 
     fn is_identity(&self) -> bool {
+        if let Some(m) = self.contact_matrix() {
+            return m == DMat4::IDENTITY;
+        }
         match &self.op {
             DragOp::Move { delta, .. } | DragOp::GizmoMove { delta, .. } => delta.length_squared() <= 1e-12,
             DragOp::Scale { new_bounds, .. } | DragOp::FaceStretch { new_bounds, .. } => *new_bounds == self.bounds,
@@ -1005,6 +1014,7 @@ impl SelectTool {
             live_off,
             live_slow: 0,
             repeat,
+            contact: contact::ContactDrag::default(),
         });
     }
 
@@ -1031,6 +1041,7 @@ impl SelectTool {
             live_off: true,
             live_slow: 0,
             repeat: None,
+            contact: contact::ContactDrag::default(),
         });
     }
 
@@ -1530,10 +1541,13 @@ impl SelectTool {
                 _ => {}
             }
         }
+        self.contact_adjust(state);
     }
 
     fn publish_drag(&mut self, state: &mut AppState) {
+        self.contact_begin(state);
         self.sync_live(state);
+        self.contact_publish(state);
         let applied = self.is_live();
         state.runtime.selection.typing_angle = self.drag.as_ref().is_some_and(|d| d.rotates() && !d.elements);
         let live = self
@@ -1640,6 +1654,8 @@ impl SelectTool {
     fn apply_drag(&self, state: &mut AppState, d: &Drag, m: DMat4) -> Result<(), hp_editor::EditError> {
         if d.is_clone() {
             self.clone_transform(state, d, m)
+        } else if let Some(r) = self.apply_contact(state, d) {
+            r
         } else {
             match &d.op {
                 DragOp::Move { delta, .. } | DragOp::GizmoMove { delta, .. } if d.elements => {
@@ -2109,6 +2125,7 @@ impl Tool for SelectTool {
         state.runtime.selection.modal_transform = false;
         state.runtime.selection.typing_angle = false;
         state.runtime.selection.drag = None;
+        state.runtime.contact_live.drag = None;
     }
 
     fn view_input(&mut self, state: &mut AppState, input: &ViewInput<'_>) -> ToolFlow {

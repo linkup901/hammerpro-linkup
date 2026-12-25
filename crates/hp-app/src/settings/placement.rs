@@ -28,6 +28,8 @@ pub struct PlacementSettings {
     /// CSEET: a prop is tall (trees, posts, poles) when its height is at least this many base diameters.
     pub smart_tall_ratio: f64,
     pub foliage: crate::foliage::FoliageSettings,
+    /// CSEET Precision Placement: Contact Assist, the live mode.
+    pub contact: super::ContactLiveSettings,
 }
 
 impl Default for PlacementSettings {
@@ -50,6 +52,7 @@ impl Default for PlacementSettings {
             smart_ground_interval: PlacementSettings::DEFAULT_SMART_INTERVAL,
             smart_tall_ratio: PlacementSettings::DEFAULT_TALL_RATIO,
             foliage: crate::foliage::FoliageSettings::default(),
+            contact: super::ContactLiveSettings::default(),
         }
     }
 }

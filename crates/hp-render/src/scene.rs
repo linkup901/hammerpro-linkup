@@ -63,6 +63,7 @@ pub(crate) const SHADOW_NEUTRAL: u32 = ObjectFlags::SELECTED.0
     | ObjectFlags::INVALID.0
     | ObjectFlags::ALWAYS_EDGES.0
     | ObjectFlags::NO_2D.0
+    | ObjectFlags::XRAY.0
     | ObjectFlags::NO_GAME_WIRE.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

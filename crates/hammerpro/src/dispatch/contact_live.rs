@@ -1,0 +1,432 @@
+//! CSEET Precision Placement: Contact Assist. Measures the moving (or selected) objects against their
+//! surroundings with the contact engine and gives the result to the drawing and to the selection tool.
+
+use std::cell::RefCell;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use glam::{DMat4, DVec3};
+use hp_app::AppState;
+use hp_app::runtime::Span;
+use hp_app::runtime::contact_live::{ContactState, Landing, LivePart, LiveReport, LiveScene, Tri};
+use hp_app::view::ViewInfo;
+use hp_editor::ObjRef;
+use hp_geom::Aabb;
+use hp_render::Overlay;
+use hp_shape::TriMesh;
+use hp_shape::contact::{ContactScene, ReceiverContact, ReceiverId, ReceiverKind};
+use hp_ui_viewports::layers::{OverlayLayer, contact_live as draw};
+
+use super::mcp::{ContactOptions, contact_scene};
+use crate::app::HammerProApp;
+
+pub(crate) fn init(app: &mut HammerProApp) {
+    app.viewports.add_layer(Box::new(ContactLiveLayer::default()));
+}
+
+/// The render object of a point entity (the same numbering as the asset scene).
+const ENTITY_BIT: u32 = 1 << 31;
+
+/// Contact X-ray: the receivers the object is buried in are drawn see-through.
+pub(crate) fn tick(app: &mut HammerProApp) {
+    let state = &mut app.state;
+    let s = &state.settings.placement.contact;
+    let mut ids: Vec<u32> = Vec::new();
+    if s.enabled && s.xray {
+        let shared = state.runtime.contact_live.lock();
+        let buried = shared.report.iter().flat_map(|r| &r.parts).filter(|p| p.state.overlaps());
+        for id in buried.filter_map(|p| p.receiver) {
+            match id {
+                ReceiverId::Solid(i) => ids.push(i),
+                ReceiverId::Entity(i) if state.doc.scene().is_brush_entity(i) => {
+                    ids.extend(state.doc.scene().entity_solid_ids(i));
+                }
+                ReceiverId::Entity(i) => ids.push(i | ENTITY_BIT),
+            }
+        }
+        ids.sort_unstable();
+        ids.dedup();
+    }
+    if let Some(gfx) = state.gfx.as_mut() {
+        gfx.renderer.set_xray_objects(&ids);
+    }
+}
+
+/// The live measuring since the last call, and what it shows now (the script command `stats`).
+pub(crate) fn cost_line(state: &AppState) -> String {
+    let mut l = state.runtime.contact_live.lock();
+    let c = std::mem::take(&mut l.cost);
+    let mean = c.total_us as f64 / 1000.0 / c.probes.max(1) as f64;
+    let shown = l.report.as_ref().and_then(|r| {
+        r.distance.map(|d| format!("{} {d:.4} on {:?}, parts {}", r.state.id(), r.receiver, r.parts.len()))
+    });
+    format!(
+        "contact measures={} mean_ms={mean:.3} worst_ms={:.3} scenes={} worst_scene_ms={:.1} receivers={} shown={}",
+        c.probes,
+        c.worst_us as f64 / 1000.0,
+        c.builds,
+        c.build_worst_us as f64 / 1000.0,
+        l.scene.as_ref().map_or(0, |s| s.scene.receivers().len()),
+        shown.as_deref().unwrap_or("nothing"),
+    )
+}
+
+/// More objects than this are moved without live contact (the measuring would cost frames).
+const MAX_OBJECTS: usize = 400;
+/// Quiet time before a selection at rest is measured again.
+const REST: Duration = Duration::from_millis(180);
+const TRAVEL: f64 = 256.0;
+const LANDING_REACH: f64 = 1024.0;
+/// Surfaces drawn at the same time.
+const PARTS: usize = 3;
+const MAX_FACES: usize = 1500;
+
+#[derive(Clone, Debug, PartialEq)]
+struct Seen {
+    objs: Arc<[ObjRef]>,
+    revision: u64,
+    matrix: DMat4,
+    locked: bool,
+    settings: hp_app::settings::ContactLiveSettings,
+}
+
+#[derive(Default)]
+struct Driver {
+    seen: Option<Seen>,
+    /// What the shared scene was built from.
+    built: Option<(u64, String)>,
+    /// A selection at rest waits here until it stays quiet.
+    waiting: Option<(Vec<ObjRef>, u64, Instant)>,
+    /// Overlaps of the objects where they were when the drag began.
+    before: Vec<ReceiverId>,
+}
+
+#[derive(Default)]
+pub(crate) struct ContactLiveLayer {
+    driver: RefCell<Driver>,
+}
+
+/// What is measured now: the objects, their drag matrix, the map revision it starts from.
+struct Now {
+    objs: Arc<[ObjRef]>,
+    matrix: DMat4,
+    revision: u64,
+    applied: bool,
+    locked: bool,
+    dragging: bool,
+}
+
+fn now(state: &AppState) -> Option<Now> {
+    let s = &state.settings.placement.contact;
+    let rt = &state.runtime.contact_live;
+    if let Some(d) = &rt.drag {
+        let wanted = s.enabled || s.follow || s.projection || rt.magnet;
+        return (wanted && !d.objs.is_empty() && d.objs.len() <= MAX_OBJECTS).then(|| Now {
+            objs: d.objs.clone(),
+            matrix: d.matrix,
+            revision: d.revision,
+            applied: d.applied,
+            locked: d.locked,
+            dragging: true,
+        });
+    }
+    let count = state.doc.selection().objects.len();
+    if !(s.enabled || s.projection) || count == 0 || count > MAX_OBJECTS || state.tool != hp_app::ToolId::Select {
+        return None;
+    }
+    Some(Now {
+        objs: state.doc.selected_objects().into(),
+        matrix: DMat4::IDENTITY,
+        revision: state.doc.revision(),
+        applied: false,
+        locked: false,
+        dragging: false,
+    })
+}
+
+fn moved_box(b: Aabb, m: &DMat4) -> Aabb {
+    let mut out = Aabb::EMPTY;
+    for c in b.corners() {
+        out.extend(m.transform_point3(c));
+    }
+    out
+}
+
+impl Driver {
+    /// Brings the shared report up to date. True while a selection at rest still waits to be measured.
+    fn update(&mut self, state: &AppState) -> bool {
+        let shared = &state.runtime.contact_live;
+        let Some(now) = now(state) else {
+            if self.seen.take().is_some() || self.waiting.take().is_some() {
+                self.built = None;
+                let mut l = shared.lock();
+                l.report = None;
+                l.scene = None;
+            }
+            return false;
+        };
+        let settings = &state.settings.placement.contact;
+        let seen = Seen {
+            objs: now.objs.clone(),
+            revision: now.revision,
+            matrix: now.matrix,
+            locked: now.locked,
+            settings: settings.clone(),
+        };
+        if self.seen.as_ref() == Some(&seen) {
+            return false;
+        }
+        let span = Span::new("contact_live");
+        let current = shared.scene_of(&now.objs).filter(|s| {
+            self.built.as_ref().is_some_and(|(r, m)| *r == now.revision && *m == settings.mode)
+                && s.scene.levels() == &settings.levels()
+                && s.scene.reach() >= settings.reach()
+                && s.scene.covers(&s.pose(&now.matrix))
+        });
+        let scene = match current {
+            Some(s) => s,
+            None => {
+                if !now.dragging && !self.rested(&now) {
+                    shared.lock().report = None;
+                    return true;
+                }
+                let Some(s) = self.build(state, &now) else {
+                    self.seen = Some(seen);
+                    let mut l = shared.lock();
+                    l.report = None;
+                    l.scene = None;
+                    return false;
+                };
+                s
+            }
+        };
+        let started = Instant::now();
+        let report = self.measure(state, &scene, &now);
+        let us = started.elapsed().as_micros() as u64;
+        {
+            let mut l = shared.lock();
+            l.cost.probe(us);
+            l.report = Some(report);
+        }
+        self.seen = Some(seen);
+        drop(span);
+        false
+    }
+
+    fn rested(&mut self, now: &Now) -> bool {
+        match &self.waiting {
+            Some((o, r, at)) if **o == *now.objs && *r == now.revision => at.elapsed() >= REST,
+            _ => {
+                self.waiting = Some((now.objs.to_vec(), now.revision, Instant::now()));
+                false
+            }
+        }
+    }
+
+    fn build(&mut self, state: &AppState, now: &Now) -> Option<LiveScene> {
+        let started = Instant::now();
+        let s = &state.settings.placement.contact;
+        // While the live transform is on, the map already holds the moved objects.
+        let base = if now.applied { now.matrix } else { DMat4::IDENTITY };
+        let bounds = now.objs.iter().fold(Aabb::EMPTY, |b, o| {
+            state.doc.scene().object_bounds(*o, &|e| state.entity_bounds(e)).map_or(b, |x| b.union(&x))
+        });
+        let mut also = (!now.applied && now.matrix != DMat4::IDENTITY && !bounds.is_empty())
+            .then(|| moved_box(bounds, &now.matrix).expand(s.reach() + TRAVEL));
+        if (s.projection || s.follow) && !bounds.is_empty() {
+            let mut b = also.unwrap_or(bounds);
+            b.min.z -= LANDING_REACH;
+            also = Some(b);
+        }
+        let opts = ContactOptions {
+            reach: s.reach(),
+            travel: TRAVEL,
+            also,
+            mode: s.shape_mode(),
+            levels: s.levels(),
+            ..ContactOptions::default()
+        };
+        let scene = contact_scene(state, &now.objs, &opts);
+        let us = started.elapsed().as_micros() as u64;
+        let mut l = state.runtime.contact_live.lock();
+        l.cost.build(us);
+        let live = LiveScene { scene: Arc::new(scene?), objs: now.objs.clone(), base };
+        l.scene = Some(live.clone());
+        drop(l);
+        self.built = Some((now.revision, s.mode.clone()));
+        self.before = if now.dragging {
+            let tolerance = live.scene.levels().tolerance;
+            let start = live.scene.probe(&live.pose(&DMat4::IDENTITY));
+            start.contacts.iter().filter(|c| c.distance < -tolerance).map(|c| c.id).collect()
+        } else {
+            Vec::new()
+        };
+        Some(live)
+    }
+
+    fn measure(&self, state: &AppState, live: &LiveScene, now: &Now) -> LiveReport {
+        let s = &state.settings.placement.contact;
+        let scene = &*live.scene;
+        let pose = live.pose(&now.matrix);
+        let probe = scene.probe(&pose);
+        let state_of = |c: &ReceiverContact| ContactState::of(scene.levels().status(c.distance));
+        let mut out = LiveReport { mode: s.mode.clone(), ..LiveReport::default() };
+        if let Some(c) = self.primary(&probe.contacts, now) {
+            out.distance = Some(c.distance);
+            out.state = state_of(c);
+            if now.locked && out.state == ContactState::Contact {
+                out.state = ContactState::Locked;
+            }
+            out.on_moving = c.on_moving;
+            out.on_receiver = c.on_receiver;
+            out.normal = c.normal;
+            out.receiver = Some(c.id);
+            if s.enabled {
+                let near = |x: &&ReceiverContact| x.receiver != c.receiver && x.distance <= scene.levels().approach;
+                let others = probe.contacts.iter().filter(near).take(PARTS - 1);
+                for (i, x) in std::iter::once(c).chain(others).enumerate() {
+                    let state = if i == 0 { out.state } else { state_of(x) };
+                    out.parts.push(part(scene, &pose, x, state, s.xray));
+                }
+            }
+        }
+        if s.projection {
+            out.landing = landing(scene, &pose, out.distance.map(|_| out.normal), &out);
+        }
+        if !s.enabled {
+            out.distance = out.distance.filter(|_| now.locked);
+        }
+        out
+    }
+
+    /// The contact the number is about: the surface the object moves toward, not the floor it already
+    /// slides on or something it was embedded in before the drag.
+    fn primary<'a>(&self, list: &'a [ReceiverContact], now: &Now) -> Option<&'a ReceiverContact> {
+        let first = list.first()?;
+        let way = now.matrix.w_axis.truncate();
+        if !now.dragging || way.length_squared() < 1e-9 {
+            return Some(first);
+        }
+        let way = way.normalize();
+        let mut fresh = list.iter().filter(|c| !self.before.contains(&c.id));
+        fresh.clone().find(|c| c.normal.dot(way).abs() > 0.2).or_else(|| fresh.next()).or(Some(first))
+    }
+}
+
+/// Triangles of a mesh near a point that look the way of `toward`.
+fn faces_near(m: &TriMesh, p: DVec3, toward: DVec3, radius: f64, tag: Option<u32>) -> Vec<Tri> {
+    let mut out = Vec::new();
+    for i in 0..m.tris.len() {
+        if m.normals[i].dot(toward) < 0.5 || tag.is_some_and(|t| m.tags[i] != t) {
+            continue;
+        }
+        let t = m.tri(i);
+        let lo = t[0].min(t[1]).min(t[2]);
+        let hi = t[0].max(t[1]).max(t[2]);
+        if (p.clamp(lo, hi) - p).length_squared() <= radius * radius {
+            out.push(t);
+            if out.len() >= MAX_FACES {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn part(scene: &ContactScene, pose: &DMat4, c: &ReceiverContact, state: ContactState, xray: bool) -> LivePart {
+    let mut out = LivePart { state, receiver: Some(c.id), ..LivePart::default() };
+    if state == ContactState::Separated {
+        return out;
+    }
+    let mover = scene.moving();
+    let radius = (mover.bounds().size().max_element() * 0.25).clamp(4.0, 48.0);
+    if let Some(r) = scene.receiver(c.receiver) {
+        let brush = c.kind == ReceiverKind::Brush;
+        out.receiver_faces = faces_near(r.mesh(), c.on_receiver, c.normal, radius, brush.then_some(c.face));
+    }
+    let back = pose.inverse();
+    let toward = back.transform_vector3(-c.normal).normalize_or_zero();
+    out.moving_faces = faces_near(mover.mesh(), back.transform_point3(c.on_moving), toward, radius, None)
+        .into_iter()
+        .map(|t| t.map(|p| pose.transform_point3(p)))
+        .collect();
+    if matches!(state, ContactState::Contact | ContactState::Locked) {
+        for poly in scene.contact_area(pose, c.receiver).polygons {
+            for i in 1..poly.len().saturating_sub(1) {
+                out.patch.push([poly[0], poly[i], poly[i + 1]]);
+            }
+        }
+    }
+    if xray && state.overlaps() {
+        let b = scene.buried(pose, c.receiver);
+        out.buried = b.triangles;
+        out.crossing = b.outline;
+    }
+    out
+}
+
+/// Where the object would come to rest: toward the surface it is near, else straight down.
+fn landing(scene: &ContactScene, pose: &DMat4, normal: Option<DVec3>, r: &LiveReport) -> Option<Landing> {
+    if matches!(r.state, ContactState::Contact | ContactState::Locked) && r.distance.is_some() {
+        return None;
+    }
+    let toward = normal.filter(|_| r.state != ContactState::Separated && !r.state.overlaps());
+    let hit = toward
+        .and_then(|n| scene.cast(pose, -n, scene.reach()).map(|h| (h, -n)))
+        .or_else(|| scene.cast(pose, DVec3::NEG_Z, LANDING_REACH).map(|h| (h, DVec3::NEG_Z)))?;
+    let (hit, dir) = hit;
+    let offset = dir * hit.t;
+    let there = DMat4::from_translation(offset) * *pose;
+    let tolerance = scene.levels().tolerance;
+    let obstructed = scene.probe(&there).contacts.iter().any(|c| c.distance < -tolerance.max(0.02));
+    let mover = scene.moving();
+    let b = mover.bounds();
+    let c: Vec<DVec3> = b.corners().iter().map(|p| there.transform_point3(*p)).collect();
+    let mut outline = Vec::new();
+    for i in 0..c.len() {
+        for k in [1, 2, 4] {
+            if i & k == 0 && (i | k) < c.len() {
+                outline.push([c[i], c[i | k]]);
+            }
+        }
+    }
+    let local = there.inverse().transform_vector3(dir).normalize_or_zero();
+    let ends = mover.mesh().verts.iter().map(|v| v.dot(local)).fold(f64::NEG_INFINITY, f64::max);
+    let mut footprint = Vec::new();
+    for i in 0..mover.mesh().tris.len() {
+        let t = mover.mesh().tri(i);
+        if mover.mesh().normals[i].dot(local) > 0.7 && t.iter().all(|p| p.dot(local) > ends - 1.0) {
+            footprint.push(t.map(|p| there.transform_point3(p)));
+            if footprint.len() >= MAX_FACES {
+                break;
+            }
+        }
+    }
+    let mut links = vec![[hit.point - offset, hit.point]];
+    for p in &c {
+        if (*p - offset - hit.point).dot(dir) > -hit.t - b.size().max_element() * 0.02 {
+            links.push([*p - offset, *p]);
+        }
+    }
+    Some(Landing { offset, distance: hit.t, normal: hit.normal, obstructed, outline, footprint, links })
+}
+
+impl OverlayLayer for ContactLiveLayer {
+    fn name(&self) -> &'static str {
+        "contact_live"
+    }
+
+    fn add(&self, state: &AppState, view: &ViewInfo, out: &mut Overlay) {
+        self.driver.borrow_mut().update(state);
+        if let Some(r) = state.runtime.contact_live.lock().report.as_ref() {
+            draw::draw_report(r, state.settings.placement.contact.xray, view, out);
+        }
+    }
+
+    fn paint(&self, state: &AppState, view: &ViewInfo, painter: &egui::Painter) {
+        if self.driver.borrow().waiting.is_some() && self.driver.borrow_mut().update(state) {
+            painter.ctx().request_repaint_after(REST);
+        }
+        draw::paint_report(state, view, painter);
+    }
+}

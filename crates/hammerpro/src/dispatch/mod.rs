@@ -12,6 +12,7 @@ pub(crate) mod combine;
 mod compile;
 pub(crate) mod deform;
 pub(crate) mod deform_panel;
+pub(crate) mod contact_live;
 mod content;
 pub(crate) mod detail_split;
 mod entities;
@@ -158,12 +159,14 @@ pub(crate) fn package_tools(out: &mut Vec<Box<dyn Tool>>) {
 }
 
 pub(crate) fn init(app: &mut HammerProApp) {
+    contact_live::init(app);
     for package in PACKAGES {
         package.init(app);
     }
 }
 
 pub(crate) fn tick(app: &mut HammerProApp, ctx: &egui::Context) {
+    contact_live::tick(app);
     for package in PACKAGES {
         let _span = hp_app::runtime::Span::new(package.name());
         package.tick(app, ctx);

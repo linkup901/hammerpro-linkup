@@ -29,6 +29,7 @@ mod mesh;
 mod nav;
 mod overlays;
 mod physics;
+mod contact_live;
 mod placement;
 mod privacy;
 mod render;
@@ -85,6 +86,7 @@ pub use nav::{NavEffect, NavInput};
 pub use overlays::{OverlaySettings, TourSettings};
 pub use physics::PhysicsSettings;
 pub use privacy::{AiChoice, AiLevel, AiLevels, AiMode, PrivacySettings};
+pub use contact_live::ContactLiveSettings;
 pub use placement::{PlacementSettings, SprinkleMode, SprinkleSettings};
 pub use render::{
     BALANCED_LIGHTS, CUBEMAPS_REVISION, DEFAULT_WALK_ANGLE, Disp2dSetting, Disp2dViewSetting, DispWalkMode,
