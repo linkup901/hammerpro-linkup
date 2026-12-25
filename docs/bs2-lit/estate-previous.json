@@ -2,6 +2,20 @@
   {
     "name": "set_setting",
     "arguments": {
+      "path": "render.lit_incremental_props",
+      "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_grade_weight",
+      "value": 1.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
       "path": "render.performance_mode",
       "value": "Off"
     }
@@ -178,7 +192,7 @@
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_leaf_fill",
-      "value": 0.6
+      "value": 1.3
     }
   },
   {
@@ -192,7 +206,7 @@
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_meter_trim",
-      "value": false
+      "value": true
     }
   },
   {
@@ -220,7 +234,7 @@
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_leaf_rolloff",
-      "value": 0
+      "value": 0.5
     }
   },
   {

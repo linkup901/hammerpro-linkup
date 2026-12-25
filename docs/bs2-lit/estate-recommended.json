@@ -45,7 +45,7 @@
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_cutout_saturation",
-      "value": 0.6
+      "value": 0.65
     }
   },
   {
@@ -178,7 +178,7 @@
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_leaf_fill",
-      "value": 1.3
+      "value": 1.4
     }
   },
   {
@@ -221,6 +221,20 @@
     "arguments": {
       "path": "render.lit_leaf_rolloff",
       "value": 0.5
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_grade_weight",
+      "value": 1
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_incremental_props",
+      "value": false
     }
   },
   {

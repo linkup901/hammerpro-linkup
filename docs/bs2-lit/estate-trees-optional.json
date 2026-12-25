@@ -224,6 +224,20 @@
     }
   },
   {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_grade_weight",
+      "value": 1.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_incremental_props",
+      "value": false
+    }
+  },
+  {
     "name": "set_render_mode",
     "arguments": {
       "mode": "lit"

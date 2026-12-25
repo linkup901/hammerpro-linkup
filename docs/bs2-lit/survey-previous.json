@@ -2,6 +2,20 @@
   {
     "name": "set_setting",
     "arguments": {
+      "path": "render.lit_incremental_props",
+      "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_grade_weight",
+      "value": 1.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
       "path": "render.performance_mode",
       "value": "Off"
     }
@@ -101,7 +115,7 @@
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_exposure_ev",
-      "value": -0.12
+      "value": -0.2
     }
   },
   {
