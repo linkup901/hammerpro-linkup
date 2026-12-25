@@ -131,6 +131,7 @@ pub struct Landing {
 pub struct LivePart {
     pub state: ContactState,
     pub receiver: Option<ReceiverId>,
+    pub distance: f64,
     /// The touching area on the receiver.
     pub patch: Vec<Tri>,
     /// The faces facing each other nearest the contact, on both objects.

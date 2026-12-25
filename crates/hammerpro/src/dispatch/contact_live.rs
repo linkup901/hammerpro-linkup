@@ -34,7 +34,9 @@ pub(crate) fn tick(app: &mut HammerProApp) {
     let mut ids: Vec<u32> = Vec::new();
     if s.enabled && s.xray {
         let shared = state.runtime.contact_live.lock();
-        let buried = shared.report.iter().flat_map(|r| &r.parts).filter(|p| p.state.overlaps());
+        // A hair of overlap (a lamp 0.02 inside its desk) does not make the whole desk see-through.
+        let deep = s.levels().deep.min(if state.runtime.contact_live.drag.is_some() { 0.25 } else { f64::MAX });
+        let buried = shared.report.iter().flat_map(|r| &r.parts).filter(|p| p.distance < -deep);
         for id in buried.filter_map(|p| p.receiver) {
             match id {
                 ReceiverId::Solid(i) => ids.push(i),
@@ -333,16 +335,48 @@ fn faces_near(m: &TriMesh, p: DVec3, toward: DVec3, radius: f64, tag: Option<u32
     out
 }
 
+/// Keeps the part of the triangles inside a square around a point, so a whole wall never lights up.
+fn cut_to_square(tris: &[Tri], center: DVec3, normal: DVec3, half: f64) -> Vec<Tri> {
+    let (u, v) = normal.any_orthonormal_pair();
+    let mut out = Vec::new();
+    for t in tris {
+        let mut poly = t.to_vec();
+        for side in [u, -u, v, -v] {
+            let d = |p: DVec3| half - (p - center).dot(side);
+            let mut next = Vec::with_capacity(poly.len() + 1);
+            for i in 0..poly.len() {
+                let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+                let (da, db) = (d(a), d(b));
+                if da >= 0.0 {
+                    next.push(a);
+                }
+                if (da < 0.0) != (db < 0.0) {
+                    next.push(a.lerp(b, da / (da - db)));
+                }
+            }
+            poly = next;
+            if poly.len() < 3 {
+                break;
+            }
+        }
+        for i in 1..poly.len().saturating_sub(1) {
+            out.push([poly[0], poly[i], poly[i + 1]]);
+        }
+    }
+    out
+}
+
 fn part(scene: &ContactScene, pose: &DMat4, c: &ReceiverContact, state: ContactState, xray: bool) -> LivePart {
-    let mut out = LivePart { state, receiver: Some(c.id), ..LivePart::default() };
+    let mut out = LivePart { state, receiver: Some(c.id), distance: c.distance, ..LivePart::default() };
     if state == ContactState::Separated {
         return out;
     }
     let mover = scene.moving();
-    let radius = (mover.bounds().size().max_element() * 0.25).clamp(4.0, 48.0);
+    let radius = (mover.bounds().size().max_element() * 0.6).clamp(4.0, 64.0);
     if let Some(r) = scene.receiver(c.receiver) {
         let brush = c.kind == ReceiverKind::Brush;
-        out.receiver_faces = faces_near(r.mesh(), c.on_receiver, c.normal, radius, brush.then_some(c.face));
+        let near = faces_near(r.mesh(), c.on_receiver, c.normal, radius, brush.then_some(c.face));
+        out.receiver_faces = cut_to_square(&near, c.on_receiver, c.normal, radius);
     }
     let back = pose.inverse();
     let toward = back.transform_vector3(-c.normal).normalize_or_zero();
@@ -428,5 +462,20 @@ impl OverlayLayer for ContactLiveLayer {
             painter.ctx().request_repaint_after(REST);
         }
         draw::paint_report(state, view, painter);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wall_lights_up_only_around_the_contact() {
+        let p = |x: f64, y: f64| DVec3::new(x, y, 0.0);
+        let wall = [[p(-900.0, -900.0), p(900.0, -900.0), p(900.0, 900.0)], [p(-900.0, -900.0), p(900.0, 900.0), p(-900.0, 900.0)]];
+        let cut = cut_to_square(&wall, p(100.0, 50.0), DVec3::Z, 8.0);
+        let area: f64 = cut.iter().map(|t| (t[1] - t[0]).cross(t[2] - t[0]).length() * 0.5).sum();
+        assert!((area - 256.0).abs() < 1e-6, "{area}");
+        assert!(cut_to_square(&wall, p(2000.0, 0.0), DVec3::Z, 8.0).is_empty());
     }
 }
