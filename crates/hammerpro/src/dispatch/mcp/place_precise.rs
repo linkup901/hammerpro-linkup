@@ -197,8 +197,11 @@ pub(crate) fn feet_for(state: &AppState, refs: &[ObjRef], s: &ContactScene, down
     if !o.points.is_empty() {
         return o.points.iter().map(|p| Foot::point(*p)).collect();
     }
-    let (_, forward, _) = own_axes(state, refs, s);
-    s.feet(down, forward)
+    let (sides, forward, _) = own_axes(state, refs, s);
+    let d = down.normalize_or(DVec3::NEG_Z);
+    // Of a leaning object, the side it stands on: its feet stay its feet.
+    let own = sides.into_iter().max_by(|a, b| a.dot(d).total_cmp(&b.dot(d))).filter(|a| a.dot(d) > 0.7);
+    s.feet(own.unwrap_or(d), forward)
 }
 
 fn solve(

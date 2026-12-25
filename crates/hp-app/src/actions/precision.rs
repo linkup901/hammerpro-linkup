@@ -5,7 +5,7 @@ use crate::i18n::TrTable;
 use crate::state::AppState;
 
 action_list! { precision_actions {
-    ShowPrecision => "show_precision", Tools, ToolsPrecision, None, Ready;
+    ShowPrecision => "show_precision", Tools, ToolsPlaceObjects, None, Ready;
     PreciseMakeContact => "precise_make_contact", Tools, ToolsPrecision, None, Ready;
     PreciseRemoveIntersection => "precise_remove_intersection", Tools, ToolsPrecision, None, Ready;
     PreciseSeat => "precise_seat", Tools, ToolsPrecision, None, Ready;
