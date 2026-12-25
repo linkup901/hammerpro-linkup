@@ -1907,6 +1907,19 @@ impl HammerProApp {
                             "finding" => sky_view::go_to_finding(&mut self.state, index, false),
                             "closeup" => sky_view::go_to_finding(&mut self.state, index, true),
                             "edge" => sky_view::go_to_stop(&mut self.state, index),
+                            "before" => sky_view::show_fix(&mut self.state, false).is_ok(),
+                            "after" => sky_view::show_fix(&mut self.state, true) == Ok(true),
+                            "keep" => sky_view::apply_preview(&mut self.state).is_ok(),
+                            w if w.starts_with("fix:") => {
+                                let kind = hp_editor::sky_align::SkyFixKind::parse(&w[4..]);
+                                self.state.ui.show_sky_align |= !self.state.settings.sky_align.overlay;
+                                let n = kind.and_then(|k| {
+                                    let request = hp_editor::sky_align::SkyFixRequest::new(k);
+                                    sky_view::preview_fix(&mut self.state, request)
+                                });
+                                eprintln!("script: sky_align {w}: {n:?} changes");
+                                n.is_some()
+                            }
                             _ => true,
                         };
                         let stops = self.state.runtime.sky_align.stops.len();

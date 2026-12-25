@@ -38,8 +38,10 @@ sentence what is wrong. Below it:
 
 The findings are grouped by kind, the worst first. Three dots: clearly visible to the player; one dot: hard to see.
 A click stands you at the edge of the map at player height, looking at the spot. **Select** selects the objects in
-the sky room. The buttons beside a kind repair it: they show what would change first (green lines), and **Apply** is
-one undo step.
+the sky room. The buttons beside a kind repair it: they show what would change first (green lines). **Before** / **With the fix**
+then shows the same view without and with the repair; nothing is kept until **Apply** (one undo step), and Cancel or
+closing the window puts the map back exactly as it was. If you edit the map while the fix is shown, the fix stays as
+an undo step of its own.
 
 ## The marks
 

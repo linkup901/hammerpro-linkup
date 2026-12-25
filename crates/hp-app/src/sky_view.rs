@@ -187,13 +187,19 @@ pub fn set_result(
 /// Called every frame: starts, collects and repeats the check while the window or the overlay is on.
 pub fn tick(state: &mut AppState, ctx: &egui::Context) {
     if !(state.ui.show_sky_align || state.settings.sky_align.overlay) {
+        cancel_fix(state);
         let rt = &mut state.runtime.sky_align;
-        if rt.run.is_some() || rt.playing || rt.preview.is_some() {
+        if rt.run.is_some() || rt.playing {
             rt.run = None;
             rt.playing = false;
-            rt.preview = None;
             rt.version += 1;
         }
+        return;
+    }
+    play(state, ctx);
+    if fix_shown(state) {
+        // The report is about the map without the fix; it is checked again once the fix is kept or taken out.
+        state.runtime.sky_align.run = None;
         return;
     }
     let key = key_of(state);
@@ -209,10 +215,15 @@ pub fn tick(state: &mut AppState, ctx: &egui::Context) {
     }
     let live = state.settings.sky_align.live;
     let rt = &mut state.runtime.sky_align;
-    if rt.preview.as_ref().is_some_and(|p| p.revision != key.revision) {
+    if let Some(p) = rt.preview.as_ref().filter(|p| p.revision != key.revision || p.map != key.map) {
+        let kept = p.shown.is_some() && p.map == key.map;
         rt.preview = None;
         rt.version += 1;
+        if kept {
+            state.notify(crate::Severity::Info, t!("skyalign.fix_kept"));
+        }
     }
+    let rt = &mut state.runtime.sky_align;
     let since = match rt.seen {
         Some((k, at)) if k == key => at,
         _ => {
@@ -239,6 +250,9 @@ pub fn tick(state: &mut AppState, ctx: &egui::Context) {
             ctx.request_repaint_after(SETTLE);
         }
     }
+}
+
+fn play(state: &mut AppState, ctx: &egui::Context) {
     if state.runtime.sky_align.playing {
         let now = state.frame.time;
         if now >= state.runtime.sky_align.next_at {
@@ -251,6 +265,11 @@ pub fn tick(state: &mut AppState, ctx: &egui::Context) {
 
 /// The report of the map as it is now, checked here and now when it is out of date (MCP, scripts).
 pub fn ensure(state: &mut AppState) -> Result<Arc<SkyAlignReport>, SkyAlignError> {
+    if fix_shown(state)
+        && let Some(r) = state.runtime.sky_align.report.clone()
+    {
+        return Ok(r);
+    }
     let key = key_of(state);
     if state.runtime.sky_align.key != Some(key) {
         state.runtime.sky_align.run = None;
@@ -421,6 +440,7 @@ pub fn fixes_for(kind: FindingKind) -> &'static [SkyFixKind] {
 
 /// Plans a fix and draws what it would do. None: the report is out of date.
 pub fn preview_fix(state: &mut AppState, request: SkyFixRequest) -> Option<usize> {
+    cancel_fix(state);
     if out_of_date(state) {
         state.runtime.sky_align.refresh = true;
         return None;
@@ -428,15 +448,82 @@ pub fn preview_fix(state: &mut AppState, request: SkyFixRequest) -> Option<usize
     let (job, report) = (state.runtime.sky_align.job.clone()?, state.runtime.sky_align.report.clone()?);
     let plan = job.plan(state, &report, &request);
     let n = plan.len();
-    let revision = state.doc.scene_revision();
+    let (revision, map) = (state.doc.scene_revision(), state.sidecar.serial());
     let rt = &mut state.runtime.sky_align;
-    rt.preview = Some(FixPreview { request, plan, revision });
+    rt.preview = Some(FixPreview { request, plan, revision, map, shown: None });
     rt.version += 1;
     Some(n)
 }
 
-/// Applies the previewed fix: one undo step. Returns the number of changed objects.
+const FIX_LABEL: &str = "Fix sky alignment";
+
+/// The previewed fix is in the map for a look.
+pub fn fix_shown(state: &AppState) -> bool {
+    let (revision, map) = (state.doc.scene_revision(), state.sidecar.serial());
+    state.runtime.sky_align.preview.as_ref().is_some_and(|p| p.map == map && p.shown == Some(revision))
+}
+
+/// Before / with the fix, from the same camera: puts the previewed fix in the map, or takes it out again and
+/// leaves the map exactly as it was. Nothing is kept until [`apply_preview`].
+pub fn show_fix(state: &mut AppState, on: bool) -> Result<bool, String> {
+    if fix_shown(state) == on {
+        return Ok(on);
+    }
+    let revision = state.doc.scene_revision();
+    let map = state.sidecar.serial();
+    let Some(p) = state.runtime.sky_align.preview.clone().filter(|p| p.map == map) else { return Ok(false) };
+    if on {
+        if p.revision != revision {
+            state.runtime.sky_align.refresh = true;
+            return Err(t!("skyalign.changed_meanwhile").to_owned());
+        }
+        state.doc.apply_sky_fix(&p.plan, FIX_LABEL, Some(VISGROUP)).map_err(|e| e.to_string())?;
+    } else {
+        // Selection steps made meanwhile lie on top of the fix (the scene itself has not changed since).
+        for _ in 0..256 {
+            let fix = state.doc.undo_label() == Some(FIX_LABEL);
+            if !state.doc.undo() || fix {
+                break;
+            }
+        }
+    }
+    let now = state.doc.scene_revision();
+    let rt = &mut state.runtime.sky_align;
+    rt.version += 1;
+    if let Some(q) = rt.preview.as_mut() {
+        q.shown = on.then_some(now);
+        if !on {
+            // The map is the one the plan and the report were made for, only its revision went on.
+            q.revision = now;
+            if let Some(k) = rt.key.as_mut().filter(|k| k.revision == p.revision) {
+                k.revision = now;
+            }
+        }
+    }
+    Ok(on)
+}
+
+/// Drops the previewed fix and takes it out of the map when it was shown.
+pub fn cancel_fix(state: &mut AppState) {
+    if fix_shown(state) {
+        let _ = show_fix(state, false);
+    }
+    let rt = &mut state.runtime.sky_align;
+    if rt.preview.take().is_some() {
+        rt.version += 1;
+    }
+}
+
+/// Keeps the previewed fix: one undo step. Returns the number of changed objects.
 pub fn apply_preview(state: &mut AppState) -> Result<usize, String> {
+    let staged = crate::review::staging_on(state);
+    if fix_shown(state) && !staged {
+        state.runtime.sky_align.version += 1;
+        state.runtime.sky_align.refresh = true;
+        state.runtime.health.recheck = true;
+        return Ok(state.runtime.sky_align.preview.take().map_or(0, |p| p.plan.len()));
+    }
+    show_fix(state, false)?;
     let Some(p) = state.runtime.sky_align.preview.take() else { return Ok(0) };
     state.runtime.sky_align.version += 1;
     if p.revision != state.doc.scene_revision() {
@@ -448,7 +535,7 @@ pub fn apply_preview(state: &mut AppState) -> Result<usize, String> {
         crate::review::Source::SmartSeamless,
         "sky_alignment_fix",
         t!("skyalign.title"),
-        |s| s.doc.apply_sky_fix(&p.plan, "Fix sky alignment", Some(VISGROUP)),
+        |s| s.doc.apply_sky_fix(&p.plan, FIX_LABEL, Some(VISGROUP)),
     );
     state.runtime.health.recheck = true;
     state.runtime.sky_align.refresh = true;
@@ -642,6 +729,7 @@ pub const TR: TrTable = &[
     ("skyalign.title", "Sky alignment", "Alignement du ciel"),
     ("shell.undo.fix_sky_alignment", "Fix sky alignment", "Correction de l'alignement du ciel"),
     ("skyalign.changed_meanwhile", "The map changed since the preview: checking again", "La map a changé depuis l'aperçu : nouvelle vérification"),
+    ("skyalign.fix_kept", "The map was edited with the sky fix shown: the fix stays, as an undo step of its own", "La map a été modifiée pendant l'affichage de la correction du ciel : la correction reste, comme étape d'annulation à part"),
     ("skyalign.side.east", "east", "est"),
     ("skyalign.side.west", "west", "ouest"),
     ("skyalign.side.north", "north", "nord"),
@@ -844,5 +932,75 @@ pub(crate) mod tests {
         next.findings.remove(1);
         set_result(&mut state, None, key, Ok(next));
         assert_eq!(state.runtime.sky_align.selected, Some(1));
+    }
+
+    /// A plan that raises the sky ground by two sky units.
+    fn with_plan(state: &mut AppState) -> hp_editor::Id {
+        let sky = state.shown_sky().expect("sky");
+        let ground = *sky
+            .room
+            .solids
+            .iter()
+            .find(|id| state.doc.scene().solid(**id).is_some_and(|n| n.solid.sides[0].material == "DEV/SKYGROUND"))
+            .expect("sky ground");
+        let plan = hp_editor::sky_align::SkyFixPlan {
+            moves: vec![(ObjRef::Solid(ground), DVec3::Z * 2.0)],
+            ..Default::default()
+        };
+        state.runtime.sky_align.preview = Some(FixPreview {
+            request: SkyFixRequest::new(SkyFixKind::OffsetGround),
+            plan,
+            revision: state.doc.scene_revision(),
+            map: state.sidecar.serial(),
+            shown: None,
+        });
+        ground
+    }
+
+    #[test]
+    fn before_and_with_the_fix_leave_the_map_as_it_was() {
+        crate::register_translations();
+        let mut state = sky_map(-32.0);
+        let key = key_of(&state);
+        set_result(&mut state, None, key, Ok(hand_made()));
+        let ground = with_plan(&mut state);
+        let z = |s: &AppState| s.doc.scene().solid(ground).unwrap().bounds.max.z;
+        let (start, text) = (z(&state), state.doc.to_vmf_string());
+        for _ in 0..3 {
+            assert_eq!(show_fix(&mut state, true), Ok(true));
+            assert!(fix_shown(&state) && (z(&state) - start - 2.0).abs() < 1e-9);
+            assert_eq!(show_fix(&mut state, false), Ok(false));
+            assert!(!fix_shown(&state));
+            assert_eq!(state.doc.to_vmf_string(), text, "byte for byte the map from before");
+            assert!(!state.doc.is_dirty() && !out_of_date(&state), "the report still counts");
+        }
+        show_fix(&mut state, true).unwrap();
+        cancel_fix(&mut state);
+        assert_eq!((state.doc.to_vmf_string(), state.runtime.sky_align.preview.is_none()), (text, true));
+        // Kept from the shown state: exactly one undo step.
+        with_plan(&mut state);
+        let steps = state.doc.history_len().0;
+        show_fix(&mut state, true).unwrap();
+        assert_eq!(apply_preview(&mut state), Ok(1));
+        assert_eq!(state.doc.history_len().0, steps + 1);
+        assert!((z(&state) - start - 2.0).abs() < 1e-9 && state.runtime.sky_align.refresh);
+    }
+
+    #[test]
+    fn an_edit_made_while_the_fix_is_shown_is_never_undone() {
+        crate::register_translations();
+        let mut state = sky_map(-32.0);
+        state.ui.show_sky_align = true;
+        let key = key_of(&state);
+        set_result(&mut state, None, key, Ok(hand_made()));
+        with_plan(&mut state);
+        show_fix(&mut state, true).unwrap();
+        state.doc.create_point_entity("info_target", DVec3::ZERO, &[]).unwrap();
+        let text = state.doc.to_vmf_string();
+        assert!(!fix_shown(&state));
+        cancel_fix(&mut state);
+        tick(&mut state, &egui::Context::default());
+        assert!(state.runtime.sky_align.preview.is_none());
+        assert_eq!(state.doc.to_vmf_string(), text, "the edit and the fix under it stay");
     }
 }

@@ -3,6 +3,7 @@
 //! The check itself and its fixes: the sky alignment tools of `tools_skyalign`.
 
 use hp_app::{AppState, sky_view};
+use hp_editor::sky_align::{SkyFixKind, SkyFixRequest};
 use hp_mcp::protocol::ToolResult;
 use serde_json::json;
 
@@ -10,6 +11,8 @@ use super::semantic::*;
 use super::tools::{Args, R, v3};
 
 const MAX_INDEX: i64 = 1_000_000;
+const PREVIEWS: [&str; 7] =
+    ["none", "offset_ground", "offset_camera", "match_edge", "drop_props", "remove_inside_props", "fill_holes"];
 
 domain! { "sky alignment view";
     show_sky_alignment: Editor, "Show the sky alignment check",
@@ -26,6 +29,8 @@ domain! { "sky alignment view";
             "finding": integer("Fly to this finding.", 0, MAX_INDEX),
             "close_up": boolean("With finding: fly close to it with the 3D skybox in place (default false: from the map's edge at player height)."),
             "edge_position": integer("Fly to this stop of the walk around the edge.", 0, MAX_INDEX),
+            "preview_fix": choice("Plan this repair and draw it as green lines; nothing is kept (none: drop the planned repair).", &PREVIEWS),
+            "with_fix": boolean("Compare: show the map with the planned repair (true) or as it was (false), from the same camera. Nothing is kept: closing the window or none takes it out."),
         }, [];
 }
 
@@ -37,6 +42,11 @@ fn show_sky_alignment(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     }
     let (open, overlay, in_place) = (a.opt_bool("open")?, a.opt_bool("overlay")?, a.opt_bool("sky_in_place")?);
     let close_up = a.opt_bool("close_up")?.unwrap_or(false);
+    let fix = a.opt_enum("preview_fix", &PREVIEWS)?;
+    let with_fix = a.opt_bool("with_fix")?;
+    if fix.is_some() {
+        sky_view::cancel_fix(state);
+    }
     let report = sky_view::ensure(state).map_err(|e| sky_view::error_text(e).to_owned())?;
     let stops = state.runtime.sky_align.stops.len();
     if finding.is_some_and(|i| i >= report.findings.len()) {
@@ -45,7 +55,7 @@ fn show_sky_alignment(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     if stop.is_some_and(|i| i >= stops) {
         return Err(format!("the walk has {stops} stops (0 is the first)"));
     }
-    let nothing_else = overlay.is_none() && in_place.is_none() && finding.is_none() && stop.is_none();
+    let nothing_else = fix.is_none() && with_fix.is_none() && overlay.is_none() && in_place.is_none() && finding.is_none() && stop.is_none();
     if let Some(on) = open.or(nothing_else.then_some(true)) {
         state.ui.show_sky_align = on;
     }
@@ -73,6 +83,23 @@ fn show_sky_alignment(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         let s = &report.samples[state.runtime.sky_align.stops[i]];
         out["edge"] = json!({
             "index": i, "world_pos": v3(s.world_pos), "step": s.delta, "fits": s.status == hp_editor::sky_align::EdgeStatus::Ok,
+        });
+    }
+    if let Some(kind) = fix.as_deref().and_then(SkyFixKind::parse) {
+        // The plan lives as long as the window or the marks are on.
+        state.ui.show_sky_align |= !state.settings.sky_align.overlay;
+        sky_view::preview_fix(state, SkyFixRequest::new(kind));
+    }
+    if let Some(on) = with_fix {
+        if state.runtime.sky_align.preview.is_none() {
+            return Err("plan a repair first with preview_fix".to_owned());
+        }
+        sky_view::show_fix(state, on)?;
+    }
+    if let Some(p) = &state.runtime.sky_align.preview {
+        out["planned_fix"] = json!({
+            "kind": p.request.kind.name(), "changes": p.plan.len(), "skipped": p.plan.skipped.len(),
+            "shown": sky_view::fix_shown(state),
         });
     }
     let c = &state.cameras.cam3d;

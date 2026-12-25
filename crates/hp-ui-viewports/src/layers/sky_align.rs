@@ -299,7 +299,7 @@ pub fn draw(state: &AppState, px: Option<f64>, out: &mut Overlay) {
         let grow = DVec3::splat(if pen.flat { pen.px * 4.0 } else { 6.0 });
         outline_box(&mut pen, f.extent.min - grow, f.extent.max + grow, CHOSEN);
     }
-    if let Some(p) = &rt.preview {
+    if let Some(p) = rt.preview.as_ref().filter(|p| p.shown.is_none()) {
         for [a, b] in &p.plan.preview {
             pen.thick(report.space.to_world(*a), report.space.to_world(*b), PREVIEW);
         }

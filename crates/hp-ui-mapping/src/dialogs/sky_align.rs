@@ -125,6 +125,7 @@ impl SkyAlignDialog {
             open = false;
         }
         if !open {
+            sky_view::cancel_fix(state);
             state.ui.show_sky_align = false;
         }
     }
@@ -190,7 +191,7 @@ impl SkyAlignDialog {
                 ui.spinner();
                 ui.label(t!("skywin.running"));
             });
-        } else if report.is_some() && sky_view::out_of_date(state) {
+        } else if report.is_some() && sky_view::out_of_date(state) && !sky_view::fix_shown(state) {
             ui.label(RichText::new(t!("skywin.old")).color(theme::warning()));
         } else if let Some(r) = report {
             let s = &r.stats;
@@ -335,6 +336,18 @@ fn fix_bar(ui: &mut Ui, state: &mut AppState) {
         for (s, n) in why {
             ui.label(RichText::new(tf!("skywin.skipped", n, skip_text(s))).weak().small());
         }
+        if !p.plan.is_empty() {
+            ui.horizontal(|ui| {
+                let shown = sky_view::fix_shown(state);
+                for (on, label) in [(false, t!("skywin.before")), (true, t!("skywin.with_fix"))] {
+                    if ui.selectable_label(shown == on, label).on_hover_text(t!("skywin.compare_tip")).clicked()
+                        && let Err(e) = sky_view::show_fix(state, on)
+                    {
+                        state.notify(Severity::Error, tf!("skywin.failed", e));
+                    }
+                }
+            });
+        }
         ui.horizontal(|ui| {
             if !p.plan.is_empty() && ui.button(RichText::new(t!("skywin.apply")).strong()).on_hover_text(t!("skywin.apply_tip")).clicked() {
                 apply(state);
@@ -343,8 +356,7 @@ fn fix_bar(ui: &mut Ui, state: &mut AppState) {
         });
     });
     if done {
-        state.runtime.sky_align.preview = None;
-        state.runtime.sky_align.version += 1;
+        sky_view::cancel_fix(state);
     }
     ui.separator();
 }

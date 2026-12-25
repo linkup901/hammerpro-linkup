@@ -23,6 +23,10 @@ pub struct FixPreview {
     pub request: SkyFixRequest,
     pub plan: SkyFixPlan,
     pub revision: u64,
+    pub map: u64,
+    /// The fix is in the map for a look ("With the fix"): the revision it made. Taken out again by "Before" and
+    /// Cancel; an edit made on top of it keeps it as the ordinary undo step it is.
+    pub shown: Option<u64>,
 }
 
 #[derive(Default)]
