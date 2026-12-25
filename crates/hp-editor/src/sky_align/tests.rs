@@ -541,6 +541,28 @@ fn sky_ground_never_looks_over_the_rim_and_no_prop_stands_across_it() {
 }
 
 #[test]
+fn a_ridge_on_the_edge_line_is_seen_and_laid_down() {
+    // The vertices on the east edge stand 40 up, the ground falls away steeply on both sides of them.
+    let s = Setup {
+        bump: |x, y| {
+            if y.abs() > 1000.0 || x < 1900.0 {
+                0.0
+            } else if x < 2200.0 {
+                40.0
+            } else {
+                -150.0
+            }
+        },
+        ..Setup::default()
+    };
+    let mut doc = build(&s);
+    let rim = |r: &SkyAlignReport| r.findings.iter().any(|f| f.notes.contains(&FindingNote::AtTheEdge));
+    assert!(rim(&report(&doc).1));
+    let (_, after) = fixed(&mut doc, &SkyFixRequest::new(SkyFixKind::MatchEdge));
+    assert!(!rim(&after), "{}", brief(&after));
+}
+
+#[test]
 fn a_new_tile_is_planted_like_its_neighbours() {
     let s = Setup { skip: vec![(6, 3)], ..Setup::default() };
     let mut doc = build(&s);

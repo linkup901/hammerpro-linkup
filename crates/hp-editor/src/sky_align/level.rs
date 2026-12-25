@@ -463,7 +463,9 @@ pub(super) fn match_edge(
     // Never over the rim, even where the edge then lies a little deeper.
     for _ in 0..4 {
         settle(&mut n, &below, &cap);
+        flatten(&mut n, &loose, &cap);
     }
+    settle(&mut n, &below, &cap);
     keep_wet(&mut n);
     n.commit(doc, scene, w, plan);
     super::fix::brush_notes(scene, w, report, plan);
