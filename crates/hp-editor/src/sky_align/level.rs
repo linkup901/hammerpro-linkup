@@ -205,7 +205,9 @@ impl Net {
                 None => (scene.space.to_world(p.origin).z, 0.0),
             };
             let stood = (base - a.z).abs() <= 64.0 + tall * 0.75;
-            if stood && (b.z - a.z).abs() > 1.0 && a.kind == Kind::Disp {
+            let low = scene.space.to_sky(DVec3::Z * (base + b.z - a.z)).z;
+            let stays = scene.room.is_none_or(|r| low >= r.min.z);
+            if stood && stays && (b.z - a.z).abs() > 1.0 && a.kind == Kind::Disp {
                 let d = DVec3::Z * ((b.z - a.z) / scene.space.scale);
                 plan.moves.push((p.obj, d));
                 plan.preview.push([p.origin, p.origin + d]);
