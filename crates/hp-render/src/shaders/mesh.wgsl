@@ -354,10 +354,11 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
     var mask = 0xffffffffu;
     let wrap = view.bs2.y != 0u && in.state.z != 0u && (material.flags & M_HALF_LAMBERT) != 0u;
     let uv = in.uv * material.inv_tex_size;
-    var albedo = textureSample(tex, samp, base_uv_of(uv));
+    let bias = view.lit_sampling.x + select(0.0, view.lit_sampling.y, ALPHA_TEST && in.state.z != 0u);
+    var albedo = textureSampleBias(tex, samp, base_uv_of(uv), bias);
     var cover = vec4<f32>(1.0, 0.0, 0.0, 0.0);
     if material.has_tex2 != 0u {
-        let b = textureSample(tex2, samp, base_uv_of(uv));
+        let b = textureSampleBias(tex2, samp, base_uv_of(uv), bias);
         if material.blend4 != 0u {
             let fw = four_way_blend(uv + material.scroll * view.sky.z, blend_layers(in.blend, in.alpha));
             albedo = fw.color;
@@ -683,7 +684,7 @@ fn lod_metric(origin: vec3<f32>) -> f32 {
     let c2 = view.view_proj * vec4<f32>(origin - up, 1.0);
     let y1 = select(c1.y * 1000.0, c1.y / c1.w, c1.w >= 0.001);
     let y2 = select(c2.y * 1000.0, c2.y / c2.w, c2.w >= 0.001);
-    let width = 2.0 * view.viewport.y * abs(y2 - y1) * 0.5;
+    let width = 2.0 * view.lit_sampling.z * view.viewport.y * abs(y2 - y1) * 0.5;
     return select(0.0, 100.0 / width, width != 0.0);
 }
 
@@ -777,7 +778,8 @@ fn fs_sky_peel(in: VsOut) {
 
 @fragment
 fn fs_shadow_alpha(in: VsOut) {
-    let t = textureSample(tex, samp, in.uv * material.inv_tex_size).a;
+    let bias = view.lit_sampling.x + select(0.0, view.lit_sampling.y, in.state.z != 0u);
+    let t = textureSampleBias(tex, samp, in.uv * material.inv_tex_size, bias).a;
     let a = material_texture_alpha(t) * material.tint.a;
     let threshold = select(material.alpha_ref, clamp(material.alpha_ref + view.lit_canopy.y, 0.001, 1.0),
         in.state.z != 0u && view.lit_canopy.y != 0.0);

@@ -66,3 +66,14 @@ Use set_setting with these paths. Check the returned values through get_lighting
 * render.lit_leaf_visibility blends from 0 to 1. It applies the sun visibility map to matching directional light and scales the leaf fill using the two sides of the baked ambient cube. At 0 both adjustments are off.
 * render.lit_leaf_threshold offsets the alpha test by up to 0.35 in either direction. Negative values retain more coverage. The default is 0.
 * render.lit_leaf_contrast ranges from 0.5 to 2 with a default of 1. It adjusts linear brightness around 0.055 before highlight compression. Use render.lit_cutout_saturation separately for chroma.
+
+## Material sampling, model detail and reflection probes
+
+The following settings work in Lit. Use set_setting with the complete path, then get_lighting_status.realtime for the four numeric values. Check render.cubemaps and render.model_lods with get_settings.
+
+* render.lit_mip_bias adjusts the primary and blended base texture mip levels from -2 to +2. Negative values sharpen. Positive values soften. Default 0.
+* render.lit_leaf_mip_bias adds -2 to +2 on alpha-tested model materials, including their shadow alpha tests when rendered with the Lit settings. Default 0. The setting affects fences as well as vegetation.
+* render.lit_lod_scale multiplies the projected LOD switching distance from 0.25 to 4. Default 1. Enable render.model_lods. A value of 2 retains more detailed models twice as far away. This uses the existing model LODs and does not create missing meshes.
+* render.lit_probe_rays blends from 0 to 1. Default 0. Enable render.cubemaps and use full viewport quality. Each probe without an authored box uses three parallel brush rays per axis direction. The median hit within 2048 units estimates each boundary. An open side falls back to normal sampling. Surfaces inside an estimated enclosure use the reflected ray exit to look up the editor's six-face capture. This approximates a room and cannot reproduce arbitrary geometry, moving props or all occlusion. No engine compile, BSP write or game launch is needed for editor probes.
+
+The three probe-rays profiles exercise this approximation. Give the editor time to capture the faces. The recommended profiles leave reflections off because the trials did not show a consistent benefit. Factory and Survey use +0.75 material bias. Estate uses +1.5 material bias and -1.5 additional cutout bias so leaf coverage stays at the original sampling level. All three retain the usual LOD distance. Restore the previous profiles to turn off all four adjustments.

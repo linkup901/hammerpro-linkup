@@ -38,6 +38,7 @@ struct View {
     bs2: vec4<u32>,
     lit_response: vec4<f32>,
     lit_foliage: vec4<f32>,
+    lit_sampling: vec4<f32>,
     lit_canopy: vec4<f32>,
     lit_material: vec4<f32>,
 };

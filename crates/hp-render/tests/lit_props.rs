@@ -1216,3 +1216,32 @@ fn bs2_prop_material_and_range_fog_are_independent() {
     close(sample(&mut r, &view, "sst_light"), srgb(linear(200) * 0.25), 3.0, "SST light");
 
 }
+
+#[test]
+fn lit_model_mips_combine_material_and_cutout_bias() {
+    let (device, queue) = gpu_or_skip!();
+    let mut r = Renderer::new(&device, &queue);
+    let tex = r.create_texture(&TextureUpload {
+        width: 4, height: 4, format: TexFormat::Rgba8Srgb,
+        levels: vec![[255, 0, 0, 255].repeat(16), [0, 255, 0, 255].repeat(4), vec![0, 0, 255, 255]],
+    });
+    r.set_material(PROP, &MaterialDesc {
+        texture: Some(tex), tex_size: [4.0; 2], flags: MaterialFlags::ALPHA_TEST, ..Default::default()
+    });
+    let vertex = |y, z| Vertex { pos: [0.0, y, z], normal: [1.0, 0.0, 0.0], uv: [y, z], alpha: 1.0 };
+    let model = r.create_model(&[ModelPart {
+        material: PROP,
+        vertices: vec![vertex(-90.0, -90.0), vertex(90.0, -90.0), vertex(90.0, 90.0), vertex(-90.0, 90.0)],
+        indices: vec![0, 1, 2, 0, 2, 3], tangents: Vec::new(),
+    }]);
+    r.set_model_instances(&[facing_eye(model, MODEL_OBJ)]);
+    r.set_lights(&[], [1.0; 3]);
+    let sample = |r: &mut Renderer, bias, leaf| {
+        r.set_view_options(1, ViewOptions { lit_mip_bias: bias, lit_leaf_mip_bias: leaf, ..Default::default() });
+        px(&shot(r, 1, &front_view(), "material_mips"), 100, 100)
+    };
+    let fine = sample(&mut r, 0.0, 0.0);
+    let coarse = sample(&mut r, 1.0, 1.0);
+    assert!(fine[0] > fine[2] && coarse[2] > coarse[0], "fine {fine:?}, coarse {coarse:?}");
+    assert_eq!(fine, sample(&mut r, 1.0, -1.0));
+}

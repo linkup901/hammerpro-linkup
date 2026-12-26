@@ -308,6 +308,41 @@
     }
   },
   {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_mip_bias",
+      "value": 0.75
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_mip_bias",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_lod_scale",
+      "value": 1
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_probe_rays",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.cubemaps",
+      "value": false
+    }
+  },
+  {
     "name": "set_render_mode",
     "arguments": {
       "mode": "lit"

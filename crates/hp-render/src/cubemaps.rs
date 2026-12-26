@@ -53,11 +53,12 @@ struct Slot {
     scale: f32,
     dirty: bool,
     parallax: Option<ParallaxBox>,
+    inferred: Option<ParallaxBox>,
 }
 
 impl Slot {
     fn free() -> Self {
-        Slot { content: Content::Free, ready: false, scale: 1.0, dirty: false, parallax: None }
+        Slot { content: Content::Free, ready: false, scale: 1.0, dirty: false, parallax: None, inferred: None }
     }
 
     fn origin(&self) -> Option<Vec3> {
@@ -191,7 +192,7 @@ fn cube_array(device: &wgpu::Device, capacity: u32, res: u32) -> CubeGpu {
 impl Cubes {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         Cubes {
-            slots: vec![Slot { content: Content::Sky, ready: false, scale: 1.0, dirty: true, parallax: None }],
+            slots: vec![Slot { content: Content::Sky, ready: false, scale: 1.0, dirty: true, parallax: None, inferred: None }],
             gpu: cube_array(device, 1, MIN_RESOLUTION),
             info_dirty: true,
             staging: None,
@@ -228,7 +229,7 @@ impl Cubes {
     }
 
     fn alloc(&mut self, content: Content) -> Option<u16> {
-        let slot = Slot { content, ready: false, scale: 1.0, dirty: true, parallax: None };
+        let slot = Slot { content, ready: false, scale: 1.0, dirty: true, parallax: None, inferred: None };
         if let Some(i) = self.slots.iter().skip(1).position(|s| matches!(s.content, Content::Free)) {
             self.slots[i + 1] = slot;
             self.info_dirty = true;
@@ -462,6 +463,15 @@ impl Renderer {
         slot.parallax = parallax;
         self.cubes.info_dirty = true;
         self.bump_3d_content();
+    }
+
+    /// Optional editor-only estimate. Authored boxes take precedence.
+    pub fn set_probe_room(&mut self, id: CubemapId, room: Option<ParallaxBox>) {
+        let Some(slot) = self.cubes.slots.get_mut(usize::from(id.0)) else { return };
+        if matches!(slot.content, Content::Probe(_)) && slot.inferred != room {
+            slot.inferred = room;
+            self.cubes.info_dirty = true;
+        }
     }
 
     pub fn cubemap_parallax(&self, id: CubemapId) -> Option<ParallaxBox> {
@@ -724,7 +734,10 @@ impl Renderer {
                     Some(s) if s.ready => [1.0, s.scale, 0.0, 0.0],
                     _ => [0.0, 1.0, 0.0, 0.0],
                 };
-                let b = slot.and_then(|s| s.parallax).map_or([[0.0; 4]; 4], |b| b.gpu());
+                let mut b = slot.and_then(|s| s.parallax.or(s.inferred)).map_or([[0.0; 4]; 4], |b| b.gpu());
+                if slot.is_some_and(|s| s.parallax.is_none() && s.inferred.is_some()) {
+                    b[3][3] = 2.0;
+                }
                 [head, b[0], b[1], b[2], b[3]]
             })
             .collect();

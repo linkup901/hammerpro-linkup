@@ -647,6 +647,16 @@ fn parallax_boxes_correct_the_reflection_of_the_world() {
     assert_eq!(px(&prop, SIZE / 2, row), px(&plain, SIZE / 2, row), "no correction without the shader's support");
     mirror(&mut r, EnvmapDesc { parallax: true, ..Default::default() });
     r.set_cubemap_parallax(probe, None);
+    r.set_probe_room(probe, Some(room_box));
+    let params = ViewParams { mode: RenderMode::Lit, ..down() };
+    let sample = |r: &mut Renderer, strength| {
+        r.set_view_options(1, ViewOptions { cubemaps: true, lit_probe_rays: strength, ..Default::default() });
+        r.render_view(1, &params, &Overlay::default());
+        px(&save(r, "inferred_room"), SIZE / 2, row)
+    };
+    let a = sample(&mut r, 0.0);
+    let b = sample(&mut r, 1.0);
+    assert!(a[2] > a[0] && b[0] > b[2], "expected ceiling then wall: {a:?} {b:?}");
     let again = shot(&mut r, &down(), true, "parallax_removed");
     assert_eq!(px(&again, SIZE / 2, row), px(&plain, SIZE / 2, row), "the box removed");
     r.set_cubemap_parallax(probe, Some(room_box));

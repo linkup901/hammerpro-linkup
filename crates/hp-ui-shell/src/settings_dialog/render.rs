@@ -141,6 +141,10 @@ impl SettingsPage for RenderPage {
         changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_rolloff, 0.0..=1.0).text("Foliage highlight rolloff")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_indirect, 0.0..=1.0).text("Foliage indirect blend")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_vertex, 0.0..=1.0).text("Preserve baked leaf vertex light")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_mip_bias, -2.0..=2.0).text("Material mip bias")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_mip_bias, -2.0..=2.0).text("Cutout mip bias")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_lod_scale, 0.25..=4.0).text("Model LOD distance scale")).changed();
+        changed |= ui.add(egui::Slider::new(&mut r.lit_probe_rays, 0.0..=1.0).text("Cubemap ray correction")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_visibility, 0.0..=1.0).text("Baked foliage visibility")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_threshold, -0.35..=0.35).text("Cutout threshold offset")).changed();
         changed |= ui.add(egui::Slider::new(&mut r.lit_leaf_contrast, 0.5..=2.0).text("Foliage contrast")).changed();

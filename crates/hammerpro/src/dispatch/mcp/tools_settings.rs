@@ -808,6 +808,10 @@ mod tests {
             ("render.lit_leaf_rolloff", json!(0.5)),
             ("render.lit_leaf_indirect", json!(0.5)),
             ("render.lit_leaf_vertex", json!(0.25)),
+            ("render.lit_mip_bias", json!(-0.5)),
+            ("render.lit_leaf_mip_bias", json!(0.5)),
+            ("render.lit_lod_scale", json!(1.25)),
+            ("render.lit_probe_rays", json!(0.75)),
             ("render.lit_leaf_visibility", json!(0.75)),
             ("render.lit_leaf_threshold", json!(-0.125)),
             ("render.lit_leaf_contrast", json!(1.25)),
@@ -847,6 +851,10 @@ mod tests {
         assert_eq!(cfg.options_3d.lit_leaf_rolloff, 0.5);
         assert_eq!(cfg.options_3d.lit_leaf_indirect, 0.5);
         assert_eq!(cfg.options_3d.lit_leaf_vertex, 0.25);
+        assert_eq!(cfg.options_3d.lit_mip_bias, -0.5);
+        assert_eq!(cfg.options_3d.lit_leaf_mip_bias, 0.5);
+        assert_eq!(cfg.options_3d.lit_lod_scale, 1.25);
+        assert_eq!(cfg.options_3d.lit_probe_rays, 0.75);
         assert_eq!(cfg.options_3d.lit_leaf_visibility, 0.75);
         assert_eq!(cfg.options_3d.lit_leaf_threshold, -0.125);
         assert_eq!(cfg.options_3d.lit_leaf_contrast, 1.25);
