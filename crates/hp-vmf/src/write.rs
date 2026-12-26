@@ -14,6 +14,10 @@ const PAR_MIN_ITEMS: usize = 512;
 const PAR_CHUNK: usize = 128;
 const PAR_BATCH_CHUNKS: usize = 64;
 const WRITE_POWER_CAP: u32 = 10;
+/// VBSP reads a value into a 1024-byte buffer and stops with "string too long" when a row does not fit.
+const ROW_VALUE_MAX: usize = 1000;
+/// Values in the longest row VBSP can load (a power 4 vector row). Larger grids never compile, so they stay exact.
+const VBSP_ROW_VALUES: usize = 17 * 3;
 
 const TABS: &str = "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t";
 
@@ -685,16 +689,39 @@ fn row_key(out: &mut Out, ind: usize, row: usize) {
     out.push_str("\" \"");
 }
 
+/// Writes a row exactly, or with only as many decimals as fit when VBSP could not read the exact text.
+fn row_values(out: &mut Out, values: impl ExactSizeIterator<Item = f64> + Clone) {
+    let start = out.len();
+    let put = |out: &mut Out, decimals: Option<i32>| {
+        out.truncate(start);
+        for (k, v) in values.clone().enumerate() {
+            if k > 0 {
+                out.push(' ');
+            }
+            out.f64(match decimals {
+                Some(d) if v.abs() < 1e6 => (v * 10f64.powi(d)).round() / 10f64.powi(d) + 0.0,
+                _ => v,
+            });
+        }
+    };
+    put(out, None);
+    if values.len() > VBSP_ROW_VALUES {
+        return;
+    }
+    for decimals in (3..=12).rev() {
+        if out.len() - start <= ROW_VALUE_MAX {
+            return;
+        }
+        put(out, Some(decimals));
+    }
+}
+
 fn grid_vec3(out: &mut Out, ind: usize, name: &str, grid: &[DVec3], rows: usize, cols: usize) {
     open(out, ind, name);
     for r in 0..rows {
         row_key(out, ind + 1, r);
-        for c in 0..cols {
-            if c > 0 {
-                out.push(' ');
-            }
-            out.vec3(grid.get(r * cols + c).copied().unwrap_or_default());
-        }
+        let value = |k: usize| grid.get(r * cols + k / 3).map_or(0.0, |v| v[k % 3]);
+        row_values(out, (0..cols * 3).map(value));
         end(out);
     }
     close(out, ind);
@@ -704,12 +731,7 @@ fn grid_f64(out: &mut Out, ind: usize, name: &str, grid: &[f64], rows: usize, co
     open(out, ind, name);
     for r in 0..rows {
         row_key(out, ind + 1, r);
-        for c in 0..cols {
-            if c > 0 {
-                out.push(' ');
-            }
-            out.f64(grid.get(r * cols + c).copied().unwrap_or_default());
-        }
+        row_values(out, (0..cols).map(|c| grid.get(r * cols + c).copied().unwrap_or_default()));
         end(out);
     }
     close(out, ind);
@@ -897,6 +919,47 @@ mod tests {
         grid(&mut want, "triangle_tags", &["9 9 9 9 9 9 9 9"; 4]);
         want.push_str("\tallowed_verts\n\t{\n\t\t\"10\" \"-1 -1 -1 -1 -1 -1 -1 -1 -1 -1\"\n\t}\n}\n");
         assert_eq!(out, want);
+    }
+
+    #[test]
+    fn long_displacement_rows_stay_readable_for_vbsp() {
+        let mut d = DispInfo::new_flat(4, DVec3::ZERO, DVec3::Z);
+        for (k, n) in d.normals.iter_mut().enumerate() {
+            *n = DVec3::new((k as f64).sin(), -(k as f64).cos(), 0.1 + k as f64 / 7.0).normalize();
+        }
+        for (k, o) in d.offsets.iter_mut().enumerate() {
+            *o = DVec3::new(-12345.0 - k as f64 / 7.0, 9999.0 + k as f64 / 3.0, k as f64 / -11.0);
+        }
+        d.distances[5] = 1.0 / 3.0;
+        let text = |d: &DispInfo| {
+            let mut o = out();
+            write_disp(&mut o, d, 0);
+            o.into_string()
+        };
+        let first = text(&d);
+        assert!(first.lines().all(|l| l.len() < 1024), "longest {:?}", first.lines().map(str::len).max());
+        assert!(first.contains("0.3333333333333333"), "rows that fit stay exact");
+
+        let block = hp_kv::parse(&first).unwrap();
+        let grid = |name: &str| -> Vec<f64> {
+            let rows = block.child("dispinfo").unwrap().child(name).unwrap();
+            rows.props.iter().flat_map(|(_, v)| v.split(' ').map(|n| n.parse::<f64>().unwrap())).collect()
+        };
+        for (name, want) in [("normals", &d.normals), ("offsets", &d.offsets)] {
+            let got = grid(name);
+            assert_eq!(got.len(), want.len() * 3);
+            for (k, v) in got.iter().enumerate() {
+                assert!((v - want[k / 3][k % 3]).abs() < 1e-6, "{name} {k}: {v}");
+            }
+        }
+
+        for (k, n) in grid("normals").chunks(3).enumerate() {
+            d.normals[k] = DVec3::new(n[0], n[1], n[2]);
+        }
+        for (k, o) in grid("offsets").chunks(3).enumerate() {
+            d.offsets[k] = DVec3::new(o[0], o[1], o[2]);
+        }
+        assert_eq!(text(&d), first, "saving again changes nothing");
     }
 
     #[test]
