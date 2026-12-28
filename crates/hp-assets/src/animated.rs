@@ -158,7 +158,8 @@ impl AnimatedModels {
 
     #[cfg(test)]
     pub(crate) fn note_test_model(&mut self, id: ModelId) {
-        let key = GroupKey { path: format!("test{}", id.raw()), skin: 0, body: 0, sequence: 0, entity: None, rate: 0, cycle: 0 };
+        let path = format!("test{}", id.raw());
+        let key = GroupKey { path, skin: 0, body: 0, sequence: 0, entity: None, rate: 0, cycle: 0 };
         self.ids.insert(id, key);
     }
 
