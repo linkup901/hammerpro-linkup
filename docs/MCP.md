@@ -397,7 +397,7 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 
 <!-- BEGIN TOOL LIST: generated from the registry, see tools_help.rs -->
 
-683 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
+685 tools. Arguments marked * are required. `get_capabilities` gives the same list with an example call for each tool.
 
 ### Help
 
@@ -1363,6 +1363,13 @@ none, box and gizmo (`X` with the Hammer++ keyboard preset); `get_tool_options` 
 | `step_tutorial` | Next, back, or skip (ends the tour and keeps its progress, like the Skip button). Returns the step shown now, or running false when the tour ended. | `move`*: one of next, back, skip |
 | `stop_tutorial` | End the running tutorial and keep its progress so it can resume. | none |
 | `set_tutorial_options` | Turn the first-open overlay hints on or off ("No hints"), show every hint again, and set "Don't show again" for the tour offered after the setup assistant. Only the given options change. | `dont_offer`: true or false; `hints`: true or false; `reset_hints`: true or false |
+
+### Scripted scenes
+
+| Tool | What it does | Arguments |
+|---|---|---|
+| `test_player` | CSEET Sequence Preview: put a stand-in for the player on the floor of the editor views and get which ai_script_conditions would fire with him there and why not (distance, view, line of sight), and which NPCs see him. Without a selection every condition of the map is tested, else those that are selected or watch a selected NPC. NPCs are where the map has them, or where the Scene timeline shows them at its playhead. In the views he can be dragged by the disc at his feet, turned by the other one, and a click on the disc makes him crouch. The map does not change. | `crouch`: true or false; `feet`: 3 x number; `remove`: true or false; `yaw`: number -360.0 to 360.0 |
+| `scene_timeline` | CSEET Sequence Preview: the Scene timeline panel (View > Panels > Scene timeline). Simulates a scripted scene in the background and shows a lane for each actor (walks, turns, animations, waits), light, sound and entity that sends outputs; the 2D and 3D views show the actors and lights at the playhead. simulate runs the scene now and waits for it. lanes returns the bars and marks: every bar says what decides its end. decides delay or timer means one value of the map does: the delay of connection (index) of entity, which edit_connection changes, or the RefireTime of the logic_timer entity. Everything else follows from walking distance, animation length or the player. To start where the player walks into a trigger use target "#<entity id>" and input OnTrigger or OnStartTouch. For the raw samples of a scene see play_scene. | `auto`: true or false; `in_views`: true or false; `input`: text; `lane`: text; `lanes`: true or false; `open`: true or false; `play`: true or false; `player`: one of nobody, test_player, recorded_walk; `seconds`: number 1.0 to 180.0; `seek`: number 0.0 to 180.0; `simulate`: true or false; `target`: text |
 
 ### Compile workers
 
