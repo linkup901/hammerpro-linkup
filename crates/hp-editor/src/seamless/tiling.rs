@@ -32,7 +32,7 @@ pub enum TilingFix {
     Overlays,
     /// The quick fix: one random rotation and offset for the group.
     Quick,
-    /// CSEET: smooth noise added to the blend already painted on the displacements (needs a blend material).
+    /// CSEET: smooth noise in the texture blend; plain materials are swapped for a blend of the same texture.
     Blend,
 }
 
@@ -257,6 +257,8 @@ pub struct TilingConfig {
     pub wavelength: f64,
     pub alpha_range: (f64, f64),
     pub visgroup: Option<String>,
+    /// CSEET: which ground materials blend, and the swap of the plain ones (the blend fix).
+    pub blend: BlendContent,
 }
 
 impl Default for TilingConfig {
@@ -269,6 +271,7 @@ impl Default for TilingConfig {
             wavelength: 512.0,
             alpha_range: (0.35, 0.65),
             visgroup: Some(super::SEAMLESS_VISGROUP.to_owned()),
+            blend: BlendContent::default(),
         }
     }
 }
@@ -1529,15 +1532,65 @@ pub struct TilingReport {
     pub variants: Option<VariantReport>,
     pub roads: Option<RoadReport>,
     pub overlays: Option<OverlayReport>,
+    /// CSEET: the blend fix.
+    pub blend: Option<BlendReport>,
 }
 
 /// CSEET: how far the blend fix moves an alpha at most (of 255): it breaks the repeat and keeps the painting.
 const BLEND_SWING: f64 = 70.0;
+/// CSEET: how much of the other texture the blend fix mixes into plain ground (least, most).
+const SWAP_MIX: (f64, f64) = (0.0, 0.45);
+/// CSEET: units over which the mix fades out towards ground that keeps its material.
+const SWAP_FADE: f64 = 160.0;
 
-/// CSEET: whether a material mixes two textures by displacement alpha, by its name or by what was painted.
+/// CSEET: the blend material a plain ground material is swapped for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BlendSwap {
+    pub material: String,
+    /// The plain texture is $basetexture2 (alpha 255) of the blend, else $basetexture (alpha 0).
+    pub second: bool,
+    /// Size of the blend's first texture over the size of the plain texture: the mapping counts in its texels.
+    pub size_ratio: [f64; 2],
+}
+
+/// CSEET: what the mounted content says about one ground material.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BlendUse {
+    /// The shader mixes two textures by displacement alpha.
+    Real,
+    /// One texture only: painted alpha has no effect. The swap to use, when a blend with its texture is mounted.
+    Plain(Option<BlendSwap>),
+}
+
+/// CSEET: the ground materials looked up in the content. A material that is not listed is judged by its name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BlendContent(HashMap<String, BlendUse>);
+
+impl BlendContent {
+    pub fn set(&mut self, material: &str, what: BlendUse) {
+        self.0.insert(norm_mat(material), what);
+    }
+
+    pub fn get(&self, material: &str) -> Option<&BlendUse> {
+        self.0.get(&norm_mat(material))
+    }
+}
+
+/// CSEET: what the blend fix did.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BlendReport {
+    /// Displacements of real blend materials whose painting got noise.
+    pub varied: usize,
+    /// Plain material, blend material, displacements.
+    pub swapped: Vec<(String, String, usize)>,
+    /// Plain materials without a mounted blend of their texture, and their displacements (left alone).
+    pub plain: Vec<(String, usize)>,
+}
+
+/// CSEET: whether a material mixes two textures by displacement alpha, by its name or by what was painted (only
+/// when the content does not tell).
 fn blends(material: &str, alphas: &[f64]) -> bool {
-    norm_mat(material).to_ascii_lowercase().contains("blend")
-        || alphas.first().is_some_and(|a| alphas.iter().any(|b| (a - b).abs() > 1.0))
+    norm_mat(material).contains("BLEND") || alphas.first().is_some_and(|a| alphas.iter().any(|b| (a - b).abs() > 1.0))
 }
 
 impl TilingReport {
@@ -1561,25 +1614,135 @@ impl TilingReport {
             Some("overlays") => {
                 "no place fits the overlay types (slope, size, distance, or the map's overlay budget is used up)"
             }
-            Some("blend") => "none of these displacements uses a blend material, so there is no second texture to mix in",
+            Some("blend") => {
+                if let Some(b) = self.blend.as_ref().filter(|b| !b.plain.is_empty()) {
+                    let names: Vec<&str> = b.plain.iter().map(|p| p.0.as_str()).collect();
+                    return Some(format!(
+                        "{}: plain material (one texture, so a painted blend has no effect on it), and no mounted blend \
+                         material uses its texture. Add a WorldVertexTransition material with that texture as \
+                         $basetexture, or mount content that has one, or use the variants or quick fix",
+                        names.join(", ")
+                    ));
+                }
+                "none of these displacements uses a blend material, so there is no second texture to mix in"
+            }
             _ => "nothing to change on these faces",
         };
         Some(text.to_owned())
     }
 }
 
-/// CSEET: the blend fix: world noise on top of the painted alphas, so neighbours still match along their edges.
-fn plan_blend(doc: &Document, cfg: &TilingConfig, only: Option<&HashSet<FaceRef>>) -> (Vec<(Id, Solid)>, usize) {
+/// CSEET: ground that keeps its material next to ground that is swapped: the mix fades out towards it.
+#[derive(Default)]
+struct Kept(HashMap<[i64; 3], Vec<DVec3>>);
+
+impl Kept {
+    fn cell(p: DVec3) -> [i64; 3] {
+        let c = (p / SWAP_FADE).floor();
+        [c.x as i64, c.y as i64, c.z as i64]
+    }
+
+    fn add(&mut self, p: DVec3) {
+        self.0.entry(Self::cell(p)).or_default().push(p);
+    }
+
+    /// 0 on kept ground, 1 from [`SWAP_FADE`] units away.
+    fn fade(&self, p: DVec3) -> f64 {
+        let c = Self::cell(p);
+        let mut near = SWAP_FADE;
+        for i in 0..27 {
+            let k = [c[0] + i % 3 - 1, c[1] + i / 3 % 3 - 1, c[2] + i / 9 - 1];
+            for q in self.0.get(&k).into_iter().flatten() {
+                near = near.min(p.distance(*q));
+            }
+        }
+        let t = near / SWAP_FADE;
+        t * t * (3.0 - 2.0 * t)
+    }
+}
+
+fn border(row: usize, k: usize) -> bool {
+    row > 0 && (k < row || k >= row * (row - 1) || k % row == 0 || k % row == row - 1)
+}
+
+/// CSEET: how much of the other texture shows at a point of swapped ground.
+fn swap_mix(p: DVec3, cfg: &TilingConfig) -> f64 {
+    let t = ((world_noise(p, cfg.wavelength, cfg.seed) - 0.28) / 0.44).clamp(0.0, 1.0);
+    SWAP_MIX.0 + (SWAP_MIX.1 - SWAP_MIX.0) * t * t * (3.0 - 2.0 * t)
+}
+
+/// CSEET: the blend fix. Real blend materials: world noise on top of the painted alphas. Plain materials: the
+/// swap from [`TilingConfig::blend`] with smooth noise around the side that shows the old texture. Both are
+/// functions of the world position, so neighbours still match along their edges.
+fn plan_blend(doc: &Document, cfg: &TilingConfig, only: Option<&HashSet<FaceRef>>) -> (Vec<(Id, Solid)>, BlendReport) {
+    let mut rep = BlendReport::default();
+    let wanted = |f: FaceRef| only.is_none_or(|o| o.contains(&f));
+    let swap_of = |material: &str| match cfg.blend.get(material) {
+        Some(BlendUse::Plain(s)) => s.as_ref(),
+        _ => None,
+    };
+    // Edge points of the displacements that are swapped, then those of the others that touch them.
+    let key = |p: DVec3| [p.x.round() as i64, p.y.round() as i64, p.z.round() as i64];
+    let mut edges: HashSet<[i64; 3]> = HashSet::new();
+    let mut kept = Kept::default();
+    for pass in 0..2 {
+        for node in doc.scene.solids.values() {
+            for (i, side) in node.solid.sides.iter().enumerate() {
+                let Some(mesh) = node.disp_mesh(i) else { continue };
+                let swapped = wanted(FaceRef::new(node.solid.id, i)) && swap_of(&side.material).is_some();
+                if swapped != (pass == 0) {
+                    continue;
+                }
+                for (_, p) in mesh.positions.iter().enumerate().filter(|(k, _)| border(mesh.row_len, *k)) {
+                    if pass == 0 {
+                        edges.insert(key(*p));
+                    } else if edges.contains(&key(*p)) {
+                        kept.add(*p);
+                    }
+                }
+            }
+        }
+        if edges.is_empty() {
+            break;
+        }
+    }
     let mut out = Vec::new();
-    let mut n = 0;
+    let mut swapped: HashMap<(String, String), usize> = HashMap::new();
+    let mut plain: HashMap<String, usize> = HashMap::new();
     for node in doc.scene.solids.values() {
         let mut solid: Option<Solid> = None;
         for (i, side) in node.solid.sides.iter().enumerate() {
-            if only.is_some_and(|o| !o.contains(&FaceRef::new(node.solid.id, i))) {
+            if !wanted(FaceRef::new(node.solid.id, i)) {
                 continue;
             }
             let (Some(d), Some(mesh)) = (side.disp.as_deref(), node.disp_mesh(i)) else { continue };
-            if !blends(&side.material, &d.alphas) {
+            if let Some(swap) = swap_of(&side.material) {
+                let s = solid.get_or_insert_with(|| node.solid.clone());
+                let Some(x) = s.sides.get_mut(i) else { continue };
+                x.material.clone_from(&swap.material);
+                for (axis, r) in [&mut x.uaxis, &mut x.vaxis].into_iter().zip(swap.size_ratio) {
+                    axis.scale /= r;
+                    axis.shift *= r;
+                }
+                if let Some(d) = x.disp.as_mut() {
+                    d.alphas = mesh
+                        .positions
+                        .iter()
+                        .map(|p| {
+                            let mix = swap_mix(*p, cfg) * kept.fade(*p);
+                            (255.0 * if swap.second { 1.0 - mix } else { mix }).round()
+                        })
+                        .collect();
+                }
+                *swapped.entry((side.material.clone(), swap.material.clone())).or_default() += 1;
+                continue;
+            }
+            let real = match cfg.blend.get(&side.material) {
+                Some(u) => *u == BlendUse::Real,
+                None => blends(&side.material, &d.alphas),
+            };
+            if !real {
+                *plain.entry(side.material.clone()).or_default() += 1;
                 continue;
             }
             let alphas: Vec<f64> = mesh
@@ -1598,21 +1761,32 @@ fn plan_blend(doc: &Document, cfg: &TilingConfig, only: Option<&HashSet<FaceRef>
             let s = solid.get_or_insert_with(|| node.solid.clone());
             if let Some(d) = s.sides[i].disp.as_mut() {
                 d.alphas = alphas;
-                n += 1;
+                rep.varied += 1;
             }
         }
         out.extend(solid.map(|s| (node.solid.id, s)));
     }
-    (out, n)
+    rep.swapped = swapped.into_iter().map(|((a, b), n)| (a, b, n)).collect();
+    rep.swapped.sort();
+    rep.plain = plain.into_iter().collect();
+    rep.plain.sort();
+    (out, rep)
+}
+
+impl TilingReport {
+    fn of_blend(b: BlendReport) -> Self {
+        let n = b.varied + b.swapped.iter().map(|s| s.2).sum::<usize>();
+        Self { fix: Some("blend"), changed_faces: n, blend: Some(b), ..Self::default() }
+    }
 }
 
 impl Document {
     /// CSEET: breaks up visible tiling with smooth noise in the texture blend (one undo step).
     pub fn apply_blend_noise(&mut self, cfg: &TilingConfig, only: Option<&[FaceRef]>) -> EditResult<TilingReport> {
         let only: Option<HashSet<FaceRef>> = only.map(|v| v.iter().copied().collect());
-        let (ups, n) = plan_blend(self, cfg, only.as_ref());
-        let rep = TilingReport { fix: Some("blend"), changed_faces: n, ..TilingReport::default() };
-        if n == 0 {
+        let (ups, b) = plan_blend(self, cfg, only.as_ref());
+        let rep = TilingReport::of_blend(b);
+        if ups.is_empty() {
             return Ok(rep);
         }
         self.tx(BLEND_NOISE_LABEL, |doc| {
@@ -1744,10 +1918,7 @@ impl Document {
                 let (_, o) = plan_overlays(self, cfg, only.as_ref());
                 TilingReport { fix: Some("overlays"), overlays: Some(o), ..TilingReport::default() }
             }
-            TilingFix::Blend => {
-                let (_, n) = plan_blend(self, cfg, only.as_ref());
-                TilingReport { fix: Some("blend"), changed_faces: n, ..TilingReport::default() }
-            }
+            TilingFix::Blend => TilingReport::of_blend(plan_blend(self, cfg, only.as_ref()).1),
             TilingFix::Quick => TilingReport { fix: Some("quick"), changed_faces: only.map_or(0, |o| o.len()), ..TilingReport::default() },
         }
     }

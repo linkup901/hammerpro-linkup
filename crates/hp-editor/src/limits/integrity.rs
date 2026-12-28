@@ -337,9 +337,9 @@ pub(crate) fn grid_aligned(corners: &[DVec3], u: DVec3) -> bool {
     })
 }
 
-/// CSEET: a blend that varies this much inside one displacement (standard deviation of its alphas, of 255) breaks
+/// CSEET: a blend that varies this much inside one displacement (standard deviation of its alphas, 0 to 1) breaks
 /// the repeat: the two textures of the material mix differently everywhere.
-const BLEND_VARIES: f64 = 10.0;
+const BLEND_VARIES: f64 = 10.0 / 255.0;
 
 pub(crate) fn blend_varies(alphas: &[f64]) -> bool {
     if alphas.is_empty() {
@@ -388,7 +388,9 @@ fn check_terrain_tiling(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut 
                 let c = [v.x.round() as i64, v.y.round() as i64, v.z.round() as i64];
                 corners.entry((key.clone(), c)).or_default().push(idx);
             }
-            let varied = s.disp_meshes.get(i).and_then(|m| m.as_ref()).is_some_and(|m| blend_varies(&m.alphas));
+            // CSEET: painted alpha only shows on a material that really blends.
+            let varied = facts.blends(snap.material_key(x.material))
+                && s.disp_meshes.get(i).and_then(|m| m.as_ref()).is_some_and(|m| blend_varies(&m.alphas));
             let aligned = !varied && grid_aligned(&face.vertices, x.uaxis.axis);
             disps.push(Disp { face: FaceRef::new(s.id, i), area: face.area(), material: x.material, lo, hi, aligned });
         }
@@ -480,6 +482,14 @@ mod tests {
         assert_eq!(disp_mismatch(&side, Some(&face)), Some(DispMismatch::Rows));
         side.disp = None;
         assert_eq!(disp_mismatch(&side, Some(&face)), None);
+    }
+
+    #[test]
+    fn a_blend_varies_in_mesh_alphas_of_0_to_1() {
+        let mesh = |a: &[f64]| a.iter().map(|x| x / 255.0).collect::<Vec<f64>>();
+        assert!(blend_varies(&mesh(&[0.0, 60.0, 20.0, 80.0])));
+        assert!(!blend_varies(&mesh(&[100.0, 104.0, 98.0, 101.0])));
+        assert!(!blend_varies(&[]));
     }
 
     #[test]
