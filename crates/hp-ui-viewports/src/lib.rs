@@ -259,6 +259,8 @@ pub struct Viewports {
     player_clusters: player::ObjClusters,
     player_groups: Option<std::sync::Arc<Vec<bool>>>,
     player_flow_key: Option<(Vec<bool>, Vec<Option<hp_editor::limits::portals::ScreenRect>>)>,
+    /// CSEET Sequence Preview: the eyes of the player while a scene camera has the view.
+    player_eyes: Option<hp_app::view::Camera3d>,
     capture_view: Option<usize>,
     swallow: bool,
     menu: Option<OpenMenu>,
@@ -344,6 +346,7 @@ impl Viewports {
             player_clusters: player::ObjClusters::default(),
             player_groups: None,
             player_flow_key: None,
+            player_eyes: None,
             capture_view: None,
             swallow: false,
             menu: None,
@@ -676,7 +679,16 @@ impl Viewports {
         if dt > 0.2 {
             log::info!("player view: a frame took {:.0} ms", dt * 1000.0);
         }
-        let leave = !state.runtime.lab.player.active || three_d(v).is_none() || input.escape_pressed;
+        // CSEET: Escape leaves a scene camera first.
+        let mut escape = input.escape_pressed;
+        if escape && self.player_io.as_mut().is_some_and(|s| s.leave_scene_view()) {
+            input::consume_escape(ctx);
+            escape = false;
+        }
+        if let Some(eyes) = self.player_eyes.take() {
+            state.cameras.cam3d = eyes;
+        }
+        let leave = !state.runtime.lab.player.active || three_d(v).is_none() || escape;
         if leave {
             if input.escape_pressed {
                 input::consume_escape(ctx);
@@ -686,6 +698,8 @@ impl Viewports {
                 state.cameras.cam3d = cam;
             }
             state.assets.set_player_model(None);
+            state.scene_play.set(Vec::new());
+            state.runtime.lab.player.scene = Default::default();
             self.player_doors = player::Doors::default();
             state.assets.set_play_transforms(&[]);
             state.runtime.health.play_from = None;
@@ -739,6 +753,19 @@ impl Viewports {
             s.hearing = !s.hearing;
             state.settings_dirty = true;
         }
+        let (scene_key, restart) = ctx.input_mut(|i| {
+            (
+                i.consume_key(egui::Modifiers::NONE, egui::Key::O),
+                i.consume_key(egui::Modifiers::NONE, egui::Key::R),
+            )
+        });
+        state.runtime.lab.player.hide_scene ^= scene_key;
+        if restart {
+            self.player_io = None;
+            self.player_trains = None;
+            self.player_doors = player::Doors::default();
+            self.player_lights = player::PlayerLights::default();
+        }
         let next = next_model.then(|| player::next_player_model(state, &state.runtime.lab.player.model)).flatten();
         {
             let p = &mut state.runtime.lab.player;
@@ -762,7 +789,7 @@ impl Viewports {
             }
         }
         let fly = self.keys.fly_input_with(input.modifiers, true);
-        let m = player::Move {
+        let mut m = player::Move {
             forward: fly.forward,
             right: fly.right,
             jump: ctx.input(|i| i.key_down(egui::Key::Space)) && input.focused,
@@ -791,6 +818,8 @@ impl Viewports {
         let mut transforms = self.player_doors.animate(dt);
         let height = if p.crouched { player::CROUCH_HEIGHT } else { player::HEIGHT };
         let span = hp_app::runtime::Span::new("player_io");
+        sim.refresh(state, &self.player_doors, trains, p.feet, dt);
+        sim.set_look(cam.pitch_deg, cam.yaw_deg);
         sim.step(state, &mut self.player_doors, p.feet, height, dt);
         drop(span);
         for (id, input, param) in sim.take_train_inputs() {
@@ -823,6 +852,14 @@ impl Viewports {
         let moved = trains.transforms();
         sim.set_moved(&moved);
         transforms.extend(moved);
+        state.scene_play.set(sim.scene_poses(state, &self.player_doors, p.feet));
+        if sim.has_scene() {
+            p.scene = std::sync::Arc::new(sim.scene_report(state, &self.player_doors, p.feet));
+        }
+        let scene_view = sim.scene_view();
+        if scene_view.is_some_and(|(_, _, held)| held) {
+            m = player::Move::default();
+        }
         p.trains = trains.report();
         if world.as_ref().map(std::sync::Arc::as_ptr)
             != self.player_world.as_ref().map(|(w, _)| std::sync::Arc::as_ptr(w))
@@ -958,6 +995,12 @@ impl Viewports {
         }
         state.cameras.cam3d.pos = player::camera_position(state, &p, Some(&*trains));
         let pose = player::model_pose(&mut p, cam.yaw_deg, dt);
+        if let Some((origin, angles, _)) = scene_view {
+            self.player_eyes = Some(state.cameras.cam3d);
+            state.cameras.cam3d.pos = origin;
+            state.cameras.cam3d.pitch_deg = angles.x.clamp(-89.0, 89.0);
+            state.cameras.cam3d.yaw_deg = angles.y;
+        }
         let third = p.third_person;
         p.light_styles = light_report;
         state.runtime.lab.player = p;

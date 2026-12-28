@@ -10,6 +10,9 @@ use hp_app::runtime::helpers::fire;
 use crate::player::{self, Doors};
 
 mod replay;
+pub mod run;
+pub mod scene;
+pub mod surroundings;
 pub use replay::{Replay, ReplayEvent, ReplayStep, replay, replay_with};
 
 const MAX_PER_FRAME: usize = 256;
@@ -54,6 +57,15 @@ pub struct IoSim {
     triggers: Option<TriggerList>,
     branches: HashMap<Id, bool>,
     trace: Option<replay::Trace>,
+    /// CSEET Sequence Preview: None for a map without scripted scenes.
+    scene: Option<Box<scene::Play>>,
+    pub around: surroundings::Surroundings,
+    /// Entities that do not exist now: they wait for their template, or were killed.
+    gone: HashSet<Id>,
+    /// Pitch and yaw of the player, and whether he crouches.
+    looking: (f64, f64),
+    crouched: bool,
+    view_left: Option<Id>,
 }
 
 fn flag(e: &Entity, bit: i64) -> bool {
@@ -119,7 +131,16 @@ impl IoSim {
     }
 
     fn start(state: &AppState, trace: Option<replay::Trace>, startup: &str) -> IoSim {
-        let mut sim = IoSim { trace, ..Default::default() };
+        Self::start_in(state, trace, startup, Default::default())
+    }
+
+    fn start_in(
+        state: &AppState,
+        trace: Option<replay::Trace>,
+        startup: &str,
+        around: surroundings::Surroundings,
+    ) -> IoSim {
+        let mut sim = IoSim { trace, around, ..Default::default() };
         let scene = state.doc.scene();
         let mut autos = Vec::new();
         for n in scene.entities().values() {
@@ -167,9 +188,10 @@ impl IoSim {
             }
         }
         autos.sort_unstable();
+        sim.open_scene(state);
         sim.touch_doors.sort_unstable();
         sim.start_open.sort_unstable();
-        for id in autos {
+        for id in autos.into_iter().filter(|id| !sim.gone.contains(id)).collect::<Vec<_>>() {
             sim.fire(state, id, "OnMapSpawn");
             sim.fire(state, id, startup);
         }
@@ -193,7 +215,9 @@ impl IoSim {
 
     fn note(&mut self, line: String) {
         self.log.push_back(format!("{:>5.1}s  {line}", self.time));
-        while self.log.len() > LOG_LINES {
+        // A scene says more.
+        let lines = if self.scene.is_some() { 2 * LOG_LINES } else { LOG_LINES };
+        while self.log.len() > lines {
             self.log.pop_front();
         }
     }
@@ -305,6 +329,7 @@ impl IoSim {
         }
         self.burn_out(state);
         self.dispatch_due(state, doors, feet);
+        self.step_scene(state, doors, feet, height, dt);
     }
 
     fn dispatch_due(&mut self, state: &AppState, doors: &mut Doors, feet: DVec3) {
@@ -418,7 +443,7 @@ impl IoSim {
         let mut targets: Vec<Id> = match target.to_ascii_lowercase().as_str() {
             "!self" | "!caller" => p.caller.into_iter().collect(),
             "!player" | "!activator" | "!pvsplayer" => Vec::new(),
-            _ => scene.entities().values().filter(|n| names(&n.entity, target)).map(|n| n.entity.id).collect(),
+            _ => scene.entities().values().filter(|n| names(&n.entity, target)).map(|n| n.entity.id).filter(|id| !self.gone.contains(id)).collect(),
         };
         let input = p.input.trim();
         targets.sort_unstable();
@@ -518,6 +543,9 @@ impl IoSim {
     ) -> bool {
         let c = class(e);
         let input = input.to_ascii_lowercase();
+        if self.scene_input(state, doors, id, e, &input, param, feet) {
+            return true;
+        }
         match input.as_str() {
             x if crate::trains::accepts(&c, x) => {
                 self.train_inputs.push((id, input.clone(), param.to_owned()));
@@ -596,6 +624,7 @@ impl IoSim {
                 self.hidden.insert(id);
                 self.disabled.insert(id);
                 self.timers.remove(&id);
+                self.gone.insert(id);
                 if let Some(f) = self.fires.get_mut(&id) {
                     f.0 = false;
                 }
@@ -771,6 +800,8 @@ impl IoSim {
         true
     }
 }
+
+mod stage;
 
 #[cfg(test)]
 mod tests {

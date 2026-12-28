@@ -41,7 +41,7 @@ impl SceneWorld for Flat {
     }
 }
 
-fn direct(a: DVec3, b: DVec3) -> Route {
+fn direct(_: &str, a: DVec3, b: DVec3) -> Route {
     Route { points: vec![a, b], from_graph: false }
 }
 

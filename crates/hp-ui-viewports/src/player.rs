@@ -242,6 +242,18 @@ impl PropBodies {
         trains: &crate::trains::Trains,
         hidden: &std::collections::HashSet<hp_vmf::Id>,
     ) {
+        self.update_around(state, &[center], doors, trains, hidden);
+    }
+
+    /// CSEET Sequence Preview: the props near any of the places.
+    pub fn update_around(
+        &mut self,
+        state: &mut AppState,
+        centers: &[DVec3],
+        doors: &Doors,
+        trains: &crate::trains::Trains,
+        hidden: &std::collections::HashSet<hp_vmf::Id>,
+    ) {
         let key = (state.doc.scene_revision(), state.doc.scene().entities().len());
         if self.props.as_ref().is_none_or(|(k, _)| *k != key) {
             self.props = Some((key, prop_infos(state)));
@@ -252,7 +264,8 @@ impl PropBodies {
                 continue;
             }
             let moved = trains.child_transform(info.id).unwrap_or_else(|| doors.transform(info.id));
-            if moved.transform_point3(info.origin).distance(center) > PROP_RANGE {
+            let at = moved.transform_point3(info.origin);
+            if centers.iter().all(|c| c.distance(at) > PROP_RANGE) {
                 continue;
             }
             wanted.push((info.id, (info.model.clone(), info.origin, info.angles, info.scale, moved), info.pushable));
@@ -695,7 +708,7 @@ impl Doors {
         self.map.get(&id).filter(|d| d.open > 0.0).map_or(glam::DMat4::IDENTITY, Door::transform)
     }
 
-    fn trace(&self, ray: &hp_geom::Ray, max: f64) -> Option<f64> {
+    pub(crate) fn trace(&self, ray: &hp_geom::Ray, max: f64) -> Option<f64> {
         let mut best: Option<f64> = None;
         for d in self.map.values().filter(|d| d.open > 0.0) {
             for t in &d.moved {
@@ -1327,6 +1340,7 @@ pub fn counter_lines(
     }
     lines.push(hearing_line(state));
     lines.push(t!("viewport.player.keys").to_owned());
+    lines.push(t!("viewport.scene.keys").to_owned());
     lines
 }
 

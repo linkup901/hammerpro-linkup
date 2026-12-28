@@ -19,10 +19,17 @@ pub struct ReplayEvent {
     pub target: String,
 }
 
-#[derive(Default, Debug)]
+#[derive(Debug)]
 pub(super) struct Trace {
     pub events: Vec<ReplayEvent>,
     pub limited: bool,
+    pub limit: usize,
+}
+
+impl Default for Trace {
+    fn default() -> Self {
+        Trace { events: Vec::new(), limited: false, limit: EVENT_LIMIT }
+    }
 }
 
 impl Trace {
@@ -37,7 +44,7 @@ impl Trace {
         parameter: &str,
         target: &str,
     ) {
-        if self.events.len() >= EVENT_LIMIT {
+        if self.events.len() >= self.limit {
             self.limited = true;
             return;
         }

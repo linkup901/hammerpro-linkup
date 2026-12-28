@@ -123,7 +123,8 @@ impl ScriptDef {
 pub struct Services<'a> {
     pub anim: &'a dyn AnimSource,
     pub world: &'a dyn SceneWorld,
-    pub route: &'a dyn Fn(DVec3, DVec3) -> Route,
+    /// The way of an NPC of this class from one point to another.
+    pub route: &'a dyn Fn(&str, DVec3, DVec3) -> Route,
 }
 
 /// What controls an actor.
@@ -276,7 +277,7 @@ impl Actor {
     }
 
     fn head_for(&mut self, sv: &Services<'_>, goal: DVec3) {
-        self.route = (sv.route)(self.origin, goal);
+        self.route = (sv.route)(&self.class, self.origin, goal);
         if self.route.points.len() < 2 {
             self.route = Route { points: vec![self.origin, goal], from_graph: false };
         }
@@ -369,7 +370,7 @@ fn clip_speed(clip: &ClipInfo) -> f64 {
 }
 
 /// Something the stage did.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Event {
     /// An output of a script.
     Output { entity: u32, output: &'static str },
