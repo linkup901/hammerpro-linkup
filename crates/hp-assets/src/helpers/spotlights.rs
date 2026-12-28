@@ -227,6 +227,8 @@ pub(crate) fn beam_parts(
 pub(crate) struct SpotlightProducer {
     ids: AHashSet<Id>,
     overrides: Vec<(Id, bool)>,
+    /// CSEET Sequence Preview: origin, angles and existence of the ones that the running scene moves.
+    posed: Vec<(Id, DVec3, DVec3, bool)>,
     waiting: bool,
     dirty: bool,
     spinning: bool,
@@ -246,6 +248,20 @@ impl SpotlightProducer {
             .filter_map(|o| Some((o.id, o.on?)))
             .collect();
         out.sort_unstable();
+        out
+    }
+
+    fn posed(cx: &ProducerCx<'_>) -> Vec<(Id, DVec3, DVec3, bool)> {
+        let scene = cx.doc.scene();
+        let mut out: Vec<(Id, DVec3, DVec3, bool)> = cx
+            .assets
+            .poses
+            .map
+            .iter()
+            .filter(|(id, _)| scene.entity(**id).is_some_and(|n| is_spotlight(&n.entity.classname)))
+            .map(|(id, p)| (*id, p.origin, p.angles, p.visible))
+            .collect();
+        out.sort_unstable_by_key(|p| p.0);
         out
     }
 
@@ -286,7 +302,7 @@ impl DerivedProducer for SpotlightProducer {
             self.dirty = true;
         }
         let overrides = Self::overrides(cx);
-        if overrides != self.overrides {
+        if overrides != self.overrides || Self::posed(cx) != self.posed {
             self.dirty = true;
         }
         let scene = cx.doc.scene();
@@ -307,6 +323,7 @@ impl DerivedProducer for SpotlightProducer {
         self.dirty = false;
         self.ids.clear();
         self.overrides = Self::overrides(cx);
+        self.posed = Self::posed(cx);
         let mut found: Vec<(Id, Spotlight)> = cx
             .doc
             .scene()
@@ -315,7 +332,12 @@ impl DerivedProducer for SpotlightProducer {
             .filter(|(id, n)| is_spotlight(&n.entity.classname) && cx.doc.is_entity_visible(**id))
             .filter_map(|(id, n)| {
                 let over = self.overrides.iter().find(|(o, _)| o == id).map(|(_, on)| *on);
-                Some((*id, spotlight(&n.entity, over)?))
+                let mut s = spotlight(&n.entity, over)?;
+                if let Some((_, origin, angles, exists)) = self.posed.iter().find(|p| p.0 == *id) {
+                    s.dir = hp_geom::angles_to_vectors(*angles).0.try_normalize()?;
+                    (s.origin, s.angles, s.on) = (*origin, *angles, s.on && *exists);
+                }
+                Some((*id, s))
             })
             .collect();
         found.sort_unstable_by_key(|(id, _)| *id);

@@ -551,6 +551,8 @@ impl Viewports {
 
         let tool_id = tool.id();
         let nav_view = self.navigate(&ctx, state, &input, &slots, hovered, &cfg, ppp, dnd_active, tool);
+        // CSEET Sequence Preview: after the simulation of this frame, before the scene sync.
+        state.assets.set_scene_poses(&state.scene_play);
         if self.is_cursor_free() {
             input.modifiers.alt = false;
         }

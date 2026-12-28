@@ -269,7 +269,7 @@ pub(crate) fn entity_flags(doc: &Document, id: Id) -> ObjectFlags {
     f
 }
 
-fn point_entity_flags(doc: &Document, id: Id, room: Option<&SkyRoom>, props: StaticPropShadows) -> ObjectFlags {
+pub(crate) fn point_entity_flags(doc: &Document, id: Id, room: Option<&SkyRoom>, props: StaticPropShadows) -> ObjectFlags {
     let mut f = entity_flags(doc, id);
     if room.is_some_and(|r| r.entities.contains(&id)) {
         f |= ObjectFlags::SKY_3D;
@@ -573,6 +573,9 @@ impl AssetManager {
         }
         let doc: &Document = doc;
         let full = changes.everything || !self.scene.initialized;
+        let placements_changed =
+            full || restored || !changes.entities_changed.is_empty() || !changes.entities_removed.is_empty();
+        self.sync_poses(doc, renderer, &display, placements_changed);
         let cube_rebuild = self.sync_editor_cubes(doc, renderer, &changes, full || restored);
         lap.mark("cubes");
         if full {
@@ -636,7 +639,7 @@ impl AssetManager {
         }
         if std::mem::take(&mut self.play_hidden_dirty) {
             let _span = hp_app::runtime::Span::new("play_hidden");
-            renderer.set_play_hidden(self.play_hidden.iter().copied().collect());
+            renderer.set_play_hidden(self.play_hidden.union(&self.poses.hidden).copied().collect());
         }
         self.sync_play_world(doc, renderer, full);
         lap.mark("play_world");
@@ -738,7 +741,11 @@ impl AssetManager {
             self.rebuild_sprites(renderer);
         }
         lap.mark("sprites");
-        if opts.lighting_preview && (map_changed || self.scene.buried_pending || self.scene.lights_dirty) {
+        // Lights that actors carry change every frame; the other lights stay as buried as they were.
+        let carried = !self.poses.is_empty() && prev.is_some_and(|p| p.lighting_preview);
+        if opts.lighting_preview
+            && (map_changed || self.scene.buried_pending || self.scene.lights_dirty && !carried)
+        {
             let _span = hp_app::runtime::Span::new("buried_lights");
             self.update_buried_lights(doc);
         }
@@ -749,6 +756,7 @@ impl AssetManager {
             let ids: Vec<Id> = changes.solids_changed.iter().chain(changes.solids_removed.iter()).copied().collect();
             self.update_see_through(doc, renderer, &display, Some(&ids));
         }
+        self.scene.lights_dirty |= std::mem::take(&mut self.poses.lights_dirty);
         self.rebuild_lights(doc, renderer, opts, &display);
         lap.mark("lights");
         self.sync_collision(renderer, &display);
@@ -1685,6 +1693,7 @@ impl AssetManager {
 
     fn rebuild_instances(&mut self, doc: &Document, renderer: &mut Renderer) {
         self.poll_ragdolls(renderer);
+        self.scene.instances_dirty |= self.poses.waiting > 0;
         if !self.scene.instances_dirty {
             if !self.scene.instances_streamed {
                 return;
@@ -1714,6 +1723,7 @@ impl AssetManager {
             }
         }
         self.scene.lighting_origin_names = wanted;
+        self.posed_models(renderer);
         let player = self.player_instance(renderer);
         let ragdolls = self.ragdoll_models(doc, renderer);
         let details = self.play_detail_instances(renderer);
@@ -1723,8 +1733,8 @@ impl AssetManager {
             .ents
             .iter()
             .filter_map(|(id, s)| {
-                let model = ragdolls.get(id).copied().or(s.model)?;
-                if self.play_hidden.contains(&entity_object(*id)) {
+                let model = ragdolls.get(id).or(self.poses.models.get(id)).copied().or(s.model)?;
+                if self.play_hidden.contains(&entity_object(*id)) || self.poses.hides(*id) {
                     return None;
                 }
                 let mut m = entity_matrix(s.desc.origin, s.desc.angles, s.desc.scale);
@@ -1753,9 +1763,10 @@ impl AssetManager {
                     fade: s.desc.fade,
                 })
             })
-            .chain(self.scene.derived.models().map(|m| {
+            .chain(self.scene.derived.models().filter(|m| !self.poses.hides_object(m.object)).map(|m| {
                 let mut m = *m;
-                if let Some(t) = self.scene.derived.owner_of(m.object).and_then(|o| self.play_transforms.get(&o)) {
+                let owner = self.scene.derived.owner_of(m.object).and_then(|o| self.play_transforms.get(&o));
+                if let Some(t) = owner.or_else(|| self.poses.effect(m.object)) {
                     m.transform = (t.as_mat4() * glam::Mat4::from_cols_array_2d(&m.transform)).to_cols_array_2d();
                 }
                 m
@@ -1782,7 +1793,14 @@ impl AssetManager {
         self.mats.desc(material).is_some_and(|d| d.texture == Some(hp_render::TexId::MISSING))
     }
 
-    fn upsert_entity_box(&mut self, renderer: &mut Renderer, id: Id, desc: &EntityDesc, model: bool, filled: bool) {
+    pub(crate) fn upsert_entity_box(
+        &mut self,
+        renderer: &mut Renderer,
+        id: Id,
+        desc: &EntityDesc,
+        model: bool,
+        filled: bool,
+    ) {
         let obj = entity_object(id);
         if model || self.scene.game_look {
             renderer.remove_object(obj);
@@ -1791,7 +1809,8 @@ impl AssetManager {
         let fill = if self.scene.display.is_some_and(|d| d.object_colors_3d) { desc.color } else { desc.classic };
         let [r, g, b] = fill;
         let mat = self.flat_material([r, g, b, BOX_ALPHA]);
-        let (min, max) = (desc.origin + desc.bounds.0, desc.origin + desc.bounds.1);
+        let origin = self.poses.map.get(&id).map_or(desc.origin, |p| p.origin);
+        let (min, max) = (origin + desc.bounds.0, origin + desc.bounds.1);
         renderer.upsert_object(obj, box_mesh(min, max, mat, filled, desc.color));
     }
 
@@ -1834,6 +1853,9 @@ impl AssetManager {
             .ents
             .iter()
             .filter_map(|(id, s)| {
+                if self.poses.hides(*id) {
+                    return None;
+                }
                 let pos = self.play_transforms.get(id).map_or(s.desc.origin, |m| m.transform_point3(s.desc.origin));
                 Some(SpriteInstance {
                     pos: pos.as_vec3().to_array(),
@@ -1843,9 +1865,10 @@ impl AssetManager {
                     object: entity_object(*id),
                 })
             })
-            .chain(self.scene.derived.sprites().map(|sp| {
+            .chain(self.scene.derived.sprites().filter(|sp| !self.poses.hides_object(sp.object)).map(|sp| {
                 let mut sp = *sp;
-                if let Some(t) = self.scene.derived.owner_of(sp.object).and_then(|o| self.play_transforms.get(&o)) {
+                let owner = self.scene.derived.owner_of(sp.object).and_then(|o| self.play_transforms.get(&o));
+                if let Some(t) = owner.or_else(|| self.poses.effect(sp.object)) {
                     sp.pos = t.as_mat4().transform_point3(glam::Vec3::from(sp.pos)).to_array();
                 }
                 sp
@@ -1857,7 +1880,7 @@ impl AssetManager {
             .ents
             .iter()
             .filter_map(|(id, s)| {
-                if s.desc.sprite_is_icon {
+                if s.desc.sprite_is_icon || self.poses.hides(*id) {
                     return None;
                 }
                 let material = s.sprite?;
@@ -1894,7 +1917,7 @@ impl AssetManager {
                     orientation: a.sprite_orientation,
                     origin: a.sprite_origin,
                     srgb_color: a.sprite_srgb,
-                    angles: s.desc.angles.as_vec3().to_array(),
+                    angles: self.poses.map.get(id).map_or(s.desc.angles, |p| p.angles).as_vec3().to_array(),
                     hdr_scale: s.desc.sprite_hdr_scale,
                     glow_proxy: s.desc.sprite_glow_proxy,
                 })
@@ -1905,9 +1928,11 @@ impl AssetManager {
             .scene
             .derived
             .beams()
+            .filter(|b| !self.poses.hides_object(b.object))
             .map(|b| {
                 let mut b = *b;
-                if let Some(t) = self.scene.derived.owner_of(b.object).and_then(|o| self.play_transforms.get(&o)) {
+                let owner = self.scene.derived.owner_of(b.object).and_then(|o| self.play_transforms.get(&o));
+                if let Some(t) = owner.or_else(|| self.poses.effect(b.object)) {
                     let m = t.as_mat4();
                     b.start = m.transform_point3(glam::Vec3::from(b.start)).to_array();
                     b.end = m.transform_point3(glam::Vec3::from(b.end)).to_array();
@@ -1947,7 +1972,7 @@ impl AssetManager {
         self.scene.lights_dirty = false;
         let projected = if d.projected_textures {
             let targets = target_origins(doc);
-            crate::projectors::collect(doc, self.fs.as_ref(), &targets, &self.scene.projector_overrides)
+            crate::projectors::collect(doc, self.fs.as_ref(), &targets, &self.scene.projector_overrides, &self.poses.map)
         } else {
             Vec::new()
         };
@@ -1972,11 +1997,12 @@ impl AssetManager {
         let mut sun: Option<(u8, crate::lights::SceneLight)> = None;
         for id in ids {
             let Some(mut light) = self.scene.ents.get(&id).and_then(|s| s.desc.light) else { continue };
-            if !doc.is_entity_visible(id) || !lighting.uses_entity(id) {
+            if !doc.is_entity_visible(id) || !lighting.uses_entity(id) || self.poses.hides(id) {
                 continue;
             }
             let node = doc.scene().entity(id);
-            if let Some(e) = node.map(|n| &n.entity)
+            let posed = self.poses.map.contains_key(&id);
+            if let Some(e) = node.map(|n| &n.entity).filter(|_| !posed)
                 && let Some(t) = crate::lights::target_name(e)
             {
                 targets.insert(t.to_owned());
@@ -1995,7 +2021,7 @@ impl AssetManager {
                 }
                 continue;
             }
-            if self.scene.buried_lights.contains(&id) {
+            if self.scene.buried_lights.contains(&id) && !posed {
                 continue;
             }
             if let Some(m) = self.play_transforms.get(&id) {

@@ -421,6 +421,14 @@ pub trait AssetsApi {
         Vec::new()
     }
     fn set_projector_overrides(&mut self, _overrides: &[ProjectorOverride]) {}
+    /// CSEET Sequence Preview: draw the entities as the running scene has them (called every frame; no poses, no
+    /// change).
+    fn set_scene_poses(&mut self, _play: &ScenePlay) {}
+    /// CSEET Sequence Preview: lengths, movements, walks and attachments of the models of the mounted game. None
+    /// until the game content is mounted. The answers are cached, so it may be asked every frame.
+    fn anim_source(&self) -> Option<Arc<dyn hp_seq::actor::AnimSource + Send + Sync>> {
+        None
+    }
     fn light_preview(&self) -> Option<LightPreviewReport> {
         None
     }
