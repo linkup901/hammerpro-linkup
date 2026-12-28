@@ -1977,6 +1977,8 @@ impl AssetManager {
             Vec::new()
         };
         renderer.set_projectors(&projected);
+        // CSEET: in the player view the projected lights also show without the lighting preview.
+        renderer.set_textured_projectors(!self.poses.map.is_empty() || !self.scene.projector_overrides.is_empty());
         let hdr = d.light_hdr;
         if !opts.lighting_preview {
             self.scene.animated_lights = false;
