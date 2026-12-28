@@ -9,6 +9,7 @@ use hp_app::runtime::helpers::fire;
 
 use crate::player::{self, Doors};
 
+mod physics;
 mod replay;
 pub mod run;
 pub mod scene;
@@ -66,6 +67,11 @@ pub struct IoSim {
     looking: (f64, f64),
     crouched: bool,
     view_left: Option<Id>,
+    /// Dead NPCs, and when the game takes them and what hangs on them away.
+    dying: Vec<(f64, Id)>,
+    /// CSEET: props and ragdolls set free by the scene, and what was said about them (models, limit).
+    physics: hp_scenephys::LivePhysics,
+    physics_noted: (usize, bool),
 }
 
 fn flag(e: &Entity, bit: i64) -> bool {
@@ -330,6 +336,7 @@ impl IoSim {
         self.burn_out(state);
         self.dispatch_due(state, doors, feet);
         self.step_scene(state, doors, feet, height, dt);
+        self.physics_step(state, doors, dt);
     }
 
     fn dispatch_due(&mut self, state: &AppState, doors: &mut Doors, feet: DVec3) {
@@ -543,6 +550,10 @@ impl IoSim {
     ) -> bool {
         let c = class(e);
         let input = input.to_ascii_lowercase();
+        // The physics looks at what stands on a thing before it goes. Templates are the scene's.
+        if !input.starts_with("forcespawn") && self.physics_input(state, doors, e, &c, &input, param) {
+            return true;
+        }
         if self.scene_input(state, doors, id, e, &input, param, feet) {
             return true;
         }

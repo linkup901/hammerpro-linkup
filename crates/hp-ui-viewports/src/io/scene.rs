@@ -39,6 +39,7 @@ pub struct Now<'a> {
     pub gone: &'a HashSet<Id>,
     /// Lights that inputs have changed.
     pub lights: &'a HashMap<Id, hp_app::state::ProjectorOverride>,
+    pub physics: &'a hp_scenephys::LivePhysics,
     /// What trains carry, from where the map has it.
     pub moved: &'a HashMap<Id, DMat4>,
     pub feet: DVec3,
@@ -100,7 +101,7 @@ fn angles_of(m: &DMat4) -> DVec3 {
     hp_geom::matrix_angles(&glam::DMat3::from_mat4(*m))
 }
 
-fn home(e: &Entity) -> DMat4 {
+pub(super) fn home(e: &Entity) -> DMat4 {
     let finite = |v: Option<DVec3>| v.filter(|v| v.is_finite()).unwrap_or_default();
     matrix(finite(e.origin()), finite(e.angles()))
 }
@@ -218,6 +219,8 @@ pub struct Play {
     children: HashMap<String, Vec<Id>>,
     /// Template entities that are not there yet.
     waiting: HashSet<Id>,
+    /// Templates that spawned.
+    spawned: HashSet<Id>,
     killed: HashSet<Id>,
     beams: BTreeMap<Id, Beam>,
     camera: Option<Camera>,
@@ -418,6 +421,11 @@ impl Play {
         if let Some(a) = self.stage.actors.get(&id) {
             return matrix(a.origin, a.angles);
         }
+        if now.physics.owns(id)
+            && let Some((delta, e)) = now.physics.delta(id).zip(now.entity(id))
+        {
+            return delta * home(e);
+        }
         let Some(node) = self.nodes.get(&id) else {
             let place = now.entity(id).map_or(DMat4::IDENTITY, home);
             return now.moved.get(&id).map_or(place, |m| *m * place);
@@ -567,6 +575,9 @@ impl Play {
     pub fn spawn(&mut self, now: &Now<'_>, template: Id, at: Option<DMat4>) {
         let Some(e) = now.entity(template) else { return };
         let members = self.members(template).to_vec();
+        if !self.spawned.insert(template) {
+            self.note(tf!("viewport.scene.second_copy", label(e)));
+        }
         for id in &members {
             self.remove(*id);
         }

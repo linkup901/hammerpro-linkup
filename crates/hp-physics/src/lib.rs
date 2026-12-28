@@ -125,6 +125,8 @@ pub struct Simulation {
     accumulator: f64,
     water: Vec<WaterVolume>,
     contacts: Contacts,
+    /// CSEET: collision that scripts can move or take away (doors, trains, breakables).
+    moving: HashMap<u64, RigidBodyHandle>,
     pub paused: bool,
     pub settings: Settings,
 }
@@ -161,6 +163,7 @@ impl Simulation {
             accumulator: 0.0,
             water: Vec::new(),
             contacts: Contacts::default(),
+            moving: HashMap::new(),
             paused: true,
             settings: settings.clamped(),
         }
@@ -256,6 +259,98 @@ impl Simulation {
         self.world.insert_collider(mesh.friction(0.8), None);
         Ok(())
     }
+    /// CSEET: collision with a name, which [`Self::move_mesh`] moves and [`Self::remove_mesh`] takes away.
+    pub fn add_moving_mesh(
+        &mut self,
+        id: u64,
+        vertices: &[DVec3],
+        triangles: &[[u32; 3]],
+        transform: Transform,
+    ) -> Result<(), Error> {
+        if self.moving.contains_key(&id) {
+            return Err(Error::Duplicate(id));
+        }
+        if vertices.iter().any(|p| !p.is_finite()) || triangles.iter().flatten().any(|i| *i as usize >= vertices.len())
+        {
+            return Err(Error::Geometry);
+        }
+        let at = pose(transform).ok_or(Error::Properties)?;
+        let mesh = ColliderBuilder::trimesh(vertices.iter().map(|p| vector(*p * UNIT)).collect(), triangles.to_vec())
+            .map_err(|_| Error::Geometry)?;
+        let handle = self.world.insert_body(RigidBodyBuilder::kinematic_position_based().pose(at));
+        self.world.insert_collider(mesh.friction(0.8), Some(handle));
+        self.moving.insert(id, handle);
+        Ok(())
+    }
+    /// CSEET: where the mesh is at the end of the next step; what stands on it is carried along.
+    pub fn move_mesh(&mut self, id: u64, transform: Transform) {
+        if let Some(at) = pose(transform)
+            && let Some(handle) = self.moving.get(&id)
+        {
+            self.world.bodies[*handle].set_next_kinematic_position(at);
+        }
+    }
+    pub fn remove_mesh(&mut self, id: u64) -> bool {
+        self.moving.remove(&id).is_some_and(|handle| self.world.remove_body(handle).is_some())
+    }
+    /// CSEET: takes a body and its joints out of the simulation.
+    pub fn remove_body(&mut self, id: BodyId) -> bool {
+        let Some(binding) = self.bindings.remove(&id) else { return false };
+        if self.drag.as_ref().is_some_and(|drag| drag.target == binding.handle) {
+            self.end_drag();
+        }
+        self.reverse.remove(&binding.handle);
+        let name = u128::from(id) + 1;
+        self.contacts.0.retain(|(a, b)| *a != name && *b != name);
+        self.world.remove_body(binding.handle).is_some()
+    }
+    /// CSEET: Source's EnableMotion and DisableMotion: a body without motion stays as solid as a wall.
+    pub fn set_motion(&mut self, id: BodyId, enabled: bool) {
+        if let Some(binding) = self.bindings.get(&id) {
+            let body = &mut self.world.bodies[binding.handle];
+            // Locked axes instead of a fixed body: joints and contacts stay as they are.
+            let locked = if enabled { LockedAxes::empty() } else { LockedAxes::all() };
+            if body.locked_axes() != locked {
+                body.set_linvel(Vector::ZERO, false);
+                body.set_angvel(Vector::ZERO, false);
+                body.set_locked_axes(locked, enabled);
+            }
+        }
+    }
+    pub fn wake(&mut self, id: BodyId) {
+        if let Some(binding) = self.bindings.get(&id) {
+            self.world.wake_up(binding.handle, true);
+        }
+    }
+    pub fn sleep(&mut self, id: BodyId) {
+        if let Some(binding) = self.bindings.get(&id) {
+            self.world.bodies[binding.handle].sleep();
+        }
+    }
+    pub fn is_sleeping(&self, id: BodyId) -> bool {
+        self.bindings.get(&id).is_some_and(|binding| self.world.bodies[binding.handle].is_sleeping())
+    }
+    pub fn mass(&self, id: BodyId) -> Option<f64> {
+        self.bindings.get(&id).map(|binding| binding.mass)
+    }
+    pub fn center(&self, id: BodyId) -> Option<DVec3> {
+        self.bindings.get(&id).map(|binding| {
+            let body = &self.world.bodies[binding.handle];
+            from_vector(body.position().transform_point(body.mass_properties().local_mprops.local_com)) / UNIT
+        })
+    }
+    /// CSEET: a push in Source's units (kg times inches per second) at a point of the world.
+    pub fn push(&mut self, id: BodyId, impulse: DVec3, point: DVec3) {
+        if impulse.is_finite()
+            && point.is_finite()
+            && let Some(binding) = self.bindings.get(&id)
+        {
+            let body = &mut self.world.bodies[binding.handle];
+            body.apply_impulse_at_point(vector(impulse * UNIT), vector(point * UNIT), true);
+        }
+    }
+    /// Finds the contacts before the first step, for rays. CSEET: not for a running simulation: rapier then takes the
+    /// new bodies as known without putting them in an island. There, the next step finds them.
     pub fn prepare(&mut self) {
         self.world.detect_collisions(&self.contacts, &());
     }
@@ -419,6 +514,18 @@ impl Simulation {
         let (collider, distance) = self.world.cast_ray(&ray, max_distance * UNIT, true, QueryFilter::default())?;
         let body = self.world.colliders[collider].parent().and_then(|parent| self.reverse.get(&parent).copied());
         Some(RayHit { body, point: origin + direction * (distance / UNIT) })
+    }
+    /// CSEET: true when the map (not a body) is between two points.
+    pub fn walled(&self, from: DVec3, to: DVec3) -> bool {
+        let Some(direction) = (to - from).try_normalize().filter(|_| from.is_finite() && to.is_finite()) else {
+            return false;
+        };
+        let map = |_: ColliderHandle, collider: &Collider| {
+            collider.parent().is_none_or(|parent| !self.reverse.contains_key(&parent))
+        };
+        let filter = QueryFilter { predicate: Some(&map), ..Default::default() };
+        let ray = Ray::new(vector(from * UNIT), vector(direction));
+        self.world.cast_ray(&ray, from.distance(to) * UNIT, true, filter).is_some()
     }
     pub fn shoot(&mut self, origin: DVec3, direction: DVec3, strength: f64) -> Option<BodyId> {
         let (id, point) = self.ray(origin, direction, 65536.0)?;
@@ -597,6 +704,46 @@ mod tests {
             friction: 0.8,
             restitution: 0.0,
         }
+    }
+    #[test]
+    fn motion_and_removal_follow_the_scripts() {
+        let mut sim = Simulation::new(Settings { air_density: 0.0, ..Default::default() });
+        let plate: Vec<DVec3> =
+            [(-64.0, -64.0), (64.0, -64.0), (64.0, 64.0), (-64.0, 64.0)].map(|(x, y)| DVec3::new(x, y, 0.0)).to_vec();
+        sim.add_moving_mesh(7, &plate, &[[0, 1, 2], [0, 2, 3]], Transform::default()).unwrap();
+        sim.add_body(&cube(1, DVec3::Z * 100.0)).unwrap();
+        sim.set_motion(1, false);
+        for _ in 0..120 {
+            sim.step();
+        }
+        assert_eq!(sim.transform(1).unwrap().position.z, 100.0, "no motion, no fall");
+        sim.set_motion(1, true);
+        for _ in 0..360 {
+            sim.step();
+        }
+        assert!((sim.transform(1).unwrap().position.z - 16.0).abs() < 1.0, "{:?}", sim.transform(1));
+        for k in 1..=120 {
+            sim.move_mesh(7, Transform { position: DVec3::Z * f64::from(k) * 0.5, ..Default::default() });
+            sim.step();
+        }
+        assert!((sim.transform(1).unwrap().position.z - 76.0).abs() < 2.0, "lifted: {:?}", sim.transform(1));
+        assert!(sim.remove_mesh(7) && !sim.remove_mesh(7));
+        sim.wake(1);
+        for _ in 0..180 {
+            sim.step();
+        }
+        assert!(sim.transform(1).unwrap().position.z < 0.0, "nothing holds it any more");
+        assert!(sim.remove_body(1) && sim.transform(1).is_none());
+        sim.step();
+    }
+    #[test]
+    fn pushes_use_source_units() {
+        let mut sim = Simulation::new(Settings { gravity: 0.0, air_density: 0.0, time_scale: 1.0 });
+        sim.add_body(&cube(1, DVec3::ZERO)).unwrap();
+        sim.prepare();
+        let center = sim.center(1).unwrap();
+        sim.push(1, DVec3::X * 1000.0, center);
+        assert!((sim.velocity(1).unwrap().x - 1000.0 / sim.mass(1).unwrap()).abs() < 1e-6);
     }
     fn floor(sim: &mut Simulation) {
         sim.add_static_mesh(

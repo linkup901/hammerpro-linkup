@@ -704,6 +704,7 @@ impl Viewports {
             state.runtime.lab.player.scene = Default::default();
             self.player_doors = player::Doors::default();
             state.assets.set_play_transforms(&[]);
+            state.assets.set_physics_bones(&[]);
             state.runtime.health.play_from = None;
             state.runtime.health.play_view = None;
             state.runtime.health.play_open_doors.clear();
@@ -862,6 +863,9 @@ impl Viewports {
         if scene_view.is_some_and(|(_, _, held)| held) {
             m = player::Move::default();
         }
+        // CSEET: what the scene's physics moves.
+        transforms.extend(sim.physics_transforms(state));
+        state.assets.set_physics_bones(&sim.physics().bones());
         p.trains = trains.report();
         if world.as_ref().map(std::sync::Arc::as_ptr)
             != self.player_world.as_ref().map(|(w, _)| std::sync::Arc::as_ptr(w))
@@ -979,18 +983,23 @@ impl Viewports {
             state.assets.set_play_hidden(&objs);
         }
         let span = hp_app::runtime::Span::new("player_props");
-        self.player_props.update(state, p.feet, &self.player_doors, trains, &self.player_io_hidden);
+        // CSEET: what the scene moves is not where the map has it: the player does not bump into the empty place.
+        let mut absent = self.player_io_hidden.clone();
+        absent.extend(state.scene_play.poses.iter().map(|pose| pose.entity));
+        absent.extend(sim.physics_transforms(state).into_iter().map(|(id, _)| id));
+        self.player_props.update(state, p.feet, &self.player_doors, trains, &absent);
         drop(span);
         let c = player::DocCollider {
             state,
             props: Some(&self.player_props),
             except: None,
             doors: Some(&self.player_doors),
-            hidden: Some(&self.player_io_hidden),
+            hidden: Some(&absent),
             trains: Some(&*trains),
         };
         let span = hp_app::runtime::Span::new("player_move");
-        let pushes = player::step(&mut p, m, cam.yaw_deg, cam.pitch_deg, dt, &c);
+        let mut pushes = player::step(&mut p, m, cam.yaw_deg, cam.pitch_deg, dt, &c);
+        pushes.retain(|(id, _)| !sim.physics().owns(*id));
         drop(span);
         if let Some(yaw) = player::teleport(state, &mut p, Some(&*trains)) {
             state.cameras.cam3d.yaw_deg = yaw;

@@ -49,6 +49,7 @@ pub(crate) const TR: TrTable = &[
     ("viewport.scene.light", "light turns {0} deg/s (fastest {1}), {2} deg to the {3}", "la lumière tourne à {0} deg/s (max {1}), {2} deg vers la {3}"),
     ("viewport.scene.left", "left", "gauche"),
     ("viewport.scene.right", "right", "droite"),
+    ("viewport.scene.second_copy", "{0} spawned again: the game has two copies now, only the new one is shown", "{0} est apparu de nouveau : le jeu a deux copies, seule la nouvelle est montrée"),
     ("viewport.scene.camera", "Scene camera: {0} - Esc goes back to your eyes", "Caméra de scène : {0} - Esc revient à vos yeux"),
     ("viewport.scene.keys", "O scene overlay - R restart the map logic", "O affichage de la scène - R relance la logique de la carte"),
 ];

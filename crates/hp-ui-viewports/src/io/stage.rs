@@ -6,12 +6,16 @@ use glam::DVec3;
 use hp_app::AppState;
 use hp_app::runtime::SceneReport;
 use hp_seq::actor::ActorPose;
-use hp_seq::script::is_npc;
+use hp_scenephys::Death;
+use hp_seq::script::{Mind, is_npc};
 use hp_vmf::{Entity, Id};
 
 use super::scene::{Did, Now, Play};
 use super::{IoSim, class, key_true, toggles_visibility};
 use crate::player::{self, Doors};
+
+/// Seconds until the game removes a dead NPC.
+const REMOVED_AFTER: f64 = 2.0;
 
 /// Inputs that start a scene on a map that had none.
 fn opens_a_scene(input: &str, class: &str) -> bool {
@@ -30,6 +34,7 @@ impl IoSim {
             hidden: &self.hidden,
             gone: &self.gone,
             lights: &self.projectors,
+            physics: &self.physics,
             moved: &self.moved,
             feet,
             crouched: self.crouched,
@@ -72,6 +77,7 @@ impl IoSim {
 
     pub(super) fn step_scene(&mut self, state: &AppState, doors: &Doors, feet: DVec3, height: f64, dt: f64) {
         self.crouched = height < player::HEIGHT;
+        self.remove_dead();
         let Some(mut scene) = self.scene.take() else { return };
         scene.step(&self.now(state, doors, feet), dt);
         if scene.view().is_none() {
@@ -98,6 +104,51 @@ impl IoSim {
                     }
                     let name = state.doc.scene().entity(npc).map(|n| super::label(&n.entity)).unwrap_or_default();
                     self.note(hp_app::tf!("viewport.scene.sees", name, text));
+                }
+            }
+        }
+    }
+
+    /// An NPC is killed: it falls, and what hangs on it stays in the air until the game removes it.
+    fn die(&mut self, state: &AppState, doors: &Doors, id: Id) {
+        let mut death = Death::default();
+        if let Some(a) = self.scene.as_ref().and_then(|s| s.stage.actors.get(&id)) {
+            if a.mind == Mind::Dead {
+                return;
+            }
+            death.placement = Some(glam::DMat4::from_rotation_translation(hp_geom::angles_to_quat(a.angles), a.origin));
+            death.sequence = a.sequence.clone().map(|s| (s, a.cycle));
+            if a.moving() {
+                let running = a.mind == Mind::Attack;
+                let speed = self.around.anim.gait(&a.model, running).map_or(0.0, |g| g.speed);
+                let (sin, cos) = a.angles.y.to_radians().sin_cos();
+                death.velocity = DVec3::new(cos, sin, 0.0) * speed;
+            }
+        }
+        self.fire(state, id, "OnDeath");
+        self.kill(state, doors, id, &death);
+        if let Some(scene) = &mut self.scene {
+            scene.stage.kill(id);
+        }
+        self.dying.push((self.time + REMOVED_AFTER, id));
+        self.absorb(state);
+    }
+
+    /// `BecomeRagdollOnClient`: the dead are removed two seconds later, with everything parented to them.
+    fn remove_dead(&mut self) {
+        let time = self.time;
+        let due: Vec<Id> = self.dying.iter().filter(|d| d.0 <= time).map(|d| d.1).collect();
+        if due.is_empty() {
+            return;
+        }
+        self.dying.retain(|d| d.0 > time);
+        for id in due {
+            for member in self.scene.as_ref().map(|s| s.family(id)).unwrap_or_default() {
+                if member == id {
+                    // Its ragdoll stays.
+                    self.gone.insert(id);
+                } else {
+                    self.vanish(member);
                 }
             }
         }
@@ -136,18 +187,20 @@ impl IoSim {
             "env_entity_maker" => input.starts_with("forcespawn"),
             _ => false,
         };
-        if dies || matches!(input, "kill" | "killhierarchy" | "break") {
+        if dies {
+            self.scene = Some(scene);
+            self.die(state, doors, id);
+            return true;
+        }
+        if matches!(input, "kill" | "killhierarchy" | "break") {
             let family = scene.family(id);
             self.scene = Some(scene);
-            if dies {
-                self.fire(state, id, "OnDeath");
-            }
             for member in family {
                 self.vanish(member);
             }
             self.absorb(state);
             // The general "Kill" does the rest.
-            return dies;
+            return false;
         }
         if spawns {
             let handled = self.spawn(state, doors, &mut scene, id, e, input, param, feet);
@@ -212,6 +265,10 @@ impl IoSim {
         }
         scene.spawn(&self.now(state, doors, feet), template, place);
         self.scene_said(state, scene);
+        let from = state.doc.scene().entity(template).map(|n| super::scene::home(&n.entity)).unwrap_or_default();
+        let delta = place.map_or(glam::DMat4::IDENTITY, |p| p * from.inverse());
+        let members = scene.members(template).to_vec();
+        self.physics_spawn(state, maker.then_some(e), &members, delta);
         self.fire(state, id, "OnEntitySpawned");
         true
     }
@@ -230,9 +287,18 @@ impl IoSim {
         self.scene.is_some()
     }
 
-    /// What the scene changed, for the renderer.
+    /// What the scene and its physics changed, for the renderer.
     pub fn scene_poses(&self, state: &AppState, doors: &Doors, feet: DVec3) -> Vec<ActorPose> {
-        self.scene.as_ref().map(|s| s.poses(&self.now(state, doors, feet))).unwrap_or_default()
+        let scene = self.scene.as_ref().map(|s| s.poses(&self.now(state, doors, feet))).unwrap_or_default();
+        let physics = self.physics_poses(state);
+        if physics.is_empty() {
+            return scene;
+        }
+        let mut all: std::collections::BTreeMap<Id, ActorPose> = scene.into_iter().map(|p| (p.entity, p)).collect();
+        // The physics also names template entities it did not spawn itself; those are the scene's.
+        let absent = |id: &Id| self.gone.contains(id) || self.hidden.contains(id);
+        all.extend(physics.into_iter().filter(|p| p.visible || absent(&p.entity)).map(|p| (p.entity, p)));
+        all.into_values().collect()
     }
 
     pub fn scene_report(&self, state: &AppState, doors: &Doors, feet: DVec3) -> SceneReport {
