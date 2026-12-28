@@ -44,6 +44,29 @@ Un PNJ participe quand un script, un template ou un `ai_script_conditions` le no
 
 Le combat : un PNJ qui attaque se tourne vers vous, vient à environ 300 unités et vise, rien de plus. Ni les scènes chorégraphiées (`logic_choreographed_scene`), les PNJ qui se gênent, l'ouverture des portes, le fondu entre animations, ou la correction de position après une animation qui déplace le corps sans son origine.
 
+## Concevoir une scène dans l'éditeur
+
+Ceci fonctionne dans les vues 2D et 3D normales, sans `F6`.
+
+- **Distances** : sélectionnez un ou plusieurs `ai_script_conditions`, ou un PNJ. Des anneaux montrent les distances testées, et le PNJ montre son cône de vue. Glissez la poignée violette d'un anneau pour changer la valeur (pas de 10, `Maj` : 1). Les autres conditions sélectionnées avec la même distance suivent. Une seule étape d'annulation.
+- **Joueur de test** : clic droit sur le sol > **Joueur de test ici**, ou **Affichage > Joueur de test**. Son étiquette dit quelles conditions se déclencheraient là (`+`) et ce qui manque aux autres (`-`). Glissez-le par le disque à ses pieds, tournez-le avec le disque devant lui, cliquez le premier disque pour l'accroupir. Sans sélection, il teste toutes les conditions de la carte.
+- **Dans `F6`** : `PgUp` et `PgDn` changent de 50 la distance de la condition active la plus proche, avec `Maj` celle de toutes les conditions de même distance. `P` garde le changement : il est écrit dans la carte quand vous partez, en une étape d'annulation, et la console le nomme. Sans `P`, la console dit seulement ce que vous avez essayé.
+- **Acteur du script sélectionné** : avec un `scripted_sequence` sélectionné, son PNJ se tient à l'endroit du script, dans la première image de l'animation. **Affichage > Afficher / masquer > Acteur dans la dernière image** montre la fin.
+
+### Chronologie de scène
+
+**Affichage > Panneaux > Chronologie de scène**.
+
+1. Choisissez le **Départ** : un relais, modèle, trigger, bouton ou script, ou sélectionnez-en un et appuyez sur **Sélection**. Pour un trigger, sa sortie se déclenche, comme si le joueur entrait.
+2. Choisissez le **Joueur** : absent, le joueur de test, ou le chemin parcouru dans la dernière vue `F6`.
+3. Appuyez sur **Simuler**. Cela tourne en arrière-plan. Avec **Auto**, cela recommence après chaque modification de la carte.
+
+Chaque acteur a une ligne : bleu les trajets, vert d'eau les rotations, orange les animations, violet les attentes, gris sans script. Le trait vert dessous dit quand il voit le joueur. Suivent les lumières, les sons, les conditions remplies, et une ligne par entité qui envoie des sorties. Cliquez ou glissez dans les lignes pour déplacer la tête de lecture, `Espace` lance la lecture ; les vues montrent les acteurs et lumières à cet instant (la lumière projetée se voit le mieux en mode Éclairé). `Ctrl` + molette zoome, `Maj` + molette déplace. Cliquez une barre pour sélectionner son script.
+
+Glissez un losange pour changer le délai de sa sortie. Glissez la fin blanche d'une barre pour changer la seule valeur qui en décide : un délai, ou le **Refire Interval** d'un `logic_timer`. Pas de 0,1 s, `Maj` : plus fin. Une fin sans trait blanc vient de la distance, de la durée de l'animation ou du joueur ; survolez-la pour savoir.
+
+**Avertissements** liste ce qui peut clocher : un script au-dessus ou sous le sol ou sans place pour le PNJ, aucun chemin dans le graphe de nœuds, une séquence, un PNJ ou une cible qui manque, **No Interruptions** sur un PNJ qu'une alarme surveille, une lumière qui tourne à plus de 120 degrés par seconde ou pointe à plus de 45 degrés de côté pendant plus d'une demi-seconde, et plusieurs lumières projetées avec ombres à la fois. Cliquez pour y aller.
+
 ## Avec une IA (MCP)
 
 `play_scene` joue une scène sans vue et renvoie chaque acteur au fil du temps, ce qu'il voit, les événements et la vitesse des lumières :
@@ -58,6 +81,8 @@ Le combat : un PNJ qui attaque se tourne vers vous, vient à environ 300 unités
 ```
 
 `at` est en secondes. `fire` accepte aussi `Interrupt` sur un PNJ, qui représente des dégâts.
+
+`test_player` place le joueur de test et dit quelles conditions se déclencheraient. `scene_timeline` simule en lignes, dit pour chaque barre quelle valeur de la carte décide de sa fin, et liste les avertissements.
 
 ## Pages liées
 

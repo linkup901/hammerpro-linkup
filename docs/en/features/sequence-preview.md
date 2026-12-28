@@ -44,6 +44,29 @@ An NPC takes part when a script, a template or an `ai_script_conditions` names i
 
 Fighting: an NPC that attacks only turns to you, comes to about 300 units and aims. Also choreographed scenes (`logic_choreographed_scene`), NPCs in each other's way, opening doors, blending between animations, and the correction of the place at the end of an animation that moves the body but not its origin.
 
+## Designing a scene in the editor
+
+This works in the normal 2D and 3D views, without `F6`.
+
+- **Distances**: select one or more `ai_script_conditions`, or an NPC. Rings show the distances they test, and the NPC shows its view cone. Drag the violet handle of a ring to change the keyvalue (steps of 10, `Shift`: 1). The other selected conditions with the same distance change with it. One undo step.
+- **Test player**: right-click the floor > **Test player here**, or **View > Test player**. His label tells which conditions would fire there (`+`) and what the others miss (`-`). Drag him by the disc at his feet, turn him with the disc in front of him, click the lower disc to make him crouch. Without a selection he tests every condition of the map.
+- **In `F6`**: `PgUp` and `PgDn` change the distance of the nearest running condition by 50, with `Shift` that of all conditions with the same distance. `P` keeps the change: it is written into the map when you leave, as one undo step, and the console names it. Without `P` the console only tells what you tried.
+- **Actor of the selected script**: with a `scripted_sequence` selected, its NPC stands at the script in the first frame of the action animation. **View > Show / hide > Actor in the last frame** shows the end instead.
+
+### Scene timeline
+
+**View > Panels > Scene timeline**.
+
+1. Choose the **Start**: a relay, template, trigger, button or script, or select one and press **Selected**. For a trigger its output fires, as if the player walked in.
+2. Choose the **Player**: not there, the test player, or the way you walked in the last `F6` view.
+3. Press **Simulate**. It runs in the background. With **Auto** on it runs again after each change of the map.
+
+Every actor has a lane: blue walks, teal turns, orange animations, violet waits, grey without a script. The green line below says when it sees the player. Below are the lights, the sounds, the conditions that fired, and a lane for each entity that sends outputs. Click or drag in the lanes to move the playhead, `Space` plays; the views show the actors and lights at that moment (projected light shows best in the Lit render mode). `Ctrl` + wheel zooms, `Shift` + wheel moves. Click a bar to select its script.
+
+Drag a diamond to change the delay of its output. Drag the white end of a bar to change the one value that decides it: a delay, or the **Refire Interval** of a `logic_timer`. Steps of 0.1 s, `Shift`: finer. An end without a white line follows from the walking distance, the length of the animation or the player; hover it to read which.
+
+**Warnings** lists what may be wrong: a script above or under the floor or without room for the NPC, no way in the node graph, a missing sequence, NPC or target, **No Interruptions** on an NPC that an alarm watches, a light that turns faster than 120 degrees per second or points more than 45 degrees aside for over half a second, and several projected lights with shadows at once. Click one to go there.
+
 ## With an AI (MCP)
 
 `play_scene` plays a scene without a view and returns every actor over time, what it sees, the events and the speed of the lights:
@@ -58,6 +81,8 @@ Fighting: an NPC that attacks only turns to you, comes to about 300 units and ai
 ```
 
 `at` is in seconds. `fire` also takes `Interrupt` on an NPC, which stands for damage.
+
+`test_player` puts the test player somewhere and tells which conditions would fire. `scene_timeline` simulates into lanes, tells for every bar which value of the map decides its end, and lists the warnings.
 
 ## Related pages
 
