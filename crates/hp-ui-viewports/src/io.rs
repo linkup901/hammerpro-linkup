@@ -90,6 +90,11 @@ fn class(e: &Entity) -> String {
     e.classname.to_ascii_lowercase()
 }
 
+/// The name of an entity, else its class and number.
+pub(crate) fn scene_label(e: &Entity) -> String {
+    label(e)
+}
+
 fn label(e: &Entity) -> String {
     match e.get("targetname").map(str::trim).filter(|n| !n.is_empty()) {
         Some(n) => n.to_owned(),

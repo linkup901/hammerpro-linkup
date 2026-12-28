@@ -31,6 +31,7 @@ action_list! { lab_actions {
     StopBlenderLink => "stop_blender_link", Tools, ToolsBlender, None, Ready;
     InstallBlenderAddon => "install_blender_addon", Tools, ToolsBlender, None, Ready;
     TogglePlayerView => "toggle_player_view", View, ViewPlayer, sc(NONE, Key::F6), Ready;
+    ToggleTestPlayer => "toggle_test_player", View, ViewPlayer, None, Ready;
     OpenSoundEditor => "sound_editor", Tools, ToolsContent, None, Ready;
     OpenColorCorrectionEditor => "color_correction_editor", Tools, ToolsContent, None, Ready;
     ToggleColorCorrectionPreview => "toggle_color_correction_preview", View, ViewEnvironment, None, Ready;
@@ -107,6 +108,7 @@ pub(super) fn check(state: &AppState, action: Action) -> Option<Check> {
         Action::ToggleEntityFx => Some(Check::Toggle(state.settings.lab.show_entity_fx)),
         Action::ParticlePreview => Some(Check::Toggle(state.runtime.lab.particle_preview.open)),
         Action::TogglePlayerView => Some(Check::Toggle(state.runtime.lab.player.active)),
+        Action::ToggleTestPlayer => Some(Check::Toggle(state.runtime.scene_design.player.is_some())),
         Action::ToggleSoundscapeView => Some(Check::Toggle(state.settings.lab.soundscape.view)),
         Action::ToggleSoundscapeHearing => Some(Check::Toggle(state.settings.lab.soundscape.hearing)),
         _ => None,
@@ -279,6 +281,8 @@ pub(super) const TR: TrTable = &[
     ("lab.navgen.failed", "Nav mesh generation failed: {0}", "Échec de la génération du nav mesh : {0}"),
     ("action.load_nav_mesh", "Load nav mesh...", "Charger un nav mesh..."),
     ("action.toggle_player_view", "Player view", "Vue joueur"),
+    ("action.toggle_test_player", "Test player (who sees him there)", "Joueur de test (qui le voit là)"),
+    ("shell.undo.change_condition_distance", "Change condition distance", "Modification de la distance d'une condition"),
     ("action.sound_editor", "Sound editor...", "Éditeur de sons..."),
     ("action.color_correction_editor", "Color correction editor...", "Éditeur de correction des couleurs..."),
     (

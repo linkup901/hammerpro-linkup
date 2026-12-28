@@ -284,6 +284,8 @@ pub struct SceneNpc {
     pub ahead: Vec<glam::DVec3>,
     /// The way is a straight guess: no node graph.
     pub guess: bool,
+    /// Without its view cone and with a short label.
+    pub quiet: bool,
 }
 
 /// A distance an `ai_script_conditions` tests.
@@ -294,6 +296,10 @@ pub struct SceneRing {
     /// The test passes now.
     pub passed: bool,
     pub text: String,
+    /// The `ai_script_conditions` and the keyvalue the distance comes from, and the value with its sign.
+    pub entity: u32,
+    pub key: &'static str,
+    pub value: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

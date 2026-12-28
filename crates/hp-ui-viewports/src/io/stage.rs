@@ -283,6 +283,12 @@ impl IoSim {
         }
     }
 
+    pub fn tune(&mut self, id: Id, key: &'static str, value: f64) {
+        if let Some(scene) = &mut self.scene {
+            scene.tune(id, key, value);
+        }
+    }
+
     pub fn has_scene(&self) -> bool {
         self.scene.is_some()
     }

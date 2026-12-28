@@ -269,6 +269,7 @@ pub fn items() -> &'static [OverlayItem] {
                 appears: Some(|s| any_selected(s, has_radius)),
                 ..item("radius_spheres", G::Helpers, setting!(overlays.radius_spheres), None, Some(true), true)
             },
+            item("npc_ranges", G::Helpers, setting!(overlays.npc_ranges), None, None, false),
             item("cubemaps", G::Helpers, Backing::Action(Action::ToggleCubemaps), None, None, false),
             item("bounds", G::Helpers, Backing::Action(Action::ToggleBoundsOverlay), None, None, false),
             OverlayItem {
@@ -535,6 +536,12 @@ pub const TR: TrTable = &[
         "overlays.radius_spheres.tip",
         "Spheres for light falloff, sound radius and fade distances of the selected entity",
         "Sphères de portée de lumière, rayon sonore et distances de fondu de l'entité sélectionnée",
+    ),
+    ("overlays.npc_ranges", "NPC sight and condition distances", "Vue des PNJ et distances des conditions"),
+    (
+        "overlays.npc_ranges.tip",
+        "Rings with a drag handle for the distances of the selected ai_script_conditions, the view cone of the selected NPC, and the test player",
+        "Anneaux avec poignée pour les distances des ai_script_conditions sélectionnés, cône de vue du PNJ sélectionné et joueur de test",
     ),
     ("overlays.cubemaps", "Cubemap gizmos", "Gizmos des cubemaps"),
     (

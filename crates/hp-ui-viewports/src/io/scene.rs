@@ -21,7 +21,7 @@ use super::surroundings::{MapWorld, Surroundings};
 use super::{class, flag, float, key_true, label};
 use crate::player::Doors;
 
-pub(super) mod report;
+pub(crate) mod report;
 pub use report::LIGHT_FAST;
 
 /// How often an NPC looks (the game: every think, ten times a second).
@@ -228,6 +228,8 @@ pub struct Play {
     /// What was said already: a script that finds nobody tries again every second.
     told: HashSet<Event>,
     first: Vec<Id>,
+    /// Distances of conditions that the user changes while the scene runs.
+    tuned: HashMap<(Id, &'static str), f64>,
 }
 
 /// NPCs that attack the player when they see him. An `ai_relationship` can change it.
@@ -320,6 +322,14 @@ impl Play {
     /// Entities that wait for their template.
     pub fn waiting(&self) -> &HashSet<Id> {
         &self.waiting
+    }
+
+    /// Changes a distance of an `ai_script_conditions` from now on, also when it appears again.
+    pub fn tune(&mut self, id: Id, key: &'static str, value: f64) {
+        self.tuned.insert((id, key), value);
+        if let Some(w) = self.watchers.get_mut(&id) {
+            report::set_distance(&mut w.conditions, key, value);
+        }
     }
 
     /// The places the scene happens at.
@@ -505,7 +515,10 @@ impl Play {
                     scripts.push(ScriptDef::read(e.id, origin, angles_of(&world).y, |k| e.get(k)));
                 }
                 "ai_script_conditions" => {
-                    let conditions = ScriptConditions::from_keyvalues(&|k| e.get(k).map(str::to_owned));
+                    let mut conditions = ScriptConditions::from_keyvalues(&|k| e.get(k).map(str::to_owned));
+                    for ((_, key), value) in self.tuned.iter().filter(|(k, _)| k.0 == e.id) {
+                        report::set_distance(&mut conditions, key, *value);
+                    }
                     let asleep = conditions.start_disabled;
                     watchers.push((e.id, asleep));
                     self.watchers
@@ -1010,7 +1023,7 @@ impl Play {
                 let look = look_from(&eyes.rules, a.origin, eye, gaze, now.feet, now.crouched, &world);
                 let before = eyes.look.as_ref().is_some_and(|l| l.seen);
                 if look.seen != before {
-                    let text = report::sight_text(now, &look, &eyes.rules);
+                    let text = report::sight_text(now.state, &look, &eyes.rules);
                     self.did.push(Did::Sight { npc: *id, seen: look.seen, text });
                     if !look.seen && eyes.found && a.mind != Mind::Script {
                         self.did.push(Did::Output(*id, "OnLostEnemyLOS"));

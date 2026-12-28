@@ -226,6 +226,7 @@ Keys that are not actions (flying the 3D camera with `W A S D`, mouse gestures, 
 | Display options > Particles of the selection only | `toggle_particles_selected` |  |  |  |
 | Display options > Preview volume effects | `toggle_entity_fx` |  |  |  |
 | Display options > Player view | `toggle_player_view` | `F6` |  |  |
+| Display options > Test player (who sees him there) | `toggle_test_player` |  |  |  |
 | Display options > Preview color_correction entities | `toggle_color_correction_preview` |  |  |  |
 | Environment preview > Show soundscapes | `toggle_soundscape_view` |  |  |  |
 | Environment preview > Hear soundscapes in the player view | `toggle_soundscape_hearing` |  |  |  |

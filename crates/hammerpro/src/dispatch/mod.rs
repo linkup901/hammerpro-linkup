@@ -38,6 +38,7 @@ mod roadside;
 mod selection;
 mod shell;
 pub(crate) mod smart_ground;
+mod scene_design;
 mod soundscape;
 mod spline;
 mod startup;
@@ -110,6 +111,7 @@ const PACKAGES: &[&dyn Package] = &[
     &health::Health,
     &budget::Budget,
     &cinematic::Cinematic,
+    &scene_design::SceneDesign,
     &lab::Lab,
     &soundscape::Soundscape,
     &blender::Bridge,

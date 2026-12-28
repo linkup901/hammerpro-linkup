@@ -223,6 +223,7 @@ Les touches qui ne sont pas des actions (voler dans la vue 3D avec `Z Q S D`, le
 | Options d'affichage > Particules de la sélection uniquement | `toggle_particles_selected` |  |  |  |
 | Options d'affichage > Aperçu des effets de volume | `toggle_entity_fx` |  |  |  |
 | Options d'affichage > Vue joueur | `toggle_player_view` | `F6` |  |  |
+| Options d'affichage > Joueur de test (qui le voit là) | `toggle_test_player` |  |  |  |
 | Options d'affichage > Prévisualiser les entités color_correction | `toggle_color_correction_preview` |  |  |  |
 | Aperçu de l'environnement > Afficher les soundscapes | `toggle_soundscape_view` |  |  |  |
 | Aperçu de l'environnement > Entendre les soundscapes dans la vue joueur | `toggle_soundscape_hearing` |  |  |  |

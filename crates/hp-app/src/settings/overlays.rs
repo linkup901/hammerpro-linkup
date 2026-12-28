@@ -17,11 +17,13 @@ pub struct OverlaySettings {
     pub helper_lines: bool,
     /// The problem-face highlight layer (nodraw slivers found by the live checks).
     pub problem_faces: bool,
+    /// Distances, view cones and the test player of selected NPCs and ai_script_conditions.
+    pub npc_ranges: bool,
 }
 
 impl Default for OverlaySettings {
     fn default() -> Self {
-        Self { path_lines: true, radius_spheres: true, helper_lines: true, problem_faces: true }
+        Self { path_lines: true, radius_spheres: true, helper_lines: true, problem_faces: true, npc_ranges: true }
     }
 }
 

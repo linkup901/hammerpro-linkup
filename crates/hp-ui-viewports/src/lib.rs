@@ -1,5 +1,6 @@
 pub mod autopan;
 pub mod camera;
+pub mod design;
 pub mod fly_texture;
 pub mod input;
 pub mod io;
@@ -261,6 +262,8 @@ pub struct Viewports {
     player_flow_key: Option<(Vec<bool>, Vec<Option<hp_editor::limits::portals::ScreenRect>>)>,
     /// CSEET Sequence Preview: the eyes of the player while a scene camera has the view.
     player_eyes: Option<hp_app::view::Camera3d>,
+    /// CSEET Sequence Preview: distances, view cones and the test player in the editor views.
+    design: design::Design,
     capture_view: Option<usize>,
     swallow: bool,
     menu: Option<OpenMenu>,
@@ -347,6 +350,7 @@ impl Viewports {
             player_groups: None,
             player_flow_key: None,
             player_eyes: None,
+            design: design::Design::default(),
             capture_view: None,
             swallow: false,
             menu: None,
@@ -482,6 +486,7 @@ impl Viewports {
 
         self.poll_prefab(state);
         self.picker.sync(state);
+        self.design.update(state);
         for layer in &mut self.layers {
             layer.prepare(state);
         }
@@ -696,6 +701,7 @@ impl Viewports {
                 input::consume_escape(ctx);
             }
             state.runtime.lab.player.active = false;
+            design::finish_tuning(state);
             if let Some(cam) = state.runtime.lab.player.saved_camera.take() {
                 state.cameras.cam3d = cam;
             }
@@ -763,6 +769,21 @@ impl Viewports {
             )
         });
         state.runtime.lab.player.hide_scene ^= scene_key;
+        let (up, down, all, keep) = ctx.input_mut(|i| {
+            let all = i.modifiers.shift;
+            let mut key = |key| {
+                i.consume_key(egui::Modifiers::NONE, key) || i.consume_key(egui::Modifiers::SHIFT, key)
+            };
+            (key(egui::Key::PageUp), key(egui::Key::PageDown), all, key(egui::Key::G))
+        });
+        state.runtime.scene_design.keep ^= keep && !state.runtime.scene_design.tuned.is_empty();
+        if up || down {
+            for t in design::tune(state, if up { 50.0 } else { -50.0 }, all) {
+                if let Some(sim) = &mut self.player_io {
+                    sim.tune(t.entity, t.key, t.value);
+                }
+            }
+        }
         if restart {
             self.player_io = None;
             self.player_trains = None;
@@ -801,7 +822,13 @@ impl Viewports {
         };
         let mut p = state.runtime.lab.player.clone();
         let cam = state.cameras.cam3d;
-        let sim = self.player_io.get_or_insert_with(|| io::IoSim::new(state));
+        let sim = self.player_io.get_or_insert_with(|| {
+            let mut sim = io::IoSim::new(state);
+            for t in &state.runtime.scene_design.tuned {
+                sim.tune(t.entity, t.key, t.value);
+            }
+            sim
+        });
         let trains = self.player_trains.get_or_insert_with(|| trains::Trains::new(state));
         for (name, start) in std::mem::take(&mut p.train_requests) {
             trains.request(name.as_deref(), start);
@@ -822,7 +849,8 @@ impl Viewports {
         let height = if p.crouched { player::CROUCH_HEIGHT } else { player::HEIGHT };
         let span = hp_app::runtime::Span::new("player_io");
         sim.refresh(state, &self.player_doors, trains, p.feet, dt);
-        sim.set_look(cam.pitch_deg, cam.yaw_deg);
+        // Down is positive in the game, up in the camera.
+        sim.set_look(-cam.pitch_deg, cam.yaw_deg);
         sim.step(state, &mut self.player_doors, p.feet, height, dt);
         drop(span);
         for (id, input, param) in sim.take_train_inputs() {
@@ -1009,7 +1037,7 @@ impl Viewports {
         if let Some((origin, angles, _)) = scene_view {
             self.player_eyes = Some(state.cameras.cam3d);
             state.cameras.cam3d.pos = origin;
-            state.cameras.cam3d.pitch_deg = angles.x.clamp(-89.0, 89.0);
+            state.cameras.cam3d.pitch_deg = (-angles.x).clamp(-89.0, 89.0);
             state.cameras.cam3d.yaw_deg = angles.y;
         }
         let third = p.third_person;
@@ -1743,6 +1771,8 @@ impl Viewports {
                     let depth = self.depth_2d(state, view.kind);
                     self.picker.click(state, &view, p, input.modifiers, depth);
                 }
+            } else if !nav_here && self.design.input(ctx, state, &view, input, pointer_here) {
+                // CSEET: the pointer has a distance ring or the test player.
             } else {
                 let vi = ViewInput {
                     view: &view,
@@ -2353,6 +2383,16 @@ impl Viewports {
                                 choice = Some(MenuChoice::CreateHere);
                             }
                         }
+                        MenuEntry::TestPlayer => {
+                            if ui.add_enabled(enabled, egui::Button::new(t!("viewport.design.here"))).clicked() {
+                                choice = Some(MenuChoice::TestPlayer);
+                            }
+                            if state.runtime.scene_design.player.is_some()
+                                && ui.button(t!("viewport.design.remove")).clicked()
+                            {
+                                choice = Some(MenuChoice::NoTestPlayer);
+                            }
+                        }
                         MenuEntry::PingHere => {
                             if cx.team && ui.add_enabled(enabled, egui::Button::new(t!("viewport.team_ping"))).clicked()
                             {
@@ -2399,6 +2439,12 @@ impl Viewports {
                     );
                 }
             }
+            MenuChoice::TestPlayer => {
+                if let Some(p) = menu.point.filter(|p| p.is_finite()) {
+                    design::put_player(state, p, menu.view.is_2d().then_some(menu.view.kind));
+                }
+            }
+            MenuChoice::NoTestPlayer => state.runtime.scene_design.player = None,
             MenuChoice::CenterHere => {
                 let Some(mut p) = menu.point else { return };
                 match menu.view.kind {
