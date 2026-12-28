@@ -1,0 +1,11 @@
+[package]
+name = "hp-seq"
+description = "Scripted scenes without the engine: NPC scripts, node graph routes and what an NPC sees (CSEET Sequence Preview)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+glam.workspace = true
+thiserror.workspace = true

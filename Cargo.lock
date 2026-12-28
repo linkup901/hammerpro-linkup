@@ -2330,6 +2330,7 @@ dependencies = [
  "hp-pcf",
  "hp-render",
  "hp-sched",
+ "hp-seq",
  "hp-shape",
  "hp-sniffer",
  "hp-soundscape",
@@ -2737,6 +2738,14 @@ dependencies = [
  "log",
  "rayon",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "hp-seq"
+version = "2.5.3"
+dependencies = [
+ "glam 0.34.1",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
