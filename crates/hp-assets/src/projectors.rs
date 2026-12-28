@@ -14,6 +14,8 @@ const MAX_FOV: f64 = 170.0;
 const DEFAULT_FOV: f64 = 45.0;
 
 pub(crate) const BRIGHTNESS: f32 = 0.567;
+/// CSEET: the shaders of SDK 2013 scale a projected light by a quarter in HDR.
+const SDK_BRIGHTNESS: f32 = 0.25;
 pub(crate) const ATTENUATION: [f32; 3] = [0.0, 100.0, 0.0];
 
 fn key_f(e: &Entity, key: &str) -> Option<f64> {
@@ -53,7 +55,7 @@ pub(crate) fn light_color(e: &Entity) -> [f32; 3] {
     // (UTIL_ColorStringToLinearFloatColor).
     let fourth = text.split_whitespace().nth(3).and_then(|w| w.parse::<f32>().ok()).filter(|v| v.is_finite() && *v > 0.0);
     if let (None, Some(a)) = (strength, fourth) {
-        return c.map(|v| (v / 255.0).max(0.0).powf(2.2) * (a / 255.0) * BRIGHTNESS);
+        return c.map(|v| (v / 255.0).max(0.0).powf(2.2) * (a / 255.0) * SDK_BRIGHTNESS);
     }
     let strength = strength.unwrap_or(1.0);
     c.map(|v| (v / 255.0).max(0.0) * strength * BRIGHTNESS)
@@ -273,7 +275,7 @@ mod tests {
     #[test]
     fn the_fourth_number_of_the_color_is_the_brightness() {
         let p = describe(&ent(&[("origin", "0 0 0"), ("lightcolor", "255 0 255 5100")]), None).unwrap();
-        assert!((p.color[0] - 20.0 * BRIGHTNESS).abs() < 1e-3 && p.color[1] == 0.0);
+        assert!((p.color[0] - 20.0 * SDK_BRIGHTNESS).abs() < 1e-3 && p.color[1] == 0.0);
         let gmod = ent(&[("origin", "0 0 0"), ("lightcolor", "255 255 255 200"), ("lightstrength", "3")]);
         assert!((describe(&gmod, None).unwrap().color[0] - 3.0 * BRIGHTNESS).abs() < 1e-4);
     }
