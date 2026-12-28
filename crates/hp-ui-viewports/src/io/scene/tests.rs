@@ -34,7 +34,9 @@ impl AnimSource for Soldier {
 }
 
 fn around() -> Surroundings {
-    Surroundings { anim: Arc::new(Soldier), ..Default::default() }
+    let mut around = Surroundings::default();
+    around.anim = Arc::new(Soldier);
+    around
 }
 
 fn entity(id: Id, class: &str, name: &str, at: &str, keys: &[(&str, &str)], outputs: &[(&str, &str)]) -> Entity {
