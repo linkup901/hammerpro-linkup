@@ -189,6 +189,8 @@ fn a_train_decides_not_the_step_of_the_simulation() {
     };
     let decides = |link| Logic { state: &state, events: &[event(link)] }.decides(0);
     assert_eq!(decides(link), End::Train(5));
+    let logic = Logic { state: &state, events: &[event(link)] };
+    assert!(logic.set_off(&options("first", "BeginSequence", 1.0), &[2]).contains(&5), "its diamond is in sight");
     let late = Link { delay: 0.5, ..link };
     assert_eq!(decides(late), End::Delay(late));
     assert_eq!(edit_end(&End::Delay(late), -2.0), Some(TimeEdit::Delay { entity: 5, connection: 0, seconds: 0.0 }));

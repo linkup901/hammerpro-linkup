@@ -234,11 +234,17 @@ impl Logic<'_> {
             npcs.iter().any(|n| super::names(n, e.get(key).unwrap_or_default()))
         };
         out.extend(all().filter(about).map(|e| e.id));
-        for e in self.events.iter().filter(|e| e.kind == "input") {
-            if let (Some(to), Some(link)) = (e.entity, e.link)
-                && out.contains(&link.entity)
-            {
-                out.insert(to);
+        // A train sets its path off without an input: a track that directs the scene is part of it, with all it sends.
+        let track = |id: Id| self.entity(id).is_some_and(|e| class(e).starts_with("path_"));
+        for _ in 0..2 {
+            for e in self.events.iter().filter(|e| e.kind == "input") {
+                let (Some(to), Some(link)) = (e.entity, e.link) else { continue };
+                if out.contains(&to) && track(link.entity) {
+                    out.insert(link.entity);
+                }
+                if out.contains(&link.entity) {
+                    out.insert(to);
+                }
             }
         }
         out
