@@ -47,6 +47,8 @@ pub mod storage;
 pub mod strings;
 pub mod testing;
 pub mod theme;
+/// CSEET: which blend materials the terrain tiling fix can use.
+pub mod tiling_blend;
 pub mod tool;
 pub mod tour;
 pub mod transition_sync;

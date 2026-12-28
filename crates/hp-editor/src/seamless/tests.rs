@@ -5,7 +5,7 @@ use glam::DVec3;
 use super::model::{JoinClass, carrier_grid, survey};
 use super::pipeline::Work;
 use super::structure::{NewPatch, new_patch_sides};
-use super::tiling::{OverlayProfile, TilingConfig, TilingFix, VariantTable};
+use super::tiling::{BlendContent, BlendSwap, BlendUse, OverlayProfile, TilingConfig, TilingFix, VariantTable};
 use super::{SMART_SEW_LABEL, SewConfig};
 use crate::document::Document;
 use crate::scene::Owner;
@@ -239,6 +239,99 @@ fn the_blend_fix_varies_the_painting_and_the_others_say_why_they_did_nothing() {
     }
     assert_eq!(joined, 9);
     assert!(doc.undo());
+}
+
+/// CSEET: what the tiling check knows of the test materials.
+struct Shaders;
+
+impl crate::limits::checks::CheckKnowledge for Shaders {
+    fn material(&self, name: &str) -> Option<crate::limits::checks::MaterialFacts> {
+        let blend = Some(name.eq_ignore_ascii_case("nature/dirt_and_grass"));
+        Some(crate::limits::checks::MaterialFacts { blend, ..Default::default() })
+    }
+}
+
+fn tiling_problems(doc: &Document) -> Vec<Problem> {
+    let snap = crate::limits::snapshot::MapSnapshot::capture(doc);
+    let mut p = crate::limits::checks::check_snapshot(&snap, &Shaders, &Default::default());
+    p.retain(|p| p.code == "terrain_tiling");
+    p
+}
+
+/// Isa's exam (Map 1): 425 displacements of a plain material, some with alpha painted that no shader reads.
+#[test]
+fn plain_ground_is_swapped_for_a_blend_of_its_texture() {
+    for second in [false, true] {
+        let mut doc = Document::new_empty();
+        let mut faces = Vec::new();
+        for i in 0..4 {
+            for j in 0..4 {
+                let (x, y) = (f64::from(i) * 512.0, f64::from(j) * 512.0);
+                let id = disp(&mut doc, x, y, 512.0, 0.0, 3, "NATURE/DIRT", &|x, y| hill(x, y) * 4.0);
+                faces.push(FaceRef::new(id, 0));
+            }
+        }
+        // Other ground along one edge keeps its material.
+        let rock = disp(&mut doc, 2048.0, 0.0, 512.0, 0.0, 3, "NATURE/ROCK", &|x, y| hill(x, y) * 4.0);
+        // Useless painting on the plain material does not count as a fix.
+        for f in &faces {
+            let mut s = doc.scene.solids[&f.solid].solid.clone();
+            for (k, a) in s.sides[0].disp.as_mut().unwrap().alphas.iter_mut().enumerate() {
+                *a = if k % 2 == 0 { 0.0 } else { 200.0 };
+            }
+            doc.update_solid(f.solid, s);
+        }
+        let found = tiling_problems(&doc);
+        assert_eq!(found.len(), 1, "painted alpha on a plain material changes nothing");
+        assert_eq!(found[0].faces.len(), 16);
+
+        let mut cfg = TilingConfig::default();
+        cfg.blend.set("nature/dirt", BlendUse::Plain(None));
+        let r = doc.fix_terrain_tiling(&found[0], TilingFix::Blend, &cfg).unwrap();
+        assert_eq!((r.changed_faces, r.blend.as_ref().unwrap().plain.as_slice()), (0, &[("NATURE/DIRT".to_owned(), 16)][..]));
+        assert!(r.why_nothing(&cfg).unwrap().starts_with("NATURE/DIRT: plain material"));
+
+        let before = doc.face_side(faces[5]).unwrap().clone();
+        let swap = BlendSwap { material: "nature/dirt_and_grass".to_owned(), second, size_ratio: [2.0, 0.5] };
+        cfg.blend = BlendContent::default();
+        cfg.blend.set("nature/dirt", BlendUse::Plain(Some(swap)));
+        let steps = doc.undo_labels().len();
+        let r = doc.fix_terrain_tiling(&found[0], TilingFix::Blend, &cfg).unwrap();
+        assert_eq!(r.changed_faces, 16);
+        assert_eq!(doc.undo_labels().len(), steps + 1);
+        let std = |f: &FaceRef| {
+            let a = &doc.face_side(*f).unwrap().disp.as_ref().unwrap().alphas;
+            let m = a.iter().sum::<f64>() / a.len() as f64;
+            (a.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / a.len() as f64).sqrt()
+        };
+        let spread: Vec<f64> = faces.iter().map(std).collect();
+        assert!(tiling_problems(&doc).is_empty(), "the recheck is clean: {spread:.0?}");
+        assert_eq!(doc.face_side(FaceRef::new(rock, 0)).unwrap().material, "NATURE/ROCK");
+        let after = doc.face_side(faces[5]).unwrap();
+        assert_eq!(after.material, "nature/dirt_and_grass");
+        // The same place of the texture: texels over the size of the mapping texture.
+        let p = DVec3::new(700.0, 900.0, 0.0);
+        let u = |a: &hp_vmf::TexAxis, size: f64| (p.dot(a.axis) / a.scale + a.shift) / size;
+        assert!((u(&before.uaxis, 512.0) - u(&after.uaxis, 1024.0)).abs() < 1e-9);
+        assert!((u(&before.vaxis, 512.0) - u(&after.vaxis, 256.0)).abs() < 1e-9);
+        // Mostly the old texture, equal along the joins, and none of the other one next to the rock.
+        let mut seen: std::collections::HashMap<(i64, i64), f64> = std::collections::HashMap::new();
+        for f in &faces {
+            let m = doc.scene.solids[&f.solid].disp_mesh(0).unwrap();
+            let alphas = &doc.face_side(*f).unwrap().disp.as_ref().unwrap().alphas;
+            for (p, a) in m.positions.iter().zip(alphas) {
+                let mix = if second { 255.0 - a } else { *a } / 255.0;
+                assert!((0.0..=0.6).contains(&mix), "{mix}");
+                if p.x > 2047.5 && p.y < 512.5 {
+                    assert_eq!(mix, 0.0, "at {p}");
+                }
+                let old = seen.insert((p.x.round() as i64, p.y.round() as i64), *a);
+                assert!(old.is_none_or(|o| o == *a), "the seam matches at {p}");
+            }
+        }
+        assert!(doc.undo());
+        assert_eq!(doc.face_side(faces[5]).unwrap(), &before);
+    }
 }
 
 #[test]

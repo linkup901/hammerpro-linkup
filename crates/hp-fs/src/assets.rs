@@ -22,6 +22,9 @@ pub(crate) struct AssetCaches {
     sounds: Slot,
     pub(crate) keywords: KeywordSlot,
     pub(crate) keywords_quick: KeywordSlot,
+    /// CSEET: the blend material index (blends.rs) and the lock of its one builder.
+    pub(crate) blends: Mutex<Option<(u64, Arc<crate::blends::BlendIndex>)>>,
+    pub(crate) blends_build: Mutex<()>,
 }
 
 pub(crate) type KeywordSlot = Mutex<Option<(u64, Arc<crate::keywords::MaterialKeywords>)>>;

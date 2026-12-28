@@ -289,6 +289,12 @@ impl Engine {
                 match job.rx.try_recv() {
                     Ok(Msg::Checks(r)) => {
                         job.answered = true;
+                        // CSEET: the blend fix will want the mounted blend materials.
+                        if r.problems.iter().any(|p| p.code == "terrain_tiling")
+                            && let Some(fs) = crate::tiling_blend::content(assets)
+                        {
+                            crate::tiling_blend::warm(fs);
+                        }
                         out.checks = Some(r);
                     }
                     Ok(Msg::Leak(r)) => {

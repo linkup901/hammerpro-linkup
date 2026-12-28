@@ -449,6 +449,7 @@ pub fn material_knowledge(state: &mut crate::AppState, snap: &hp_editor::limits:
                 tool,
                 water: info.is_water && tool.is_none(),
                 translucent: (info.translucent || info.non_solid) && tool.is_none(),
+                blend: (!info.missing).then_some(info.is_blend),
             },
         );
     }

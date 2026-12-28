@@ -36,9 +36,16 @@ pub struct MaterialFacts {
     pub tool: Option<ToolUse>,
     pub water: bool,
     pub translucent: bool,
+    /// CSEET: whether the shader mixes two textures by displacement alpha (None: the shader is not known).
+    pub blend: Option<bool>,
 }
 
 impl MaterialFacts {
+    /// CSEET: whether painted displacement alpha shows on this material; without content the name decides.
+    pub fn blends(&self, name: &str) -> bool {
+        self.blend.unwrap_or_else(|| name.to_ascii_lowercase().contains("blend"))
+    }
+
     pub fn kind(&self) -> MaterialKind {
         if self.missing {
             MaterialKind::Missing
@@ -86,7 +93,7 @@ impl MaterialFacts {
             _ => ToolUse::NonSolid,
         });
         let water = tool.is_none() && (m.starts_with("liquids/") || m.contains("/water") || m.starts_with("water"));
-        MaterialFacts { missing: false, tool, water, translucent: false }
+        MaterialFacts { missing: false, tool, water, translucent: false, blend: None }
     }
 
     pub fn from_kind(name: &str, kind: MaterialKind) -> MaterialFacts {
