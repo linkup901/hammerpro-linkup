@@ -29,7 +29,8 @@ An NPC takes part when a script, a template or an `ai_script_conditions` names i
 - `prop_dynamic`: `SetAnimation`, `SetDefaultAnimation`, `OnAnimationDone`.
 - `ai_script_conditions`, `OnFoundPlayer`, `OnFoundEnemy`, `UpdateEnemyMemory`, `ai_relationship` about the player.
 - `point_viewcontrol`: the view goes to the camera. `Escape` goes back to your eyes while the scene goes on. Its **Path Corner** is not followed.
-- `Kill` (with everything parented) and `SetHealth 0` on an NPC (fires `OnDeath`).
+- `Kill` (with everything parented) and `SetHealth 0` on an NPC: it fires `OnDeath`, falls as a ragdoll, and what hangs on it goes two seconds later.
+- Physics props, physboxes, breaking and explosions, from the moment an input (`EnableMotion`, `Break`, `Explode`, `ForceSpawn`...) sets them free.
 
 ## Like in the game
 

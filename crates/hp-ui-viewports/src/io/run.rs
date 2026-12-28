@@ -251,7 +251,7 @@ fn sample(state: &AppState, sim: &IoSim, doors: &Doors, feet: DVec3, time: f64, 
         player: feet,
         actors: actors.unwrap_or_default(),
         watched,
-        conditions: report.rings.into_iter().map(|r| r.text).collect(),
+        conditions: report.rings.into_iter().map(|r| r.text).chain(report.notes).collect(),
         camera: sim.scene_view().map(|v| (v.0, v.1)),
     }
 }

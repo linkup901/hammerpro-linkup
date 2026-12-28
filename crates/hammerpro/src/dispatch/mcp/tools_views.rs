@@ -650,6 +650,9 @@ fn play_scene(state: &mut AppState, v: &Value) -> R<ToolResult> {
     use hp_ui_viewports::io::surroundings::GraphState;
     let a = args(v, &["fire", "player", "seconds", "every", "startup", "watch", "max_events"])?;
     let startup = a.opt_enum("startup", STARTUP)?.unwrap_or_else(|| "new_game".into());
+    if ["fire", "player"].iter().any(|k| a.get(k).is_some_and(|v| !v.is_array())) {
+        return Err("fire and player must be arrays".into());
+    }
     let list = |key: &str| a.get(key).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
     let mut options = SceneRunOptions {
         seconds: a.opt_f64("seconds", 0.05, LONGEST)?.unwrap_or(20.0),
@@ -1226,7 +1229,7 @@ mod tests {
     #[ignore = "needs CSEET_SEQ_GAME, CSEET_SEQ_VMF and CSEET_SEQ_CALL"]
     fn play_scene_on_a_real_map() {
         let var = |name: &str| std::path::PathBuf::from(std::env::var_os(name).expect(name));
-        hp_app::register_translations();
+        hp_ui_viewports::register_translations();
         let mut settings = hp_app::settings::Settings::default();
         settings.game.game = "hl2".into();
         settings.game.game_dirs.insert("hl2".into(), var("CSEET_SEQ_GAME"));
@@ -1234,7 +1237,7 @@ mod tests {
         assert!(assets.wait_until_mounted(std::time::Duration::from_secs(120)), "mount timed out");
         let mut s = hp_app::testing::test_state();
         s.assets = Box::new(assets);
-        s.doc = hp_editor::Document::from_map(hp_vmf::load(var("CSEET_SEQ_VMF")).unwrap());
+        s.doc = hp_editor::Document::open(&var("CSEET_SEQ_VMF")).unwrap();
         let call: Value = serde_json::from_slice(&std::fs::read(var("CSEET_SEQ_CALL")).unwrap()).unwrap();
         let start = std::time::Instant::now();
         let r = ok(&mut s, "play_scene", call);

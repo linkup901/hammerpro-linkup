@@ -29,7 +29,8 @@ Un PNJ participe quand un script, un template ou un `ai_script_conditions` le no
 - `prop_dynamic` : `SetAnimation`, `SetDefaultAnimation`, `OnAnimationDone`.
 - `ai_script_conditions`, `OnFoundPlayer`, `OnFoundEnemy`, `UpdateEnemyMemory`, `ai_relationship` envers le joueur.
 - `point_viewcontrol` : la vue passe à la caméra. `Escape` revient à vos yeux, la scène continue. Son **Path Corner** n'est pas suivi.
-- `Kill` (avec tout ce qui est attaché) et `SetHealth 0` sur un PNJ (déclenche `OnDeath`).
+- `Kill` (avec tout ce qui est attaché) et `SetHealth 0` sur un PNJ : il déclenche `OnDeath`, tombe en ragdoll, et ce qu'il porte disparaît deux secondes plus tard.
+- Les props physiques, les physbox, la casse et les explosions, dès qu'une entrée (`EnableMotion`, `Break`, `Explode`, `ForceSpawn`...) les libère.
 
 ## Comme dans le jeu
 

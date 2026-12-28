@@ -149,6 +149,10 @@ impl Play {
             let target = target.map(|m| m.w_axis.truncate());
             ring(target, c.player_target_proximity, Condition::PlayerTargetProximity);
             ring(target, c.actor_target_proximity, Condition::ActorTargetProximity);
+            let quiet = [c.player_actor_proximity, c.player_target_proximity, c.actor_target_proximity];
+            if quiet.iter().all(|d| *d == 0.0) {
+                out.notes.push(format!("{}: {why}", now.label(*id)));
+            }
         }
         out
     }

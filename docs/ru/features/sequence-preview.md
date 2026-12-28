@@ -29,7 +29,8 @@ NPC участвует, если его называет скрипт, шабл�
 - `prop_dynamic`: `SetAnimation`, `SetDefaultAnimation`, `OnAnimationDone`.
 - `ai_script_conditions`, `OnFoundPlayer`, `OnFoundEnemy`, `UpdateEnemyMemory`, `ai_relationship` к игроку.
 - `point_viewcontrol`: вид переходит к камере. `Escape` возвращает ваш взгляд, сцена продолжается. **Path Corner** не используется.
-- `Kill` (со всем, что прикреплено) и `SetHealth 0` для NPC (вызывает `OnDeath`).
+- `Kill` (со всем, что прикреплено) и `SetHealth 0` для NPC: он вызывает `OnDeath`, падает как рэгдолл, а всё, что на нём, исчезает через две секунды.
+- Физические пропы, physbox, разрушение и взрывы с момента, когда вход (`EnableMotion`, `Break`, `Explode`, `ForceSpawn`...) их освобождает.
 
 ## Как в игре
 
