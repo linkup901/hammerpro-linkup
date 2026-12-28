@@ -32,6 +32,8 @@ The player view lets you walk the map in the 3D view like a Garry's Mod player: 
 | `L` | Lightmaps of the compiled map, or the editor shading. |
 | `K` | Hearing: plays the active soundscape and the `ambient_generic` sounds with distance, like the engine (off by default, see [Soundscapes](soundscapes.md)). |
 | `H` | Hides or shows the counters. |
+| `O` | Hides or shows the scene overlay (see [Sequence Preview](sequence-preview.md)). |
+| `R` | Starts the logic of the map again. |
 | `1` to `9` | Turn a named light on or off. |
 | `Escape`, `F6` | Leave. |
 
@@ -142,6 +144,7 @@ Run the read-only MCP tool `play_replay` on an open map to check trigger chains.
 - [Lighting preview](lighting-preview.md)
 - [Leaks and pointfiles](leaks-pointfiles.md)
 - [I/O and logical view](io-logical-view.md)
+- [Sequence Preview](sequence-preview.md)
 - [Launch the game](game-launch.md)
 - [Camera and navigation](camera-navigation.md)
 

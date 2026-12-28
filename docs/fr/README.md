@@ -105,6 +105,7 @@ Vous découvrez Hammer Pro ? Lisez [Installation](getting-started/installation.m
 | [Modes de rendu et options d'affichage](features/render-modes-display.md) | Modes de rendu 3D, chaque option d'affichage, images de fond, images par seconde. |
 | [Aperçu de l'éclairage](features/lighting-preview.md) | Mode éclairé, éclairage précalculé, ombres, normal maps, reflets des cubemaps, outils de lightmap. |
 | [Vue joueur](features/player-view.md) | Parcourir la map comme un joueur, avec le monde compilé, les lightmaps et les compteurs. |
+| [Sequence Preview](features/sequence-preview.md) | Les scènes scriptées dans la vue joueur sans le jeu : PNJ, leur lumière, ce qu'ils voient. |
 
 ### Organiser la map
 

@@ -208,6 +208,59 @@ const SPECS: &[ToolSpec] = &[
         },
     },
     ToolSpec {
+        name: "play_scene",
+        title: "Play a scripted scene",
+        description: "CSEET Sequence Preview: play a scripted scene of the open map without the game and without a view, \
+            and get where every actor is over time. Start it with fire (inputs like ent_fire, at a time in seconds; \
+            the usual start is Trigger on a relay) and say where the player is: one point, or a path with times that \
+            he walks in straight lines. Plays scripted_sequence, point_template and env_entity_maker, SetParent and \
+            attachments, logic_measure_movement, prop_dynamic animations, ai_script_conditions, what NPCs see, \
+            point_viewcontrol, and the relays, timers, triggers, doors and lights of the player view. samples: every \
+            actor with place, yaw, sequence (null is its idle), doing (walks, runs, turns, waits, waits_for_group, \
+            plays, post_idle, ai, attacks, dead), its script, whether it sees the player and why not, and its light \
+            (degrees per second, degrees to the left of where it faces). events: outputs with connections, inputs, \
+            seen and unseen, and notes about mistakes (no such NPC, busy NPC, missing sequence or attachment). \
+            lights: the fastest turn of each carried light, too_fast above 120 degrees per second. node_graph: \
+            missing (routes are straight guesses), old (the map was compiled again since) or current. Like in the \
+            game an NPC in a script ignores the player: only CancelSequence or damage (input Interrupt here) ends \
+            it. Fighting itself is not simulated. Nothing in the map changes. Needs the mounted game for the lengths \
+            of the animations.",
+        kind: ToolKind::Read,
+        schema: || {
+            let point = object(
+                json!({
+                    "feet": vec3("Absolute feet position in map units."),
+                    "at": number("Seconds from the start. The first point is at 0.", 0.0, 180.0),
+                    "yaw": number("Where he looks. Default: where he goes, else at the first actor.", -360.0, 360.0),
+                    "crouch": boolean("Crouches from here on."),
+                }),
+                &["feet"],
+            );
+            let input = object(
+                json!({
+                    "target": string("Name of the entity, with * at the end for several."),
+                    "input": string("Input, for example Trigger, ForceSpawn, BeginSequence."),
+                    "parameter": string("Parameter of the input."),
+                    "at": number("Seconds from the start. Default 0.", 0.0, 180.0),
+                }),
+                &["target", "input"],
+            );
+            let watched = integer("Other entity to follow, for example a light.", 1, i64::from(u32::MAX));
+            object(
+                json!({
+                    "fire": { "type":"array", "items":input, "maxItems":64 },
+                    "player": { "type":"array", "items":point, "minItems":1, "maxItems":64 },
+                    "seconds": number("How long to play. Default 20.", 0.05, 180.0),
+                    "every": number("Seconds between samples. Default 0.5.", 0.05, 60.0),
+                    "startup": one_of("Fire logic_auto for a new game (default), transition, or skip it.", STARTUP),
+                    "watch": { "type":"array", "items":watched, "maxItems":32 },
+                    "max_events": integer("Events to return at most. Default 300.", 0, 5000),
+                }),
+                &["player"],
+            )
+        },
+    },
+    ToolSpec {
         name: "player_view",
         title: "The player view and its mat_wireframe",
         description: "Start or leave the player view (walk the map like in game, F6) and choose its wireframe, \
@@ -308,6 +361,7 @@ fn run(state: &mut AppState, name: &str, v: &Value) -> Option<Outcome> {
         "set_render_mode" => set_render_mode(state, v),
         "zoom_2d" => zoom_2d(state, v).map(Outcome::Done),
         "play_replay" => play_replay(state, v).map(Outcome::Done),
+        "play_scene" => play_scene(state, v).map(Outcome::Done),
         "player_view" => player_view(state, v).map(Outcome::Done),
         "pan_2d" => pan_2d(state, v).map(Outcome::Done),
         _ => return None,
@@ -588,6 +642,111 @@ fn play_replay(state: &AppState, v: &Value) -> R<ToolResult> {
         "collision":collision,"blocked_step":r.blocked_step,"observers":observers,"tick_ms": 50, "ticks": (r.time * 20.0).round() as u32, "startup": startup,
         "feet": r.feet.to_array(), "limited": r.limited, "pending": r.pending,
         "events": events, "watched": watched,
+    })))
+}
+
+fn play_scene(state: &mut AppState, v: &Value) -> R<ToolResult> {
+    use hp_ui_viewports::io::run::{FireInput, LONGEST, PlayerPoint, SceneRunOptions, run_scene};
+    use hp_ui_viewports::io::surroundings::GraphState;
+    let a = args(v, &["fire", "player", "seconds", "every", "startup", "watch", "max_events"])?;
+    let startup = a.opt_enum("startup", STARTUP)?.unwrap_or_else(|| "new_game".into());
+    let list = |key: &str| a.get(key).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    let mut options = SceneRunOptions {
+        seconds: a.opt_f64("seconds", 0.05, LONGEST)?.unwrap_or(20.0),
+        every: a.opt_f64("every", 0.05, 60.0)?.unwrap_or(0.5),
+        startup: match startup.as_str() {
+            "transition" => "OnMapTransition",
+            "none" => "",
+            _ => "OnNewGame",
+        },
+        watch: a.ids("watch")?,
+        ..Default::default()
+    };
+    if list("fire").len() > 64 || list("player").len() > 64 || options.watch.len() > 32 {
+        return Err("At most 64 inputs, 64 player points and 32 watched entities".into());
+    }
+    for item in list("fire") {
+        let f = args(item, &["target", "input", "parameter", "at"])?;
+        options.fire.push(FireInput {
+            target: f.opt_str("target", 256)?.ok_or("fire needs a target")?.to_owned(),
+            input: f.opt_str("input", 128)?.ok_or("fire needs an input")?.to_owned(),
+            parameter: f.opt_str("parameter", 256)?.unwrap_or_default().to_owned(),
+            at: f.opt_f64("at", 0.0, LONGEST)?.unwrap_or(0.0),
+        });
+    }
+    for item in list("player") {
+        let p = args(item, &["feet", "at", "yaw", "crouch"])?;
+        options.player.push(PlayerPoint {
+            feet: p.vec3("feet")?,
+            at: p.opt_f64("at", 0.0, LONGEST)?.unwrap_or(0.0),
+            yaw: p.opt_f64("yaw", -360.0, 360.0)?,
+            crouch: p.opt_bool("crouch")?.unwrap_or(false),
+        });
+    }
+    let most = a.opt_u64("max_events", 0, 5000)?.unwrap_or(300) as usize;
+    let run = run_scene(state, &options)?;
+    let round = |v: f64| (v * 100.0).round() / 100.0;
+    let place = |v: DVec3| v.to_array().map(round);
+    let mut samples = Vec::new();
+    for s in &run.samples {
+        let mut actors = Vec::new();
+        for a in &s.actors {
+            let light = a.light.map(|(v, off)| json!({"degrees_per_second": round(v), "off_facing": round(off)}));
+            actors.push(json!({
+                "id": a.id, "name": a.name, "origin": place(a.origin), "yaw": round(a.yaw),
+                "sequence": a.sequence, "cycle": round(f64::from(a.cycle)), "doing": a.doing,
+                "script": a.script, "sees_player": a.seen, "sight": a.sight, "light": light,
+            }));
+        }
+        let mut watched = Vec::new();
+        for w in &s.watched {
+            let (origin, angles) = (place(w.origin), place(w.angles));
+            watched.push(json!({"id": w.id, "origin": origin, "angles": angles, "exists": w.exists, "on": w.on}));
+        }
+        samples.push(json!({
+            "time": round(s.time), "player": place(s.player), "actors": actors, "watched": watched,
+            "conditions": s.conditions,
+            "camera": s.camera.map(|(o, a)| json!({"origin": place(o), "angles": place(a)})),
+        }));
+    }
+    let scene = state.doc.scene();
+    let entity = |id| scene.entity(id).map(|n| &n.entity);
+    let mut events = Vec::new();
+    let mut left_out = 0;
+    for e in &run.events {
+        let source = e.entity.and_then(entity);
+        let connected = source.is_some_and(|s| s.connections.iter().any(|c| c.output.eq_ignore_ascii_case(&e.name)));
+        // An output without a connection changes nothing.
+        if e.kind == "output" && !connected {
+            continue;
+        }
+        if events.len() >= most {
+            left_out += 1;
+            continue;
+        }
+        events.push(json!({
+            "time": round(e.time), "kind": e.kind, "entity": e.entity,
+            "entity_name": source.and_then(|s| s.get("targetname")), "name": e.name,
+            "parameter": e.parameter, "target": e.target, "caller": e.caller,
+        }));
+    }
+    let mut lights = Vec::new();
+    for l in &run.lights {
+        lights.push(json!({
+            "id": l.id, "actor": l.actor, "fastest_degrees_per_second": round(l.fastest),
+            "fastest_at": round(l.fastest_at), "too_fast": l.fastest > hp_ui_viewports::io::scene::LIGHT_FAST,
+            "most_off_facing": round(l.off_facing),
+        }));
+    }
+    let graph = match run.graph {
+        GraphState::Missing => "missing",
+        GraphState::Old => "old",
+        GraphState::Current => "current",
+    };
+    Ok(ToolResult::json(json!({
+        "seconds": round(run.time), "samples": samples, "events": events, "events_left_out": left_out,
+        "limited": run.limited, "lights": lights, "node_graph": graph,
+        "game_content": state.assets.anim_source().is_some(),
     })))
 }
 
@@ -1033,6 +1192,33 @@ mod tests {
             assert!(gone["events"].as_array().unwrap().iter().any(|e| e["name"] == name), "{gone}");
         }
         assert!(err(&mut s, "play_replay", json!({"npc_ids":[5],"steps":[{"feet":[0,0,0]}]})).contains("NPC"));
+    }
+
+    #[test]
+    fn play_scene_tells_where_the_actors_are() {
+        let mut s = hp_app::testing::test_state();
+        let mut npc = hp_vmf::Entity { id: 2, classname: "npc_combine_s".into(), ..Default::default() };
+        npc.set("targetname", "guard");
+        npc.set("origin", "0 0 0");
+        let mut walk = hp_vmf::Entity { id: 3, classname: "scripted_sequence".into(), ..Default::default() };
+        for (k, v) in [("targetname", "walk"), ("origin", "80 0 0"), ("m_iszEntity", "guard"), ("m_fMoveTo", "1")] {
+            walk.set(k, v);
+        }
+        walk.connections.push(hp_vmf::Connection::parse("OnEndSequence", "guard,Kill,,0,-1"));
+        s.doc = hp_editor::Document::from_map(hp_vmf::Map { entities: vec![npc, walk], ..Default::default() });
+        let revision = s.doc.revision();
+        let v = json!({"fire":[{"target":"walk","input":"BeginSequence"}],"player":[{"feet":[0,-500,0]}],"seconds":3});
+        let r = ok(&mut s, "play_scene", v.clone());
+        assert_eq!(r, ok(&mut s, "play_scene", v));
+        let first = &r["samples"][1]["actors"][0];
+        assert_eq!((first["doing"].as_str(), first["script"].as_str()), (Some("walks"), Some("walk")), "{first}");
+        assert!(first["origin"][0].as_f64().unwrap() > 20.0);
+        assert!(r["events"].as_array().unwrap().iter().any(|e| e["name"] == "OnEndSequence" && e["entity"] == 3));
+        assert_eq!(r["samples"][6]["actors"][0]["doing"], "dead");
+        assert_eq!(r["node_graph"], "missing");
+        assert_eq!(revision, s.doc.revision());
+        assert!(err(&mut s, "play_scene", json!({"player":[]})).contains("play_scene"));
+        assert!(err(&mut s, "play_scene", json!({"player":[{"feet":[0,0,0]}],"watch":[99]})).contains("99"));
     }
 
     #[test]

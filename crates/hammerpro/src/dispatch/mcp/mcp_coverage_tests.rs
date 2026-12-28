@@ -76,6 +76,7 @@ pub(crate) const CSEET_COVERAGE: &[(&str, &[&str])] = &[
         "cinematic_apply_preset", "cinematic_save_preset", "cinematic_nudge_path", "cinematic_check_path"]),
     ("auto-nodraw modes", &["auto_nodraw", "get_automation", "set_automation", "get_problems"]),
     ("nodraw sliver / player view", &["get_problems", "review_visgroup", "player_view", "play_replay", "fix_problems"]),
+    ("Sequence Preview: scripted scenes, what NPCs see, scene cameras", &["play_scene", "play_replay", "player_view"]),
     ("spline fence merge / corners", &["generate_along_spline", "combine_props"]),
     ("Combine cables (spline cable style combine)", &["create_cable", "edit_cable", "rebuild_cable", "import_cables",
         "get_spline"]),
