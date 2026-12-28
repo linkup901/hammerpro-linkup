@@ -2732,6 +2732,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "hp-scenephys"
+version = "2.5.3"
+dependencies = [
+ "glam 0.34.1",
+ "hp-editor",
+ "hp-fs",
+ "hp-geom",
+ "hp-kv",
+ "hp-mdl",
+ "hp-physics",
+ "hp-ragdoll",
+ "hp-seq",
+ "hp-vmf",
+ "hp-vpk",
+]
+
+[[package]]
 name = "hp-sched"
 version = "2.5.3"
 dependencies = [
@@ -2867,6 +2884,7 @@ dependencies = [
  "hp-physics",
  "hp-ragdoll",
  "hp-render",
+ "hp-scenephys",
  "hp-vmf",
  "hp-vpk",
  "rayon",
@@ -3057,6 +3075,8 @@ dependencies = [
  "hp-fs",
  "hp-geom",
  "hp-render",
+ "hp-scenephys",
+ "hp-seq",
  "hp-vmf",
  "log",
 ]
