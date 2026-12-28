@@ -373,6 +373,7 @@ impl Panel {
             report.rings.clear();
             for npc in &mut report.npcs {
                 npc.sight.clear();
+                npc.distance = 0.0;
                 npc.blocked = None;
             }
         }

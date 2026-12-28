@@ -45,8 +45,10 @@ pub fn place_pills(area: Rect, sizes: &[(Pos2, Vec2)]) -> Vec<Rect> {
         let x = at.x.clamp(area.left() + size.x / 2.0, (area.right() - size.x / 2.0).max(area.left() + size.x / 2.0));
         let start = Align2::CENTER_BOTTOM.anchor_size(pos2(x, at.y), size);
         let mut best = start;
-        // Up first, then beside, one label width at a time.
-        'columns: for column in [0.0, 1.0, -1.0, 2.0, -2.0_f32] {
+        // Up first, then beside, one label width at a time, and down when there is no room above.
+        let columns = [0.0, 1.0, -1.0, 2.0, -2.0_f32];
+        let ways = columns.map(|c| (c, true)).into_iter().chain(columns.map(|c| (c, false)));
+        'columns: for (column, up) in ways {
             let mut r = start.translate(vec2(column * (size.x + 6.0), 0.0));
             if column != 0.0 && (r.left() < area.left() || r.right() > area.right()) {
                 continue;
@@ -57,9 +59,10 @@ pub fn place_pills(area: Rect, sizes: &[(Pos2, Vec2)]) -> Vec<Rect> {
                         best = r;
                         break 'columns;
                     }
-                    Some(p) => r = r.translate(vec2(0.0, p.top() - 3.0 - r.bottom())),
+                    Some(p) if up => r = r.translate(vec2(0.0, p.top() - 3.0 - r.bottom())),
+                    Some(p) => r = r.translate(vec2(0.0, p.bottom() + 3.0 - r.top())),
                 }
-                if r.top() < area.top() {
+                if (up && r.top() < area.top()) || r.bottom() > area.bottom() {
                     break;
                 }
             }
@@ -251,6 +254,10 @@ mod tests {
             assert!(area.contains_rect(*a), "{a:?}");
             assert!(rects[i + 1..].iter().all(|b| !a.shrink(0.5).intersects(*b)), "{rects:?}");
         }
+        // Near the top the labels go down.
+        let high: Vec<_> = (0..12).map(|i| (pos2(500.0, 60.0 + i as f32), vec2(400.0, 44.0))).collect();
+        let rects = place_pills(area, &high);
+        assert!(rects.iter().enumerate().all(|(i, a)| rects[i + 1..].iter().all(|b| !a.shrink(0.5).intersects(*b))), "{rects:?}");
         assert_eq!(place_pills(area, &sizes[..1])[0].center_bottom(), sizes[0].0, "a single label stays where it belongs");
     }
 

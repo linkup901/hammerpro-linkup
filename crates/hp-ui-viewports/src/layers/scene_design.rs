@@ -36,6 +36,8 @@ pub(crate) const TR: TrTable = &[
     ("viewport.design.dropped", "Distances tried and not kept: {0}", "Distances essayées et non gardées : {0}"),
 ];
 
+/// An NPC while there is no player to see.
+const NEUTRAL: [f32; 3] = [0.85, 0.85, 0.85];
 const HOT: [f32; 3] = [1.0, 0.85, 0.25];
 const PLAYER: [f32; 4] = [0.35, 0.75, 1.0, 1.0];
 /// Conditions the test player tells about.
@@ -84,10 +86,11 @@ impl OverlayLayer for Design {
         let player = state.runtime.scene_design.player;
         let full = full(scene, view);
         for (i, npc) in scene.npcs.iter().enumerate() {
-            if !npc.quiet {
+            if !npc.quiet && npc.distance > 0.0 {
                 cone(out, npc, full == Some(i));
             }
-            let [r, g, b] = if npc.seen { SEEN } else { UNSEEN };
+            let color = if npc.seen { SEEN } else { UNSEEN };
+            let [r, g, b] = if npc.sight.is_empty() { NEUTRAL } else { color };
             out.points.push(OverlayPoint { pos: f(npc.eye + DVec3::Z * 14.0), color: [r, g, b, 1.0], size_px: if full == Some(i) { 12.0 } else { 7.0 } });
             if let Some(at) = npc.blocked.filter(|_| player.is_some() || full == Some(i)) {
                 out.lines_on_top.push(OverlayLine { a: f(npc.eye), b: f(at), color: [r, g, b, 0.8] });
@@ -164,7 +167,7 @@ impl OverlayLayer for Design {
         if let Some((at, text)) = &state.runtime.scene_design.ghost {
             pill(*at + DVec3::Z * 80.0, text.clone(), Color32::from_rgb(225, 225, 225));
         }
-        if let Some(p) = state.runtime.scene_design.player {
+        if let Some(p) = state.runtime.scene_design.player.filter(|_| !far) {
             let d = &state.runtime.scene_design;
             let title = if p.crouched { t!("viewport.design.player_crouched") } else { t!("viewport.design.player") };
             let mut lines = vec![title.to_owned()];
