@@ -134,6 +134,7 @@ fn descriptions_for_every_code() {
         "light_no_falloff",
         "tonemap_settings",
         "static_physics_model",
+        "static_prop_scale",
         "static_not_staticprop",
         "physics_no_collision",
         "bad_skin",

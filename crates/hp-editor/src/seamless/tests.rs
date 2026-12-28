@@ -203,6 +203,44 @@ fn road_solver_makes_v_continuous() {
     }
 }
 
+/// Isa's exam (Map 1): every tiling fix answered 0 faces and did not say why.
+#[test]
+fn the_blend_fix_varies_the_painting_and_the_others_say_why_they_did_nothing() {
+    let mut doc = Document::new_empty();
+    let mut faces = Vec::new();
+    for i in 0..3 {
+        let id = disp(&mut doc, f64::from(i) * 512.0, 0.0, 512.0, 0.0, 3, "NATURE/BLENDDIRTGRASS", &|x, y| hill(x, y) * 4.0);
+        faces.push(FaceRef::new(id, 0));
+    }
+    let plain = disp(&mut doc, 0.0, 2048.0, 512.0, 0.0, 3, "NATURE/GRASS", &|x, y| hill(x, y));
+    let cfg = TilingConfig::default();
+    let v = doc.apply_variant_tiling(&cfg, None).unwrap();
+    assert!(v.why_nothing(&cfg).is_some_and(|w| w.contains("table is empty")), "{v:?}");
+    let none = doc.apply_blend_noise(&cfg, Some(&[FaceRef::new(plain, 0)])).unwrap();
+    assert_eq!(none.changed_faces, 0);
+    assert!(none.why_nothing(&cfg).is_some());
+    let r = doc.apply_blend_noise(&cfg, Some(&faces)).unwrap();
+    assert_eq!(r.changed_faces, 3);
+    assert!(r.why_nothing(&cfg).is_none());
+    let at = |f: FaceRef| -> Vec<(DVec3, f64)> {
+        let m = doc.scene.solids[&f.solid].disp_mesh(f.side).unwrap();
+        m.base_positions.iter().copied().zip(doc.face_side(f).unwrap().disp.as_ref().unwrap().alphas.iter().copied()).collect()
+    };
+    let (a, b) = (at(faces[0]), at(faces[1]));
+    assert!(a.iter().any(|x| (x.1 - a[0].1).abs() > 5.0), "it varies");
+    let mut joined = 0;
+    for (p, x) in &a {
+        for (q, y) in &b {
+            if p.distance(*q) < 1e-6 {
+                assert_eq!(x, y, "the seam matches at {p}");
+                joined += 1;
+            }
+        }
+    }
+    assert_eq!(joined, 9);
+    assert!(doc.undo());
+}
+
 #[test]
 fn variants_blend_and_overlays_and_the_tiling_chooser() {
     let mut doc = Document::new_empty();

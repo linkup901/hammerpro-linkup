@@ -48,6 +48,12 @@ pub const TR: TrTable = &[
     ("seamless.table_error", "Tiling settings: {0}", "Réglages de répétition : {0}"),
     ("seamless.tiling_selection", "Only the selected faces", "Seulement les faces sélectionnées"),
     ("seamless.tiling_done", "{0}: {1} faces or overlays changed", "{0} : {1} faces ou overlays modifiés"),
+    ("seamless.fix.blend", "Vary the blend", "Varier le mélange"),
+    (
+        "seamless.fix.blend_tip",
+        "Adds smooth noise to the texture blend already painted: the repeat shows less and neighbouring surfaces still match. Needs a blend material.",
+        "Ajoute un bruit doux au mélange de textures déjà peint : la répétition se voit moins et les surfaces voisines correspondent toujours. Demande un matériau de mélange.",
+    ),
     ("seamless.no_table", "The variant table is empty: add your variant materials in Smart Seamless > Tiling", "La table des variantes est vide : ajoutez vos matériaux dans Smart Seamless > Répétition"),
     ("seamless.overlay_no_materials", "No overlay type has materials: set them in Smart Seamless > Tiling", "Aucun type d'overlay n'a de matériaux : réglez-les dans Smart Seamless > Répétition"),
     ("seamless.shader_hook", "A custom terrain shader (macro variation in the shader) is not included; a shader add-on can offer it as a further fix here.", "Un shader de terrain personnalisé n'est pas inclus ; une extension de shader peut l'offrir ici comme correction de plus."),

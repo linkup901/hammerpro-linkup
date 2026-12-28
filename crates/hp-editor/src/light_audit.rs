@@ -1214,7 +1214,7 @@ mod tests {
         );
         let snap = crate::limits::snapshot::MapSnapshot::capture(&doc);
         let live = |max| {
-            crate::limits::checks::check_snapshot(&snap, &crate::limits::checks::NoKnowledge, &crate::limits::checks::CheckOptions { max_switchable_lights: max })
+            crate::limits::checks::check_snapshot(&snap, &crate::limits::checks::NoKnowledge, &crate::limits::checks::CheckOptions { max_switchable_lights: max, ..Default::default() })
                 .into_iter()
                 .find(|p| p.code == "too_many_named_lights")
         };

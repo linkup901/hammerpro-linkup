@@ -49,21 +49,23 @@ domain! { "seamless";
     seamless_tiling: Edit, "Smart tiling",
         "Breaks texture repetition with stock shaders only. fix: variants (matched-edge variants and blend variation \
         from the variant table), roads (the road chain solver, variant changes on tile lines), overlays (seeded \
-        info_overlays within the overlay budget) or quick (one random rotation and offset of the faces). faces or \
+        info_overlays within the overlay budget), blend (smooth noise added to the painted blend of blend materials, \
+        which keeps the painting) or quick (one random rotation and offset of the faces). When nothing changes the \
+        report says why. faces or \
         solids limit it (default: the whole map; quick needs faces or solids). dry_run reports without changing \
         anything. One undo step.",
         {
-            "fix": choice("Which fix.", &["variants", "roads", "overlays", "quick"]),
+            "fix": choice("Which fix.", &["blend", "variants", "roads", "overlays", "quick"]),
             "faces": faces("Limit to these faces."),
             "solids": ids("Limit to every face of these solids."),
             "dry_run": boolean("Report only."),
         }, ["fix"];
     fix_terrain_tiling: Edit, "Fix terrain tiling",
-        "The chooser of a terrain_tiling problem (index from get_problems): fix variants, roads, overlays or quick. \
+        "The chooser of a terrain_tiling problem (index from get_problems): fix blend, variants, roads, overlays or quick. \
         dry_run reports what the fix would do.",
         {
             "index": integer("Problem index from get_problems.", 0, 1_000_000),
-            "fix": choice("Which fix.", &["variants", "roads", "overlays", "quick"]),
+            "fix": choice("Which fix.", &["blend", "variants", "roads", "overlays", "quick"]),
             "dry_run": boolean("Report only."),
         }, ["index", "fix"];
     seamless_settings: Editor, "Smart Seamless settings",
@@ -181,9 +183,10 @@ fn smart_sew(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     Ok(ToolResult::json(json!({ "dry_run": false, "report": sew_json(&r, limit) })))
 }
 
-fn tiling_json(r: &TilingReport) -> Value {
+fn tiling_json(r: &TilingReport, cfg: &hp_editor::seamless::tiling::TilingConfig) -> Value {
     json!({
         "fix": r.fix,
+        "note": r.why_nothing(cfg),
         "changed_faces": r.changed_faces,
         "variants": r.variants.as_ref().map(|v| json!({
             "disp_blended": v.disp_blended, "disp_variant": v.disp_variant, "disp_kept_unaligned": v.disp_kept_unaligned,
@@ -203,7 +206,7 @@ fn tiling_json(r: &TilingReport) -> Value {
 }
 
 fn fix_of(a: &Args<'_>) -> R<TilingFix> {
-    let f = a.opt_enum("fix", &["variants", "roads", "overlays", "quick"])?.ok_or("fix is required")?;
+    let f = a.opt_enum("fix", &["blend", "variants", "roads", "overlays", "quick"])?.ok_or("fix is required")?;
     TilingFix::parse(&f).ok_or_else(|| "unknown fix".to_owned())
 }
 
@@ -221,12 +224,13 @@ fn seamless_tiling(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     }
     if a.opt_bool("dry_run")?.unwrap_or(false) {
         let r = state.doc.tiling_dry_run(fix, &cfg, faces.as_deref());
-        return Ok(ToolResult::json(json!({ "dry_run": true, "report": tiling_json(&r) })));
+        return Ok(ToolResult::json(json!({ "dry_run": true, "report": tiling_json(&r, &cfg) })));
     }
     let r = edit(state, "seamless_tiling", |doc| match fix {
         TilingFix::Variants => doc.apply_variant_tiling(&cfg, faces.as_deref()),
         TilingFix::Roads => doc.apply_road_solver(&cfg, faces.as_deref()),
         TilingFix::Overlays => doc.apply_tiling_overlays(&cfg, faces.as_deref()),
+        TilingFix::Blend => doc.apply_blend_noise(&cfg, faces.as_deref()),
         TilingFix::Quick => {
             let f = faces.clone().unwrap_or_default();
             if f.is_empty() {
@@ -236,7 +240,7 @@ fn seamless_tiling(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         }
     })?;
     state.runtime.health.recheck = true;
-    Ok(ToolResult::json(json!({ "dry_run": false, "report": tiling_json(&r) })))
+    Ok(ToolResult::json(json!({ "dry_run": false, "report": tiling_json(&r, &cfg) })))
 }
 
 fn fix_terrain_tiling(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
@@ -250,11 +254,11 @@ fn fix_terrain_tiling(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let cfg = state.settings.seamless.tiling_config()?;
     if a.opt_bool("dry_run")?.unwrap_or(false) {
         let r = state.doc.tiling_dry_run(fix, &cfg, Some(&p.faces));
-        return Ok(ToolResult::json(json!({ "dry_run": true, "report": tiling_json(&r) })));
+        return Ok(ToolResult::json(json!({ "dry_run": true, "report": tiling_json(&r, &cfg) })));
     }
     let r = edit(state, "fix_terrain_tiling", |doc| doc.fix_terrain_tiling(&p, fix, &cfg))?;
     state.runtime.health.recheck = true;
-    Ok(ToolResult::json(json!({ "dry_run": false, "report": tiling_json(&r) })))
+    Ok(ToolResult::json(json!({ "dry_run": false, "report": tiling_json(&r, &cfg) })))
 }
 
 fn settings_json(s: &SeamlessSettings) -> Value {

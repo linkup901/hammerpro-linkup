@@ -30,17 +30,27 @@ pub struct Problem {
     pub faces: Vec<FaceRef>,
     pub fixable: bool,
     pub args: Vec<String>,
+    /// CSEET: every object of it is hidden in the editor, so none of it is compiled now.
+    pub hidden: bool,
 }
 
 impl Problem {
     pub fn new(severity: Severity, code: &'static str, message: String, objects: Vec<ObjRef>, fixable: bool) -> Self {
-        Self { severity, code, message, objects, faces: Vec::new(), fixable, args: Vec::new() }
+        Self { severity, code, message, objects, faces: Vec::new(), fixable, args: Vec::new(), hidden: false }
     }
 
     #[must_use]
     pub fn with_args(mut self, args: Vec<String>) -> Self {
         self.args = args;
         self
+    }
+
+    /// CSEET: marks a problem that is only about hidden objects. Those are not compiled: it stays listed, as info.
+    pub fn mark_hidden(&mut self, visible: impl Fn(ObjRef) -> bool) {
+        if !self.objects.is_empty() && !self.objects.iter().any(|o| visible(*o)) {
+            self.hidden = true;
+            self.severity = Severity::Info;
+        }
     }
 
     pub fn arg(&self, i: usize) -> &str {
@@ -302,22 +312,47 @@ impl Document {
             }
             "missing_target" => {
                 let pairs: Vec<(&str, &str)> = problem.args.iter().filter_map(|a| a.split_once('=')).collect();
+                let names = self.target_names();
+                // CSEET: the name it was probably meant to be; else empty, but never a key the entity needs.
+                let value = |k: &str, v: &str| -> Option<String> {
+                    let parent = k.eq_ignore_ascii_case("parentname");
+                    let target = if parent { parent_name(v) } else { v.trim() };
+                    match crate::limits::checks::closest_target(&names, target) {
+                        Some(c) => {
+                            let exact = self
+                                .scene
+                                .entities
+                                .values()
+                                .filter_map(|n| n.entity.get("targetname"))
+                                .find(|t| t.eq_ignore_ascii_case(c))
+                                .unwrap_or(c);
+                            Some(v.replacen(target, exact, 1))
+                        }
+                        None if crate::limits::checks::needs_target(k) => None,
+                        None => Some(String::new()),
+                    }
+                };
+                let pairs: Vec<(&str, &str, String)> =
+                    pairs.into_iter().filter_map(|(k, v)| Some((k, v, value(k, v)?))).collect();
+                if pairs.is_empty() {
+                    return Ok(false);
+                }
                 let mut changed = false;
                 self.tx("Fix problems", |doc| {
                     for o in &problem.objects {
                         let ObjRef::Entity(id) = *o else { continue };
                         let Some(n) = doc.scene.entities.get(&id) else { continue };
-                        let stale: Vec<String> = pairs
+                        let stale: Vec<(String, String)> = pairs
                             .iter()
-                            .filter(|(k, v)| n.entity.get(k) == Some(*v))
-                            .map(|(k, _)| (*k).to_owned())
+                            .filter(|(k, v, _)| n.entity.get(k) == Some(*v))
+                            .map(|(k, _, to)| ((*k).to_owned(), to.clone()))
                             .collect();
                         if stale.is_empty() {
                             continue;
                         }
                         doc.update_entity(id, |e| {
-                            for k in &stale {
-                                e.set(k, "");
+                            for (k, to) in &stale {
+                                e.set(k, to.as_str());
                             }
                         });
                         changed = true;
@@ -355,7 +390,7 @@ impl Document {
                 }
                 Ok(self.set_entity_values("Fix problems", &fixes)? > 0)
             }
-            "static_physics_model" | "static_not_staticprop" | "physics_no_collision" | "bad_skin" | "bad_body"
+            "static_physics_model" | "static_not_staticprop" | "physics_no_collision" | "static_prop_scale" | "bad_skin" | "bad_body"
             | "missing_model" => self.fix_model_problem(problem),
             c if c.starts_with("edict_") => self.fix_edict_problem(problem),
             "texture_seam" => Ok(self.fix_texture_seams(&problem.faces)? > 0),

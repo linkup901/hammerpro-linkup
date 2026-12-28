@@ -211,6 +211,7 @@ fn problem_json(i: usize, p: &Problem) -> Value {
         "object_count": p.objects.len(),
         "faces": p.faces.iter().take(50).map(|f| face_json(*f)).collect::<Vec<_>>(),
         "fixable": p.fixable,
+        "hidden": p.hidden,
     })
 }
 

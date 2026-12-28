@@ -164,6 +164,66 @@ impl Part<'_> {
     }
 }
 
+/// CSEET: the alpha of every border vertex shared with a displacement of the same material, by (part, vertex).
+fn seam_alphas(doc: &Document, parts: &[Part<'_>]) -> HashMap<(usize, usize), f64> {
+    let material = |p: &Part<'_>| {
+        doc.face_side(p.face).map(|s| s.material.trim().replace('\\', "/").to_ascii_lowercase()).unwrap_or_default()
+    };
+    let materials: Vec<String> = parts.iter().map(material).collect();
+    let alpha = |p: &Part<'_>, k: usize| p.disp.alphas.get(k).copied().filter(|a| a.is_finite()).unwrap_or(0.0).clamp(0.0, 255.0);
+    let borders: Vec<[Vec<usize>; 4]> = parts.iter().map(|p| border_indices(p.mesh.row_len)).collect();
+    let corners: Vec<Option<[DVec3; 4]>> = parts.iter().map(|p| base_corners(p.mesh)).collect();
+    let mut shared: HashMap<(usize, usize), Vec<(usize, f64)>> = HashMap::new();
+    let mut fine: HashMap<(usize, usize), f64> = HashMap::new();
+    for a in 0..parts.len() {
+        for b in 0..parts.len() {
+            if a == b || materials[a] != materials[b] {
+                continue;
+            }
+            let (Some(ca), Some(cb)) = (corners[a], corners[b]) else { continue };
+            for i in 0..4 {
+                for j in 0..4 {
+                    let (a0, a1) = (ca[i], ca[(i + 1) % 4]);
+                    let Some((lo, hi)) = edge_overlap(a0, a1, cb[j], cb[(j + 1) % 4]) else { continue };
+                    let u = (a1 - a0) / a0.distance(a1);
+                    let along: Vec<(f64, f64)> = borders[a][i]
+                        .iter()
+                        .filter_map(|&k| Some(((parts[a].mesh.base_positions.get(k)? - a0).dot(u), alpha(&parts[a], k))))
+                        .collect();
+                    for &k in &borders[b][j] {
+                        let Some(base) = parts[b].mesh.base_positions.get(k) else { continue };
+                        let t = (*base - a0).dot(u);
+                        if t < lo - SEAM_TOL || t > hi + SEAM_TOL {
+                            continue;
+                        }
+                        if let Some((_, v)) = along.iter().find(|(s, _)| (s - t).abs() <= SEAM_TOL) {
+                            let list = shared.entry((b, k)).or_default();
+                            if !list.iter().any(|(p, _)| *p == a) {
+                                list.push((a, *v));
+                            }
+                        } else if let Some(w) = along.windows(2).find(|w| w[0].0 <= t && t <= w[1].0) {
+                            let s = (t - w[0].0) / (w[1].0 - w[0].0).max(1e-12);
+                            fine.insert((b, k), w[0].1 + (w[1].1 - w[0].1) * s);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut out = HashMap::new();
+    for ((b, k), list) in &shared {
+        let value = match list.iter().find(|(p, _)| parts[*p].locked) {
+            Some((_, v)) => *v,
+            None => (list.iter().map(|x| x.1).sum::<f64>() + alpha(&parts[*b], *k)) / (list.len() + 1) as f64,
+        };
+        out.insert((*b, *k), value.round());
+    }
+    for (key, v) in fine {
+        out.entry(key).or_insert(v.round());
+    }
+    out
+}
+
 pub(crate) fn plan_sew(doc: &Document, faces: &[FaceRef], locked: &[FaceRef]) -> SewPlan {
     sew_impl(doc, faces, None, locked)
 }
@@ -273,6 +333,9 @@ fn sew_impl(
             *slot = p;
         }
     }
+    // CSEET: Sew also joins the texture blend: where two displacements of one material meet, both sides get the
+    // same alpha (the locked side's, else the average; on a finer edge, the blend of the coarser one).
+    let alphas = if live.is_none() { seam_alphas(doc, &parts) } else { HashMap::new() };
     let changed: Vec<Vec<bool>> = parts
         .iter()
         .map(|part| {
@@ -342,7 +405,7 @@ fn sew_impl(
     }
 
     let mut plan = SewPlan::default();
-    for part in parts {
+    for (pi, part) in parts.into_iter().enumerate() {
         if part.locked {
             continue;
         }
@@ -357,6 +420,15 @@ fn sew_impl(
         disp.alphas.resize(count, 0.0);
         let elevation = if disp.elevation.is_finite() { fnorm * disp.elevation } else { DVec3::ZERO };
         let mut moved = 0;
+        for k in 0..count {
+            if let Some(a) = alphas.get(&(pi, k))
+                && let Some(slot) = disp.alphas.get_mut(k)
+                && (*slot - a).abs() > 0.5
+            {
+                *slot = *a;
+                moved += 1;
+            }
+        }
         for k in 0..count {
             let (Some(&old), Some(&new), Some(&base)) =
                 (mesh.positions.get(k), part.pos.get(k), mesh.base_positions.get(k))

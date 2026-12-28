@@ -150,21 +150,35 @@ impl Document {
 
     pub fn set_hidden(&mut self, objs: &[ObjRef], hidden: bool) -> usize {
         let mut solids: Vec<(Id, Solid)> = Vec::new();
-        let mut entities: Vec<Id> = Vec::new();
+        let mut entities: Vec<(Id, EditorInfo)> = Vec::new();
+        // CSEET: showing an object also clears what else keeps it away without a switch to undo it: an auto
+        // visgroup hidden in Hammer++, or a visgroup flag left over although none of its visgroups is hidden.
+        let hidden_groups = effective_hidden(&self.scene.visgroups, &self.scene.hidden_visgroups);
+        let show = |e: &mut EditorInfo| {
+            e.visgroup_auto_shown = true;
+            e.visgroup_shown |= !e.visgroup_ids.iter().any(|v| hidden_groups.contains(v));
+        };
         for o in objs {
             match *o {
                 ObjRef::Solid(id) => {
-                    if let Some(n) = self.scene.solids.get(&id)
-                        && n.solid.hidden != hidden
-                    {
-                        let mut s = n.solid.clone();
-                        s.hidden = hidden;
+                    let Some(n) = self.scene.solids.get(&id) else { continue };
+                    let mut s = n.solid.clone();
+                    s.hidden = hidden;
+                    if !hidden {
+                        show(&mut s.editor);
+                    }
+                    if s.hidden != n.solid.hidden || s.editor != n.solid.editor {
                         solids.push((id, s));
                     }
                 }
                 ObjRef::Entity(id) => {
-                    if self.scene.entities.get(&id).is_some_and(|n| n.entity.hidden != hidden) {
-                        entities.push(id);
+                    let Some(n) = self.scene.entities.get(&id) else { continue };
+                    let mut editor = n.entity.editor.clone();
+                    if !hidden {
+                        show(&mut editor);
+                    }
+                    if n.entity.hidden != hidden || editor != n.entity.editor {
+                        entities.push((id, editor));
                     }
                 }
             }
@@ -176,8 +190,11 @@ impl Document {
         let label = if hidden { "Hide objects" } else { "Show objects" };
         let result: EditResult<()> = self.tx(label, |doc| {
             doc.update_solids(solids);
-            for id in entities {
-                doc.update_entity(id, |e| e.hidden = hidden);
+            for (id, editor) in entities {
+                doc.update_entity(id, |e| {
+                    e.hidden = hidden;
+                    e.editor = editor;
+                });
             }
             if hidden {
                 doc.deselect(objs);
@@ -214,13 +231,65 @@ impl Document {
     }
 
     pub fn any_hidden(&self) -> bool {
-        self.scene.solids.values().any(|n| n.solid.hidden) || self.scene.entities.values().any(|n| n.entity.hidden)
+        self.scene.solids.values().any(|n| n.solid.hidden || !n.solid.editor.visgroup_auto_shown)
+            || self.scene.entities.values().any(|n| n.entity.hidden || !n.entity.editor.visgroup_auto_shown)
+    }
+
+    /// CSEET: why an object is not visible, in words for the UI and the MCP tools (empty when it is visible):
+    /// `quick_hide`, `visgroup`, `auto_visgroup`, `group` (a hidden group it is in) and `entity` (its entity).
+    pub fn hidden_by(&self, obj: ObjRef) -> Vec<&'static str> {
+        let (hidden, editor, owner) = match obj {
+            ObjRef::Solid(id) => match self.scene.solids.get(&id) {
+                Some(n) => (n.solid.hidden, &n.solid.editor, n.owner),
+                None => return Vec::new(),
+            },
+            ObjRef::Entity(id) => match self.scene.entities.get(&id) {
+                Some(n) => (n.entity.hidden, &n.entity.editor, Owner::World),
+                None => return Vec::new(),
+            },
+        };
+        let mut out = Vec::new();
+        if hidden {
+            out.push("quick_hide");
+        }
+        if !editor.visgroup_shown {
+            out.push("visgroup");
+        }
+        if !editor.visgroup_auto_shown {
+            out.push("auto_visgroup");
+        }
+        match owner {
+            Owner::World if !self.groups_visible(editor.group_id) => out.push("group"),
+            Owner::Entity(e) if !self.is_entity_visible(e) => out.push("entity"),
+            _ => {}
+        }
+        out
+    }
+
+    /// CSEET: the map as it is written to a file: whatever is not visible goes in `hidden` blocks, like Hammer
+    /// does, because vbsp skips those blocks and does not read the visgroup flags.
+    pub fn to_map_for_file(&self) -> hp_vmf::Map {
+        let mut map = self.to_map();
+        for s in &mut map.world.solids {
+            s.hidden |= !self.is_solid_visible(s.id);
+        }
+        for e in &mut map.entities {
+            e.hidden |= !self.is_entity_visible(e.id);
+            if !e.hidden {
+                for s in &mut e.solids {
+                    s.hidden |= !self.is_solid_visible(s.id);
+                }
+            }
+        }
+        map
     }
 
     pub fn unhide_all(&mut self) -> usize {
         let mut objs: Vec<ObjRef> =
-            self.scene.solids.values().filter(|n| n.solid.hidden).map(|n| ObjRef::Solid(n.solid.id)).collect();
-        objs.extend(self.scene.entities.values().filter(|n| n.entity.hidden).map(|n| ObjRef::Entity(n.entity.id)));
+            self.scene.solids.keys().filter(|id| !self.is_solid_visible(**id)).map(|id| ObjRef::Solid(*id)).collect();
+        objs.extend(
+            self.scene.entities.keys().filter(|id| !self.is_entity_visible(**id)).map(|id| ObjRef::Entity(*id)),
+        );
         self.set_hidden(&objs, false)
     }
 

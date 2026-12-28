@@ -519,9 +519,10 @@ fn run_job(
         let reduced = LeakInput {
             brushes: input.brushes.iter().filter(|b| !set.contains(&b.id)).cloned().collect(),
             seeds: input.seeds.clone(),
+            portals: input.portals.clone(),
         };
         match find_leaks(&reduced, cancel) {
-            Some(r) if !r.leaks() && !r.incomplete => {}
+            Some(r) if !r.leaks() && !r.incomplete && r.portals_intact(&report) => {}
             Some(_) => candidates.clear(),
             None => return,
         }

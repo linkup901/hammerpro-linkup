@@ -977,6 +977,13 @@ pub const TR: TrTable = &[
         "prop_static {0} uses {1}, which was not compiled with $staticprop: it can be lit and placed wrong. Make it {2} or recompile the model",
         "Le prop_static {0} utilise {1}, qui n'a pas été compilé avec $staticprop : son éclairage et sa position peuvent être faux. Faites-en un {2} ou recompilez le modèle",
     ),
+    ("problems.on_hidden", "{0} (hidden: not compiled)", "{0} (masqué : non compilé)"),
+    (
+        "problems.static_prop_scale",
+        "prop_static {0} ({1}) is scaled to {2}, but this game cannot store the scale of static props: it appears at its normal size. Make it {3}",
+        "prop_static {0} ({1}) est à l'échelle {2}, mais ce jeu ne peut pas enregistrer l'échelle des props statiques : il apparaît à sa taille normale. Faites-en un {3}",
+    ),
+    ("problems.kind.static_prop_scale", "scaled static prop", "prop statique mis à l'échelle"),
     (
         "problems.physics_no_collision",
         "Physics prop {0} uses {1}, which has no collision model: the game removes it. Make it {2}",

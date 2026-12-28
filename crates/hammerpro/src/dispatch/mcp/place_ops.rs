@@ -63,24 +63,8 @@ fn ahead_only(env: Env<'_>, d: DVec3, lo: f64) -> Env<'_> {
     out
 }
 
-pub(super) fn settle(moving: &TriMesh, world: &World, dir: DVec3, max: f64, skip: &[usize], tol: f64) -> Settle {
-    let mut out = Settle::default();
-    let Some(d) = dir.try_normalize() else { return out };
-    let b = moving.bounds();
-    if b.is_empty() {
-        return out;
-    }
-    let (lo, hi) = extent_along(moving, d);
-    let extent = (hi - lo).max(0.0);
-    let region = swept_box(&b, d, max, extent);
-    let env = ahead_only(env_near(world, &region, skip), d, lo);
-    if env.meshes.is_empty() {
-        return out;
-    }
-    if let Some((depth, k)) = hp_shape::exit_depth(moving, DVec3::ZERO, &env.meshes, d, extent) {
-        out.lift = depth;
-        out.lifted_by = Some(env.owner[k]);
-    }
+/// Sweeps the object, lifted by `out.lift`, along `d` to the first surface it lands on.
+fn land(out: &mut Settle, moving: &TriMesh, env: &Env<'_>, d: DVec3, (lo, extent): (f64, f64), max: f64, tol: f64) {
     let start = -d * out.lift;
     let lifted = moving.translated(start);
     let mut ignored: Vec<usize> = Vec::new();
@@ -102,6 +86,40 @@ pub(super) fn settle(moving: &TriMesh, world: &World, dir: DVec3, max: f64, skip
     if let Some(c) = hp_shape::sweep(&lifted, DVec3::ZERO, &meshes, d, 0.0, max + out.lift) {
         out.delta = Some(c.t - out.lift);
         out.contact = Some((kept[c.env].1, c));
+    }
+}
+
+pub(super) fn settle(moving: &TriMesh, world: &World, dir: DVec3, max: f64, skip: &[usize], tol: f64) -> Settle {
+    let mut out = Settle::default();
+    let Some(d) = dir.try_normalize() else { return out };
+    let b = moving.bounds();
+    if b.is_empty() {
+        return out;
+    }
+    let (lo, hi) = extent_along(moving, d);
+    let extent = (hi - lo).max(0.0);
+    let region = swept_box(&b, d, max, extent);
+    let env = ahead_only(env_near(world, &region, skip), d, lo);
+    if env.meshes.is_empty() {
+        return out;
+    }
+    if let Some((depth, k)) = hp_shape::exit_depth(moving, DVec3::ZERO, &env.meshes, d, extent) {
+        out.lift = depth;
+        out.lifted_by = Some(env.owner[k]);
+    }
+    land(&mut out, moving, &env, d, (lo, extent), max, tol);
+    // CSEET: more than half of it is under a thin floor (a detail floor over a crawl space): the way back up
+    // through the floor it sticks in is the right one when it is shorter than the fall below it.
+    if out.lifted_by.is_none()
+        && let Some((depth, k)) = hp_shape::exit_depth_beyond(moving, DVec3::ZERO, &env.meshes, d, extent, 0.0)
+        && out.delta.is_none_or(|fall| fall > depth)
+        && hp_shape::overlap(moving, env.meshes[k], tol.max(1e-3)).is_some()
+    {
+        let mut up = Settle { lift: depth, lifted_by: Some(env.owner[k]), ..Settle::default() };
+        land(&mut up, moving, &env, d, (lo, extent), max, tol);
+        if up.delta.is_some() {
+            out = up;
+        }
     }
     out
 }

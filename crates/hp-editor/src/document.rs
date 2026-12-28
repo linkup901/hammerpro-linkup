@@ -325,7 +325,7 @@ impl Document {
         }
         let previous = self.scene.version_info.map_version;
         self.scene.version_info.map_version = previous.saturating_add(1);
-        let map = self.to_map();
+        let map = self.to_map_for_file();
         let outs = hp_vmf::manifest::split(&map, &layout, &frames, active);
         let mut first: Option<SaveReport> = None;
         for (entry, submap) in layout.iter().zip(&outs) {
@@ -373,7 +373,7 @@ impl Document {
         }
         let previous = self.scene.version_info.map_version;
         self.scene.version_info.map_version = previous.saturating_add(1);
-        let map = self.to_map();
+        let map = self.to_map_for_file();
         match hp_vmf::save_with(&map, path, options) {
             Ok(report) => {
                 self.mark_saved_now(path.to_path_buf());
@@ -403,7 +403,7 @@ impl Document {
     }
 
     pub fn to_vmf_string(&self) -> String {
-        hp_vmf::write(&self.to_map())
+        hp_vmf::write(&self.to_map_for_file())
     }
 
     pub fn scene(&self) -> &Scene {

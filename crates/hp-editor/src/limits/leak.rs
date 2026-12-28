@@ -43,6 +43,8 @@ pub struct LeakSeed {
 pub struct LeakInput {
     pub brushes: Vec<SealBrush>,
     pub seeds: Vec<LeakSeed>,
+    /// CSEET: the brushes of areaportal entities: the walls between the areas they separate must stay structural.
+    pub portals: Vec<Id>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -56,7 +58,11 @@ pub struct LeakReport {
     pub leak: Option<LeakPath>,
     pub leaking: Vec<Id>,
     pub in_solid: Vec<Id>,
+    /// The brushes that must stay structural: the outer hull, and (CSEET) the walls between the areas that
+    /// areaportals separate.
     pub hull: Vec<Id>,
+    /// CSEET: per areaportal brush, how many separate inner spaces touch it (2 for a working one).
+    pub portal_sides: Vec<(Id, usize)>,
     pub cells: usize,
     pub incomplete: bool,
     pub no_world: bool,
@@ -66,6 +72,14 @@ pub struct LeakReport {
 impl LeakReport {
     pub fn leaks(&self) -> bool {
         self.leak.is_some()
+    }
+
+    /// CSEET: every areaportal still separates at least the spaces it separated in `before`.
+    pub fn portals_intact(&self, before: &LeakReport) -> bool {
+        before
+            .portal_sides
+            .iter()
+            .all(|(id, n)| self.portal_sides.iter().any(|(i, m)| i == id && m >= n) || *n < 2)
     }
 }
 
@@ -1206,11 +1220,68 @@ fn flood(index: &Index, input: &LeakInput, usable: &[&SealBrush], cancel: &Atomi
                 }
             }
         }
+        if !input.portals.is_empty() {
+            hull.extend(area_walls(index, input, usable, &edges, &depth, &mut report));
+        }
         hull.sort_unstable();
         hull.dedup();
         report.hull = hull.iter().filter_map(|&i| usable.get(i as usize).map(|b| b.id)).collect();
     }
     Some(report)
+}
+
+/// CSEET: the brushes that touch two of the inner spaces the areaportals separate. A leak between those spaces
+/// is an areaportal leak for vbsp, although the void is not reached. Fills `portal_sides` of the report.
+fn area_walls(
+    index: &Index,
+    input: &LeakInput,
+    usable: &[&SealBrush],
+    edges: &[(u32, u32, DVec3)],
+    depth: &[u32],
+    report: &mut LeakReport,
+) -> Vec<u32> {
+    let mut parent: Vec<usize> = (0..depth.len()).collect();
+    for &(a, b, _) in edges {
+        let (ra, rb) = (find(&mut parent, a as usize), find(&mut parent, b as usize));
+        if ra != rb {
+            parent[ra] = rb;
+        }
+    }
+    let portals: HashSet<Id> = input.portals.iter().copied().collect();
+    let mut touching: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (n, &d) in depth.iter().enumerate() {
+        if d != u32::MAX {
+            continue;
+        }
+        let li = index.node_leaf[n] as usize;
+        let leaf = &index.leaves[li];
+        let LeafKind::Mixed(comps) = &leaf.kind else { continue };
+        let Some(comp) = comps.get(n - index.first_node[li] as usize) else { continue };
+        let space = find(&mut parent, n);
+        for &b in &leaf.brushes {
+            let Some(brush) = usable.get(b as usize) else { continue };
+            let reach = brush.aabb.expand(0.05);
+            if comp.pieces.iter().any(|p| reach.intersects(p.aabb())) {
+                let list = touching.entry(b).or_default();
+                if !list.contains(&space) {
+                    list.push(space);
+                }
+            }
+        }
+    }
+    let mut spaces: HashSet<usize> = HashSet::new();
+    for (i, b) in usable.iter().enumerate() {
+        if portals.contains(&b.id) {
+            let sides = touching.get(&(i as u32)).map_or(&[][..], Vec::as_slice);
+            report.portal_sides.push((b.id, sides.len()));
+            spaces.extend(sides.iter().copied());
+        }
+    }
+    touching
+        .into_iter()
+        .filter(|(_, list)| list.iter().filter(|s| spaces.contains(s)).count() >= 2)
+        .map(|(b, _)| b)
+        .collect()
 }
 
 const NUDGES: [DVec3; 9] = [
@@ -1358,6 +1429,7 @@ pub fn leak_input_from(snap: &super::snapshot::MapSnapshot, facts: &mut dyn FnMu
         }
     }
     let mut brushes = Vec::new();
+    let mut portals = Vec::new();
     for s in &snap.solids {
         if !s.geom.valid || !snap.is_visible(ObjRef::Solid(s.id)) {
             continue;
@@ -1368,6 +1440,9 @@ pub fn leak_input_from(snap: &super::snapshot::MapSnapshot, facts: &mut dyn FnMu
         };
         if sealing {
             brushes.push(seal_brush(s.id, &s.geom));
+            if s.owner != Owner::World {
+                portals.push(s.id);
+            }
         }
     }
     let mut seeds = Vec::new();
@@ -1379,7 +1454,7 @@ pub fn leak_input_from(snap: &super::snapshot::MapSnapshot, facts: &mut dyn FnMu
         let Some(origin) = e.origin() else { continue };
         seeds.push(LeakSeed { entity: e.id, class: e.classname.clone(), origin });
     }
-    LeakInput { brushes, seeds }
+    LeakInput { brushes, seeds, portals }
 }
 
 pub fn apply_cordons(input: &mut LeakInput, boxes: &[Aabb]) {
@@ -1513,6 +1588,7 @@ impl Document {
         let scene = &self.scene;
         let mut cache: HashMap<&str, MaterialFacts> = HashMap::new();
         let mut brushes = Vec::new();
+        let mut portals = Vec::new();
         for n in scene.solids.values() {
             if !n.geom.valid || !self.is_visible(ObjRef::Solid(n.solid.id)) {
                 continue;
@@ -1533,6 +1609,9 @@ impl Document {
             };
             if sealing {
                 brushes.push(seal_brush(n.solid.id, &n.geom));
+                if n.owner != Owner::World {
+                    portals.push(n.solid.id);
+                }
             }
         }
         let mut seeds = Vec::new();
@@ -1545,7 +1624,7 @@ impl Document {
             let Some(origin) = e.origin() else { continue };
             seeds.push(LeakSeed { entity: e.id, class: e.classname.clone(), origin });
         }
-        LeakInput { brushes, seeds }
+        LeakInput { brushes, seeds, portals }
     }
 }
 
@@ -1581,7 +1660,7 @@ mod tests {
 
     fn run(brushes: Vec<SealBrush>, seeds: Vec<LeakSeed>) -> LeakReport {
         let cancel = AtomicBool::new(false);
-        find_leaks(&LeakInput { brushes, seeds }, &cancel).expect("not cancelled")
+        find_leaks(&LeakInput { brushes, seeds, ..LeakInput::default() }, &cancel).expect("not cancelled")
     }
 
     #[test]
@@ -1591,6 +1670,37 @@ mod tests {
         assert!(r.leaking.is_empty());
         assert!(!r.incomplete && !r.no_world);
         assert_eq!(r.hull.len(), 6);
+    }
+
+    /// Two rooms joined by a doorway that an areaportal closes; the wall between them is two pieces.
+    fn two_rooms(small_gap_brush: bool) -> LeakInput {
+        let v = DVec3::new;
+        let mut brushes = room(256.0, &[]);
+        brushes.push(cube_brush(50, v(-8.0, -256.0, -256.0), v(8.0, -32.0, 256.0)));
+        brushes.push(cube_brush(51, v(-8.0, 32.0, -256.0), v(8.0, 256.0, 192.0)));
+        if small_gap_brush {
+            brushes.push(cube_brush(52, v(-8.0, 32.0, 192.0), v(8.0, 256.0, 256.0)));
+        }
+        brushes.push(cube_brush(53, v(-8.0, -32.0, 0.0), v(8.0, 32.0, 256.0)));
+        brushes.push(cube_brush(60, v(-4.0, -32.0, -256.0), v(4.0, 32.0, 0.0)));
+        brushes.push(cube_brush(70, v(100.0, 100.0, -256.0), v(116.0, 116.0, -200.0)));
+        LeakInput { brushes, seeds: vec![seed(1, v(100.0, 20.0, 30.0))], portals: vec![60] }
+    }
+
+    #[test]
+    fn walls_between_areaportal_areas_stay_structural() {
+        let cancel = AtomicBool::new(false);
+        let whole = find_leaks(&two_rooms(true), &cancel).expect("report");
+        assert!(!whole.leaks());
+        assert_eq!(whole.portal_sides, vec![(60, 2)]);
+        for wall in [50, 51, 52, 53, 60] {
+            assert!(whole.hull.contains(&wall), "{wall} separates the areas: {:?}", whole.hull);
+        }
+        assert!(!whole.hull.contains(&70), "a pillar inside a room does not");
+        let open = find_leaks(&two_rooms(false), &cancel).expect("report");
+        assert!(!open.leaks(), "the void is not reached");
+        assert_eq!(open.portal_sides, vec![(60, 1)], "but the portal separates nothing");
+        assert!(!open.portals_intact(&whole) && whole.portals_intact(&whole));
     }
 
     #[test]
@@ -1657,6 +1767,7 @@ mod tests {
         let mut input = LeakInput {
             brushes: room(256.0, &[1]),
             seeds: vec![seed(1, DVec3::new(0.0, 100.0, 0.0)), seed(2, DVec3::new(5000.0, 0.0, 0.0))],
+            portals: vec![],
         };
         let r = run(input.brushes.clone(), input.seeds[..1].to_vec());
         assert!(r.leaks(), "the open room leaks");
@@ -1666,7 +1777,7 @@ mod tests {
         assert!(input.brushes.iter().filter(|b| b.id == 0).count() == 6, "six sealing walls");
         let r = run(input.brushes, input.seeds);
         assert!(!r.leaks(), "the cordon walls seal the box like the compile does");
-        let mut none = LeakInput { brushes: room(256.0, &[]), seeds: vec![seed(1, DVec3::new(0.0, 100.0, 0.0))] };
+        let mut none = LeakInput { brushes: room(256.0, &[]), seeds: vec![seed(1, DVec3::new(0.0, 100.0, 0.0))], portals: vec![] };
         apply_cordons(&mut none, &[]);
         assert_eq!(none.brushes.len(), 6, "no cordon, no change");
     }
@@ -1807,7 +1918,7 @@ mod tests {
     #[test]
     fn cancelled_and_empty() {
         let cancel = AtomicBool::new(true);
-        assert!(find_leaks(&LeakInput { brushes: room(64.0, &[]), seeds: vec![] }, &cancel).is_none());
+        assert!(find_leaks(&LeakInput { brushes: room(64.0, &[]), ..LeakInput::default() }, &cancel).is_none());
         let r = run(Vec::new(), vec![seed(1, DVec3::ONE)]);
         assert!(r.no_world && !r.leaks());
     }

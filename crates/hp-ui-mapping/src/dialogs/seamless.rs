@@ -71,6 +71,7 @@ pub(crate) fn run_tiling(state: &mut AppState, fix: TilingFix, faces: Option<Vec
         (None, TilingFix::Variants) => state.doc.apply_variant_tiling(&cfg, faces.as_deref()),
         (None, TilingFix::Roads) => state.doc.apply_road_solver(&cfg, faces.as_deref()),
         (None, TilingFix::Overlays) => state.doc.apply_tiling_overlays(&cfg, faces.as_deref()),
+        (None, TilingFix::Blend) => state.doc.apply_blend_noise(&cfg, faces.as_deref()),
         (None, TilingFix::Quick) => {
             let f = faces.unwrap_or_default();
             state.doc.vary_texture_alignment(&f, cfg.seed).map(|n| hp_editor::seamless::tiling::TilingReport {
@@ -107,6 +108,7 @@ pub(crate) fn fix_name(f: TilingFix) -> &'static str {
         TilingFix::Roads => t!("seamless.fix.roads"),
         TilingFix::Overlays => t!("seamless.fix.overlays"),
         TilingFix::Quick => t!("seamless.fix.quick"),
+        TilingFix::Blend => t!("seamless.fix.blend"),
     }
 }
 
@@ -116,6 +118,7 @@ pub(crate) fn fix_tip(f: TilingFix) -> &'static str {
         TilingFix::Roads => t!("seamless.fix.roads_tip"),
         TilingFix::Overlays => t!("seamless.fix.overlays_tip"),
         TilingFix::Quick => t!("seamless.fix.quick_tip"),
+        TilingFix::Blend => t!("seamless.fix.blend_tip"),
     }
 }
 
@@ -338,7 +341,7 @@ impl SeamlessDialog {
         }
         ui.checkbox(&mut self.tiling_selection, t!("seamless.tiling_selection"));
         ui.horizontal_wrapped(|ui| {
-            for fix in [TilingFix::Variants, TilingFix::Roads, TilingFix::Overlays] {
+            for fix in [TilingFix::Blend, TilingFix::Variants, TilingFix::Roads, TilingFix::Overlays] {
                 if ui.button(fix_name(fix)).on_hover_text(fix_tip(fix)).clicked() {
                     let faces = self.tiling_selection.then(|| selected_faces(state));
                     run_tiling(state, fix, faces, None);

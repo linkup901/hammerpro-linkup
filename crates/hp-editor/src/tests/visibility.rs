@@ -95,6 +95,65 @@ fn visgroup_state_survives_save() {
     assert_eq!(reloaded.visgroup_state(v), VisgroupState::Hidden);
 }
 
+/// Isa's exam map mvm_swirl (Hammer++): sky brushes in `hidden` blocks with `visgroupautoshown 0`, no visgroup.
+#[test]
+fn objects_an_auto_visgroup_hid_can_be_shown_again() {
+    let (doc, a, b, e) = three();
+    let mut map = doc.to_map();
+    for s in map.world.solids.iter_mut().filter(|s| s.id == a) {
+        s.hidden = true;
+        s.editor.visgroup_auto_shown = false;
+    }
+    let mut doc = Document::from_map(hp_vmf::parse(&hp_vmf::write(&map)).expect("parse"));
+    assert!(!doc.is_visible(ObjRef::Solid(a)) && doc.is_visible(ObjRef::Solid(b)));
+    assert_eq!(doc.hidden_by(ObjRef::Solid(a)), vec!["auto_visgroup"]);
+    assert!(doc.hidden_by(ObjRef::Entity(e)).is_empty());
+    assert_eq!(doc.to_vmf_string().matches("hidden\n").count(), 1, "saved hidden again");
+    assert_eq!(check_undo_redo(&mut doc, |d| d.unhide_all()), 1);
+    assert!(doc.is_visible(ObjRef::Solid(a)));
+    assert_eq!(doc.to_vmf_string().matches("hidden\n").count(), 0);
+    let mut one = Document::from_map(map);
+    assert_eq!(one.set_hidden(&[ObjRef::Solid(a)], false), 1, "and one by one");
+    assert!(one.is_visible(ObjRef::Solid(a)));
+}
+
+/// The 2002 Hammer wrote the `hidden` block but no flag: the visgroup must read as hidden and show its objects.
+#[test]
+fn a_visgroup_saved_hidden_shows_its_objects_when_switched_on() {
+    let (mut doc, a, b, e) = three();
+    let v = doc.create_visgroup("Stairs", None, &[ObjRef::Solid(a), ObjRef::Entity(e)]).expect("create");
+    let part = doc.create_visgroup("Partly", None, &[ObjRef::Solid(b), ObjRef::Entity(e)]).expect("create");
+    let mut map = doc.to_map();
+    map.world.solids.iter_mut().filter(|s| s.id == a).for_each(|s| s.hidden = true);
+    map.entities.iter_mut().filter(|x| x.id == e).for_each(|x| x.hidden = true);
+    let mut doc = Document::from_map(hp_vmf::parse(&hp_vmf::write(&map)).expect("parse"));
+    assert_eq!(doc.visgroup_state(v), VisgroupState::Hidden);
+    assert_eq!(doc.visgroup_state(part), VisgroupState::Shown);
+    assert_eq!(doc.hidden_by(ObjRef::Solid(a)), vec!["visgroup"]);
+    doc.set_visgroup_visible(v, true).expect("show");
+    assert!(doc.is_visible(ObjRef::Solid(a)) && doc.is_visible(ObjRef::Entity(e)));
+    doc.set_visgroup_visible(v, false).expect("hide");
+    let text = vmf(&doc);
+    assert_eq!(text.matches("hidden\n").count(), 2, "vbsp only skips `hidden` blocks");
+    let again = Document::from_map(hp_vmf::parse(&text).expect("parse"));
+    assert_eq!(again.visgroup_state(v), VisgroupState::Hidden);
+}
+
+/// Hiding by hand stays apart from the visgroups.
+#[test]
+fn a_quick_hidden_member_survives_a_save_and_a_visgroup_toggle() {
+    let (mut doc, a, b, _) = three();
+    let v = doc.create_visgroup("Two", None, &[ObjRef::Solid(a), ObjRef::Solid(b)]).expect("create");
+    doc.set_hidden(&[ObjRef::Solid(a)], true);
+    let mut doc = Document::from_map(hp_vmf::parse(&vmf(&doc)).expect("parse"));
+    assert_eq!(doc.visgroup_state(v), VisgroupState::Shown);
+    doc.toggle_visgroup(v).expect("off");
+    doc.toggle_visgroup(v).expect("on");
+    assert!(!doc.is_visible(ObjRef::Solid(a)) && doc.is_visible(ObjRef::Solid(b)));
+    assert_eq!(doc.unhide_all(), 1);
+    assert!(doc.is_visible(ObjRef::Solid(a)));
+}
+
 #[test]
 fn auto_visgroups() {
     let (mut doc, a, b, e) = three();

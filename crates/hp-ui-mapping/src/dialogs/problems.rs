@@ -62,6 +62,11 @@ pub(crate) fn limit_name(id: &str) -> String {
 }
 
 pub(crate) fn describe(p: &Problem, doc: &Document) -> String {
+    let text = describe_visible(p, doc);
+    if p.hidden { tf!("problems.on_hidden", text) } else { text }
+}
+
+fn describe_visible(p: &Problem, doc: &Document) -> String {
     let n = p.objects.len();
     let faces = p.faces.len();
     let a = |i: usize| p.arg(i);
@@ -232,6 +237,7 @@ pub(crate) fn describe(p: &Problem, doc: &Document) -> String {
         "static_physics_model" => tf!("problems.static_physics_model", a(0), a(1), a(2)),
         "static_not_staticprop" => tf!("problems.static_not_staticprop", a(0), a(1), a(2)),
         "physics_no_collision" => tf!("problems.physics_no_collision", a(0), a(1), a(2)),
+        "static_prop_scale" => tf!("problems.static_prop_scale", a(0), a(1), a(3), a(2)),
         "bad_skin" => tf!("problems.bad_skin", a(0), a(1), a(2), a(3)),
         "bad_body" => tf!("problems.bad_body", a(0), a(1), a(2), a(3)),
         c @ ("edict_dynamic_to_static"
