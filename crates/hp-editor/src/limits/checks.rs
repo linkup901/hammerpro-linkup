@@ -480,6 +480,7 @@ pub const CHECK_GROUPS: &[&str] = &[
     "check_lightmap_scales",
     "check_texture_seams",
     "check_disp_power_seams",
+    "check_buried_terrain",
     "check_changelevels",
     "check_changelevel_pairs",
     "check_auto_nodraw",
@@ -600,6 +601,7 @@ pub fn check_groups(
     timed!("check_lightmap_scales", super::audit_ports::check_lightmap_scales(snap, &mut mats, &mut out));
     timed!("check_texture_seams", super::audit_ports::check_texture_seams(snap, &mut mats, &mut out));
     timed!("check_disp_power_seams", super::audit_ports::check_disp_power_seams(snap, &mut out));
+    timed!("check_buried_terrain", super::buried::check_buried_terrain(snap, &mut mats, &mut out));
     timed!("check_changelevels", super::audit_ports::check_changelevels(snap, &mut out));
     timed!("check_changelevel_pairs", super::audit_ports::check_changelevel_pairs(snap, k, &mut out));
     timed!("check_auto_nodraw", super::auto_nodraw::check_auto_nodraw(snap, &mut out));
@@ -615,7 +617,7 @@ pub fn check_groups(
     runs
 }
 
-fn content_class(
+pub(super) fn content_class(
     snap: &MapSnapshot,
     s: &SolidRec,
     facts: &mut dyn FnMut(u32) -> MaterialFacts,

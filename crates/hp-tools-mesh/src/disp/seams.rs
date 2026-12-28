@@ -225,7 +225,12 @@ fn seam_alphas(doc: &Document, parts: &[Part<'_>]) -> HashMap<(usize, usize), f6
 }
 
 pub(crate) fn plan_sew(doc: &Document, faces: &[FaceRef], locked: &[FaceRef]) -> SewPlan {
-    sew_impl(doc, faces, None, locked)
+    sew_impl(doc, faces, None, locked, false)
+}
+
+/// CSEET: the Sew command: heights and texture blend. The sews that other tools do on the way keep the blend.
+pub(crate) fn plan_sew_with_blend(doc: &Document, faces: &[FaceRef]) -> SewPlan {
+    sew_impl(doc, faces, None, &[], true)
 }
 
 pub(crate) fn plan_live_sew(
@@ -234,7 +239,7 @@ pub(crate) fn plan_live_sew(
     before: &HashMap<FaceRef, Vec<DVec3>>,
     locked: &[FaceRef],
 ) -> SewPlan {
-    sew_impl(doc, faces, Some(before), locked)
+    sew_impl(doc, faces, Some(before), locked, false)
 }
 
 fn sew_impl(
@@ -242,6 +247,7 @@ fn sew_impl(
     faces: &[FaceRef],
     live: Option<&HashMap<FaceRef, Vec<DVec3>>>,
     locked: &[FaceRef],
+    blend: bool,
 ) -> SewPlan {
     let mut parts: Vec<Part<'_>> = Vec::new();
     for f in faces {
@@ -335,7 +341,7 @@ fn sew_impl(
     }
     // CSEET: Sew also joins the texture blend: where two displacements of one material meet, both sides get the
     // same alpha (the locked side's, else the average; on a finer edge, the blend of the coarser one).
-    let alphas = if live.is_none() { seam_alphas(doc, &parts) } else { HashMap::new() };
+    let alphas = if blend { seam_alphas(doc, &parts) } else { HashMap::new() };
     let changed: Vec<Vec<bool>> = parts
         .iter()
         .map(|part| {

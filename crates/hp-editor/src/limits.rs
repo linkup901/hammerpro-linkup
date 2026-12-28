@@ -3,6 +3,7 @@ pub mod audit_ports;
 pub mod auto_nodraw;
 pub mod breakable;
 pub mod budget;
+pub(crate) mod buried;
 pub mod checks;
 pub mod cost;
 pub mod fog_visibility;

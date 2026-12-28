@@ -225,6 +225,7 @@ fn describe_visible(p: &Problem, doc: &Document) -> String {
         "parent_ambiguous" => tf!("problems.parent_ambiguous", a(0), a(1), a(2), a(3)),
         "terrain_tiling" => tf!("problems.terrain_tiling", a(1), a(2), a(0)),
         "disp_unlinked_join" => tf!("problems.disp_unlinked_join", a(0), a(1), a(2)),
+        "buried_terrain" => tf!("problems.buried_terrain", a(0), a(1), a(2)),
         "light_group_mismatch" => tf!("problems.light_group_mismatch", a(0), a(1)),
         "light_no_falloff" => tf!("problems.light_no_falloff", a(0)),
         "footstep_no_surfaceprop" => tf!("problems.footstep_no_surfaceprop", a(0), a(3)),
