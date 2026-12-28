@@ -124,6 +124,8 @@ struct Node {
     local: DMat4,
     parent: Option<(Id, Option<String>)>,
     home: DMat4,
+    /// What a projected light points at, whatever its angles are.
+    aim: Option<Spot>,
 }
 
 #[derive(Clone, Debug)]
@@ -338,7 +340,8 @@ impl Play {
         }
         let Some(e) = now.entity(id) else { return };
         let home = home(e);
-        self.nodes.insert(id, Node { local: home, parent: None, home });
+        self.nodes.insert(id, Node { local: home, parent: None, home, aim: None });
+        self.aim(now, id, text(e, "target"));
         self.adopt_children(now, id, e);
     }
 
@@ -429,6 +432,29 @@ impl Play {
         }
     }
 
+    /// The `target` of an `env_projectedtexture`.
+    fn aim(&mut self, now: &Now<'_>, id: Id, target: &str) {
+        let light = now.entity(id).is_some_and(|e| e.classname.eq_ignore_ascii_case("env_projectedtexture"));
+        let spot = self.spot(now, target).filter(|_| light);
+        if let Some(n) = self.nodes.get_mut(&id) {
+            n.aim = spot;
+        }
+    }
+
+    /// Where an entity is shown: as [`Self::world_of`], and a light turned to its target.
+    fn shown(&self, now: &Now<'_>, id: Id) -> DMat4 {
+        let world = self.world_of(now, id, 0);
+        let Some(aim) = self.nodes.get(&id).and_then(|n| n.aim) else { return world };
+        let Some(target) = self.spot_matrix(now, aim, false) else { return world };
+        let origin = world.w_axis.truncate();
+        let to = target.w_axis.truncate() - origin;
+        if to.length() < 1e-3 {
+            return world;
+        }
+        let pitch = -to.z.atan2(to.truncate().length()).to_degrees();
+        matrix(origin, DVec3::new(pitch, to.y.atan2(to.x).to_degrees(), 0.0))
+    }
+
     fn move_to(&mut self, now: &Now<'_>, id: Id, world: DMat4) {
         self.node(now, id);
         if let Some(a) = self.stage.actors.get_mut(&id) {
@@ -465,7 +491,7 @@ impl Play {
             self.killed.remove(&e.id);
             let world = place(e);
             let origin = world.w_axis.truncate();
-            self.nodes.insert(e.id, Node { local: world, parent: None, home: home(e) });
+            self.nodes.insert(e.id, Node { local: world, parent: None, home: home(e), aim: None });
             match class(e).as_str() {
                 "scripted_sequence" => {
                     scripts.push(ScriptDef::read(e.id, origin, angles_of(&world).y, |k| e.get(k)));
@@ -507,6 +533,7 @@ impl Play {
                 self.adopt(now, e.id);
             }
             self.adopt_children(now, e.id, e);
+            self.aim(now, e.id, text(e, "target"));
         }
         self.stage.add_scripts(scripts);
         for e in measures {
@@ -566,7 +593,7 @@ impl Play {
     }
 
     pub fn where_is(&self, now: &Now<'_>, id: Id) -> (DVec3, DVec3) {
-        split(&self.world_of(now, id, 0))
+        split(&self.shown(now, id))
     }
 
     /// What goes when this entity is killed: itself and everything parented to it.
@@ -783,13 +810,18 @@ impl Play {
                 self.camera.take_if(|c| c.id == id);
                 self.did.push(Did::Output(id, "OnEndFollow"));
             }
-            ("applyrelationship", "ai_relationship") => {
+            ("target", "env_projectedtexture") => {
+                self.node(now, id);
+                self.aim(now, id, param);
+            }
+            ("applyrelationship" | "revertrelationship" | "reverttodefaultrelationship", "ai_relationship") => {
                 let ids: Vec<Id> = self.eyes.keys().copied().collect();
                 for npc in ids {
-                    if now.entity(npc).is_some_and(|n| relates(e, n))
-                        && let Some(eyes) = self.eyes.get_mut(&npc)
+                    let Some(n) = now.entity(npc).filter(|n| relates(e, n)) else { continue };
+                    let npc_class = class(n);
+                    if let Some(eyes) = self.eyes.get_mut(&npc)
                     {
-                        eyes.hostile = hates(e);
+                        eyes.hostile = if input == "applyrelationship" { hates(e) } else { hostile_class(&npc_class) };
                     }
                 }
             }
@@ -909,7 +941,7 @@ impl Play {
             };
             let on = now.lights.get(&id).and_then(|l| l.on).unwrap_or_else(|| flag(e, 1));
             let Some(a) = self.stage.actors.get(&actor).filter(|a| a.present && a.mind != Mind::Dead) else { continue };
-            let forward = self.world_of(now, id, 0).x_axis.truncate().normalize_or_zero();
+            let forward = self.shown(now, id).x_axis.truncate().normalize_or_zero();
             let known = old.remove(&id);
             let mut beam = known.unwrap_or(Beam { forward, ..Default::default() });
             beam.actor = actor;
@@ -1146,7 +1178,7 @@ impl Play {
             if out.contains_key(id) || self.killed.contains(id) || self.waiting.contains(id) {
                 continue;
             }
-            let world = self.world_of(now, *id, 0);
+            let world = self.shown(now, *id);
             let anim = self.props.get(id).filter(|p| p.actor.sequence.is_some());
             if anim.is_none() && world.abs_diff_eq(node.home, 1e-6) {
                 continue;

@@ -16,6 +16,7 @@ use crate::player::{self, Doors};
 /// Inputs that start a scene on a map that had none.
 fn opens_a_scene(input: &str, class: &str) -> bool {
     input.starts_with("setparent")
+        || (class == "env_projectedtexture" && input == "target")
         || (class.starts_with("prop_dynamic") && matches!(input, "setanimation" | "setdefaultanimation"))
         || (is_npc(class) && input == "updateenemymemory")
 }

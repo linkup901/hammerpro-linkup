@@ -259,6 +259,24 @@ fn props_animate_and_cameras_hold() {
 }
 
 #[test]
+fn a_light_turns_to_its_target_wherever_its_carrier_faces() {
+    let mut map = squad();
+    map.retain(|e| e.id != 16);
+    let light = map.iter_mut().find(|e| e.id == TORCH).expect("torch");
+    light.set("origin", "0 0 50");
+    light.set("parentname", "leader");
+    light.set("target", "spot");
+    let members = map.iter_mut().find(|e| e.id == 11).expect("template");
+    members.set("Template03", "torch");
+    map.push(entity(50, "info_target", "spot", "0 1000 50", &[], &[]));
+    let run = play(map, AWAY, 1.0, &[GO]);
+    let torch = &run.samples.last().expect("end").watched[0];
+    assert!((torch.angles.y - 90.0).abs() < 6.0 && torch.origin.x > 70.0, "{torch:?}");
+    let light = run.samples.last().and_then(|s| s.actors[0].light).expect("light");
+    assert!(light.1 > 80.0, "far to his left: {light:?}");
+}
+
+#[test]
 fn a_wall_hides_the_player() {
     let mut state = hp_app::testing::test_state();
     let mut map = hp_vmf::parse(hp_app::testing::TEST_VMF).expect("parses");
