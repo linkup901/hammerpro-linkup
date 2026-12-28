@@ -122,7 +122,7 @@ pub(super) fn cone(out: &mut Overlay, npc: &SceneNpc, full: bool) {
     let steps = ((to - from) / 10.0).ceil().max(1.0) as usize;
     let at = |i: usize| f(on_circle(npc.origin, npc.distance, from + (to - from) * i as f64 / steps as f64));
     for i in 0..steps {
-        out.triangles.push(OverlayTri { p: [center, at(i), at(i + 1)], color: [r, g, b, 0.045] });
+        out.triangles.push(OverlayTri { p: [center, at(i), at(i + 1)], color: [r, g, b, 0.015] });
     }
     arc(out, npc.origin, npc.distance, from, to, [r, g, b, 0.9]);
     if npc.half_angle < 179.0 {

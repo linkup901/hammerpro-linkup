@@ -48,7 +48,14 @@ pub(crate) fn light_color(e: &Entity) -> [f32; 3] {
             *slot = v;
         }
     }
-    let strength = key_f(e, "lightstrength").unwrap_or(1.0).max(0.0) as f32;
+    let strength = key_f(e, "lightstrength").map(|v| v.max(0.0) as f32);
+    // CSEET: SDK 2013 has no lightstrength: the 4th number of the color is the brightness, 255 = 1
+    // (UTIL_ColorStringToLinearFloatColor).
+    let fourth = text.split_whitespace().nth(3).and_then(|w| w.parse::<f32>().ok()).filter(|v| v.is_finite() && *v > 0.0);
+    if let (None, Some(a)) = (strength, fourth) {
+        return c.map(|v| (v / 255.0).max(0.0).powf(2.2) * (a / 255.0) * BRIGHTNESS);
+    }
+    let strength = strength.unwrap_or(1.0);
     c.map(|v| (v / 255.0).max(0.0) * strength * BRIGHTNESS)
 }
 
@@ -261,6 +268,14 @@ mod tests {
         let d = describe(&ent(&[("origin", "0 0 0")]), None).unwrap();
         assert_eq!((d.fov_deg, d.near_z, d.far_z), (45.0, 4.0, 750.0));
         assert!(close(d.color, [BRIGHTNESS; 3]));
+    }
+
+    #[test]
+    fn the_fourth_number_of_the_color_is_the_brightness() {
+        let p = describe(&ent(&[("origin", "0 0 0"), ("lightcolor", "255 0 255 5100")]), None).unwrap();
+        assert!((p.color[0] - 20.0 * BRIGHTNESS).abs() < 1e-3 && p.color[1] == 0.0);
+        let gmod = ent(&[("origin", "0 0 0"), ("lightcolor", "255 255 255 200"), ("lightstrength", "3")]);
+        assert!((describe(&gmod, None).unwrap().color[0] - 3.0 * BRIGHTNESS).abs() < 1e-4);
     }
 
     #[test]
