@@ -337,6 +337,19 @@ pub(crate) fn grid_aligned(corners: &[DVec3], u: DVec3) -> bool {
     })
 }
 
+/// CSEET: a blend that varies this much inside one displacement (standard deviation of its alphas, of 255) breaks
+/// the repeat: the two textures of the material mix differently everywhere.
+const BLEND_VARIES: f64 = 10.0;
+
+pub(crate) fn blend_varies(alphas: &[f64]) -> bool {
+    if alphas.is_empty() {
+        return false;
+    }
+    let n = alphas.len() as f64;
+    let mean = alphas.iter().sum::<f64>() / n;
+    alphas.iter().map(|a| (a - mean) * (a - mean)).sum::<f64>() / n > BLEND_VARIES * BLEND_VARIES
+}
+
 fn find_root(parent: &mut [usize], mut i: usize) -> usize {
     while parent[i] != i {
         parent[i] = parent[parent[i]];
@@ -375,7 +388,8 @@ fn check_terrain_tiling(snap: &MapSnapshot, mats: &mut Materials<'_>, out: &mut 
                 let c = [v.x.round() as i64, v.y.round() as i64, v.z.round() as i64];
                 corners.entry((key.clone(), c)).or_default().push(idx);
             }
-            let aligned = grid_aligned(&face.vertices, x.uaxis.axis);
+            let varied = s.disp_meshes.get(i).and_then(|m| m.as_ref()).is_some_and(|m| blend_varies(&m.alphas));
+            let aligned = !varied && grid_aligned(&face.vertices, x.uaxis.axis);
             disps.push(Disp { face: FaceRef::new(s.id, i), area: face.area(), material: x.material, lo, hi, aligned });
         }
     }
