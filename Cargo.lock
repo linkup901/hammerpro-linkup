@@ -2370,6 +2370,7 @@ dependencies = [
  "hp-ragdoll",
  "hp-render",
  "hp-sched",
+ "hp-seq",
  "hp-vmf",
  "hp-vmt",
  "hp-vtf",

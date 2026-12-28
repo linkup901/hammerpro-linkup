@@ -135,6 +135,7 @@ pub(crate) fn collect(
     fs: Option<&hp_fs::GameFs>,
     targets: &AHashMap<String, DVec3>,
     overrides: &[hp_app::state::ProjectorOverride],
+    poses: &AHashMap<hp_vmf::Id, crate::posed::Posed>,
 ) -> Vec<Projector> {
     let mut nodes: Vec<_> = doc
         .scene()
@@ -149,7 +150,19 @@ pub(crate) fn collect(
         if !doc.is_entity_visible(id) {
             continue;
         }
-        let aim = e.get("target").and_then(|t| targets.get(t.trim())).copied();
+        let mut aim = e.get("target").and_then(|t| targets.get(t.trim())).copied();
+        // CSEET Sequence Preview: the light goes where the running scene has it, and the pose says where it aims.
+        let moved = poses.get(&id).map(|p| {
+            let mut moved = e.clone();
+            moved.set("origin", format!("{} {} {}", p.origin.x, p.origin.y, p.origin.z));
+            moved.set("angles", format!("{} {} {}", p.angles.x, p.angles.y, p.angles.z));
+            aim = None;
+            moved
+        });
+        if poses.get(&id).is_some_and(|p| !p.visible) {
+            continue;
+        }
+        let e = moved.as_ref().unwrap_or(e);
         let io = overrides.iter().find(|o| o.id == id);
         let Some(mut p) = describe_with(e, aim, io) else { continue };
         let frame = key_f(e, "textureframe").unwrap_or(0.0).max(0.0) as u32;

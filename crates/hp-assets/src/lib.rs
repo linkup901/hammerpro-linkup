@@ -1,3 +1,4 @@
+mod anim_facts;
 mod animated;
 mod builtin_icons;
 mod bump;
@@ -35,6 +36,7 @@ mod particles;
 mod pick;
 mod player;
 mod playworld;
+mod posed;
 mod preload;
 mod preview;
 mod primitives;
@@ -49,6 +51,9 @@ mod shadow_hulls;
 mod streaming;
 #[cfg(test)]
 mod test_gpu;
+#[cfg(test)]
+#[path = "../../hp-mdl/src/test_walker.rs"]
+mod test_walker;
 mod texture;
 mod thumb_cache;
 mod thumbs;
@@ -68,6 +73,7 @@ mod instances;
 mod render;
 mod sync_stats;
 
+pub use anim_facts::AnimFacts;
 pub use entities::pose_key_for;
 pub use lights::set_designer_rad;
 use std::collections::VecDeque;
@@ -213,6 +219,9 @@ pub struct AssetManager {
     pub(crate) residency: residency::Residency,
     pub(crate) anim_models: animated::AnimatedModels,
     pub(crate) deform: deform::DeformSync,
+    pub(crate) poses: posed::Poses,
+    #[allow(clippy::type_complexity)]
+    pub(crate) anim_facts: parking_lot::Mutex<Option<((u64, u64), Arc<AnimFacts>)>>,
 }
 
 impl AssetManager {
@@ -281,6 +290,8 @@ impl AssetManager {
             residency: residency::Residency::default(),
             anim_models: animated::AnimatedModels::default(),
             deform: deform::DeformSync::default(),
+            poses: posed::Poses::default(),
+            anim_facts: parking_lot::Mutex::default(),
         };
         m.start_mount(settings);
         m.start_fgd(settings);
@@ -406,6 +417,7 @@ impl hp_app::AssetsApi for AssetManager {
                 anim || model
             })
             .count()
+            + self.poses.waiting
     }
 
     fn scene_prepared(&self) -> bool {
@@ -604,6 +616,14 @@ impl hp_app::AssetsApi for AssetManager {
         }
     }
 
+    fn set_scene_poses(&mut self, play: &hp_app::state::ScenePlay) {
+        self.set_scene_poses_impl(play);
+    }
+
+    fn anim_source(&self) -> Option<Arc<dyn hp_seq::actor::AnimSource + Send + Sync>> {
+        Some(self.anim_source_impl()?)
+    }
+
     fn light_preview(&self) -> Option<hp_app::state::LightPreviewReport> {
         self.scene.opts.is_some_and(|o| o.lighting_preview).then_some(self.scene.light_report)
     }
@@ -666,18 +686,8 @@ impl hp_app::AssetsApi for AssetManager {
     }
 
     fn set_play_transforms(&mut self, transforms: &[(hp_vmf::Id, glam::DMat4)]) {
-        let next: AHashMap<hp_vmf::Id, glam::DMat4> = transforms.iter().copied().collect();
-        for (id, m) in &next {
-            if self.play_transforms.get(id) != Some(m) {
-                self.play_dirty.push(*id);
-            }
-        }
-        for id in self.play_transforms.keys() {
-            if !next.contains_key(id) {
-                self.play_dirty.push(*id);
-            }
-        }
-        self.play_transforms = next;
+        self.poses.play_base = transforms.iter().copied().collect();
+        self.merge_play_transforms();
     }
 
     fn set_physics_transforms(&mut self, transforms: &[(hp_editor::ObjRef, glam::DMat4)]) {
