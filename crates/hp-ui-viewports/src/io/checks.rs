@@ -57,6 +57,8 @@ pub struct Warning {
     pub value: f64,
     /// The names in the text.
     pub names: Vec<String>,
+    /// Not of this scene, but of other logic of the map.
+    pub other: bool,
 }
 
 /// The first interval and the worst value for which `bad` holds at least `least` seconds.
@@ -91,7 +93,7 @@ struct Checker<'a> {
 impl Checker<'_> {
     fn warn(&mut self, kind: WarnKind, entity: Id, at: Option<f64>, value: f64, names: Vec<String>) {
         if self.out.iter().filter(|w| w.kind == kind).count() < MOST {
-            self.out.push(Warning { kind, entity, at, value, names });
+            self.out.push(Warning { kind, entity, at, value, names, other: false });
         }
     }
 
@@ -198,10 +200,17 @@ pub fn check(state: &AppState, around: &Surroundings, t: &Timeline) -> Vec<Warni
         }
     }
     let mut told = HashSet::new();
-    for m in t.lanes.iter().flat_map(|l| &l.marks).filter(|m| m.kind == MarkKind::Missing) {
+    let missing = t.lanes.iter().filter(|l| l.kind == LaneKind::Logic).flat_map(|l| l.marks.iter().map(|m| (l.other, m)));
+    // Those of the scene first, as there is a limit.
+    let mut missing: Vec<_> = missing.filter(|m| m.1.kind == MarkKind::Missing).collect();
+    missing.sort_by_key(|m| m.0);
+    for (other, m) in missing {
         if m.link.is_none_or(|l| told.insert((l.entity, l.connection))) {
             let name = entities.get(&m.from).map(|e| label(e)).unwrap_or_default();
             c.warn(WarnKind::NoTarget, m.from, Some(m.at), 0.0, vec![name, m.label.clone()]);
+            if let Some(w) = c.out.last_mut().filter(|w| w.kind == WarnKind::NoTarget && w.entity == m.from) {
+                w.other = other;
+            }
         }
     }
     for ((light, actor), points) in &t.beams {

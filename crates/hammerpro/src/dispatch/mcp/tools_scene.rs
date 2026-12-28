@@ -48,6 +48,7 @@ domain! { "scripted scenes";
             "in_views": boolean("Show the moment of the playhead in the 2D and 3D views."),
             "auto": boolean("Simulate again after each change of the map."),
             "lanes": boolean("Return the lanes. Default: only after simulate."),
+            "all": boolean("Also lanes and warnings of map logic that the start did not set off. Default false."),
             "lane": string("Only lanes whose name contains this."),
         }, [];
 }
@@ -137,8 +138,8 @@ fn lane_json(state: &AppState, lane: &Lane) -> Value {
     })
 }
 
-fn lanes_json(state: &AppState, t: &Timeline, wanted: &str) -> Vec<Value> {
-    let fits = |l: &&Lane| wanted.is_empty() || l.name.to_ascii_lowercase().contains(wanted);
+fn lanes_json(state: &AppState, t: &Timeline, wanted: &str, all: bool) -> Vec<Value> {
+    let fits = |l: &&Lane| (all || !l.other) && (wanted.is_empty() || l.name.to_ascii_lowercase().contains(wanted));
     t.lanes.iter().filter(fits).map(|l| lane_json(state, l)).collect()
 }
 
@@ -157,6 +158,7 @@ fn scene_timeline(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let play = a.opt_bool("play")?;
     let (shown, auto) = (a.opt_bool("in_views")?, a.opt_bool("auto")?);
     let lanes = a.opt_bool("lanes")?.unwrap_or(simulate);
+    let all = a.opt_bool("all")?.unwrap_or(false);
     let wanted = a.opt_str("lane", 256)?.unwrap_or_default().to_ascii_lowercase();
     if let Some(who) = &who {
         let d = &state.runtime.scene_design;
@@ -190,7 +192,7 @@ fn scene_timeline(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         Ok::<_, String>((t, p.playhead, p.target.clone(), p.input.clone(), p.who.id(), p.is_old(state)))
     });
     let (timeline, playhead, target, input, who, old) = result?;
-    let lanes = timeline.as_ref().filter(|_| lanes).map(|t| lanes_json(state, t, &wanted));
+    let lanes = timeline.as_ref().filter(|_| lanes).map(|t| lanes_json(state, t, &wanted, all));
     let notes: Vec<Value> = timeline
         .as_ref()
         .map(|t| t.notes.iter().map(|(at, text)| json!({"at": round(*at), "text": text})).collect())
@@ -201,12 +203,12 @@ fn scene_timeline(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
             let one = |w: &hp_ui_viewports::io::checks::Warning| {
                 json!({"kind": format!("{:?}", w.kind), "entity": w.entity, "at": w.at.map(round), "text": panel::warning_text(w)})
             };
-            t.warnings.iter().map(one).collect()
+            t.warnings.iter().filter(|w| all || !w.other).map(one).collect()
         })
         .unwrap_or_default();
     Ok(ToolResult::json(json!({
         "open": on, "target": target, "input": input, "player": who, "playhead": round(playhead),
-        "seconds": timeline.as_ref().map(|t| round(t.seconds)), "map_changed_since": old, "lanes": lanes, "notes": notes,
+        "other_lanes": timeline.as_ref().map(|t| t.others), "seconds": timeline.as_ref().map(|t| round(t.seconds)), "map_changed_since": old, "lanes": lanes, "notes": notes,
         "warnings": warnings,
     })))
 }

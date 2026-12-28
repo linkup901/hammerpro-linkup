@@ -92,6 +92,8 @@ pub(crate) struct Panel {
     filter: String,
     fit: bool,
     pub list: bool,
+    /// Also the logic that has nothing to do with the scene.
+    pub all: bool,
 }
 
 impl Default for Panel {
@@ -116,6 +118,7 @@ impl Default for Panel {
             filter: String::new(),
             fit: false,
             list: true,
+            all: false,
         }
     }
 }
@@ -362,7 +365,18 @@ impl Panel {
 
     /// The moment the views show.
     fn frame(&self) -> Option<hp_app::runtime::SceneFrame> {
-        self.timeline.as_ref().filter(|_| self.shown)?.frame_at(self.playhead)
+        let t = self.timeline.as_ref().filter(|_| self.shown)?;
+        let mut frame = t.frame_at(self.playhead)?;
+        if t.options.player.iter().all(|p| p.feet == NOWHERE) {
+            // Nobody is there to be seen or not.
+            let report = std::sync::Arc::make_mut(&mut frame.report);
+            report.rings.clear();
+            for npc in &mut report.npcs {
+                npc.sight.clear();
+                npc.blocked = None;
+            }
+        }
+        Some(frame)
     }
 }
 
@@ -492,7 +506,7 @@ pub(crate) fn ui(ui: &mut egui::Ui, state: &mut AppState) {
     }
     match p.timeline.clone() {
         Some(t) => {
-            if p.list && !t.warnings.is_empty() {
+            if p.list && t.warnings.iter().any(|w| p.all || !w.other) {
                 egui::Panel::right("scene_tl_warnings").resizable(true).default_size(330.0).min_size(160.0).show(ui, |ui| {
                     warnings(ui, state, &mut p, &t);
                 });
@@ -599,6 +613,11 @@ fn header(ui: &mut egui::Ui, state: &mut AppState, p: &mut Panel) {
         if ui.add_enabled(ready, egui::Button::new(t!("cine.fit"))).clicked() {
             p.fit = true;
         }
+        if p.timeline.as_ref().is_some_and(|t| t.others > 0) {
+            let before = p.all;
+            ui.checkbox(&mut p.all, t!("scene_tl.all")).on_hover_text(t!("scene_tl.all_tip"));
+            p.fit |= before != p.all;
+        }
         if p.is_old(state) && !p.busy() && !p.auto {
             ui.colored_label(ui.visuals().warn_fg_color, t!("scene_tl.old"));
         }
@@ -612,7 +631,7 @@ fn header(ui: &mut egui::Ui, state: &mut AppState, p: &mut Panel) {
                 ui.colored_label(ui.visuals().warn_fg_color, "!").on_hover_text(text);
             }
         }
-        if let Some(n) = p.timeline.as_ref().map(|t| t.warnings.len()).filter(|n| *n > 0) {
+        if let Some(n) = p.timeline.as_ref().map(|t| t.warnings.iter().filter(|w| p.all || !w.other).count()).filter(|n| *n > 0) {
             ui.toggle_value(&mut p.list, tf!("scene_tl.warnings", n)).on_hover_text(t!("scene_tl.warnings_tip"));
         }
         if ui.button("\u{2715}").on_hover_text(t!("scene_tl.close")).clicked() {
@@ -644,9 +663,10 @@ pub(crate) fn warning_text(w: &Warning) -> String {
 
 fn warnings(ui: &mut egui::Ui, state: &mut AppState, p: &mut Panel, t: &Timeline) {
     let mut go = None;
+    let all = p.all;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        for w in &t.warnings {
+        for w in t.warnings.iter().filter(|w| all || !w.other) {
             let time = w.at.map(|at| format!("{at:.1} s  ")).unwrap_or_default();
             let text = egui::RichText::new(format!("{time}{}", warning_text(w))).size(12.0);
             let chosen = state.doc.is_selected(ObjRef::Entity(w.entity));
@@ -694,6 +714,7 @@ fn lane_name(state: &AppState, lane: &Lane) -> String {
 }
 
 fn lanes(ui: &mut egui::Ui, state: &mut AppState, p: &mut Panel, t: &Timeline) {
+    let shown: Vec<&Lane> = t.lanes.iter().filter(|l| p.all || !l.other).collect();
     let area = ui.available_rect_before_wrap();
     if area.width() < NAMES + 60.0 || area.height() < 30.0 {
         return;
@@ -704,7 +725,7 @@ fn lanes(ui: &mut egui::Ui, state: &mut AppState, p: &mut Panel, t: &Timeline) {
             let bars = l.bars.iter().filter(|b| b.kind != BarKind::Free).map(|b| b.to);
             bars.chain(l.marks.iter().map(|m| m.at)).fold(0.0, f64::max)
         };
-        let last = t.lanes.iter().map(busy).fold(0.0, f64::max);
+        let last = shown.iter().map(|l| busy(l)).fold(0.0, f64::max);
         p.view.start = -0.3;
         p.view.end = (last + 1.0).clamp(2.0, t.seconds.max(2.0)) + 0.2;
     }
@@ -727,19 +748,19 @@ fn lanes(ui: &mut egui::Ui, state: &mut AppState, p: &mut Panel, t: &Timeline) {
     let mut asked = Asked::default();
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(below));
     egui::ScrollArea::vertical().id_salt("scene_tl_lanes").auto_shrink([false, false]).show(&mut child, |ui| {
-        let size = vec2(below.width(), t.lanes.len() as f32 * ROW);
+        let size = vec2(below.width(), shown.len() as f32 * ROW);
         let (back, painter) = ui.allocate_painter(size.max(vec2(0.0, below.height() - 4.0)), Sense::click_and_drag());
         if asked_nothing(&p.drag) {
             seek = seek.or_else(|| scrub(&back));
         }
         let top = back.rect.top();
-        for (i, lane) in t.lanes.iter().enumerate() {
+        for (i, lane) in shown.iter().enumerate() {
             let row = Rect::from_min_size(pos2(back.rect.left(), top + i as f32 * ROW), vec2(back.rect.width(), ROW - 1.0));
             if ui.is_rect_visible(row) {
                 lane_ui(ui, &painter, state, &axis, row, i, lane, &p.drag, &mut asked);
             }
         }
-        if t.lanes.is_empty() {
+        if shown.is_empty() {
             painter.text(back.rect.center(), Align2::CENTER_CENTER, t!("scene_tl.nothing"), FontId::proportional(13.0), Color32::GRAY);
         }
     });

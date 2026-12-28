@@ -144,3 +144,16 @@ fn the_design_is_checked() {
     assert!(of(K::Shadows).iter().any(|w| w.names[0].contains("lamp") && w.names[0].contains("torch")));
     assert!(of(K::NoActor).is_empty() && of(K::NoRoute).is_empty(), "no graph: that is told once, not for each");
 }
+
+#[test]
+fn other_logic_of_the_map_is_told_apart() {
+    let mut map = waits();
+    map.push(entity(20, "logic_timer", "music", "0 0 0", &[("RefireTime", "2")], &[("OnTimer", "beep,PlaySound,,0,-1"), ("OnTimer", "gone,Kill,,0,-1")]));
+    let mut state = state(map);
+    let t = play(&mut state, &options("first", "BeginSequence", 9.0));
+    let other: Vec<(LaneKind, Option<Id>)> = t.lanes.iter().filter(|l| l.other).map(|l| (l.kind, l.entity)).collect();
+    assert_eq!(other, [(LaneKind::Sound, None), (LaneKind::Logic, Some(20))]);
+    assert_eq!(t.others, 2);
+    let warned: Vec<(Id, bool)> = t.warnings.iter().filter(|w| w.kind == crate::io::checks::WarnKind::NoTarget).map(|w| (w.entity, w.other)).collect();
+    assert!(warned.contains(&(6, false)) && warned.contains(&(20, true)), "{warned:?}");
+}

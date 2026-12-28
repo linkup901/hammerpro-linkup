@@ -7,10 +7,10 @@ use hp_app::i18n::TrTable;
 use hp_app::runtime::{RangeHandle, SceneNpc, SceneReport, TestPlayer};
 use hp_app::view::ViewInfo;
 use hp_app::{AppState, t, tf};
-use hp_render::{Overlay, OverlayLine, OverlayPoint, OverlayTri};
+use hp_render::{Overlay, OverlayLine, OverlayPoint};
 
 use super::OverlayLayer;
-use super::scene::{GUESS, LIFT, RING, ROUTE, SEEN, UNSEEN, arc, dotted, f, on_circle};
+use super::scene::{GUESS, LIFT, RING, ROUTE, SEEN, UNSEEN, arc, cone, dotted, f, focus};
 use crate::design;
 use crate::paint::{self, Pill};
 
@@ -38,8 +38,6 @@ pub(crate) const TR: TrTable = &[
 
 const HOT: [f32; 3] = [1.0, 0.85, 0.25];
 const PLAYER: [f32; 4] = [0.35, 0.75, 1.0, 1.0];
-/// NPCs that say all they know when there are many.
-const FULL_LABELS: usize = 3;
 /// Conditions the test player tells about.
 const VERDICTS: usize = 8;
 
@@ -58,22 +56,11 @@ fn shown(state: &AppState) -> Option<&SceneReport> {
     Some(frame.unwrap_or(&d.report))
 }
 
-/// `share`: how many cones there are, so that the floor is not painted over by a whole squad.
-fn cone(out: &mut Overlay, npc: &SceneNpc, share: usize) {
-    let [r, g, b] = if npc.seen { SEEN } else { UNSEEN };
-    let (from, to) = (npc.yaw - npc.half_angle, npc.yaw + npc.half_angle);
-    let center = f(npc.origin + DVec3::Z * LIFT);
-    let steps = ((to - from) / 10.0).ceil().max(1.0) as usize;
-    let at = |i: usize| f(on_circle(npc.origin, npc.distance, from + (to - from) * i as f64 / steps as f64));
-    for i in 0..steps {
-        out.triangles.push(OverlayTri { p: [center, at(i), at(i + 1)], color: [r, g, b, 0.10 / share.max(1) as f32] });
-    }
-    arc(out, npc.origin, npc.distance, from, to, [r, g, b, 0.9]);
-    if npc.half_angle < 179.0 {
-        for i in [0, steps] {
-            out.lines.push(OverlayLine { a: center, b: at(i), color: [r, g, b, 0.9] });
-        }
-    }
+/// The NPC whose view cone is drawn in full, by the rule of the player view.
+fn full(scene: &SceneReport, view: &ViewInfo) -> Option<usize> {
+    let shown: Vec<SceneNpc> = scene.npcs.iter().filter(|n| !n.quiet).cloned().collect();
+    let id = shown.get(focus(&shown, view)?)?.id;
+    scene.npcs.iter().position(|n| n.id == id)
 }
 
 fn test_player(out: &mut Overlay, p: &TestPlayer) {
@@ -92,17 +79,17 @@ impl OverlayLayer for Design {
         "scene_design"
     }
 
-    fn add(&self, state: &AppState, _view: &ViewInfo, out: &mut Overlay) {
+    fn add(&self, state: &AppState, view: &ViewInfo, out: &mut Overlay) {
         let Some(scene) = shown(state) else { return };
         let player = state.runtime.scene_design.player;
-        let share = scene.npcs.iter().filter(|n| !n.quiet).count();
-        for npc in &scene.npcs {
+        let full = full(scene, view);
+        for (i, npc) in scene.npcs.iter().enumerate() {
             if !npc.quiet {
-                cone(out, npc, share);
+                cone(out, npc, full == Some(i));
             }
             let [r, g, b] = if npc.seen { SEEN } else { UNSEEN };
-            out.points.push(OverlayPoint { pos: f(npc.eye + DVec3::Z * 14.0), color: [r, g, b, 1.0], size_px: 12.0 });
-            if let Some(at) = npc.blocked {
+            out.points.push(OverlayPoint { pos: f(npc.eye + DVec3::Z * 14.0), color: [r, g, b, 1.0], size_px: if full == Some(i) { 12.0 } else { 7.0 } });
+            if let Some(at) = npc.blocked.filter(|_| player.is_some() || full == Some(i)) {
                 out.lines_on_top.push(OverlayLine { a: f(npc.eye), b: f(at), color: [r, g, b, 0.8] });
                 out.points.push(OverlayPoint { pos: f(at), color: [r, g, b, 1.0], size_px: 8.0 });
             } else if let Some(p) = player.filter(|_| npc.seen) {
@@ -143,25 +130,28 @@ impl OverlayLayer for Design {
                 pills.push(Pill { at, text, color });
             }
         };
-        // Close together, only the nearest say all they know.
-        let mut near: Vec<f64> = scene.npcs.iter().map(|n| n.eye.distance(view.cam3d.pos)).collect();
-        near.sort_by(f64::total_cmp);
-        let full = near.get(FULL_LABELS - 1).copied().unwrap_or(f64::MAX);
-        for npc in &scene.npcs {
-            let color = if npc.seen { Color32::from_rgb(120, 245, 140) } else { Color32::from_rgb(250, 130, 115) };
-            let mut color = color;
-            let mut text = format!("{}: {}", npc.name, npc.doing);
-            if npc.quiet {
-                text = format!("{}: {}", npc.name, npc.sight);
-            } else if npc.eye.distance(view.cam3d.pos) <= full || npc.seen {
-                text = format!("{text}\n{}", npc.sight).trim_end().to_owned();
+        // Far out, a squad is a dot and its labels would only cover the map.
+        let far = view.is_2d() && view.cam2d.zoom < 0.12;
+        let full = full(scene, view);
+        for (i, npc) in scene.npcs.iter().enumerate().filter(|_| !far) {
+            let mut color = if npc.seen { Color32::from_rgb(120, 245, 140) } else { Color32::from_rgb(250, 130, 115) };
+            if npc.sight.is_empty() {
+                color = Color32::from_rgb(225, 225, 225);
             }
-            if !npc.light.is_empty() {
-                text = format!("{text}\n{}{}", if npc.light_wrong { "! " } else { "" }, npc.light);
-                if npc.light_wrong {
-                    color = Color32::from_rgb(255, 200, 90);
+            if npc.light_wrong {
+                color = Color32::from_rgb(255, 200, 90);
+            }
+            let text = if full == Some(i) {
+                let mut text = format!("{}: {}\n{}", npc.name, npc.doing, npc.sight).trim_end().to_owned();
+                if !npc.light.is_empty() {
+                    text = format!("{text}\n{}{}", if npc.light_wrong { "! " } else { "" }, npc.light);
                 }
-            }
+                text
+            } else if npc.quiet && !npc.sight.is_empty() {
+                format!("{}: {}", npc.name, npc.sight)
+            } else {
+                npc.name.clone()
+            };
             pill(npc.eye + DVec3::Z * 20.0, text, color);
         }
         let ring_color = Color32::from_rgb(200, 175, 255);

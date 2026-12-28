@@ -96,7 +96,7 @@ pub(super) fn arc(out: &mut Overlay, center: DVec3, radius: f64, from: f64, to: 
 const SHORT_CONE: f64 = 96.0;
 
 /// The NPC the overlay explains in full: the one nearest to the crosshair, else the nearest one.
-fn focus(npcs: &[SceneNpc], view: &ViewInfo) -> Option<usize> {
+pub(super) fn focus(npcs: &[SceneNpc], view: &ViewInfo) -> Option<usize> {
     let eye = view.cam3d.pos;
     let look = view.cam3d.forward();
     let score = |n: &SceneNpc| {
@@ -108,7 +108,7 @@ fn focus(npcs: &[SceneNpc], view: &ViewInfo) -> Option<usize> {
     (0..npcs.len()).min_by(|a, b| score(&npcs[*a]).total_cmp(&score(&npcs[*b])))
 }
 
-fn cone(out: &mut Overlay, npc: &SceneNpc, full: bool) {
+pub(super) fn cone(out: &mut Overlay, npc: &SceneNpc, full: bool) {
     let [r, g, b] = if npc.seen { SEEN } else { UNSEEN };
     if !full {
         let (from, to) = (npc.yaw - npc.half_angle, npc.yaw + npc.half_angle);

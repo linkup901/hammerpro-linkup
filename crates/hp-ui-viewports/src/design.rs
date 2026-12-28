@@ -568,7 +568,8 @@ pub fn player_height(p: &TestPlayer) -> f64 {
 /// goes up or down. Returns what the simulation has to change.
 pub fn tune(state: &mut AppState, by: f64, all: bool) -> Vec<RangeTune> {
     let p = &state.runtime.lab.player;
-    let gap = |r: &SceneRing| (r.center.distance(p.feet) - r.radius).abs();
+    // The ring that the player view draws (layers/scene.rs).
+    let gap = |r: &SceneRing| (r.center.truncate().distance(p.feet.truncate()) - r.radius).max(0.0);
     let Some(first) = p.scene.rings.iter().min_by(|a, b| gap(a).total_cmp(&gap(b))).cloned() else { return Vec::new() };
     let mut out: Vec<RangeTune> = Vec::new();
     for r in &p.scene.rings {

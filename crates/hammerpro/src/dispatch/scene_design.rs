@@ -56,6 +56,8 @@ const TR: TrTable = &[
     ("scene_tl.warn_fast", "{0} turns {1} degrees per second: it looks like a jerk above 120", "{0} tourne à {1} degrés par seconde : au-dessus de 120 on voit une saccade"),
     ("scene_tl.warn_aside", "{0} points up to {1} degrees to the {2} of where {3} faces", "{0} pointe jusqu'à {1} degrés vers la {2} par rapport au regard de {3}"),
     ("scene_tl.warn_shadows", "{0} projected lights with shadows at once, the game shows one: {1}", "{0} lumières projetées avec ombres en même temps, le jeu en montre une : {1}"),
+    ("scene_tl.all", "All logic", "Toute la logique"),
+    ("scene_tl.all_tip", "Also the outputs of the map that the start of this scene did not set off, like music loops", "Aussi les sorties de la carte que le départ de cette scène n'a pas déclenchées, comme les boucles de musique"),
     ("scene_tl.start_tip", "What sets the scene off: a relay, a template, a trigger, a script...", "Ce qui lance la scène : un relais, un modèle, un trigger, un script..."),
     ("scene_tl.map_start", "Map start only", "Début de la carte seulement"),
     ("scene_tl.filter", "Name or class", "Nom ou classe"),

@@ -159,9 +159,9 @@ fn tuning_in_the_player_view_is_kept_only_when_asked() {
         value,
         ..Default::default()
     };
-    let scene = SceneReport { rings: vec![ring(NEAR, 300.0), ring(OTHER, 700.0)], ..Default::default() };
+    let scene = SceneReport { rings: vec![ring(OTHER, 250.0), ring(NEAR, 300.0)], ..Default::default() };
     state.runtime.lab.player.scene = Arc::new(scene);
-    state.runtime.lab.player.feet = DVec3::new(320.0, 0.0, 0.0);
+    state.runtime.lab.player.feet = DVec3::new(310.0, 0.0, 0.0);
     let done = tune(&mut state, 50.0, false);
     assert_eq!(done.iter().map(|t| (t.entity, t.value)).collect::<Vec<_>>(), [(NEAR, 350.0)], "the ring he stands at");
     assert!(tuned_note(&state).is_some());

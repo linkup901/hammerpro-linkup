@@ -122,6 +122,8 @@ pub struct Lane {
     pub marks: Vec<Mark>,
     /// When the actor sees the player.
     pub seen: Vec<(f64, f64)>,
+    /// Logic of the map that the start of the scene did not set off.
+    pub other: bool,
 }
 
 /// How a light moved with its carrier.
@@ -147,6 +149,8 @@ pub struct Timeline {
     pub graph: GraphState,
     pub limited: bool,
     pub warnings: Vec<super::checks::Warning>,
+    /// How many lanes are other logic of the map.
+    pub others: usize,
     pub options: SceneRunOptions,
 }
 
@@ -199,6 +203,41 @@ impl Logic<'_> {
 
     fn name(&self, id: Id) -> String {
         self.entity(id).map_or_else(|| format!("#{id}"), label)
+    }
+
+    /// The entities that the start of the scene sets off, one after the other, and those about its actors.
+    fn set_off(&self, options: &SceneRunOptions, actors: &[Id]) -> HashSet<Id> {
+        let all = || self.state.doc.scene().entities().values().map(|n| &n.entity);
+        if options.fire.is_empty() {
+            return all().map(|e| e.id).collect();
+        }
+        let mut out: HashSet<Id> = actors.iter().copied().collect();
+        for f in &options.fire {
+            match f.target.strip_prefix('#').and_then(|id| id.parse().ok()) {
+                Some(id) => {
+                    out.insert(id);
+                }
+                None => out.extend(all().filter(|e| super::names(e, &f.target)).map(|e| e.id)),
+            }
+        }
+        let npcs: Vec<&Entity> = actors.iter().filter_map(|id| self.entity(*id)).collect();
+        let about = |e: &&Entity| {
+            let key = match class(e).as_str() {
+                "ai_script_conditions" => "Actor",
+                "scripted_sequence" => "m_iszEntity",
+                _ => return false,
+            };
+            npcs.iter().any(|n| super::names(n, e.get(key).unwrap_or_default()))
+        };
+        out.extend(all().filter(about).map(|e| e.id));
+        for e in self.events.iter().filter(|e| e.kind == "input") {
+            if let (Some(to), Some(link)) = (e.entity, e.link)
+                && out.contains(&link.entity)
+            {
+                out.insert(to);
+            }
+        }
+        out
     }
 
     /// The value that decides when an input came: the delay of its output, or of the one before in the chain.
@@ -315,7 +354,7 @@ impl Logic<'_> {
             samples.iter().map(|s| (s.time, s.actors.iter().any(|a| a.id == id && a.seen))),
             end,
         );
-        Lane { kind: LaneKind::Actor, entity: Some(id), name: self.name(id), bars, marks: Vec::new(), seen }
+        Lane { kind: LaneKind::Actor, entity: Some(id), name: self.name(id), bars, marks: Vec::new(), seen, other: false }
     }
 
     fn mark(&self, e: &ReplayEvent) -> Option<Mark> {
@@ -364,7 +403,7 @@ fn light_lane(logic: &Logic<'_>, e: &Entity, frames: &[SceneFrame], end: f64, ca
         bar
     });
     let bars = bars.collect();
-    Some(Lane { kind: LaneKind::Light, entity: Some(e.id), name: label(e), bars, marks: Vec::new(), seen: Vec::new() })
+    Some(Lane { kind: LaneKind::Light, entity: Some(e.id), name: label(e), bars, marks: Vec::new(), seen: Vec::new(), other: false })
 }
 
 /// The lanes of a run. `run` must have frames.
@@ -442,16 +481,22 @@ pub fn build(state: &AppState, options: &SceneRunOptions, run: SceneRun) -> Time
             _ => {}
         }
     }
-    let plain = |kind, entity, name, marks| Lane { kind, entity, name, bars: Vec::new(), marks, seen: Vec::new() };
-    if !sounds.is_empty() {
-        lanes.push(plain(LaneKind::Sound, None, String::new(), sounds));
+    let plain = |kind, entity, name, marks, other| Lane { kind, entity, name, bars: Vec::new(), marks, seen: Vec::new(), other };
+    let part = logic.set_off(options, &ids);
+    let (own, rest): (Vec<Mark>, Vec<Mark>) = sounds.into_iter().partition(|m| part.contains(&m.from));
+    if !own.is_empty() {
+        lanes.push(plain(LaneKind::Sound, None, String::new(), own, false));
     }
     if !alarms.is_empty() {
-        lanes.push(plain(LaneKind::Conditions, None, String::new(), alarms));
+        lanes.push(plain(LaneKind::Conditions, None, String::new(), alarms, false));
     }
+    if !rest.is_empty() {
+        lanes.push(plain(LaneKind::Sound, None, String::new(), rest, true));
+    }
+    order.sort_by_key(|id| !part.contains(id));
     for id in order.into_iter().take(LOGIC_LANES) {
         let marks = by_sender.remove(&id).unwrap_or_default();
-        lanes.push(plain(LaneKind::Logic, Some(id), logic.name(id), marks));
+        lanes.push(plain(LaneKind::Logic, Some(id), logic.name(id), marks, !part.contains(&id)));
     }
     let mut out = Timeline {
         lanes,
@@ -463,8 +508,10 @@ pub fn build(state: &AppState, options: &SceneRunOptions, run: SceneRun) -> Time
         graph: run.graph,
         limited: run.limited,
         warnings: Vec::new(),
+        others: 0,
         options: options.clone(),
     };
+    out.others = out.lanes.iter().filter(|l| l.other).count();
     out.warnings = super::checks::check(state, &run.around, &out);
     out
 }
