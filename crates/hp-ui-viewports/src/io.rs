@@ -58,6 +58,8 @@ pub struct IoSim {
     train_inputs: Vec<(Id, String, String)>,
     sound_inputs: Vec<(Id, String, String)>,
     moved: HashMap<Id, glam::DMat4>,
+    /// The same for the entity itself: brushes in the map are drawn at angles 0, the entity starts at its own.
+    frames: HashMap<Id, glam::DMat4>,
     projectors: HashMap<Id, hp_app::state::ProjectorOverride>,
     fires: HashMap<Id, (bool, f64)>,
     triggers: Option<TriggerList>,
@@ -548,6 +550,12 @@ impl IoSim {
     pub fn set_moved(&mut self, moved: &[(Id, glam::DMat4)]) {
         self.moved.clear();
         self.moved.extend(moved.iter().copied());
+        self.frames.clone_from(&self.moved);
+    }
+
+    /// CSEET Sequence Preview: how far trains and what they carry are from their place in the map, as entities.
+    pub fn set_frames(&mut self, frames: &[(Id, glam::DMat4)]) {
+        self.frames.extend(frames.iter().copied());
     }
 
     #[allow(clippy::too_many_arguments)]

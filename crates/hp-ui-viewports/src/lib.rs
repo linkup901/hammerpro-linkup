@@ -985,6 +985,7 @@ impl Viewports {
         }
         let moved = trains.transforms();
         sim.set_moved(&moved);
+        sim.set_frames(&trains.frames());
         transforms.extend(moved);
         state.scene_play.set(sim.scene_poses(state, &self.player_doors, p.feet));
         if sim.has_scene() {

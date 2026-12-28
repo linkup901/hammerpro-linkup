@@ -250,7 +250,12 @@ fn analyze_resolved(name: &str, mat: &Material, texture_flags: &dyn Fn(&str) -> 
     let texture_has_alpha =
         |t: &str| texture_flags(t) & (hp_vtf::flags::ONEBITALPHA | hp_vtf::flags::EIGHTBITALPHA) != 0;
     let tool = mat.tool_kind(name);
-    let texture = mat.preview_texture();
+    let mut texture = mat.preview_texture();
+    // CSEET: the glass shaders of Black Stasis 2 need no texture: a thin clear sheet, not a missing texture.
+    let clear_glass = tool.is_none() && texture.is_none() && mat.shader.to_ascii_lowercase().starts_with("bs2_glass");
+    if clear_glass {
+        texture = Some("vgui/white".to_owned());
+    }
     let sst = mat.shader.eq_ignore_ascii_case("BS2_SSTTerrain");
     let texture2 = if mat.is_blend() || sst { mat.base_texture2() } else { None };
     let blend4 = mat.shader_kind() == hp_vmt::ShaderKind::Lightmapped4WayBlend;
@@ -286,6 +291,9 @@ fn analyze_resolved(name: &str, mat: &Material, texture_flags: &dyn Fn(&str) -> 
         hp_vmt::ShaderKind::DecalModulate => flags = MaterialFlags::DECAL_MODULATE,
         _ => {}
     }
+    if clear_glass {
+        flags = MaterialFlags::TRANSLUCENT | MaterialFlags::OPAQUE_TEXTURE;
+    }
     if sst && texture2.is_some() {
         flags |= MaterialFlags::SST_TERRAIN;
     }
@@ -314,6 +322,7 @@ fn analyze_resolved(name: &str, mat: &Material, texture_flags: &dyn Fn(&str) -> 
     flags |= tool_flags(tool, true);
     let c = mat.color();
     let tint = [c[0].clamp(0.0, 1.0), c[1].clamp(0.0, 1.0), c[2].clamp(0.0, 1.0), alpha];
+    let tint = if clear_glass { [0.8, 0.9, 1.0, 0.12] } else { tint };
     let decal_scale = mat.get_f32("$decalscale").filter(|s| s.is_finite() && *s > 0.0).unwrap_or(1.0);
     let scroll = texture_scroll(mat);
     let uv = texture_transform(mat);

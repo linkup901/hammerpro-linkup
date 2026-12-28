@@ -235,6 +235,7 @@ pub(super) fn run_scene_watched(
             sim.fire(state, id, output);
         }
         sim.set_moved(&trains.transforms());
+        sim.set_frames(&trains.frames());
         if time + 1e-9 >= next || tick == ticks {
             next += options.every.max(TICK);
             sim.with_scene(state, &doors, feet, |s, _| {
