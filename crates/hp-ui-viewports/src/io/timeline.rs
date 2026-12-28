@@ -295,6 +295,17 @@ impl Logic<'_> {
         })
     }
 
+    /// What told an actor about the player: conditions that were met just before, else that it saw him.
+    fn alarmed(&self, at: f64) -> End {
+        let fired = |e: &&ReplayEvent| {
+            e.kind == "output"
+                && e.name.eq_ignore_ascii_case("OnConditionsSatisfied")
+                && (at - 1.0..=at + SAME).contains(&e.time)
+        };
+        let conditions = self.events.iter().rev().find(fired).and_then(|e| e.entity);
+        conditions.map_or(End::Player, End::Conditions)
+    }
+
     fn actor_lane(&self, id: Id, samples: &[Sample], every: f64, end: f64) -> Lane {
         let mut bars: Vec<Bar> = Vec::new();
         let mut scripts: Vec<Option<Id>> = Vec::new();
@@ -339,6 +350,10 @@ impl Logic<'_> {
             let to = bars[i].to;
             if to >= end - SAME && i + 1 == bars.len() {
                 bars[i].end = End::Start;
+                continue;
+            }
+            if bars.get(i + 1).is_some_and(|b| b.kind == BarKind::Attack) {
+                bars[i].end = self.alarmed(to);
                 continue;
             }
             // An animation or a walk ends by itself, unless an input broke it off.

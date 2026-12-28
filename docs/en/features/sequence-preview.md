@@ -49,7 +49,7 @@ Fighting: an NPC that attacks only turns to you, comes to about 300 units and ai
 This works in the normal 2D and 3D views, without `F6`.
 
 - **Distances**: select one or more `ai_script_conditions`, or an NPC. Rings show the distances they test, and the NPC shows its view cone. Drag the violet handle of a ring to change the keyvalue (steps of 10, `Shift`: 1). The other selected conditions with the same distance change with it. One undo step.
-- **Test player**: right-click the floor > **Test player here**, or **View > Test player**. His label tells which conditions would fire there (`+`) and what the others miss (`-`). Drag him by the disc at his feet, turn him with the disc in front of him, click the lower disc to make him crouch. Without a selection he tests every condition of the map.
+- **Test player**: right-click the floor > **Test player here**, or **View > Diagnostics > Test player**. His label tells which conditions would fire there (`+`) and what the others miss (`-`). Drag him by the disc at his feet, turn him with the disc in front of him, click the lower disc to make him crouch. Without a selection he tests every condition of the map.
 - **In `F6`**: `PgUp` and `PgDn` change the distance of the nearest running condition by 50, with `Shift` that of all conditions with the same distance. `P` keeps the change: it is written into the map when you leave, as one undo step, and the console names it. Without `P` the console only tells what you tried.
 - **Actor of the selected script**: with a `scripted_sequence` selected, its NPC stands at the script in the first frame of the action animation. **View > Show / hide > Actor in the last frame** shows the end instead.
 

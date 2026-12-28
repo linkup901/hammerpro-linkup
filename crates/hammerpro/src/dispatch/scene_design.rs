@@ -65,7 +65,7 @@ const TR: TrTable = &[
     ("scene_tl.from_selection", "Selected", "Sélection"),
     ("scene_tl.from_selection_tip", "Start at the selected relay, trigger, template, button or script", "Partir du relais, trigger, modèle, bouton ou script sélectionné"),
     ("scene_tl.player", "Player", "Joueur"),
-    ("scene_tl.player_tip", "Where the player is meanwhile: nowhere, where the test player stands (View > Test player), or on the way you walked in the last player view (F6)", "Où est le joueur pendant ce temps : nulle part, à la place du joueur de test (Affichage > Joueur de test), ou sur le chemin parcouru dans la dernière vue joueur (F6)"),
+    ("scene_tl.player_tip", "Where the player is meanwhile: nowhere, where the test player stands (View > Diagnostics > Test player), or on the way you walked in the last player view (F6)", "Où est le joueur pendant ce temps : nulle part, à la place du joueur de test (Affichage > Diagnostics > Joueur de test), ou sur le chemin parcouru dans la dernière vue joueur (F6)"),
     ("scene_tl.nobody", "Not there", "Absent"),
     ("scene_tl.test_player", "Test player stays there", "Le joueur de test reste là"),
     ("scene_tl.walk", "Recorded F6 walk", "Parcours F6 enregistré"),

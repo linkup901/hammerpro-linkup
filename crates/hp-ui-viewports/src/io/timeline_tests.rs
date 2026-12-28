@@ -157,3 +157,14 @@ fn other_logic_of_the_map_is_told_apart() {
     let warned: Vec<(Id, bool)> = t.warnings.iter().filter(|w| w.kind == crate::io::checks::WarnKind::NoTarget).map(|w| (w.entity, w.other)).collect();
     assert!(warned.contains(&(6, false)) && warned.contains(&(20, true)), "{warned:?}");
 }
+
+#[test]
+fn an_attack_comes_from_the_conditions() {
+    let mut state = state(squad());
+    let mut go = options("go", "Trigger", 6.0);
+    go.player[0].feet = DVec3::new(200.0, 100.0, 0.0);
+    let t = play(&mut state, &go);
+    let bars = &t.lanes[0].bars;
+    let i = bars.iter().position(|b| b.kind == BarKind::Attack).expect("he attacks");
+    assert_eq!(bars[i - 1].end, End::Conditions(30), "{bars:#?}");
+}

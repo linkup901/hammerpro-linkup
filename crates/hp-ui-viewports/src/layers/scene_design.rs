@@ -158,13 +158,13 @@ impl OverlayLayer for Design {
             pill(npc.eye + DVec3::Z * 20.0, text, color);
         }
         let ring_color = Color32::from_rgb(200, 175, 255);
-        for (i, ring) in scene.rings.iter().enumerate() {
+        for (i, ring) in scene.rings.iter().enumerate().filter(|_| !far) {
             if let Some((at, _)) = design::ring_handle(view, ring, i, scene.rings.len()) {
                 let color = if ring.passed { Color32::from_rgb(120, 245, 140) } else { ring_color };
                 pill(at, ring.text.clone(), color);
             }
         }
-        if let Some((at, text)) = &state.runtime.scene_design.ghost {
+        if let Some((at, text)) = state.runtime.scene_design.ghost.as_ref().filter(|_| !far) {
             pill(*at + DVec3::Z * 80.0, text.clone(), Color32::from_rgb(225, 225, 225));
         }
         if let Some(p) = state.runtime.scene_design.player.filter(|_| !far) {

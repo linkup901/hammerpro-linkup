@@ -31,7 +31,7 @@ action_list! { lab_actions {
     StopBlenderLink => "stop_blender_link", Tools, ToolsBlender, None, Ready;
     InstallBlenderAddon => "install_blender_addon", Tools, ToolsBlender, None, Ready;
     TogglePlayerView => "toggle_player_view", View, ViewPlayer, sc(NONE, Key::F6), Ready;
-    ToggleTestPlayer => "toggle_test_player", View, ViewPlayer, None, Ready;
+    ToggleTestPlayer => "toggle_test_player", View, ViewDiagnostics, None, Ready;
     SceneTimeline => "scene_timeline", View, ViewPanels, None, Ready;
     OpenSoundEditor => "sound_editor", Tools, ToolsContent, None, Ready;
     OpenColorCorrectionEditor => "color_correction_editor", Tools, ToolsContent, None, Ready;
