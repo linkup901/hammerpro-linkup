@@ -202,6 +202,7 @@ pub struct Beam {
     /// Degrees from where the actor faces, seen from above; to the left is positive. And the most so far.
     pub off: f64,
     pub most_off: f64,
+    pub on: bool,
     forward: DVec3,
 }
 
@@ -969,6 +970,7 @@ impl Play {
             let known = old.remove(&id);
             let mut beam = known.unwrap_or(Beam { forward, ..Default::default() });
             beam.actor = actor;
+            beam.on = on;
             if dt > 0.0 {
                 beam.speed = beam.forward.angle_between(forward).to_degrees() / dt;
                 if !beam.speed.is_finite() {
@@ -1244,4 +1246,4 @@ fn hates(relationship: &Entity) -> bool {
     text(relationship, "disposition") == "1"
 }
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

@@ -1,13 +1,16 @@
-//! CSEET Sequence Preview, the design side: the test player of the editor views.
+//! CSEET Sequence Preview, the design side: the Scene timeline and the test player of the editor views.
 
 use hp_app::Action;
+use hp_app::i18n::TrTable;
 
 use super::Package;
 use crate::app::HammerProApp;
 
+pub(crate) mod panel;
+
 pub(crate) struct SceneDesign;
 
-const HANDLED: &[Action] = &[Action::ToggleTestPlayer];
+const HANDLED: &[Action] = &[Action::ToggleTestPlayer, Action::SceneTimeline];
 
 impl Package for SceneDesign {
     fn handled(&self) -> &'static [Action] {
@@ -17,9 +20,88 @@ impl Package for SceneDesign {
     fn handle(&self, app: &mut HammerProApp, ctx: &egui::Context, action: Action) -> bool {
         match action {
             Action::ToggleTestPlayer => hp_ui_viewports::design::toggle_player(&mut app.state),
+            Action::SceneTimeline => panel::open(&mut app.state, None),
             _ => return false,
         }
         ctx.request_repaint();
         true
+    }
+
+    fn tick(&self, app: &mut HammerProApp, ctx: &egui::Context) {
+        panel::tick(&mut app.state, ctx);
+    }
+
+    fn map_loaded(&self, app: &mut HammerProApp) {
+        panel::forget(&mut app.state);
+    }
+
+    fn translations(&self) -> TrTable {
+        TR
+    }
+}
+
+const TR: TrTable = &[
+    ("scene_tl.start", "Start", "Départ"),
+    ("scene_tl.start_tip", "What sets the scene off: a relay, a template, a trigger, a script...", "Ce qui lance la scène : un relais, un modèle, un trigger, un script..."),
+    ("scene_tl.map_start", "Map start only", "Début de la carte seulement"),
+    ("scene_tl.filter", "Name or class", "Nom ou classe"),
+    ("scene_tl.input_tip", "The input that is sent, or the output of a trigger that fires", "L'entrée envoyée, ou la sortie du trigger qui se déclenche"),
+    ("scene_tl.from_selection", "Selected", "Sélection"),
+    ("scene_tl.from_selection_tip", "Start at the selected relay, trigger, template, button or script", "Partir du relais, trigger, modèle, bouton ou script sélectionné"),
+    ("scene_tl.player", "Player", "Joueur"),
+    ("scene_tl.player_tip", "Where the player is meanwhile: nowhere, where the test player stands (View > Test player), or on the way you walked in the last player view (F6)", "Où est le joueur pendant ce temps : nulle part, à la place du joueur de test (Affichage > Joueur de test), ou sur le chemin parcouru dans la dernière vue joueur (F6)"),
+    ("scene_tl.nobody", "Not there", "Absent"),
+    ("scene_tl.test_player", "Test player stays there", "Le joueur de test reste là"),
+    ("scene_tl.walk", "Recorded F6 walk", "Parcours F6 enregistré"),
+    ("scene_tl.walk_of", "Recorded F6 walk ({0} s)", "Parcours F6 enregistré ({0} s)"),
+    ("scene_tl.length_tip", "Seconds to simulate", "Secondes à simuler"),
+    ("scene_tl.simulate", "Simulate", "Simuler"),
+    ("scene_tl.simulate_tip", "Plays the scene in the background. The map does not change.", "Joue la scène en arrière-plan. La carte ne change pas."),
+    ("scene_tl.auto", "Auto", "Auto"),
+    ("scene_tl.auto_tip", "Simulate again after each change of the map", "Simuler à nouveau après chaque modification de la carte"),
+    ("scene_tl.shown", "In the views", "Dans les vues"),
+    ("scene_tl.shown_tip", "Show the actors and lights at this moment in the 2D and 3D views. The light of projected textures shows best in the Lit render mode.", "Montrer les acteurs et lumières à cet instant dans les vues 2D et 3D. La lumière des textures projetées se voit le mieux en mode Éclairé."),
+    ("scene_tl.old", "The map has changed", "La carte a changé"),
+    ("scene_tl.no_graph", "No node graph (maps/graphs): the walks are straight guesses. Load the compiled map in the game once to get one.", "Pas de graphe de nœuds (maps/graphs) : les trajets sont devinés en ligne droite. Chargez une fois la carte compilée dans le jeu pour l'obtenir."),
+    ("scene_tl.close", "Close the Scene timeline", "Fermer la chronologie de scène"),
+    ("scene_tl.failed", "The simulation failed: {0}", "La simulation a échoué : {0}"),
+    ("scene_tl.intro", "Choose what starts the scene and press Simulate. Every actor gets a lane with its walks, animations and waits. Drag a diamond or a white bar end to change a delay in the map.", "Choisissez ce qui lance la scène et appuyez sur Simuler. Chaque acteur a une ligne avec ses trajets, animations et attentes. Glissez un losange ou une fin de barre blanche pour changer un délai dans la carte."),
+    ("scene_tl.nothing", "Nothing happened in this time", "Rien ne s'est passé pendant ce temps"),
+    ("scene_tl.sounds", "Sounds", "Sons"),
+    ("scene_tl.alarms", "Conditions met", "Conditions remplies"),
+    ("scene_tl.walks", "walks to", "marche vers"),
+    ("scene_tl.runs", "runs to", "court vers"),
+    ("scene_tl.turns", "turns", "se tourne"),
+    ("scene_tl.waits", "waits", "attend"),
+    ("scene_tl.plays", "plays", "joue"),
+    ("scene_tl.idles", "idles", "au repos"),
+    ("scene_tl.free", "stands, no script", "debout, sans script"),
+    ("scene_tl.attacks", "attacks", "attaque"),
+    ("scene_tl.dead", "dead", "mort"),
+    ("scene_tl.light_on", "on", "allumée"),
+    ("scene_tl.end_delay", "Drag the end: it is the delay of {0} ({1})", "Glissez la fin : c'est le délai de {0} ({1})"),
+    ("scene_tl.end_timer", "Drag the end: it is the Refire Interval of {0}, which counts for every use of the timer", "Glissez la fin : c'est l'intervalle (Refire Interval) de {0}, valable pour chaque usage du minuteur"),
+    ("scene_tl.end_walk", "Cannot be dragged: it follows from the walking distance. Move the script, or let him run.", "Ne se glisse pas : cela vient de la distance à parcourir. Déplacez le script, ou faites-le courir."),
+    ("scene_tl.end_turn", "Cannot be dragged: it follows from the turning speed of the NPC", "Ne se glisse pas : cela vient de la vitesse de rotation du PNJ"),
+    ("scene_tl.end_animation", "Cannot be dragged: it is the length of the animation. Choose another one, or loop it.", "Ne se glisse pas : c'est la durée de l'animation. Choisissez-en une autre, ou jouez-la en boucle."),
+    ("scene_tl.end_script", "Cannot be dragged: it follows at once when {0} is done. Drag the diamond of that output to add a delay.", "Ne se glisse pas : cela suit dès que {0} est fini. Glissez le losange de cette sortie pour ajouter un délai."),
+    ("scene_tl.end_conditions", "Cannot be dragged: {0} fired, which depends on where the player is", "Ne se glisse pas : {0} s'est déclenché, selon la position du joueur"),
+    ("scene_tl.end_player", "Cannot be dragged: the player decides it", "Ne se glisse pas : c'est le joueur qui décide"),
+    ("scene_tl.end_start", "Lasts until the end of the simulation, or starts with it", "Dure jusqu'à la fin de la simulation, ou commence avec elle"),
+    ("scene_tl.end_other", "Cannot be dragged: no single value of the map decides it", "Ne se glisse pas : aucune valeur unique de la carte n'en décide"),
+    ("scene_tl.new_delay", "delay {0} -> {1} s", "délai {0} -> {1} s"),
+    ("scene_tl.new_interval", "interval {0} -> {1} s", "intervalle {0} -> {1} s"),
+    ("scene_tl.mark_delay", "Drag it to change its delay ({0} s). Shift: finer.", "Glissez-le pour changer son délai ({0} s). Maj : plus fin."),
+    ("scene_tl.mark_missing", "Nothing with this name existed at that moment", "Rien de ce nom n'existait à ce moment"),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn table_is_clean() {
+        let p = hp_app::i18n::lint_table(TR);
+        assert!(p.is_empty(), "{p:#?}");
     }
 }

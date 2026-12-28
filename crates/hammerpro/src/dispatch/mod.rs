@@ -38,10 +38,11 @@ mod roadside;
 mod selection;
 mod shell;
 pub(crate) mod smart_ground;
-mod scene_design;
+pub(crate) mod scene_design;
 mod soundscape;
 mod spline;
 mod startup;
+pub(crate) mod time_axis;
 mod visibility;
 mod workflow;
 

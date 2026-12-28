@@ -233,6 +233,11 @@ fn prop_infos(state: &AppState) -> Vec<PropInfo> {
     out
 }
 
+/// CSEET Sequence Preview: the places and models of the props that stop a line of sight.
+pub fn solid_prop_models(state: &AppState) -> Vec<(DVec3, String)> {
+    prop_infos(state).into_iter().map(|p| (p.origin, p.model)).collect()
+}
+
 impl PropBodies {
     pub fn update(
         &mut self,

@@ -259,6 +259,7 @@ Les touches qui ne sont pas des actions (voler dans la vue 3D avec `Z Q S D`, le
 | Panneaux > Navigateur de sons | `show_sound_browser` |  |  | `Maj+F12` |
 | Panneaux > Navigateur de particules | `show_particle_browser` |  |  | `Maj+F11` |
 | Panneaux > Aperçu des particules... | `particle_preview` |  |  |  |
+| Panneaux > Chronologie de scène | `scene_timeline` |  |  |  |
 | Panneaux > Éclairage | `show_lighting` |  |  |  |
 | Panneaux > Prefabs | `show_prefabs` |  |  |  |
 

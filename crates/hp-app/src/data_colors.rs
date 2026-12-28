@@ -74,6 +74,16 @@ mod tests {
     }
 }
 
+/// Scene timeline: what the actors do, lights, and who sees the player.
+pub const SCENE_WALK: Color32 = Color32::from_rgb(66, 134, 190);
+pub const SCENE_RUN: Color32 = Color32::from_rgb(90, 180, 240);
+pub const SCENE_TURN: Color32 = Color32::from_rgb(70, 160, 150);
+pub const SCENE_PLAY: Color32 = Color32::from_rgb(214, 150, 62);
+pub const SCENE_WAIT: Color32 = Color32::from_rgb(92, 84, 120);
+pub const SCENE_LIGHT: Color32 = Color32::from_rgb(240, 214, 120);
+pub const SCENE_SEEN: Color32 = Color32::from_rgb(90, 225, 120);
+pub const SCENE_ALARM: Color32 = Color32::from_rgb(235, 84, 74);
+
 /// Cinematic workspace: picture and timeline content colours (paths, keys, tracks, music).
 pub const CINE_PATH: Color32 = Color32::from_rgb(255, 184, 51);
 pub const CINE_CAMERA: Color32 = Color32::from_rgb(255, 77, 77);

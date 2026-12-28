@@ -99,6 +99,8 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("pan_2d", r#"{"view":"top","center":[0,0,0]}"#),
     ("play_replay", r#"{"steps":[{"feet":[0,0,0]},{"feet":[192,0,0],"travel_ticks":20,"hold_ticks":10}]}"#),
     ("play_scene", r#"{"fire":[{"target":"scene_start_relay","input":"Trigger"}],"player":[{"feet":[0,0,0]}],"seconds":20}"#),
+    ("test_player", r#"{"feet":[256,0,0]}"#),
+    ("scene_timeline", r#"{"target":"scene_start_relay","input":"Trigger","seconds":30,"simulate":true}"#),
     ("player_view", r#"{"active":true,"wireframe":1}"#),
     ("screenshot_window", r#"{"max_size":1280}"#),
     ("describe_ui", r#"{"console_lines":10}"#),

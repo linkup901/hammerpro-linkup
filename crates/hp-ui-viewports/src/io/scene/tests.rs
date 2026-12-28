@@ -33,13 +33,13 @@ impl AnimSource for Soldier {
     }
 }
 
-fn around() -> Surroundings {
+pub(in crate::io) fn around() -> Surroundings {
     let mut around = Surroundings::default();
     around.anim = Arc::new(Soldier);
     around
 }
 
-fn entity(id: Id, class: &str, name: &str, at: &str, keys: &[(&str, &str)], outputs: &[(&str, &str)]) -> Entity {
+pub(in crate::io) fn entity(id: Id, class: &str, name: &str, at: &str, keys: &[(&str, &str)], outputs: &[(&str, &str)]) -> Entity {
     let mut e = Entity { id, classname: class.into(), ..Default::default() };
     e.set("targetname", name);
     e.set("origin", at);
@@ -64,7 +64,7 @@ fn script(id: Id, name: &str, at: &str, yaw: &str, mode: &str, next: &str) -> En
 const LEADER: Id = 12;
 const TORCH: Id = 14;
 
-fn squad() -> Vec<Entity> {
+pub(in crate::io) fn squad() -> Vec<Entity> {
     let mut entry = script(20, "s_entry", "200 0 0", "0 0 0", "1", "s_left,BeginSequence,,0,-1");
     entry.connections.push(Connection::parse("OnEndSequence", "torch,TurnOn,,0,-1"));
     let start = [
@@ -129,6 +129,7 @@ fn play(entities: Vec<Entity>, player: &[(f64, f64, f64)], seconds: f64, fire: &
         every: 0.05,
         startup: "OnNewGame",
         watch: state.doc.scene().entity(TORCH).map(|_| TORCH).into_iter().collect(),
+        ..Default::default()
     };
     let run = run_scene_in(&mut state, &options, around()).expect("runs");
     assert_eq!(state.doc.revision(), revision, "the document is not touched");

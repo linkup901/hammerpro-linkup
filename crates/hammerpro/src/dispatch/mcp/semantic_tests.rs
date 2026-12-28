@@ -101,6 +101,7 @@ const SEMANTIC: &[&Domain] = &[
     &super::tools_overlays::DOMAIN,
     &super::tools_sky::DOMAIN,
     &super::tools_sky_align::DOMAIN,
+    &super::tools_scene::DOMAIN,
     &super::tools_fgd::DOMAIN,
     &super::tools_toolopts::DOMAIN,
     &super::tools_shader::DOMAIN,

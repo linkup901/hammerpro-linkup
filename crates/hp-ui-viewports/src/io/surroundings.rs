@@ -50,6 +50,8 @@ pub struct Surroundings {
     see_through: HashSet<String>,
     materials: (u64, usize, u64),
     wait: f64,
+    /// Everything but the props was collected before.
+    frozen: bool,
 }
 
 impl Default for Surroundings {
@@ -63,6 +65,7 @@ impl Default for Surroundings {
             see_through: HashSet::new(),
             materials: (u64::MAX, 0, 0),
             wait: 0.0,
+            frozen: false,
         }
     }
 }
@@ -96,10 +99,28 @@ impl Surroundings {
             return;
         }
         self.wait = 0.25;
+        if !self.frozen {
+            self.collect(state);
+        }
+        self.props.update_around(state, centers, doors, trains, hidden);
+    }
+
+    /// All but the props.
+    pub fn collect(&mut self, state: &mut AppState) {
         self.connect(state);
         self.load_graph(state);
         self.load_materials(state);
-        self.props.update_around(state, centers, doors, trains, hidden);
+    }
+
+    /// The content system has told about every material.
+    pub fn complete(&self, state: &AppState) -> bool {
+        let scene = state.doc.scene();
+        self.materials == (state.doc.scene_revision(), scene.solids().len(), state.assets.generation())
+    }
+
+    /// For a copy of the map on another thread, where there is nothing left to ask.
+    pub fn freeze(&mut self) {
+        self.frozen = true;
     }
 
     fn load_materials(&mut self, state: &mut AppState) {

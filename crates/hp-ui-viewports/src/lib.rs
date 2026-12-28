@@ -264,6 +264,10 @@ pub struct Viewports {
     player_eyes: Option<hp_app::view::Camera3d>,
     /// CSEET Sequence Preview: distances, view cones and the test player in the editor views.
     design: design::Design,
+    /// The views show a moment of the Scene timeline.
+    timeline_shown: bool,
+    /// The clock of the recorded walk.
+    walk_time: f64,
     capture_view: Option<usize>,
     swallow: bool,
     menu: Option<OpenMenu>,
@@ -351,6 +355,8 @@ impl Viewports {
             player_flow_key: None,
             player_eyes: None,
             design: design::Design::default(),
+            timeline_shown: false,
+            walk_time: 0.0,
             capture_view: None,
             swallow: false,
             menu: None,
@@ -486,6 +492,7 @@ impl Viewports {
 
         self.poll_prefab(state);
         self.picker.sync(state);
+        self.show_timeline(state);
         self.design.update(state);
         for layer in &mut self.layers {
             layer.prepare(state);
@@ -611,6 +618,47 @@ impl Viewports {
         if self.wants_frames() {
             ctx.request_repaint();
         }
+    }
+
+    /// CSEET Sequence Preview: the moment of the Scene timeline, unless the player view runs the scene itself.
+    fn show_timeline(&mut self, state: &mut AppState) {
+        if self.player_view.is_some() {
+            self.timeline_shown = false;
+            return;
+        }
+        match &state.runtime.scene_design.frame {
+            Some(f) => {
+                state.scene_play.set(f.poses.clone());
+                state.assets.set_projector_overrides(&f.lights);
+                self.timeline_shown = true;
+            }
+            None if self.timeline_shown => {
+                state.scene_play.set(Vec::new());
+                state.assets.set_projector_overrides(&[]);
+                self.timeline_shown = false;
+            }
+            None => {}
+        }
+    }
+
+    /// Keeps the way of the player for the Scene timeline.
+    fn record_walk(&mut self, state: &mut AppState, dt: f64) {
+        if self.player_io.is_none() {
+            self.walk_time = 0.0;
+            state.runtime.scene_design.walk.clear();
+        }
+        let walk = &mut state.runtime.scene_design.walk;
+        if self.walk_time <= io::run::LONGEST && walk.last().is_none_or(|w| self.walk_time - w.at >= 0.1) {
+            let p = &state.runtime.lab.player;
+            walk.push(hp_app::runtime::WalkPoint {
+                at: self.walk_time,
+                feet: p.feet,
+                yaw: state.cameras.cam3d.yaw_deg,
+                crouched: p.crouched,
+            });
+        }
+        // The simulation takes no longer steps either.
+        self.walk_time += dt.clamp(0.0, 0.1);
     }
 
     pub fn wants_frames(&self) -> bool {
@@ -790,6 +838,7 @@ impl Viewports {
             self.player_doors = player::Doors::default();
             self.player_lights = player::PlayerLights::default();
         }
+        self.record_walk(state, dt);
         let next = next_model.then(|| player::next_player_model(state, &state.runtime.lab.player.model)).flatten();
         {
             let p = &mut state.runtime.lab.player;

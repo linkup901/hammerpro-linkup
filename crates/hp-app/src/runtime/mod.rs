@@ -91,7 +91,7 @@ pub use placement::{
     file_stamp, placement_unit_text, real_num,
 };
 pub use render::RenderRuntime;
-pub use scene_design::{RangeHandle, RangeTune, SceneDesign, SceneFrame, TestPlayer, Verdict};
+pub use scene_design::{RangeHandle, RangeTune, SceneDesign, SceneFrame, TestPlayer, Verdict, WalkPoint};
 pub use roadside::{PreviewLine, PreviewTri, RoadPreview, RoadsideRuntime};
 pub use selection::{DragTransform, LiftedFace, SelectionRuntime};
 pub use shader::{LiveGraph, ShaderRequest, ShaderRuntime};

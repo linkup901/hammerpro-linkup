@@ -266,6 +266,7 @@
 | Панели > Звуковой браузер | `show_sound_browser` |  |  | `Shift+F12` |
 | Панели > Браузер частиц | `show_particle_browser` |  |  | `Shift+F11` |
 | Панели > Предварительный просмотр частиц... | `particle_preview` |  |  |  |
+| Панели > Хронология сцены | `scene_timeline` |  |  |  |
 | Панели > Освещение | `show_lighting` |  |  |  |
 | Панели > Префабы | `show_prefabs` |  |  |  |
 

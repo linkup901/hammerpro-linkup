@@ -17,6 +17,8 @@ pub struct ReplayEvent {
     pub name: String,
     pub parameter: String,
     pub target: String,
+    /// For an input: the connection that sent it.
+    pub link: Option<super::timeline::Link>,
 }
 
 #[derive(Debug)]
@@ -57,7 +59,15 @@ impl Trace {
             name: text(name),
             parameter: text(parameter),
             target: text(target),
+            link: None,
         });
+    }
+
+    /// Where the last event came from.
+    pub(super) fn link(&mut self, link: Option<super::timeline::Link>) {
+        if let Some(e) = self.events.last_mut().filter(|_| !self.limited) {
+            e.link = link;
+        }
     }
 }
 

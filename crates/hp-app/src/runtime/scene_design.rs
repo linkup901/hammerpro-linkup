@@ -33,6 +33,15 @@ pub struct Verdict {
     pub text: String,
 }
 
+/// Where the player was in the last player view, ten times a second.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WalkPoint {
+    pub at: f64,
+    pub feet: glam::DVec3,
+    pub yaw: f64,
+    pub crouched: bool,
+}
+
 /// One moment of a simulated scene, shown in the editor views.
 #[derive(Clone, Debug, Default)]
 pub struct SceneFrame {
@@ -56,6 +65,10 @@ pub struct SceneDesign {
     pub keep: bool,
     /// The moment of the Scene timeline, when it shows one.
     pub frame: Option<SceneFrame>,
+    pub timeline_open: bool,
+    /// Points; 0 is the usual height.
+    pub timeline_height: f32,
+    pub walk: Vec<WalkPoint>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -2,6 +2,7 @@
 
 use glam::DVec3;
 use hp_app::AppState;
+use hp_app::runtime::SceneFrame;
 use hp_vmf::Id;
 
 use super::replay::{ReplayEvent, Trace};
@@ -25,6 +26,7 @@ pub struct PlayerPoint {
     pub crouch: bool,
 }
 
+/// `target` "#12" and an input that starts with "On" fire that output of entity 12: what the player does to a trigger.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FireInput {
     pub at: f64,
@@ -45,6 +47,8 @@ pub struct SceneRunOptions {
     pub startup: &'static str,
     /// Other entities to follow: lights, targets.
     pub watch: Vec<Id>,
+    /// Also what the views would show, for the Scene timeline.
+    pub frames: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -59,7 +63,12 @@ pub struct ActorSample {
     pub doing: &'static str,
     /// Its light: degrees per second, and degrees to the left of where it faces.
     pub light: Option<(f64, f64)>,
+    /// That light, and whether it is on.
+    pub light_id: Option<(Id, bool)>,
     pub script: Option<String>,
+    pub script_id: Option<Id>,
+    /// It walks straight on, as the node graph has no way there.
+    pub guess: bool,
     pub seen: bool,
     pub sight: String,
 }
@@ -105,6 +114,8 @@ pub struct SceneRun {
     pub lights: Vec<LightRun>,
     pub graph: GraphState,
     pub time: f64,
+    /// One for each sample, when asked for.
+    pub frames: Vec<SceneFrame>,
 }
 
 impl IoSim {
@@ -116,6 +127,7 @@ impl IoSim {
             input: input.to_owned(),
             param: param.to_owned(),
             caller: None,
+            link: None,
         });
     }
 }
@@ -132,13 +144,26 @@ fn player_at(points: &[PlayerPoint], time: f64) -> (DVec3, bool, Option<f64>) {
 
 /// Plays the scene of the open map from its start. The document, the player view and the camera stay as they are.
 pub fn run_scene(state: &mut AppState, options: &SceneRunOptions) -> Result<SceneRun, String> {
-    run_scene_in(state, options, Surroundings::default())
+    // Props that are still loading would let the NPCs see through them.
+    let mut prep = super::job::Preparation::new(state, options.clone());
+    prep.wait(state);
+    run_scene_in(state, options, prep.into_surroundings())
 }
 
 pub(super) fn run_scene_in(
     state: &mut AppState,
     options: &SceneRunOptions,
     around: Surroundings,
+) -> Result<SceneRun, String> {
+    run_scene_watched(state, options, around, &mut |_| true)
+}
+
+/// `go_on` hears the time in the scene, and ends the run when it says false.
+pub(super) fn run_scene_watched(
+    state: &mut AppState,
+    options: &SceneRunOptions,
+    around: Surroundings,
+    go_on: &mut dyn FnMut(f64) -> bool,
 ) -> Result<SceneRun, String> {
     let times = |at: f64| at.is_finite() && (0.0..=LONGEST).contains(&at);
     if options.player.is_empty() || !options.player.iter().all(|p| p.feet.is_finite() && times(p.at)) {
@@ -161,15 +186,22 @@ pub(super) fn run_scene_in(
     fire.sort_by(|a, b| b.at.total_cmp(&a.at));
     let mut lights = std::collections::BTreeMap::new();
     let mut samples = Vec::new();
+    let mut frames = Vec::new();
     let mut next = 0.0;
     let ticks = (options.seconds / TICK).round() as usize;
     for tick in 0..=ticks {
         let time = tick as f64 * TICK;
+        if !go_on(time) {
+            return Err("stopped".into());
+        }
         let dt = if tick == 0 { 0.0 } else { TICK };
         let (feet, crouch, yaw) = player_at(&options.player, time);
         while fire.last().is_some_and(|f| f.at <= time + 1e-9) {
-            if let Some(f) = fire.pop() {
-                sim.send(&f.target, &f.input, &f.parameter);
+            let Some(f) = fire.pop() else { break };
+            let output = f.target.strip_prefix('#').and_then(|id| id.parse::<Id>().ok());
+            match output.filter(|_| f.input.get(..2).is_some_and(|s| s.eq_ignore_ascii_case("on"))) {
+                Some(id) => sim.fire(state, id, &f.input),
+                None => sim.send(&f.target, &f.input, &f.parameter),
             }
         }
         let to_actor = || {
@@ -200,6 +232,9 @@ pub(super) fn run_scene_in(
                 }
             });
             samples.push(sample(state, &sim, &doors, feet, time, &options.watch));
+            if options.frames {
+                frames.push(frame(state, &sim, &doors, feet, time));
+            }
         }
         if sim.trace.as_ref().is_some_and(|t| t.limited) {
             break;
@@ -208,7 +243,16 @@ pub(super) fn run_scene_in(
     let graph = sim.around.graph_state;
     let time = sim.time;
     let trace = sim.trace.take().unwrap_or_default();
-    Ok(SceneRun { samples, lights: lights.into_values().collect(), events: trace.events, limited: trace.limited, graph, time })
+    Ok(SceneRun { samples, lights: lights.into_values().collect(), events: trace.events, limited: trace.limited, graph, time, frames })
+}
+
+fn frame(state: &AppState, sim: &IoSim, doors: &Doors, feet: DVec3, time: f64) -> SceneFrame {
+    let mut poses = sim.scene_poses(state, doors, feet);
+    for p in &mut poses {
+        p.visible &= !sim.hidden().contains(&p.entity);
+    }
+    let report = std::sync::Arc::new(sim.scene_report(state, doors, feet));
+    SceneFrame { time, poses, lights: sim.projector_overrides(), player: feet, report }
 }
 
 fn sample(state: &AppState, sim: &IoSim, doors: &Doors, feet: DVec3, time: f64, watch: &[Id]) -> Sample {
@@ -227,7 +271,10 @@ fn sample(state: &AppState, sim: &IoSim, doors: &Doors, feet: DVec3, time: f64, 
                 cycle: a.cycle,
                 doing: doing(now, scene, a.id).0,
                 light: scene.beams().values().find(|b| b.actor == a.id).map(|b| (b.speed, b.off)),
+                light_id: scene.beams().iter().find(|b| b.1.actor == a.id).map(|(id, b)| (*id, b.on)),
                 script: scene.stage.held_by(a.id).map(|s| s.name.clone()),
+                script_id: scene.stage.held_by(a.id).map(|s| s.id),
+                guess: a.moving() && !a.route.from_graph,
                 seen: look(a.id).is_some_and(|n| n.seen),
                 sight: look(a.id).map(|n| n.sight.clone()).unwrap_or_default(),
             })

@@ -262,6 +262,7 @@ Keys that are not actions (flying the 3D camera with `W A S D`, mouse gestures, 
 | Panels > Sound browser | `show_sound_browser` |  |  | `Shift+F12` |
 | Panels > Particle browser | `show_particle_browser` |  |  | `Shift+F11` |
 | Panels > Particle preview... | `particle_preview` |  |  |  |
+| Panels > Scene timeline | `scene_timeline` |  |  |  |
 | Panels > Lighting | `show_lighting` |  |  |  |
 | Panels > Prefabs | `show_prefabs` |  |  |  |
 

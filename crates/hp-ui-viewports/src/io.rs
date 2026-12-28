@@ -9,11 +9,13 @@ use hp_app::runtime::helpers::fire;
 
 use crate::player::{self, Doors};
 
+pub mod job;
 mod physics;
 mod replay;
 pub mod run;
 pub mod scene;
 pub mod surroundings;
+pub mod timeline;
 pub use replay::{Replay, ReplayEvent, ReplayStep, replay, replay_with};
 
 const MAX_PER_FRAME: usize = 256;
@@ -27,6 +29,8 @@ struct Pending {
     input: String,
     param: String,
     caller: Option<Id>,
+    /// CSEET: which connection of the caller, and when its output fired.
+    link: Option<timeline::Link>,
 }
 
 type TriggerList = ((u64, usize), Vec<(Id, String)>);
@@ -271,6 +275,7 @@ impl IoSim {
                 input: c.input.clone(),
                 param: if c.param.is_empty() { value.to_owned() } else { c.param.clone() },
                 caller: Some(id),
+                link: Some(timeline::Link { entity: id, connection: k, fired_at: self.time }),
             });
             fired = true;
         }
@@ -462,6 +467,7 @@ impl IoSim {
         if targets.is_empty() {
             if let Some(trace) = &mut self.trace {
                 trace.record(self.time, "unresolved", None, p.caller, input, &p.param, target);
+                trace.link(p.link);
             }
             self.note(tf!("viewport.io.no_target", target, input));
             return;
@@ -473,6 +479,7 @@ impl IoSim {
             let index = if let Some(trace) = &mut self.trace {
                 let index = trace.events.len();
                 trace.record(self.time, "input", Some(id), p.caller, input, &p.param, target);
+                trace.link(p.link);
                 if trace.limited {
                     break;
                 }

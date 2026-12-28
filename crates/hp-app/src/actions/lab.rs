@@ -32,6 +32,7 @@ action_list! { lab_actions {
     InstallBlenderAddon => "install_blender_addon", Tools, ToolsBlender, None, Ready;
     TogglePlayerView => "toggle_player_view", View, ViewPlayer, sc(NONE, Key::F6), Ready;
     ToggleTestPlayer => "toggle_test_player", View, ViewPlayer, None, Ready;
+    SceneTimeline => "scene_timeline", View, ViewPanels, None, Ready;
     OpenSoundEditor => "sound_editor", Tools, ToolsContent, None, Ready;
     OpenColorCorrectionEditor => "color_correction_editor", Tools, ToolsContent, None, Ready;
     ToggleColorCorrectionPreview => "toggle_color_correction_preview", View, ViewEnvironment, None, Ready;
@@ -108,6 +109,7 @@ pub(super) fn check(state: &AppState, action: Action) -> Option<Check> {
         Action::ToggleEntityFx => Some(Check::Toggle(state.settings.lab.show_entity_fx)),
         Action::ParticlePreview => Some(Check::Toggle(state.runtime.lab.particle_preview.open)),
         Action::TogglePlayerView => Some(Check::Toggle(state.runtime.lab.player.active)),
+        Action::SceneTimeline => Some(Check::Toggle(state.runtime.scene_design.timeline_open)),
         Action::ToggleTestPlayer => Some(Check::Toggle(state.runtime.scene_design.player.is_some())),
         Action::ToggleSoundscapeView => Some(Check::Toggle(state.settings.lab.soundscape.view)),
         Action::ToggleSoundscapeHearing => Some(Check::Toggle(state.settings.lab.soundscape.hearing)),
@@ -281,8 +283,11 @@ pub(super) const TR: TrTable = &[
     ("lab.navgen.failed", "Nav mesh generation failed: {0}", "Échec de la génération du nav mesh : {0}"),
     ("action.load_nav_mesh", "Load nav mesh...", "Charger un nav mesh..."),
     ("action.toggle_player_view", "Player view", "Vue joueur"),
+    ("action.scene_timeline", "Scene timeline", "Chronologie de scène"),
     ("action.toggle_test_player", "Test player (who sees him there)", "Joueur de test (qui le voit là)"),
     ("shell.undo.change_condition_distance", "Change condition distance", "Modification de la distance d'une condition"),
+    ("shell.undo.change_output_delay", "Change output delay", "Modification du délai d'une sortie"),
+    ("shell.undo.change_timer_interval", "Change timer interval", "Modification de l'intervalle d'un minuteur"),
     ("action.sound_editor", "Sound editor...", "Éditeur de sons..."),
     ("action.color_correction_editor", "Color correction editor...", "Éditeur de correction des couleurs..."),
     (

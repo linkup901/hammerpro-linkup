@@ -937,6 +937,21 @@ impl HammerProApp {
             }
         }
 
+        // CSEET Sequence Preview.
+        if self.state.runtime.scene_design.timeline_open && !cine_workspace {
+            use crate::panel_layout as pl;
+            let max = pl::console_max(ui.available_height());
+            let height = self.state.runtime.scene_design.timeline_height;
+            let wanted = if height > 0.0 { height } else { 250.0 };
+            let range = (110.0, max.max(110.0));
+            let r = pl::sized_panel(ui, pl::Side::Bottom, "hp_scene_timeline", wanted, range, |ui| {
+                crate::dispatch::scene_design::panel::ui(ui, &mut self.state);
+            });
+            if let Some(height) = r.committed {
+                self.state.runtime.scene_design.timeline_height = height;
+            }
+        }
+
         egui::Panel::top("hp_map_tabs").exact_size(crate::tabs::TAB_BAR_HEIGHT).show(ui, |ui| {
             self.map_tabs_ui(ui);
         });
