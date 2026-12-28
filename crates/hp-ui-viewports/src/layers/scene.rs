@@ -92,14 +92,37 @@ pub(super) fn arc(out: &mut Overlay, center: DVec3, radius: f64, from: f64, to: 
     }
 }
 
-fn cone(out: &mut Overlay, npc: &SceneNpc) {
+/// How far the cone of an NPC goes that the player does not look at: only which way it faces.
+const SHORT_CONE: f64 = 96.0;
+
+/// The NPC the overlay explains in full: the one nearest to the crosshair, else the nearest one.
+fn focus(npcs: &[SceneNpc], view: &ViewInfo) -> Option<usize> {
+    let eye = view.cam3d.pos;
+    let look = view.cam3d.forward();
+    let score = |n: &SceneNpc| {
+        let to = n.eye - eye;
+        let away = 1.0 - to.normalize_or_zero().dot(look);
+        // About 20 degrees off the crosshair weigh as much as 600 units.
+        away * 10_000.0 + to.length()
+    };
+    (0..npcs.len()).min_by(|a, b| score(&npcs[*a]).total_cmp(&score(&npcs[*b])))
+}
+
+fn cone(out: &mut Overlay, npc: &SceneNpc, full: bool) {
     let [r, g, b] = if npc.seen { SEEN } else { UNSEEN };
+    if !full {
+        let (from, to) = (npc.yaw - npc.half_angle, npc.yaw + npc.half_angle);
+        arc(out, npc.origin, SHORT_CONE, from, to, [r, g, b, 0.6]);
+        let tip = on_circle(npc.origin, SHORT_CONE, npc.yaw);
+        out.lines.push(OverlayLine { a: f(npc.origin + DVec3::Z * LIFT), b: f(tip), color: [r, g, b, 0.6] });
+        return;
+    }
     let (from, to) = (npc.yaw - npc.half_angle, npc.yaw + npc.half_angle);
     let center = f(npc.origin + DVec3::Z * LIFT);
     let steps = ((to - from) / 10.0).ceil().max(1.0) as usize;
     let at = |i: usize| f(on_circle(npc.origin, npc.distance, from + (to - from) * i as f64 / steps as f64));
     for i in 0..steps {
-        out.triangles.push(OverlayTri { p: [center, at(i), at(i + 1)], color: [r, g, b, 0.10] });
+        out.triangles.push(OverlayTri { p: [center, at(i), at(i + 1)], color: [r, g, b, 0.045] });
     }
     arc(out, npc.origin, npc.distance, from, to, [r, g, b, 0.9]);
     if npc.half_angle < 179.0 {
@@ -117,6 +140,13 @@ pub(super) fn dotted(out: &mut Overlay, a: DVec3, b: DVec3, color: [f32; 4]) {
     }
 }
 
+/// The ring whose line is nearest to the player: a squad has one each, and one tells enough.
+fn near_ring<'a>(rings: &'a [hp_app::runtime::SceneRing], view: &ViewInfo) -> Option<&'a hp_app::runtime::SceneRing> {
+    let eye = view.cam3d.pos;
+    let off = |r: &hp_app::runtime::SceneRing| (eye.truncate().distance(r.center.truncate()) - r.radius).max(0.0);
+    rings.iter().min_by(|a, b| off(a).total_cmp(&off(b)))
+}
+
 impl OverlayLayer for Scene {
     fn name(&self) -> &'static str {
         "scene"
@@ -127,11 +157,15 @@ impl OverlayLayer for Scene {
             return;
         }
         let scene = &state.runtime.lab.player.scene;
-        for npc in &scene.npcs {
-            cone(out, npc);
+        if scene.camera.is_some() {
+            return;
+        }
+        let focus = focus(&scene.npcs, view);
+        for (i, npc) in scene.npcs.iter().enumerate() {
+            cone(out, npc, focus == Some(i));
             let [r, g, b] = if npc.seen { SEEN } else { UNSEEN };
-            out.points.push(OverlayPoint { pos: f(npc.eye + DVec3::Z * 14.0), color: [r, g, b, 1.0], size_px: 12.0 });
-            if let Some(at) = npc.blocked {
+            out.points.push(OverlayPoint { pos: f(npc.eye + DVec3::Z * 14.0), color: [r, g, b, 1.0], size_px: if focus == Some(i) { 12.0 } else { 7.0 } });
+            if focus == Some(i) && let Some(at) = npc.blocked {
                 out.lines_on_top.push(OverlayLine { a: f(npc.eye), b: f(at), color: [r, g, b, 0.8] });
                 out.points.push(OverlayPoint { pos: f(at), color: [r, g, b, 1.0], size_px: 8.0 });
             }
@@ -139,7 +173,7 @@ impl OverlayLayer for Scene {
                 dotted(out, pair[0], pair[1], if npc.guess { GUESS } else { ROUTE });
             }
         }
-        for ring in &scene.rings {
+        if let Some(ring) = near_ring(&scene.rings, view) {
             let [r, g, b] = if ring.passed { SEEN } else { RING };
             arc(out, ring.center, ring.radius, 0.0, 360.0, [r, g, b, 1.0]);
         }
@@ -157,24 +191,41 @@ impl OverlayLayer for Scene {
             let color = Color32::from_rgb(255, 225, 150);
             paint::text_pill(painter, bottom, Align2::CENTER_BOTTOM, lines.join("\n"), color);
         }
-        let pill = |at: DVec3, text: String, color| {
-            if let Some(pos) = view.world_to_screen(at) {
-                paint::text_pill(painter, pos, Align2::CENTER_BOTTOM, text, color);
+        if scene.camera.is_some() {
+            return;
+        }
+        let mut taken: Vec<egui::Rect> = Vec::new();
+        let mut pill = |at: DVec3, text: String, color| {
+            let Some(mut pos) = view.world_to_screen(at) else { return };
+            let galley = painter.layout_no_wrap(text.clone(), egui::FontId::proportional(12.0), color);
+            let size = galley.size() + egui::vec2(14.0, 8.0);
+            // Labels of a squad standing close together go above each other.
+            for _ in 0..12 {
+                let rect = Align2::CENTER_BOTTOM.anchor_size(pos, size);
+                let Some(hit) = taken.iter().find(|t| t.intersects(rect)) else { break };
+                pos.y = hit.top() - 2.0;
             }
+            taken.push(Align2::CENTER_BOTTOM.anchor_size(pos, size));
+            paint::text_pill(painter, pos, Align2::CENTER_BOTTOM, text, color);
         };
-        for npc in &scene.npcs {
-            let color = if npc.seen { Color32::from_rgb(120, 245, 140) } else { Color32::from_rgb(250, 130, 115) };
-            let mut text = format!("{}: {}\n{}", npc.name, npc.doing, npc.sight);
-            let mut color = color;
-            if !npc.light.is_empty() {
-                text = format!("{text}\n{}{}", if npc.light_wrong { "! " } else { "" }, npc.light);
-                if npc.light_wrong {
-                    color = Color32::from_rgb(255, 200, 90);
-                }
+        let focus = focus(&scene.npcs, view);
+        let mut order: Vec<usize> = (0..scene.npcs.len()).collect();
+        order.sort_by_key(|i| focus != Some(*i));
+        for i in order {
+            let npc = &scene.npcs[i];
+            let mut color = if npc.seen { Color32::from_rgb(120, 245, 140) } else { Color32::from_rgb(250, 130, 115) };
+            if npc.light_wrong {
+                color = Color32::from_rgb(255, 200, 90);
             }
+            let text = if focus == Some(i) {
+                let light = if npc.light_wrong { format!("\n! {}", npc.light) } else { format!("\n{}", npc.light) };
+                format!("{}: {}\n{}{}", npc.name, npc.doing, npc.sight, if npc.light.is_empty() { "" } else { &light })
+            } else {
+                npc.name.clone()
+            };
             pill(npc.eye + DVec3::Z * 20.0, text, color);
         }
-        for ring in &scene.rings {
+        if let Some(ring) = near_ring(&scene.rings, view) {
             let to = view.cam3d.pos - ring.center;
             let yaw = to.y.atan2(to.x).to_degrees();
             pill(on_circle(ring.center, ring.radius, yaw), ring.text.clone(), Color32::from_rgb(200, 175, 255));
