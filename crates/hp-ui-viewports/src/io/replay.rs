@@ -295,6 +295,7 @@ pub fn replay_with(
                 sim.fire(state, id, output);
             }
             sim.set_moved(&trains.transforms());
+        sim.set_frames(&trains.frames());
             if blocked_step.is_some() || sim.trace.as_ref().is_some_and(|t| t.limited) {
                 break 'route;
             }

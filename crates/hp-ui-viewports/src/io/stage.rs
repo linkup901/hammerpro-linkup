@@ -35,7 +35,7 @@ impl IoSim {
             gone: &self.gone,
             lights: &self.projectors,
             physics: &self.physics,
-            moved: &self.moved,
+            moved: &self.frames,
             feet,
             crouched: self.crouched,
             look: self.looking,

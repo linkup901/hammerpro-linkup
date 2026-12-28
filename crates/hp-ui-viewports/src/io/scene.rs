@@ -937,9 +937,13 @@ impl Play {
     fn step_beams(&mut self, now: &Now<'_>, dt: f64) {
         let mut carried: Vec<(Id, Id)> = Vec::new();
         for m in self.measures.values().filter(|m| m.on) {
-            if let (Some(Spot::Entity(measured)), Some(light), Some(_), Some(_)) =
+            if let (Some(Spot::Entity(measured)), Some(light), Some(_), Some(home)) =
                 (m.measured, m.target, m.reference, m.target_reference)
-                && let Some(actor) = self.carrier(measured)
+                && let Some(actor) = self.carrier(measured).or_else(|| match home {
+                    // The angles come from something else (a train that glides), the place from the actor.
+                    Spot::Entity(h) => self.carrier(h),
+                    Spot::Player => None,
+                })
             {
                 carried.push((light, actor));
             }
