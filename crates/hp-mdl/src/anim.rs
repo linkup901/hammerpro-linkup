@@ -1,7 +1,8 @@
 use crate::error::FileKind;
-use crate::mdl::{Bone, SEQDESC_SIZE, Sequence};
+use crate::mdl::{Attachment, Bone, SEQDESC_SIZE, Sequence};
 use crate::pose::{
-    AnimClip, LocalPose, SkinMatrix, anim_timing, decode_pose, quat_blend, seq_anim, sequence_pose, skin_from_local,
+    AnimClip, LocalPose, SkinMatrix, anim_movements, anim_timing, decode_pose, model_from_local, movement_points, mul,
+    quat_blend, seq_anim, sequence_pose, skin_from_local,
 };
 use crate::reader::Reader;
 
@@ -37,6 +38,8 @@ pub struct AnimSet {
     bones: Vec<Bone>,
     sources: Vec<Source>,
     order: Vec<(usize, usize)>,
+    /// Attachments of the model, then those only its included models have, on the bones of the model.
+    attachments: Vec<Attachment>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,6 +57,7 @@ impl AnimSet {
             return None;
         }
         let bones = studio.bones.clone();
+        let mut attachments = studio.attachments;
         let mut sources = vec![Source {
             ani: crate::pose::animation_block_path(mdl).and_then(|p| read(&p)),
             map: (0..bones.len()).map(Some).collect(),
@@ -66,8 +70,13 @@ impl AnimSet {
             let Some(path) = crate::deps::include_path(name) else { continue };
             let Some(data) = read(&path) else { continue };
             let Ok(inc) = crate::mdl::parse(&data) else { continue };
-            let map =
+            let map: Vec<Option<usize>> =
                 inc.bones.iter().map(|b| bones.iter().position(|t| t.name.eq_ignore_ascii_case(&b.name))).collect();
+            attachments.extend(inc.attachments.into_iter().filter_map(|a| {
+                let name = &inc.bones.get(usize::try_from(a.bone).ok()?)?.name;
+                let bone = bones.iter().position(|t| t.name.eq_ignore_ascii_case(name))?;
+                Some(Attachment { bone: i32::try_from(bone).ok()?, ..a })
+            }));
             sources.push(Source {
                 ani: crate::pose::animation_block_path(&data).and_then(|p| read(&p)),
                 sequences: inc.sequences.iter().map(|s| s.name.to_ascii_lowercase()).collect(),
@@ -86,7 +95,7 @@ impl AnimSet {
                 }
             }
         }
-        Some(Self { bones, sources, order })
+        Some(Self { bones, sources, order, attachments })
     }
 
     pub fn sequence_count(&self) -> usize {
@@ -183,7 +192,47 @@ impl AnimSet {
         skin.iter().flatten().flatten().all(|v| v.is_finite()).then_some(skin)
     }
 
+    /// CSEET: the sequence an activity plays; the heaviest one when several share it.
+    pub fn activity_sequence(&self, activity: &str) -> Option<usize> {
+        let mut best: Option<(i32, usize)> = None;
+        for i in 0..self.sequence_count() {
+            let Some(s) = self.sequence_info(i).filter(|s| s.activity.eq_ignore_ascii_case(activity)) else { continue };
+            if best.is_none_or(|(w, _)| s.activity_weight > w) {
+                best = Some((s.activity_weight, i));
+            }
+        }
+        best.map(|(_, i)| i)
+    }
+
+    /// CSEET: how the sequence carries the entity: (cycle, position, yaw) since its start, in model space, first at
+    /// cycle 0 and last at 1. Empty when it plays in place.
+    pub fn movement(&self, anim: &AnimRef) -> Vec<(f32, [f32; 3], f32)> {
+        let Some(src) = self.sources.get(anim.source) else { return Vec::new() };
+        let r = Reader::new(&src.mdl, FileKind::Mdl);
+        movement_points(&anim_movements(&r, anim.sequence, anim.blend), anim.clip.frames)
+    }
+
+    /// CSEET: names of the attachments, those of the model first.
+    pub fn attachment_names(&self) -> impl Iterator<Item = &str> {
+        self.attachments.iter().map(|a| a.name.as_str())
+    }
+
+    /// CSEET: an attachment in model space at a cycle of a sequence, in the pose `skin_layered` draws.
+    pub fn attachment(&self, anim: &AnimRef, cycle: f32, name: &str) -> Option<SkinMatrix> {
+        let a = self.attachments.iter().find(|a| a.name.eq_ignore_ascii_case(name.trim()))?;
+        let (frame, frac) = anim.clip.frame_at_cycle(cycle);
+        let local = self.layered_pose(anim, frame, frac, cycle.max(0.0) * anim.clip.duration())?;
+        let bones = model_from_local(&self.bones, &local);
+        let m = mul(bones.get(usize::try_from(a.bone).ok()?)?, &a.local);
+        m.iter().flatten().all(|v| v.is_finite()).then_some(m)
+    }
+
     pub fn skin_layered(&self, anim: &AnimRef, frame: usize, frac: f32, time_s: f32) -> Option<Vec<SkinMatrix>> {
+        let skin = skin_from_local(&self.bones, &self.layered_pose(anim, frame, frac, time_s)?);
+        skin.iter().flatten().flatten().all(|v| v.is_finite()).then_some(skin)
+    }
+
+    fn layered_pose(&self, anim: &AnimRef, frame: usize, frac: f32, time_s: f32) -> Option<LocalPose> {
         let src = self.sources.get(anim.source)?;
         let r = Reader::new(&src.mdl, FileKind::Mdl);
         let ani = src.ani.as_deref().map(|a| Reader::new(a, FileKind::Mdl));
@@ -207,8 +256,7 @@ impl AnimSet {
                 *slot = posed;
             }
         }
-        let skin = skin_from_local(&self.bones, &local);
-        skin.iter().flatten().flatten().all(|v| v.is_finite()).then_some(skin)
+        Some(local)
     }
 }
 
