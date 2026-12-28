@@ -10,7 +10,7 @@ use glam::{DMat4, DVec3};
 use hp_app::{AppState, tf};
 use hp_seq::actor::ActorPose;
 use hp_seq::ain::hull_of_class;
-use hp_seq::script::{Actor, Event, Mind, ScriptDef, Services, Stage, is_npc, normalized};
+use hp_seq::script::{Actor, Event, Mind, ScriptDef, Services, Stage, THINK, is_npc, normalized};
 use hp_seq::sight::{
     ActorNow, Attention, ConditionEvent, ConditionRun, Evaluation, Look, NpcState, ScriptConditions, SightRules,
     Situation, TargetNow, look_from, player_eye, player_notices,
@@ -978,7 +978,7 @@ impl Play {
             }
             let seen = eyes.look.as_ref().is_some_and(|l| l.seen);
             // In a script the game does not choose an enemy (`ChooseEnemy`), so nothing is found yet.
-            if !eyes.found && a.mind != Mind::Script && (a.enemy || (eyes.hostile && seen)) {
+            if !eyes.found && a.mind != Mind::Script && a.free > THINK + 1e-6 && (a.enemy || (eyes.hostile && seen)) {
                 eyes.found = true;
                 self.stage.alert(*id);
                 self.did.push(Did::Output(*id, "OnFoundEnemy"));

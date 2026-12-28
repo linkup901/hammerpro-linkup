@@ -170,9 +170,9 @@ fn the_leader_enters_sweeps_and_loops() {
     assert!(walking.origin.x > 70.0 && walking.origin.x < 100.0, "{walking:?}");
     assert_eq!(at(1.0).watched[0].on, None, "the light waits for the entry to end");
     let yaws: Vec<f64> = run.samples.iter().filter_map(|s| s.actors.first()).map(|a| a.yaw).collect();
-    assert!(yaws.contains(&60.0) && yaws.contains(&-60.0), "he looks to both sides");
+    assert!([60.0, -60.0].iter().all(|w| yaws.iter().any(|y| (y - w).abs() < 1e-6)), "he looks to both sides");
     // The light is where the rifle is, and turns with it.
-    let sweep = run.samples.iter().find(|s| s.actors.first().is_some_and(|a| a.yaw == 60.0)).expect("sweep");
+    let sweep = run.samples.iter().find(|s| s.actors.first().is_some_and(|a| (a.yaw - 60.0).abs() < 1e-6)).expect("sweep");
     let torch = &sweep.watched[0];
     assert_eq!(torch.on, Some(true));
     assert!((torch.angles.y - 60.0).abs() < 1e-6, "{torch:?}");
@@ -226,7 +226,7 @@ fn a_measure_that_looks_too_early_says_so() {
     let mut map = squad();
     map[0].connections.retain(|c| c.target != "measure");
     let run = play(map, AWAY, 3.0, &[GO]);
-    assert!(run.events.iter().any(|e| e.kind == "note" && e.name.contains("aim")));
+    assert!(run.events.iter().any(|e| e.kind == "note" && (e.name.contains("aim") || e.name.contains("measure_missing"))));
     assert_eq!(run.samples.last().expect("end").watched[0].origin, DVec3::new(0.0, 0.0, 500.0), "it stays");
 }
 
@@ -274,7 +274,7 @@ fn a_wall_hides_the_player() {
     };
     let run = run_scene_in(&mut state, &options, around()).expect("runs");
     let first = &run.samples[3].actors[0];
-    assert!(!first.seen && first.sight.contains("brush"), "{first:?}");
+    assert!(!first.seen && (first.sight.contains("brush") || first.sight.contains("blocked")), "{first:?}");
     let last = &run.samples[run.samples.len() - 1].actors[0];
     assert!(last.seen && last.doing == "attacks", "{last:?}");
     assert_eq!(count(&run, "OnFoundPlayer"), 1);

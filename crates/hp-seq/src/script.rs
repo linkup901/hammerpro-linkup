@@ -31,6 +31,8 @@ pub mod flags {
 /// Speeds used when the model has no walk or run (units per second).
 const WALK_SPEED: f64 = 80.0;
 const RUN_SPEED: f64 = 200.0;
+/// Seconds between two thoughts of an NPC.
+pub const THINK: f64 = 0.1;
 /// How near an attacking NPC comes.
 pub const ATTACK_DISTANCE: f64 = 300.0;
 /// Sequences tried, in order, for an NPC that attacks.
@@ -174,6 +176,9 @@ pub struct Actor {
     next: usize,
     /// It knows the player: seen while free, or told with `UpdateEnemyMemory`.
     pub enemy: bool,
+    /// Seconds since a script held it. NPCs think ten times a second, so a script that follows within that time
+    /// takes it before it notices anybody.
+    pub free: f64,
     clip: Option<ClipInfo>,
     frozen: bool,
     finished: bool,
@@ -581,6 +586,7 @@ impl Stage {
         let Some(a) = self.actors.get_mut(&actor) else { return };
         a.script = Some(id);
         a.mind = Mind::Script;
+        a.free = 0.0;
         a.halt();
         a.phase = match def.move_to {
             MoveTo::Walk | MoveTo::Run | MoveTo::Custom => {
@@ -949,7 +955,8 @@ impl Stage {
     fn live(&mut self, id: u32, dt: f64, sv: &Services<'_>, player: DVec3) {
         let time = self.time;
         let Some(a) = self.actors.get_mut(&id) else { return };
-        if a.enemy && a.mind == Mind::Ai {
+        a.free += dt;
+        if a.enemy && a.mind == Mind::Ai && a.free > THINK + 1e-6 {
             a.mind = Mind::Attack;
             a.repath = time;
             self.events.push(Event::Attacks { actor: id });
