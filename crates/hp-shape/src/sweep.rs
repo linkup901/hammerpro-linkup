@@ -306,7 +306,8 @@ pub fn exit_depth(
 }
 
 /// CSEET: like [`exit_depth`], for surfaces up to `1 - from` of the object's extent deep in it: 0.5 looks at the
-/// leading half only (what `exit_depth` does), 0 at the whole object.
+/// leading half only (what `exit_depth` does), 0 at the whole object. Below 0.5 the underside of a thin floor does
+/// not hide its top.
 pub fn exit_depth_beyond(
     moving: &TriMesh,
     offset: DVec3,
@@ -320,7 +321,10 @@ pub fn exit_depth_beyond(
     let center = mv.hlo + (mv.hhi - mv.hlo) * from;
     let pad = 1e-6;
     let (lo, hi) = (mv.lo - pad, mv.hi + pad);
-    let (cands, _) = env_candidates(&frame, env, lo, hi, mv.hlo - max_depth, mv.hhi + max_depth);
+    let (mut cands, _) = env_candidates(&frame, env, lo, hi, mv.hlo - max_depth, mv.hhi + max_depth);
+    if from < 0.5 {
+        cands.retain(|c| env[c.env].normals[c.tri as usize].dot(-frame.d) > 1e-6);
+    }
     if cands.is_empty() {
         return None;
     }

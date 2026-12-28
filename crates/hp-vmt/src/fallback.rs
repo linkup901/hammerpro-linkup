@@ -16,6 +16,8 @@ enum Section {
 
 fn parse_dx_level(s: &str) -> Option<u32> {
     let digits = s.strip_prefix("dx")?;
+    // CSEET: `dx90_20b` is shader model 2.0b, always there on a dx 9 card (the Combine soldiers keep their texture in it).
+    let digits = digits.strip_suffix("_20b").unwrap_or(digits);
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -193,6 +195,8 @@ mod tests {
     #[test]
     fn conditionals() {
         assert_eq!(eval_conditional(">=dx90", 95), Some(true));
+        assert_eq!(eval_conditional(">=dx90_20b", 95), Some(true));
+        assert_eq!(eval_conditional("<dx90_20b", 95), Some(false));
         assert_eq!(eval_conditional(">dx90", 90), Some(false));
         assert_eq!(eval_conditional("<=dx9", 90), Some(true));
         assert_eq!(eval_conditional("<dx80", 81), Some(false));
