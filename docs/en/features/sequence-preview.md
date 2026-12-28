@@ -6,7 +6,7 @@ Sequence Preview plays scripted scenes in the [player view](player-view.md) (`F6
 
 ## Playing a scene
 
-1. Press `F6` and start the scene the way the map does: walk into its trigger, press its button, or wait for its `logic_auto`.
+1. Select what starts the scene (a `logic_relay`, a `point_template`, a script...), press `F6`, then `G`. Or start it the way the map does: walk into its trigger, press its button, shoot its glass (click). `J` puts you where the editor camera was.
 2. Walk around and watch. `R` starts the logic of the map again from the beginning.
 3. `O` hides or shows the scene overlay.
 

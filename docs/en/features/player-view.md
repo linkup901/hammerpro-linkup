@@ -34,6 +34,9 @@ The player view lets you walk the map in the 3D view like a Garry's Mod player: 
 | `H` | Hides or shows the counters. |
 | `O` | Hides or shows the scene overlay (see [Sequence Preview](sequence-preview.md)). |
 | `R` | Starts the logic of the map again. |
+| `G` | Starts what is selected in the editor: triggers a relay, spawns a template, begins a script... (see [Sequence Preview](sequence-preview.md)). |
+| Click | Hits the NPC or breakable under the crosshair; `Shift` + click kills an NPC. |
+| `J` | Jumps to where the editor camera was. |
 | `1` to `9` | Turn a named light on or off. |
 | `Escape`, `F6` | Leave. |
 
