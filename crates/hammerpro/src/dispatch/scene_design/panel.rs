@@ -463,6 +463,7 @@ pub(crate) fn end_text(state: &AppState, end: &End) -> String {
         End::Turn => t!("scene_tl.end_turn").to_owned(),
         End::Animation => t!("scene_tl.end_animation").to_owned(),
         End::Script(id) => tf!("scene_tl.end_script", entity_name(state, *id)),
+        End::Train(id) => tf!("scene_tl.end_train", entity_name(state, *id)),
         End::Conditions(id) => tf!("scene_tl.end_conditions", entity_name(state, *id)),
         End::Player => t!("scene_tl.end_player").to_owned(),
         End::Start => t!("scene_tl.end_start").to_owned(),
@@ -489,7 +490,7 @@ fn drag_text(state: &AppState, d: &Drag) -> String {
         }
         _ => 0.0,
     };
-    match edit_end(&d.end, d.at) {
+    match edit_end(&d.end, d.at - d.from) {
         Some(TimeEdit::Delay { seconds, .. }) => tf!("scene_tl.new_delay", format!("{before:.2}"), format!("{seconds:.2}")),
         Some(TimeEdit::Interval { seconds, .. }) => {
             tf!("scene_tl.new_interval", format!("{before:.2}"), format!("{seconds:.2}"))
@@ -981,7 +982,7 @@ fn mark_ui(
         ui.ctx().set_cursor_icon(if mark.link.is_some() { CursorIcon::ResizeHorizontal } else { CursorIcon::PointingHand });
         let mut text = format!("{:.2} s  {}: {}", mark.at, entity_name(state, mark.from), mark.label);
         if let Some(l) = mark.link {
-            text = format!("{text}\n{}", tf!("scene_tl.mark_delay", format!("{:.2}", mark.at - l.fired_at)));
+            text = format!("{text}\n{}", tf!("scene_tl.mark_delay", format!("{:.2}", l.delay)));
         }
         if mark.kind == MarkKind::Missing {
             text = format!("{text}\n{}", t!("scene_tl.mark_missing"));
@@ -1000,7 +1001,7 @@ fn mark_ui(
 fn write(state: &mut AppState, p: &mut Panel, d: &Drag) {
     let text = drag_text(state, d);
     let what = end_text(state, &d.end);
-    let Some(edit) = edit_end(&d.end, d.at) else { return };
+    let Some(edit) = edit_end(&d.end, d.at - d.from) else { return };
     match timeline::apply(&mut state.doc, edit) {
         Ok(true) => {
             state.log(Severity::Info, format!("{what} {text}"));

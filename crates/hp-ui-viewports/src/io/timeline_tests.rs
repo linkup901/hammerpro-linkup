@@ -67,12 +67,12 @@ fn a_dragged_end_changes_the_one_value_that_decides_it() {
     };
     let before = ends(&t);
     for bar in &before {
-        let edit = edit_end(&bar.end, bar.to + 1.5).expect("one value decides");
+        let edit = edit_end(&bar.end, 1.5).expect("one value decides");
         assert!(apply(&mut state.doc, edit).expect("writes"));
     }
     let scene = state.doc.scene();
-    assert!((scene.entity(6).expect("relay").entity.connections[0].delay - 4.5).abs() < 0.11);
-    assert!((scene.entity(7).expect("timer").entity.get("RefireTime").expect("key").parse::<f64>().expect("number") - 5.5).abs() < 0.11);
+    assert!((scene.entity(6).expect("relay").entity.connections[0].delay - 4.5).abs() < 1e-3);
+    assert!((scene.entity(7).expect("timer").entity.get("RefireTime").expect("key").parse::<f64>().expect("number") - 5.5).abs() < 1e-3);
     let after = ends(&play(&mut state, &go));
     let length = |b: &Bar| b.to - b.from;
     for (a, b) in after.iter().zip(&before) {
@@ -167,4 +167,29 @@ fn an_attack_comes_from_the_conditions() {
     let bars = &t.lanes[0].bars;
     let i = bars.iter().position(|b| b.kind == BarKind::Attack).expect("he attacks");
     assert_eq!(bars[i - 1].end, End::Conditions(30), "{bars:#?}");
+}
+
+#[test]
+fn a_train_decides_not_the_step_of_the_simulation() {
+    // The outputs of trains come a step after the logic, which is no delay of the map.
+    let mut state = state(waits());
+    state.doc.edit_entity(5, |e| e.classname = "path_track".into()).expect("edits");
+    let connection = hp_vmf::Connection::parse("OnPass", "second,BeginSequence,,0,-1");
+    state.doc.edit_entity(5, |e| e.connections = vec![connection]).expect("edits");
+    let link = Link { entity: 5, connection: 0, fired_at: 2.0, delay: 0.0 };
+    let event = |link| ReplayEvent {
+        time: 2.05,
+        kind: "input",
+        entity: Some(4),
+        caller: Some(5),
+        name: "BeginSequence".into(),
+        parameter: String::new(),
+        target: "second".into(),
+        link: Some(link),
+    };
+    let decides = |link| Logic { state: &state, events: &[event(link)] }.decides(0);
+    assert_eq!(decides(link), End::Train(5));
+    let late = Link { delay: 0.5, ..link };
+    assert_eq!(decides(late), End::Delay(late));
+    assert_eq!(edit_end(&End::Delay(late), -2.0), Some(TimeEdit::Delay { entity: 5, connection: 0, seconds: 0.0 }));
 }

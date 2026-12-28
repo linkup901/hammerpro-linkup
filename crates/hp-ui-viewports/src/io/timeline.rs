@@ -52,6 +52,8 @@ pub struct Link {
     pub entity: Id,
     pub connection: usize,
     pub fired_at: f64,
+    /// As the map has it. The input can come a step of the simulation later.
+    pub delay: f64,
 }
 
 /// What decides when a bar ends.
@@ -59,8 +61,10 @@ pub struct Link {
 pub enum End {
     /// The delay of an output.
     Delay(Link),
-    /// The interval of a `logic_timer`, and since when it counts.
-    Timer { entity: Id, since: f64 },
+    /// The interval of a `logic_timer`, in seconds.
+    Timer { entity: Id, interval: f64 },
+    /// A train reaches this `path_track`: its speed and the way decide.
+    Train(Id),
     /// The way to the mark.
     Walk,
     Turn,
@@ -245,7 +249,7 @@ impl Logic<'_> {
         for _ in 0..16 {
             let Some(event) = self.events.get(index) else { return End::Other };
             let (Some(link), Some(caller)) = (event.link, event.caller) else { return End::Start };
-            if event.time - link.fired_at > 1e-3 {
+            if link.delay > 1e-3 {
                 return End::Delay(link);
             }
             let Some(sender) = self.entity(caller) else { return End::Other };
@@ -263,11 +267,11 @@ impl Logic<'_> {
                     Some(i) => index = i,
                     None if key_true(sender, "UseRandomTime") => return End::Other,
                     None => {
-                        let since = link.fired_at - float(sender, "RefireTime", 1.0);
-                        return End::Timer { entity: caller, since };
+                        return End::Timer { entity: caller, interval: float(sender, "RefireTime", 1.0) };
                     }
                 },
                 o if class == "scripted_sequence" && o != "oncancelsequence" => return End::Script(caller),
+                "onpass" => return End::Train(caller),
                 "onconditionssatisfied" | "onconditionstimeout" => return End::Conditions(caller),
                 o if class.starts_with("trigger_") && !o.starts_with("onuser") => return End::Player,
                 o if o.starts_with("onfound") || o.starts_with("onlost") => return End::Player,
@@ -570,16 +574,6 @@ impl Timeline {
     }
 }
 
-/// The delay an output has when its mark is dragged to `at`.
-pub fn delay_at(link: &Link, at: f64) -> f64 {
-    ((at - link.fired_at).max(0.0) * 100.0).round() / 100.0
-}
-
-/// The interval of a timer that has to fire at `at`.
-pub fn interval_at(since: f64, at: f64) -> f64 {
-    (((at - since).max(0.05)) * 100.0).round() / 100.0
-}
-
 /// An edit of a time in the map.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TimeEdit {
@@ -587,14 +581,15 @@ pub enum TimeEdit {
     Interval { entity: Id, seconds: f64 },
 }
 
-/// The edit that puts the end of a bar at `at`.
-pub fn edit_end(end: &End, at: f64) -> Option<TimeEdit> {
+/// The edit that moves what `end` decides by `shift` seconds.
+pub fn edit_end(end: &End, shift: f64) -> Option<TimeEdit> {
+    let moved = |seconds: f64, least: f64| ((seconds + shift).max(least) * 100.0).round() / 100.0;
     match end {
         End::Delay(l) => {
-            Some(TimeEdit::Delay { entity: l.entity, connection: l.connection, seconds: delay_at(l, at) })
+            Some(TimeEdit::Delay { entity: l.entity, connection: l.connection, seconds: moved(l.delay, 0.0) })
         }
-        End::Timer { entity, since } => {
-            Some(TimeEdit::Interval { entity: *entity, seconds: interval_at(*since, at) })
+        End::Timer { entity, interval } => {
+            Some(TimeEdit::Interval { entity: *entity, seconds: moved(*interval, 0.05) })
         }
         _ => None,
     }

@@ -101,6 +101,7 @@ const TR: TrTable = &[
     ("scene_tl.end_turn", "Cannot be dragged: it follows from the turning speed of the NPC", "Ne se glisse pas : cela vient de la vitesse de rotation du PNJ"),
     ("scene_tl.end_animation", "Cannot be dragged: it is the length of the animation. Choose another one, or loop it.", "Ne se glisse pas : c'est la durée de l'animation. Choisissez-en une autre, ou jouez-la en boucle."),
     ("scene_tl.end_script", "Cannot be dragged: it follows at once when {0} is done. Drag the diamond of that output to add a delay.", "Ne se glisse pas : cela suit dès que {0} est fini. Glissez le losange de cette sortie pour ajouter un délai."),
+    ("scene_tl.end_train", "Cannot be dragged: a train passes {0} then, so its speed and the way decide. Drag the diamond of that output to add a delay.", "Ne se glisse pas : un train passe {0} à ce moment, sa vitesse et le trajet décident. Glissez le losange de cette sortie pour ajouter un délai."),
     ("scene_tl.end_conditions", "Cannot be dragged: {0} fired, which depends on where the player is", "Ne se glisse pas : {0} s'est déclenché, selon la position du joueur"),
     ("scene_tl.end_player", "Cannot be dragged: the player decides it", "Ne se glisse pas : c'est le joueur qui décide"),
     ("scene_tl.end_start", "Lasts until the end of the simulation, or starts with it", "Dure jusqu'à la fin de la simulation, ou commence avec elle"),

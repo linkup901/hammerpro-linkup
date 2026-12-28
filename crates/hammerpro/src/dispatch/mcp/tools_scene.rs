@@ -32,7 +32,7 @@ domain! { "scripted scenes";
         now and waits for it. lanes returns the bars and marks: every bar says what decides its end. decides delay \
         or timer means one value of the map does: the delay of connection (index) of entity, which edit_connection \
         changes, or the RefireTime of the logic_timer entity. Everything else follows from walking distance, animation \
-        length or the player. warnings lists design mistakes: a script above or under the floor or without room, a \
+        length, a passing train or the player. warnings lists design mistakes: a script above or under the floor or without room, a \
         missing sequence, NPC or target, No Interruptions with an alarm, a light that turns too fast or points aside, \
         and several shadowed projected lights at once. To start where the player walks into a trigger use target \"#<entity id>\" and input \
         OnTrigger or OnStartTouch. For the raw samples of a scene see play_scene.",
@@ -101,6 +101,7 @@ fn end_json(state: &AppState, end: &End) -> Value {
         End::Turn => ("turning_speed", None, None),
         End::Animation => ("animation_length", None, None),
         End::Script(id) => ("script_end", Some(*id), None),
+        End::Train(id) => ("train", Some(*id), None),
         End::Conditions(id) => ("conditions", Some(*id), None),
         End::Player => ("player", None, None),
         End::Start => ("simulation", None, None),
@@ -128,7 +129,7 @@ fn lane_json(state: &AppState, lane: &Lane) -> Value {
             json!({
                 "at": round(m.at), "kind": format!("{:?}", m.kind).to_lowercase(), "from": m.from, "to": m.to,
                 "label": m.label, "connection": m.link.map(|l| l.connection),
-                "delay": m.link.map(|l| round(m.at - l.fired_at)),
+                "delay": m.link.map(|l| round(l.delay)),
             })
         })
         .collect();

@@ -276,7 +276,7 @@ impl IoSim {
                 input: c.input.clone(),
                 param: if c.param.is_empty() { value.to_owned() } else { c.param.clone() },
                 caller: Some(id),
-                link: Some(timeline::Link { entity: id, connection: k, fired_at: self.time }),
+                link: Some(timeline::Link { entity: id, connection: k, fired_at: self.time, delay }),
             });
             fired = true;
         }

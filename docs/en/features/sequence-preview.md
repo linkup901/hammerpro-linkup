@@ -63,7 +63,7 @@ This works in the normal 2D and 3D views, without `F6`.
 
 Every actor has a lane: blue walks, teal turns, orange animations, violet waits, grey without a script. The green line below says when it sees the player. Below are the lights, the sounds, the conditions that fired, and a lane for each entity that sends outputs. Click or drag in the lanes to move the playhead, `Space` plays; the views show the actors and lights at that moment (projected light shows best in the Lit render mode). `Ctrl` + wheel zooms, `Shift` + wheel moves. Click a bar to select its script.
 
-Drag a diamond to change the delay of its output. Drag the white end of a bar to change the one value that decides it: a delay, or the **Refire Interval** of a `logic_timer`. Steps of 0.1 s, `Shift`: finer. An end without a white line follows from the walking distance, the length of the animation or the player; hover it to read which.
+Drag a diamond to change the delay of its output. Drag the white end of a bar to change the one value that decides it: a delay, or the **Refire Interval** of a `logic_timer`. Steps of 0.1 s, `Shift`: finer. An end without a white line follows from the walking distance, the length of the animation, a train that passes a `path_track`, or the player; hover it to read which.
 
 **Warnings** lists what may be wrong: a script above or under the floor or without room for the NPC, no way in the node graph, a missing sequence, NPC or target, **No Interruptions** on an NPC that an alarm watches, a light that turns faster than 120 degrees per second or points more than 45 degrees aside for over half a second, and several projected lights with shadows at once. Click one to go there.
 
