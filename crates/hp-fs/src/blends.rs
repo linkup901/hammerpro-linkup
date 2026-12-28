@@ -8,6 +8,7 @@ use rayon::prelude::*;
 
 use crate::fs::GameFs;
 use crate::path::strip_extension;
+use crate::source::Source;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BlendMaterial {
@@ -116,29 +117,31 @@ impl GameFs {
         let materials = self.materials();
         let winner: AHashMap<&str, u32> = materials.iter().map(|e| (e.name.as_str(), e.source)).collect();
         let snapshot = self.snapshot();
+        let blend_in = |source: &Source, path: &str| -> Option<BlendMaterial> {
+            let name = strip_extension(path.strip_prefix("materials/").unwrap_or(path));
+            let bytes = source.read_cow(path)?;
+            let head = bytes.get(..bytes.len().min(512)).unwrap_or(&bytes);
+            if has(head, b"patch") && has(&bytes, b"include") {
+                blend_of(name, &*self.material(name)?)
+            } else if has(&bytes, b"$basetexture2") {
+                blend_of(name, &hp_vmt::parse_bytes(&bytes).ok()?)
+            } else {
+                None
+            }
+        };
         let found: Vec<Vec<BlendMaterial>> = snapshot
             .par_iter()
             .filter(|s| s.is_enabled())
             .map(|source| {
-                let mut out = Vec::new();
+                let mut paths: Vec<String> = Vec::new();
                 source.for_each_path("materials", Some("vmt"), &mut |path| {
                     let name = strip_extension(path.strip_prefix("materials/").unwrap_or(path));
                     // materials/maps holds the compiler's own copies of a map's materials.
-                    if name.starts_with("maps/") || winner.get(name) != Some(&source.id) {
-                        return;
+                    if !name.starts_with("maps/") && winner.get(name) == Some(&source.id) {
+                        paths.push(path.to_owned());
                     }
-                    let Some(bytes) = source.read_cow(path) else { return };
-                    let head = bytes.get(..bytes.len().min(512)).unwrap_or(&bytes);
-                    let blend = if has(head, b"patch") && has(&bytes, b"include") {
-                        self.material(name).and_then(|m| blend_of(name, &m))
-                    } else if has(&bytes, b"$basetexture2") {
-                        hp_vmt::parse_bytes(&bytes).ok().and_then(|m| blend_of(name, &m))
-                    } else {
-                        None
-                    };
-                    out.extend(blend);
                 });
-                out
+                paths.par_iter().filter_map(|p| blend_in(source, p)).collect()
             })
             .collect();
         BlendIndex::new(found.into_iter().flatten().collect())

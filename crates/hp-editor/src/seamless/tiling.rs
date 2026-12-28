@@ -1539,7 +1539,7 @@ pub struct TilingReport {
 /// CSEET: how far the blend fix moves an alpha at most (of 255): it breaks the repeat and keeps the painting.
 const BLEND_SWING: f64 = 70.0;
 /// CSEET: how much of the other texture the blend fix mixes into plain ground (least, most).
-const SWAP_MIX: (f64, f64) = (0.0, 0.45);
+const SWAP_MIX: (f64, f64) = (0.0, 0.55);
 /// CSEET: units over which the mix fades out towards ground that keeps its material.
 const SWAP_FADE: f64 = 160.0;
 
@@ -1667,7 +1667,7 @@ fn border(row: usize, k: usize) -> bool {
 
 /// CSEET: how much of the other texture shows at a point of swapped ground.
 fn swap_mix(p: DVec3, cfg: &TilingConfig) -> f64 {
-    let t = ((world_noise(p, cfg.wavelength, cfg.seed) - 0.28) / 0.44).clamp(0.0, 1.0);
+    let t = ((world_noise(p, cfg.wavelength, cfg.seed) - 0.36) / 0.28).clamp(0.0, 1.0);
     SWAP_MIX.0 + (SWAP_MIX.1 - SWAP_MIX.0) * t * t * (3.0 - 2.0 * t)
 }
 

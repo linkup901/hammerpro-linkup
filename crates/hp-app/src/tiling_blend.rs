@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use hp_editor::limits::integrity::TILING_MIN_FACES;
 use hp_editor::seamless::tiling::{BlendContent, BlendSwap, BlendUse};
@@ -52,11 +53,15 @@ pub fn blends_by_alpha(mat: &hp_vmt::Material) -> bool {
 /// Words that mark a generated, test, sky or wet copy of a material.
 const COPY_WORDS: &[&str] = &[
     "sst", "review", "sky", "skyns", "skybox", "wet", "test", "tests", "tmp", "temp", "copy", "backup", "bak", "old", "dev",
-    "preview", "debug",
+    "preview", "debug", "noprop",
 ];
 
 fn is_copy(name: &str) -> bool {
     name.split(['/', '_', '-', '.', ' ']).any(|w| {
+        // Numbered pieces of a split material: name_p00, name_p01.
+        if w.len() > 2 && w.strip_prefix('p').is_some_and(|n| n.chars().all(|c| c.is_ascii_digit())) {
+            return true;
+        }
         let w = w.trim_end_matches(|c: char| c.is_ascii_digit());
         COPY_WORDS.iter().any(|x| w.eq_ignore_ascii_case(x))
     })
@@ -223,8 +228,11 @@ pub fn content(assets: &dyn AssetsApi) -> Option<&GameFs> {
     assets.fs().filter(|_| assets.status() == AssetStatus::Ready)
 }
 
-/// The plan of a fix that is about to run (reads the blend index now if [`warm`] has not). Without mounted
-/// content the plan is empty and the names decide.
+/// How long a fix waits for the blend index. A mod with thousands of loose materials takes longer the first time.
+const INDEX_WAIT: Duration = Duration::from_millis(1500);
+
+/// The plan of a fix that is about to run. Without mounted content the plan is empty and the names decide; an error
+/// when the blend index is still being read (see [`warm`]).
 pub fn plan_of(state: &AppState, faces: Option<&[FaceRef]>, pick: Option<&str>) -> Result<BlendPlan, String> {
     let Some(fs) = content(&*state.assets) else {
         return match pick {
@@ -232,7 +240,18 @@ pub fn plan_of(state: &AppState, faces: Option<&[FaceRef]>, pick: Option<&str>) 
             None => Ok(BlendPlan::default()),
         };
     };
-    plan(fs, &fs.material_blends(), &state.doc, faces, pick)
+    let started = Instant::now();
+    let index = loop {
+        if let Some(i) = fs.material_blends_ready() {
+            break i;
+        }
+        warm(fs);
+        if started.elapsed() > INDEX_WAIT {
+            return Err("the mounted blend materials are still being read, try again in a few seconds".to_owned());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    plan(fs, &index, &state.doc, faces, pick)
 }
 
 /// Builds the blend index in the background (once per content), so the fix and its list open at once.
@@ -244,7 +263,7 @@ pub fn warm(fs: &GameFs) {
     let fs = fs.clone();
     let spawned = std::thread::Builder::new().name("hp-blends".into()).spawn(move || {
         hp_sched::lower_current_thread(hp_sched::Level::BelowNormal);
-        let t = std::time::Instant::now();
+        let t = Instant::now();
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fs.material_blends()));
         match done {
             Ok(i) => log::info!("blend materials: {} found in {} ms", i.len(), t.elapsed().as_millis()),
@@ -296,6 +315,7 @@ mod tests {
         assert_eq!(list[0].surface_prop.as_deref(), Some("grass"));
         assert!(list[0].colour_difference.unwrap() < list[2].colour_difference.unwrap());
         assert!(copy_pick(&fs, &index, "n/dirt", "n/dirt_grass_wet").is_some());
+        assert!(is_copy("nature/trail_p01") && !is_copy("nature/pine_path"));
         assert!(is_copy("sst_sky/a") && is_copy("nature/dirt_review2") && !is_copy("nature/blendsand"));
         assert!(candidates(&fs, &index, "n/lonely", &none).is_empty());
     }

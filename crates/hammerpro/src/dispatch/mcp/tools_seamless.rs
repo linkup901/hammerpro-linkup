@@ -50,7 +50,7 @@ domain! { "seamless";
         "Breaks texture repetition with stock shaders only. fix: variants (matched-edge variants and blend variation \
         from the variant table), roads (the road chain solver, variant changes on tile lines), overlays (seeded \
         info_overlays within the overlay budget), blend (smooth noise in the texture blend: added to the painting of \
-        blend materials; plain ground is changed to a mounted blend material of the same texture, at most 45 percent \
+        blend materials; plain ground is changed to a mounted blend material of the same texture, at most 55 percent \
         of the other one; without faces or solids only plain materials of 8 or more displacements) or quick (one random rotation and offset of the faces). When nothing changes the \
         report says why. dry_run with blend lists the blend materials that fit, best first (blend_with picks \
         one). faces or solids limit it (default: the whole map; quick needs faces or solids). dry_run reports without changing \
