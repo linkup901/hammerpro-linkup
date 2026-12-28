@@ -52,7 +52,8 @@ pub(crate) const TR: TrTable = &[
     ("viewport.scene.right", "right", "droite"),
     ("viewport.scene.second_copy", "{0} spawned again: the game has two copies now, only the new one is shown", "{0} est apparu de nouveau : le jeu a deux copies, seule la nouvelle est montrée"),
     ("viewport.scene.camera", "Scene camera: {0} - Esc goes back to your eyes", "Caméra de scène : {0} - Esc revient à vos yeux"),
-    ("viewport.scene.keys", "O scene overlay - R restart the map logic", "O affichage de la scène - R relance la logique de la carte"),
+    ("viewport.scene.nothing_selected", "G starts what is selected in the editor (a relay, a template, a script...): leave with F6, select it, and come back", "G lance ce qui est sélectionné dans l'éditeur (un relais, un modèle, un script...) : quittez avec F6, sélectionnez-le et revenez"),
+    ("viewport.scene.keys", "G start the selected entity - Click hits, Shift+Click kills - J to the editor camera - O scene overlay - R restart the map logic", "G lance l'entité sélectionnée - Clic touche, Maj+Clic tue - J vers la caméra de l'éditeur - O affichage de la scène - R relance la logique de la carte"),
 ];
 
 pub(super) const SEEN: [f32; 3] = [0.2, 0.95, 0.35];

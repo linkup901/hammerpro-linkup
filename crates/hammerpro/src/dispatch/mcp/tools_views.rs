@@ -310,6 +310,7 @@ const SPECS: &[ToolSpec] = &[
                     "feet": vec3("Place the feet of the player at this point [x, y, z]."),
                     "yaw": number("Look direction in degrees (0 faces +X, 90 faces +Y).", -360.0, 360.0),
                     "pitch": number("Look up (positive) or down (negative) in degrees.", -89.0, 89.0),
+                    "fire": string("CSEET: send an input into the running scene, like ent_fire: target.input or target.input(parameter)."),
                     "noclip": boolean("Fly through walls (true) or walk and fall (false); placing the eyes at a given point needs noclip so the player does not fall."),
                 }),
                 &[],
@@ -769,6 +770,7 @@ fn player_view(state: &mut AppState, v: &Value) -> R<ToolResult> {
             "yaw",
             "pitch",
             "noclip",
+            "fire",
         ],
     )?;
     let on = a.opt_bool("on")?;
@@ -824,6 +826,25 @@ fn player_view(state: &mut AppState, v: &Value) -> R<ToolResult> {
             return Err("placing the player needs the player view: start it with active true".to_owned());
         }
         state.runtime.lab.player.place_request = Some(place);
+    }
+    if let Some(text) = a.opt_str("fire", 512)?.map(str::trim) {
+        let p = &state.runtime.lab.player;
+        if !p.active && !p.start_request && a.opt_bool("active")? != Some(true) {
+            return Err("fire needs the player view: start it with active true".to_owned());
+        }
+        let (call, param) = match text.strip_suffix(')').and_then(|t| t.split_once('(')) {
+            Some((call, param)) => (call, param),
+            None => (text, ""),
+        };
+        let Some((target, input)) = call.rsplit_once('.').filter(|(t, i)| !t.is_empty() && !i.is_empty()) else {
+            return Err("fire must be target.input or target.input(parameter)".to_owned());
+        };
+        state.runtime.lab.player.scene_inputs.push(hp_app::runtime::SceneInput {
+            id: None,
+            target: target.to_owned(),
+            input: input.to_owned(),
+            param: param.to_owned(),
+        });
     }
     if let Some(on) = a.opt_bool("compiled_lighting")? {
         state.settings.render.player_compiled_lighting = on;

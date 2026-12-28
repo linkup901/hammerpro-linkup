@@ -368,3 +368,96 @@ mod tests {
         assert_eq!(frames, 3);
     }
 }
+
+/// CSEET: content of the terrain tiling tests in `dir`: plain dirt, blends of it on either side, copies that rank
+/// last, and a plain material without a blend.
+pub fn blend_content(dir: &std::path::Path) -> hp_fs::GameFs {
+    let put = |name: &str, bytes: &[u8]| {
+        let p = dir.join("materials").join(name);
+        let _ = p.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(p, bytes);
+    };
+    // A one level BGRA8888 VTF 7.2 of one colour.
+    let tex = |name: &str, size: u16, rgb: [u8; 3]| {
+        let mut v = b"VTF\0".to_vec();
+        for n in [7u32, 2, 80] {
+            v.extend(n.to_le_bytes());
+        }
+        v.extend(size.to_le_bytes());
+        v.extend(size.to_le_bytes());
+        v.extend([0; 4]);
+        v.extend([1, 0, 0, 0, 0, 0, 0, 0]);
+        for c in rgb {
+            v.extend((f32::from(c) / 255.0).powf(2.2).to_le_bytes());
+        }
+        v.extend([0; 4]);
+        v.extend(1f32.to_le_bytes());
+        v.extend(12u32.to_le_bytes());
+        v.push(1);
+        v.extend(u32::MAX.to_le_bytes());
+        v.extend([0, 0, 1, 0]);
+        v.resize(80, 0);
+        for _ in 0..usize::from(size) * usize::from(size) {
+            v.extend([rgb[2], rgb[1], rgb[0], 255]);
+        }
+        put(&format!("{name}.vtf"), &v);
+    };
+    tex("n/dirt", 64, [110, 90, 60]);
+    tex("n/grass", 32, [90, 100, 50]);
+    tex("n/lava", 64, [250, 60, 10]);
+    tex("n/lonely", 64, [90, 90, 90]);
+    put("n/dirt.vmt", b"LightmappedGeneric { $basetexture n/dirt $surfaceprop dirt }");
+    put("n/lonely.vmt", b"LightmappedGeneric { $basetexture n/lonely }");
+    let blend = |name: &str, a: &str, b: &str, pa: &str, pb: &str| {
+        let text =
+            format!("WorldVertexTransition {{ $basetexture {a} $basetexture2 {b} $surfaceprop {pa} $surfaceprop2 {pb} }}");
+        put(&format!("{name}.vmt"), text.as_bytes());
+    };
+    blend("n/dirt_grass_wet", "n/dirt", "n/grass", "dirt", "grass");
+    blend("sst_a/dirt", "n/dirt", "n/grass", "dirt", "grass");
+    blend("n/grassdirt", "n/grass", "n/dirt", "grass", "dirt");
+    blend("n/dirt_glow", "n/dirt", "n/lava", "dirt", "metal");
+    put("n/patched.vmt", b"patch { include materials/n/grassdirt.vmt insert { $nocull 1 } }");
+    let fs = hp_fs::GameFs::empty();
+    let _ = fs.add_game_dir(dir);
+    fs
+}
+
+/// The six sides of a box, the top first.
+fn box_sides(min: glam::DVec3, max: glam::DVec3, material: &str) -> Vec<hp_vmf::Side> {
+    use glam::DVec3;
+    let side = |a: DVec3, b: DVec3, c: DVec3, u: DVec3, v: DVec3| hp_vmf::Side {
+        plane: [a, b, c],
+        material: material.to_owned(),
+        uaxis: hp_vmf::TexAxis { axis: u, shift: 0.0, scale: 0.25 },
+        vaxis: hp_vmf::TexAxis { axis: v, shift: 0.0, scale: 0.25 },
+        ..hp_vmf::Side::default()
+    };
+    let p = |x: f64, y: f64, z: f64| {
+        let at = |t: f64, a: f64, b: f64| if t > 0.0 { b } else { a };
+        DVec3::new(at(x, min.x, max.x), at(y, min.y, max.y), at(z, min.z, max.z))
+    };
+    let (x, y, z) = (DVec3::X, DVec3::NEG_Y, DVec3::NEG_Z);
+    vec![
+        side(p(0., 1., 1.), p(1., 1., 1.), p(1., 0., 1.), x, y),
+        side(p(0., 0., 0.), p(1., 0., 0.), p(1., 1., 0.), x, y),
+        side(p(0., 1., 1.), p(0., 0., 1.), p(0., 0., 0.), DVec3::Y, z),
+        side(p(1., 1., 0.), p(1., 0., 0.), p(1., 0., 1.), DVec3::Y, z),
+        side(p(1., 1., 1.), p(0., 1., 1.), p(0., 1., 0.), x, z),
+        side(p(1., 0., 0.), p(0., 0., 0.), p(0., 0., 1.), x, z),
+    ]
+}
+
+/// CSEET: a field of `n` x `n` displacements of 512 units with one material, all visibly tiling.
+pub fn tiling_field(doc: &mut hp_editor::Document, n: usize, material: &str) -> Vec<hp_editor::FaceRef> {
+    let mut faces = Vec::new();
+    for k in 0..n * n {
+        let min = glam::DVec3::new((k % n) as f64 * 512.0, (k / n) as f64 * 512.0, -64.0);
+        let max = min + glam::DVec3::new(512.0, 512.0, 64.0);
+        if let Ok(id) = doc.create_solid(box_sides(min, max, material), hp_editor::Owner::World) {
+            faces.push(hp_editor::FaceRef::new(id, 0));
+        }
+    }
+    let _ = doc.create_displacements(&faces, 3);
+    faces
+}

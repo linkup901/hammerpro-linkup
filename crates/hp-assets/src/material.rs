@@ -399,7 +399,7 @@ pub(crate) fn make_info(
         shows_alpha: analysis.is_some_and(|a| a.shows_alpha),
         additive: mat.additive(),
         is_water: mat.is_water(),
-        is_blend: mat.is_blend() || mat.shader.eq_ignore_ascii_case("BS2_SSTTerrain") && mat.base_texture2().is_some(),
+        is_blend: hp_app::tiling_blend::blends_by_alpha(mat),
         surface_prop: mat.surface_prop().map(str::to_owned),
         keywords: mat.keywords().map(str::to_owned).collect(),
         base_texture: mat.base_texture(),

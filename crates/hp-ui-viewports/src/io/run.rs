@@ -131,6 +131,18 @@ impl IoSim {
             link: None,
         });
     }
+
+    /// The same for one entity, named or not.
+    pub fn send_to(&mut self, id: hp_vmf::Id, input: &str, param: &str) {
+        self.queue.push(Pending {
+            at: self.time,
+            target: "!self".to_owned(),
+            input: input.to_owned(),
+            param: param.to_owned(),
+            caller: Some(id),
+            link: None,
+        });
+    }
 }
 
 fn player_at(points: &[PlayerPoint], time: f64) -> (DVec3, bool, Option<f64>) {

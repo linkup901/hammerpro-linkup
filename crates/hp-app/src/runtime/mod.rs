@@ -68,7 +68,7 @@ pub use helpers::HelpersRuntime;
 pub use instances::InstancesRuntime;
 pub use lab::{
     CollisionElement, CombineRequest, CombineTarget, DEFAULT_CAMERA_DISTANCE, DeformBakeRequest, DeformBakeStatus, DeformRuntime, DEFAULT_PLAYER_MODEL, FlyTextureOp, FlyTextureRuntime,
-    LabRuntime, LightStyleReport, ParticlePreviewRuntime, PlayerPlace, PlayerState, SceneNpc, SceneReport, SceneRing, PropCreationRequest,
+    LabRuntime, LightStyleReport, ParticlePreviewRuntime, PlayerPlace, PlayerState, SceneInput, SceneNpc, SceneReport, SceneRing, PropCreationRequest,
     PropperCollisionCommand, PropperCollisionInfo, PropperPieceInfo, TrainReport,
 };
 pub use launch::{ContentUse, GameState, LaunchRuntime, MapLoadReport, content_use};

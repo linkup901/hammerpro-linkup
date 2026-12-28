@@ -34,6 +34,9 @@ La vue joueur vous fait parcourir la map dans la vue 3D comme un joueur de Garry
 | `H` | Masque ou affiche les compteurs. |
 | `O` | Masque ou affiche les informations de la scène (voir [Sequence Preview](sequence-preview.md)). |
 | `R` | Relance la logique de la map. |
+| `G` | Lance ce qui est sélectionné dans l'éditeur : déclenche un relais, fait apparaître un modèle, commence un script... (voir [Sequence Preview](sequence-preview.md)). |
+| Click | Touche le PNJ ou l'objet cassable sous le viseur ; `Maj` + clic tue un PNJ. |
+| `J` | Va là où était la caméra de l'éditeur. |
 | `1` à `9` | Allumer ou éteindre une lumière nommée. |
 | `Échap`, `F6` | Quitter. |
 

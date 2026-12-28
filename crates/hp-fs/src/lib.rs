@@ -1,5 +1,6 @@
 mod apps;
 mod assets;
+mod blends;
 mod change_gate;
 pub mod collect;
 mod custom;
@@ -37,6 +38,7 @@ pub use apps::{
     refresh_steam_apps, steam_app_name,
 };
 pub use assets::AssetEntry;
+pub use blends::{BlendIndex, BlendMaterial, plain_mapping};
 pub use change_gate::{ChangeGate, GateWait, MAX_WATCHED_ROOTS, WakeEvent};
 pub use custom::{
     CustomDir, CustomLayout, CustomMode, IMAGE_EXTENSIONS, custom_layout, game_texture_size, is_auto_prefix,

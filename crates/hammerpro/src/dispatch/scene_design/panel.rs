@@ -176,9 +176,9 @@ fn start_of(e: &Entity) -> Option<(String, String)> {
     let number = || format!("#{}", e.id);
     let named = |input: &str| (!name(e).is_empty()).then(|| (name(e).to_owned(), input.to_owned()));
     match class.as_str() {
-        "logic_relay" => named("Trigger"),
-        "point_template" | "env_entity_maker" => named("ForceSpawn"),
-        "scripted_sequence" => named("BeginSequence"),
+        "logic_relay" | "point_template" | "env_entity_maker" | "scripted_sequence" => {
+            named(hp_ui_viewports::scene_start::start_input(&class))
+        }
         "func_button" | "func_rot_button" => Some((number(), "OnPressed".into())),
         "ai_script_conditions" => Some((number(), "OnConditionsSatisfied".into())),
         "logic_timer" => Some((number(), "OnTimer".into())),

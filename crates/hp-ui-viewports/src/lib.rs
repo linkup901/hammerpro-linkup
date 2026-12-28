@@ -17,6 +17,7 @@ pub mod perf_ui;
 pub mod pick;
 pub mod placement;
 pub mod player;
+pub mod scene_start;
 pub mod render_cache;
 mod tr;
 pub mod trackpad;
@@ -839,6 +840,46 @@ impl Viewports {
                 }
             }
         }
+        let (start_key, camera_key) = ctx.input_mut(|i| {
+            (
+                i.consume_key(egui::Modifiers::NONE, egui::Key::G),
+                i.consume_key(egui::Modifiers::NONE, egui::Key::J),
+            )
+        });
+        if start_key {
+            let picked: Vec<_> = state
+                .doc
+                .scene()
+                .entities()
+                .values()
+                .filter(|n| state.doc.selection().contains(hp_editor::ObjRef::Entity(n.entity.id)))
+                .map(|n| hp_app::runtime::SceneInput::to(n.entity.id, scene_start::start_input(&n.entity.classname), ""))
+                .collect();
+            if picked.is_empty() {
+                state.notify(Severity::Info, t!("viewport.scene.nothing_selected"));
+            }
+            state.runtime.lab.player.scene_inputs.extend(picked);
+        }
+        if camera_key && let Some(cam) = state.runtime.lab.player.saved_camera {
+            let p = &mut state.runtime.lab.player;
+            p.feet = cam.pos - DVec3::Z * player::EYE;
+            p.velocity = DVec3::ZERO;
+            p.on_ground = false;
+        }
+        if input.pressed[PRIMARY] && input.focused {
+            let none = std::collections::HashSet::new();
+            let hidden = self.player_io.as_ref().map_or(&none, |s| s.hidden());
+            let eye = player::eye(&state.runtime.lab.player);
+            if let Some(id) = scene_start::aimed(state, hidden, eye, state.cameras.cam3d.forward()) {
+                let class = state.doc.scene().entity(id).map(|n| n.entity.classname.clone()).unwrap_or_default();
+                let (what, param) = match class.to_ascii_lowercase().starts_with("npc_") {
+                    true if input.modifiers.shift => ("SetHealth", "0"),
+                    true => ("Interrupt", ""),
+                    false => ("Break", ""),
+                };
+                state.runtime.lab.player.scene_inputs.push(hp_app::runtime::SceneInput::to(id, what, param));
+            }
+        }
         if restart {
             self.player_io = None;
             self.player_trains = None;
@@ -907,6 +948,12 @@ impl Viewports {
         sim.refresh(state, &self.player_doors, trains, p.feet, dt);
         // Down is positive in the game, up in the camera.
         sim.set_look(-cam.pitch_deg, cam.yaw_deg);
+        for i in std::mem::take(&mut p.scene_inputs) {
+            match i.id {
+                Some(id) => sim.send_to(id, &i.input, &i.param),
+                None => sim.send(&i.target, &i.input, &i.param),
+            }
+        }
         sim.step(state, &mut self.player_doors, p.feet, height, dt);
         drop(span);
         for (id, input, param) in sim.take_train_inputs() {

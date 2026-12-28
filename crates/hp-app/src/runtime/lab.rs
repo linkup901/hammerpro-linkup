@@ -232,6 +232,8 @@ pub struct PlayerState {
     /// CSEET Sequence Preview: hides the view cones, rings and routes of the scene.
     pub hide_scene: bool,
     pub scene: std::sync::Arc<SceneReport>,
+    /// Inputs to send into the running scene at the next frame.
+    pub scene_inputs: Vec<SceneInput>,
     pub hide_tools: bool,
     pub editor_world: bool,
     pub model: String,
@@ -247,6 +249,22 @@ pub struct PlayerState {
     pub fires: Vec<(hp_vmf::Id, bool)>,
     pub train_requests: Vec<(Option<String>, Option<bool>)>,
     pub trains: Vec<TrainReport>,
+}
+
+/// CSEET Sequence Preview: an input sent into the scene of the player view, like `ent_fire`: to one entity, or to
+/// every entity named `target`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SceneInput {
+    pub id: Option<u32>,
+    pub target: String,
+    pub input: String,
+    pub param: String,
+}
+
+impl SceneInput {
+    pub fn to(id: u32, input: &str, param: &str) -> Self {
+        Self { id: Some(id), target: String::new(), input: input.to_owned(), param: param.to_owned() }
+    }
 }
 
 /// CSEET Sequence Preview: what the player view draws over a running scene. The texts are translated.
@@ -363,6 +381,7 @@ impl Default for PlayerState {
             place_request: None,
             light_styles: LightStyleReport::default(),
             fires: Vec::new(),
+            scene_inputs: Vec::new(),
             train_requests: Vec::new(),
             trains: Vec::new(),
         }
