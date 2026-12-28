@@ -65,6 +65,8 @@ pub struct SceneDesign {
     pub keep: bool,
     /// The moment of the Scene timeline, when it shows one.
     pub frame: Option<SceneFrame>,
+    /// The posed actor of the selected script: where, and what it shows.
+    pub ghost: Option<(glam::DVec3, String)>,
     pub timeline_open: bool,
     /// Points; 0 is the usual height.
     pub timeline_height: f32,

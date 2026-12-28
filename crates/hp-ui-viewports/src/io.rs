@@ -9,6 +9,7 @@ use hp_app::runtime::helpers::fire;
 
 use crate::player::{self, Doors};
 
+pub mod checks;
 pub mod job;
 mod physics;
 mod replay;

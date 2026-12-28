@@ -11,6 +11,7 @@ use hp_app::runtime::WalkPoint;
 use hp_app::{AppState, Severity, t, tf};
 use hp_cine::timeline::TimelineView;
 use hp_editor::ObjRef;
+use hp_ui_viewports::io::checks::{WarnKind, Warning};
 use hp_ui_viewports::io::job::{Preparation, SceneJob};
 use hp_ui_viewports::io::run::{FireInput, LONGEST, PlayerPoint, SceneRunOptions};
 use hp_ui_viewports::io::surroundings::GraphState;
@@ -90,6 +91,7 @@ pub(crate) struct Panel {
     changed: Option<(u64, f64)>,
     filter: String,
     fit: bool,
+    pub list: bool,
 }
 
 impl Default for Panel {
@@ -113,6 +115,7 @@ impl Default for Panel {
             changed: None,
             filter: String::new(),
             fit: false,
+            list: true,
         }
     }
 }
@@ -488,7 +491,14 @@ pub(crate) fn ui(ui: &mut egui::Ui, state: &mut AppState) {
         ui.colored_label(ui.visuals().error_fg_color, tf!("scene_tl.failed", e));
     }
     match p.timeline.clone() {
-        Some(t) => lanes(ui, state, &mut p, &t),
+        Some(t) => {
+            if p.list && !t.warnings.is_empty() {
+                egui::Panel::right("scene_tl_warnings").resizable(true).default_size(330.0).min_size(160.0).show(ui, |ui| {
+                    warnings(ui, state, &mut p, &t);
+                });
+            }
+            lanes(ui, state, &mut p, &t);
+        }
         None => {
             ui.add_space(8.0);
             ui.weak(t!("scene_tl.intro"));
@@ -602,10 +612,68 @@ fn header(ui: &mut egui::Ui, state: &mut AppState, p: &mut Panel) {
                 ui.colored_label(ui.visuals().warn_fg_color, "!").on_hover_text(text);
             }
         }
+        if let Some(n) = p.timeline.as_ref().map(|t| t.warnings.len()).filter(|n| *n > 0) {
+            ui.toggle_value(&mut p.list, tf!("scene_tl.warnings", n)).on_hover_text(t!("scene_tl.warnings_tip"));
+        }
         if ui.button("\u{2715}").on_hover_text(t!("scene_tl.close")).clicked() {
             state.runtime.scene_design.timeline_open = false;
         }
     });
+}
+
+pub(crate) fn warning_text(w: &Warning) -> String {
+    let name = |i: usize| w.names.get(i).cloned().unwrap_or_default();
+    let value = format!("{:.0}", w.value.abs());
+    match w.kind {
+        WarnKind::Floating => tf!("scene_tl.warn_floating", name(0), value),
+        WarnKind::Sunk => tf!("scene_tl.warn_sunk", name(0), value),
+        WarnKind::NoRoom => tf!("scene_tl.warn_room", name(0), name(1)),
+        WarnKind::NoRoute => tf!("scene_tl.warn_route", name(0)),
+        WarnKind::NoSequence => tf!("scene_tl.warn_sequence", name(0), name(1), name(2)),
+        WarnKind::NoActor => tf!("scene_tl.warn_actor", name(0), name(1)),
+        WarnKind::NoTarget => tf!("scene_tl.warn_target", name(0), name(1)),
+        WarnKind::NoInterruptions => tf!("scene_tl.warn_interrupt", name(0)),
+        WarnKind::LightFast => tf!("scene_tl.warn_fast", name(0), value),
+        WarnKind::LightAside => {
+            let side = if w.value > 0.0 { t!("viewport.scene.left") } else { t!("viewport.scene.right") };
+            tf!("scene_tl.warn_aside", name(0), value, side, name(1))
+        }
+        WarnKind::Shadows => tf!("scene_tl.warn_shadows", value, name(0)),
+    }
+}
+
+fn warnings(ui: &mut egui::Ui, state: &mut AppState, p: &mut Panel, t: &Timeline) {
+    let mut go = None;
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        for w in &t.warnings {
+            let time = w.at.map(|at| format!("{at:.1} s  ")).unwrap_or_default();
+            let text = egui::RichText::new(format!("{time}{}", warning_text(w))).size(12.0);
+            let chosen = state.doc.is_selected(ObjRef::Entity(w.entity));
+            let button = egui::Button::selectable(chosen, text).wrap().min_size(vec2(ui.available_width(), 0.0));
+            if ui.add(button).on_hover_text(t!("scene_tl.go")).clicked() {
+                go = Some(w.clone());
+            }
+        }
+    });
+    if let Some(w) = go {
+        go_to(state, p, &w);
+    }
+}
+
+/// Selects what a warning is about, goes to its moment, and brings it into the views.
+pub(crate) fn go_to(state: &mut AppState, p: &mut Panel, w: &Warning) {
+    if let Some(at) = w.at {
+        p.play(state.frame.time, false);
+        p.seek(state.frame.time, at);
+    }
+    select(state, w.entity);
+    let pose = p.frame().and_then(|f| f.poses.iter().find(|x| x.entity == w.entity && x.visible).map(|x| x.origin));
+    let place = pose.or_else(|| state.doc.scene().entity(w.entity)?.entity.origin()).filter(|o| o.is_finite());
+    if let Some(at) = place {
+        state.cameras.center_2d(at);
+        state.cameras.cam3d.frame_box(at - DVec3::new(64.0, 64.0, 8.0), at + DVec3::new(64.0, 64.0, 96.0));
+    }
 }
 
 /// What the pointer did in the lanes.

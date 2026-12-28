@@ -270,6 +270,8 @@ pub fn items() -> &'static [OverlayItem] {
                 ..item("radius_spheres", G::Helpers, setting!(overlays.radius_spheres), None, Some(true), true)
             },
             item("npc_ranges", G::Helpers, setting!(overlays.npc_ranges), None, None, false),
+            item("script_ghost", G::Helpers, setting!(overlays.script_ghost), None, None, false),
+            item("script_ghost_last", G::Helpers, setting!(overlays.script_ghost_last), None, None, false),
             item("cubemaps", G::Helpers, Backing::Action(Action::ToggleCubemaps), None, None, false),
             item("bounds", G::Helpers, Backing::Action(Action::ToggleBoundsOverlay), None, None, false),
             OverlayItem {
@@ -542,6 +544,18 @@ pub const TR: TrTable = &[
         "overlays.npc_ranges.tip",
         "Rings with a drag handle for the distances of the selected ai_script_conditions, the view cone of the selected NPC, and the test player",
         "Anneaux avec poignée pour les distances des ai_script_conditions sélectionnés, cône de vue du PNJ sélectionné et joueur de test",
+    ),
+    ("overlays.script_ghost", "Actor of the selected script", "Acteur du script sélectionné"),
+    (
+        "overlays.script_ghost.tip",
+        "With a scripted_sequence selected: its NPC at the script, in the first frame of the action animation",
+        "Avec un scripted_sequence sélectionné : son PNJ à l'endroit du script, dans la première image de l'animation",
+    ),
+    ("overlays.script_ghost_last", "Actor in the last frame", "Acteur dans la dernière image"),
+    (
+        "overlays.script_ghost_last.tip",
+        "The actor of the selected script as the action animation ends, instead of as it begins",
+        "L'acteur du script sélectionné à la fin de l'animation au lieu du début",
     ),
     ("overlays.cubemaps", "Cubemap gizmos", "Gizmos des cubemaps"),
     (

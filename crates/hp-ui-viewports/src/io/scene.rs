@@ -22,7 +22,7 @@ use super::{class, flag, float, key_true, label};
 use crate::player::Doors;
 
 pub(crate) mod report;
-pub use report::LIGHT_FAST;
+pub use report::{LIGHT_ASIDE, LIGHT_FAST};
 
 /// How often an NPC looks (the game: every think, ten times a second).
 const LOOK_EVERY: f64 = 0.1;

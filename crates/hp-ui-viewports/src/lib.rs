@@ -2,6 +2,7 @@ pub mod autopan;
 pub mod camera;
 pub mod design;
 pub mod fly_texture;
+pub mod ghost;
 pub mod input;
 pub mod io;
 pub mod layers;
@@ -266,6 +267,8 @@ pub struct Viewports {
     design: design::Design,
     /// The views show a moment of the Scene timeline.
     timeline_shown: bool,
+    /// The actor of the selected script is shown.
+    ghost: bool,
     /// The clock of the recorded walk.
     walk_time: f64,
     capture_view: Option<usize>,
@@ -356,6 +359,7 @@ impl Viewports {
             player_eyes: None,
             design: design::Design::default(),
             timeline_shown: false,
+            ghost: false,
             walk_time: 0.0,
             capture_view: None,
             swallow: false,
@@ -624,8 +628,11 @@ impl Viewports {
     fn show_timeline(&mut self, state: &mut AppState) {
         if self.player_view.is_some() {
             self.timeline_shown = false;
+            self.ghost = false;
+            state.runtime.scene_design.ghost = None;
             return;
         }
+        self.ghost = ghost::update(state, self.ghost);
         match &state.runtime.scene_design.frame {
             Some(f) => {
                 state.scene_play.set(f.poses.clone());
@@ -822,7 +829,7 @@ impl Viewports {
             let mut key = |key| {
                 i.consume_key(egui::Modifiers::NONE, key) || i.consume_key(egui::Modifiers::SHIFT, key)
             };
-            (key(egui::Key::PageUp), key(egui::Key::PageDown), all, key(egui::Key::G))
+            (key(egui::Key::PageUp), key(egui::Key::PageDown), all, key(egui::Key::P))
         });
         state.runtime.scene_design.keep ^= keep && !state.runtime.scene_design.tuned.is_empty();
         if up || down {

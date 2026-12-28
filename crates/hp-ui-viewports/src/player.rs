@@ -1346,6 +1346,7 @@ pub fn counter_lines(
     lines.push(hearing_line(state));
     lines.push(t!("viewport.player.keys").to_owned());
     lines.push(t!("viewport.scene.keys").to_owned());
+    lines.push(t!("viewport.design.keys").to_owned());
     lines
 }
 

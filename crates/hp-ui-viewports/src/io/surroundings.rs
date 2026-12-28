@@ -235,6 +235,31 @@ impl MapWorld<'_> {
         (1..steps).all(|i| self.ground(from.lerp(to, i as f64 / steps as f64) + DVec3::Z * 24.0, 72.0).is_some())
     }
 
+    /// The first floor under a point. When the point is inside something solid, that is no floor.
+    pub fn floor(&self, at: DVec3, down: f64) -> Option<f64> {
+        self.ground(at, down)
+    }
+
+    /// What is in the way of an NPC that stands here: a name for the text.
+    pub fn crowded(&self, feet: DVec3, hull: hp_seq::ain::Hull) -> Option<String> {
+        let (lo, hi) = hull.bounds();
+        let half = hi.x.min(hi.y).max(-lo.x) - 1.0;
+        let c = self.collider();
+        let low = player::STEP + 2.0;
+        for up in [low, low.midpoint(hi.z), hi.z - 2.0] {
+            let from = feet + DVec3::Z * up;
+            for i in 0..8 {
+                let (s, co) = (f64::from(i) * std::f64::consts::FRAC_PI_4).sin_cos();
+                let dir = DVec3::new(co, s, 0.0);
+                if c.trace(from, dir, half).is_some_and(|t| !self.a_door(from + dir * t)) {
+                    let seen = self.blocks_sight(from, from + dir * half).and_then(|b| b.object);
+                    return Some(super::scene::report::thing_or(self.state, seen));
+                }
+            }
+        }
+        None
+    }
+
     fn a_door(&self, at: DVec3) -> bool {
         let near = |o: DVec3| o.truncate().distance(at.truncate()) < 72.0 && (o.z - at.z).abs() < 128.0;
         self.state.doc.scene().entities().values().any(|n| {

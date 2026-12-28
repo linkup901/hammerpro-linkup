@@ -116,6 +116,7 @@ pub struct SceneRun {
     pub time: f64,
     /// One for each sample, when asked for.
     pub frames: Vec<SceneFrame>,
+    pub around: Surroundings,
 }
 
 impl IoSim {
@@ -243,7 +244,7 @@ pub(super) fn run_scene_watched(
     let graph = sim.around.graph_state;
     let time = sim.time;
     let trace = sim.trace.take().unwrap_or_default();
-    Ok(SceneRun { samples, lights: lights.into_values().collect(), events: trace.events, limited: trace.limited, graph, time, frames })
+    Ok(SceneRun { samples, lights: lights.into_values().collect(), events: trace.events, limited: trace.limited, graph, time, frames, around: std::mem::take(&mut sim.around) })
 }
 
 fn frame(state: &AppState, sim: &IoSim, doors: &Doors, feet: DVec3, time: f64) -> SceneFrame {

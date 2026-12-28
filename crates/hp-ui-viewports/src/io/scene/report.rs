@@ -54,6 +54,11 @@ fn thing(state: &AppState, object: Option<Id>) -> String {
     }
 }
 
+/// The same for something that may be invisible, like a clip brush.
+pub fn thing_or(state: &AppState, object: Option<Id>) -> String {
+    if object.is_none() { t!("viewport.scene.a_solid").to_owned() } else { thing(state, object) }
+}
+
 pub fn sight_text(state: &AppState, look: &Look, rules: &SightRules) -> String {
     match &look.reason {
         LookReason::Seen => tf!("viewport.scene.seen", n(look.distance)),

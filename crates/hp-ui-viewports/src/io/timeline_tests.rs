@@ -108,3 +108,39 @@ fn a_job_gives_the_same_as_a_direct_run() {
     bad.player.clear();
     assert!(crate::io::job::simulate_now(&mut state, &bad).is_err());
 }
+
+#[test]
+fn the_design_is_checked() {
+    use crate::io::checks::WarnKind as K;
+    let mut state = hp_app::testing::test_state();
+    let mut map = hp_vmf::parse(hp_app::testing::TEST_VMF).expect("parses");
+    let mut all = squad();
+    // Out in the open the floor of the test map ends: each mark is over it, at a height of its own.
+    for e in &mut all {
+        match e.id {
+            20 => e.set("origin", "0 0 120"),
+            21 => e.set("m_iszPlay", "dance"),
+            22 => e.set("spawnflags", "36"),
+            30 => e.set("StartDisabled", "0"),
+            _ => {}
+        }
+    }
+    all[0].connections.push(hp_vmf::Connection::parse("OnTrigger", "nobody,Trigger,,1,-1"));
+    let mut second = entity(60, "env_projectedtexture", "lamp", "0 0 500", &[("spawnflags", "1"), ("enableshadows", "1")], &[]);
+    second.set("angles", "90 0 0");
+    all.push(second);
+    if let Some(torch) = all.iter_mut().find(|e| e.id == 14) {
+        torch.set("enableshadows", "1");
+    }
+    map.entities.extend(all);
+    state.doc = hp_editor::Document::from_map(map);
+    let t = play(&mut state, &options("go", "Trigger", 12.0));
+    let of = |k: K| t.warnings.iter().filter(|w| w.kind == k).collect::<Vec<_>>();
+    assert!(of(K::Floating).iter().any(|w| w.entity == 20 && w.value > 4.0), "{:#?}", t.warnings);
+    assert!(of(K::NoSequence).iter().any(|w| w.entity == 21 && w.names[2] == "dance"), "{:#?}", t.warnings);
+    assert_eq!(of(K::NoInterruptions).iter().map(|w| w.entity).collect::<Vec<_>>(), [22]);
+    assert!(of(K::NoTarget).iter().any(|w| w.entity == 10 && w.names[1].contains("nobody")));
+    assert!(of(K::LightFast).iter().any(|w| w.entity == 14 && w.value > 120.0 && w.at.is_some()));
+    assert!(of(K::Shadows).iter().any(|w| w.names[0].contains("lamp") && w.names[0].contains("torch")));
+    assert!(of(K::NoActor).is_empty() && of(K::NoRoute).is_empty(), "no graph: that is told once, not for each");
+}

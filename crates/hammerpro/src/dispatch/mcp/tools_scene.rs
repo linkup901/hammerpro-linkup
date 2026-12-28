@@ -32,7 +32,9 @@ domain! { "scripted scenes";
         now and waits for it. lanes returns the bars and marks: every bar says what decides its end. decides delay \
         or timer means one value of the map does: the delay of connection (index) of entity, which edit_connection \
         changes, or the RefireTime of the logic_timer entity. Everything else follows from walking distance, animation \
-        length or the player. To start where the player walks into a trigger use target \"#<entity id>\" and input \
+        length or the player. warnings lists design mistakes: a script above or under the floor or without room, a \
+        missing sequence, NPC or target, No Interruptions with an alarm, a light that turns too fast or points aside, \
+        and several shadowed projected lights at once. To start where the player walks into a trigger use target \"#<entity id>\" and input \
         OnTrigger or OnStartTouch. For the raw samples of a scene see play_scene.",
         {
             "open": boolean("Show or hide the panel. Default: show."),
@@ -193,9 +195,19 @@ fn scene_timeline(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         .as_ref()
         .map(|t| t.notes.iter().map(|(at, text)| json!({"at": round(*at), "text": text})).collect())
         .unwrap_or_default();
+    let warnings: Vec<Value> = timeline
+        .as_ref()
+        .map(|t| {
+            let one = |w: &hp_ui_viewports::io::checks::Warning| {
+                json!({"kind": format!("{:?}", w.kind), "entity": w.entity, "at": w.at.map(round), "text": panel::warning_text(w)})
+            };
+            t.warnings.iter().map(one).collect()
+        })
+        .unwrap_or_default();
     Ok(ToolResult::json(json!({
         "open": on, "target": target, "input": input, "player": who, "playhead": round(playhead),
         "seconds": timeline.as_ref().map(|t| round(t.seconds)), "map_changed_since": old, "lanes": lanes, "notes": notes,
+        "warnings": warnings,
     })))
 }
 

@@ -19,11 +19,14 @@ pub struct OverlaySettings {
     pub problem_faces: bool,
     /// Distances, view cones and the test player of selected NPCs and ai_script_conditions.
     pub npc_ranges: bool,
+    /// The actor of the selected scripted_sequence, posed at the script, and whether in the last frame of the action.
+    pub script_ghost: bool,
+    pub script_ghost_last: bool,
 }
 
 impl Default for OverlaySettings {
     fn default() -> Self {
-        Self { path_lines: true, radius_spheres: true, helper_lines: true, problem_faces: true, npc_ranges: true }
+        Self { path_lines: true, radius_spheres: true, helper_lines: true, problem_faces: true, npc_ranges: true, script_ghost: true, script_ghost_last: false }
     }
 }
 

@@ -146,7 +146,7 @@ pub struct Timeline {
     pub guessed: Vec<Id>,
     pub graph: GraphState,
     pub limited: bool,
-    /// When the player is seen by anybody.
+    pub warnings: Vec<super::checks::Warning>,
     pub options: SceneRunOptions,
 }
 
@@ -333,13 +333,14 @@ impl Logic<'_> {
     }
 }
 
+/// Whether a projected light is on in a frame.
+pub(super) fn light_on(e: &Entity, f: &SceneFrame) -> bool {
+    let there = f.poses.iter().find(|p| p.entity == e.id).is_none_or(|p| p.visible);
+    there && f.lights.iter().find(|l| l.id == e.id).and_then(|l| l.on).unwrap_or_else(|| flag(e, 1))
+}
+
 fn light_lane(logic: &Logic<'_>, e: &Entity, frames: &[SceneFrame], end: f64, carried: bool) -> Option<Lane> {
-    let from_start = flag(e, 1);
-    let on = |f: &SceneFrame| {
-        let there = f.poses.iter().find(|p| p.entity == e.id).is_none_or(|p| p.visible);
-        there && f.lights.iter().find(|l| l.id == e.id).and_then(|l| l.on).unwrap_or(from_start)
-    };
-    let list = intervals(frames.iter().map(|f| (f.time, on(f))), end);
+    let list = intervals(frames.iter().map(|f| (f.time, light_on(e, f))), end);
     // A light that is the same all the time says nothing, unless somebody carries it.
     let always = list.len() == 1 && list[0].0 <= SAME && list[0].1 >= end - SAME;
     if list.is_empty() || (always && !carried) {
@@ -452,7 +453,7 @@ pub fn build(state: &AppState, options: &SceneRunOptions, run: SceneRun) -> Time
         let marks = by_sender.remove(&id).unwrap_or_default();
         lanes.push(plain(LaneKind::Logic, Some(id), logic.name(id), marks));
     }
-    Timeline {
+    let mut out = Timeline {
         lanes,
         seconds: end,
         frames: run.frames,
@@ -461,8 +462,11 @@ pub fn build(state: &AppState, options: &SceneRunOptions, run: SceneRun) -> Time
         guessed,
         graph: run.graph,
         limited: run.limited,
+        warnings: Vec::new(),
         options: options.clone(),
-    }
+    };
+    out.warnings = super::checks::check(state, &run.around, &out);
+    out
 }
 
 impl Timeline {
