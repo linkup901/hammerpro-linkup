@@ -130,6 +130,7 @@ fn descriptions_for_every_code() {
         "parent_ambiguous",
         "terrain_tiling",
         "disp_unlinked_join",
+        "buried_terrain",
         "light_group_mismatch",
         "light_no_falloff",
         "tonemap_settings",

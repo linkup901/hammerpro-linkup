@@ -133,7 +133,7 @@ fn a_visgroup_saved_hidden_shows_its_objects_when_switched_on() {
     doc.set_visgroup_visible(v, true).expect("show");
     assert!(doc.is_visible(ObjRef::Solid(a)) && doc.is_visible(ObjRef::Entity(e)));
     doc.set_visgroup_visible(v, false).expect("hide");
-    let text = vmf(&doc);
+    let text = doc.to_vmf_string();
     assert_eq!(text.matches("hidden\n").count(), 2, "vbsp only skips `hidden` blocks");
     let again = Document::from_map(hp_vmf::parse(&text).expect("parse"));
     assert_eq!(again.visgroup_state(v), VisgroupState::Hidden);
