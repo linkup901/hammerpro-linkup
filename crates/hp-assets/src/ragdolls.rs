@@ -110,7 +110,10 @@ impl AssetManager {
             .iter()
             .filter_map(|(id, state)| {
                 let entity = &doc.scene().entity(*id)?.entity;
-                if !matches!(entity.classname.to_ascii_lowercase().as_str(), "prop_ragdoll" | "physics_prop_ragdoll") {
+                // CSEET: an NPC that died in the playing scene is a ragdoll too.
+                if !matches!(entity.classname.to_ascii_lowercase().as_str(), "prop_ragdoll" | "physics_prop_ragdoll")
+                    && !self.ragdolls.bones.contains_key(id)
+                {
                     return None;
                 }
                 let (path, skin) = state.desc.model.clone()?;

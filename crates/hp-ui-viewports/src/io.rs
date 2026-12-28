@@ -9,6 +9,7 @@ use hp_app::runtime::helpers::fire;
 
 use crate::player::{self, Doors};
 
+mod physics;
 mod replay;
 pub use replay::{Replay, ReplayEvent, ReplayStep, replay, replay_with};
 
@@ -54,6 +55,9 @@ pub struct IoSim {
     triggers: Option<TriggerList>,
     branches: HashMap<Id, bool>,
     trace: Option<replay::Trace>,
+    /// CSEET: props and ragdolls set free by the scene, and what was said about them (models, limit).
+    physics: hp_scenephys::LivePhysics,
+    physics_noted: (usize, bool),
 }
 
 fn flag(e: &Entity, bit: i64) -> bool {
@@ -305,6 +309,7 @@ impl IoSim {
         }
         self.burn_out(state);
         self.dispatch_due(state, doors, feet);
+        self.physics_step(state, doors, dt);
     }
 
     fn dispatch_due(&mut self, state: &AppState, doors: &mut Doors, feet: DVec3) {
@@ -518,6 +523,9 @@ impl IoSim {
     ) -> bool {
         let c = class(e);
         let input = input.to_ascii_lowercase();
+        if self.physics_input(state, doors, e, &c, &input, param) {
+            return true;
+        }
         match input.as_str() {
             x if crate::trains::accepts(&c, x) => {
                 self.train_inputs.push((id, input.clone(), param.to_owned()));
