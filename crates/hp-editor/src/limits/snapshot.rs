@@ -256,6 +256,23 @@ fn plane_key(p: &Plane) -> u64 {
     h.finish() | 1
 }
 
+/// CSEET: a corner as vbsp's 32-bit windings have it: each face cuts its own copy, a float step or so off. Far from
+/// the origin two faces of one slanted edge then give two bevels where exact numbers give one, which is most of the
+/// plane count of a detailed map (gm_lair: 82,280 planes in vbsp, 45,340 without this).
+fn vbsp_corner(p: DVec3, face: usize, corner: usize) -> DVec3 {
+    let mut h = FastHasher::default();
+    h.add(((face as u64) << 32) | corner as u64);
+    let mut out = p;
+    for k in 0..3 {
+        h.add(p[k].to_bits() ^ k as u64);
+        let c = (p[k] as f32).abs();
+        let step = f64::from(f32::from_bits(c.to_bits() + 1) - c);
+        let r = (h.finish() >> 40) as f64 / f64::from(1u32 << 24) * 2.0 - 1.0;
+        out[k] += r * 1.1 * step;
+    }
+    out
+}
+
 /// CSEET: the bevel sides vbsp's AddBrushBevels gives a brush so boxes slide along it: the axial sides it lacks,
 /// then a plane through every slanted edge along each axis that keeps the whole brush behind it.
 fn bevel_keys(geom: &SolidGeom, axial_dirs: &[bool; 6]) -> Vec<u64> {
@@ -276,13 +293,19 @@ fn bevel_keys(geom: &SolidGeom, axial_dirs: &[bool; 6]) -> Vec<u64> {
     if planes.len() <= 6 {
         return out;
     }
-    let points: Vec<DVec3> = geom.faces.iter().flat_map(|f| f.vertices.iter().copied()).collect();
-    for f in &geom.faces {
+    let windings: Vec<Vec<DVec3>> = geom
+        .faces
+        .iter()
+        .enumerate()
+        .map(|(i, f)| f.vertices.iter().enumerate().map(|(j, v)| vbsp_corner(*v, i, j)).collect())
+        .collect();
+    let points: Vec<DVec3> = windings.iter().flatten().copied().collect();
+    for (f, winding) in geom.faces.iter().zip(&windings) {
         if f.plane.normal.abs().max_element() > 1.0 - 1e-5 {
             continue;
         }
-        for (j, p) in f.vertices.iter().enumerate() {
-            let edge = *p - f.vertices[(j + 1) % f.vertices.len()];
+        for (j, p) in winding.iter().enumerate() {
+            let edge = *p - winding[(j + 1) % winding.len()];
             let len = edge.length();
             if len < 0.5 || (edge / len).abs().max_element() > 1.0 - 1e-5 {
                 continue;
