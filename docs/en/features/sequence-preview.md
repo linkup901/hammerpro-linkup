@@ -67,6 +67,15 @@ Drag a diamond to change the delay of its output. Drag the white end of a bar to
 
 **Warnings** lists what may be wrong: a script above or under the floor or without room for the NPC, no way in the node graph, a missing sequence, NPC or target, **No Interruptions** on an NPC that an alarm watches, a light that turns faster than 120 degrees per second or points more than 45 degrees aside for over half a second, and several projected lights with shadows at once. Click one to go there.
 
+#### Compare with the game
+
+1. Start the game with the launch option `-condebug`, type `developer 2` in the console and play the scene. The file is `console.log` in the mod folder.
+2. Simulate the same scene, press **Compare with game log...** and open the file. If the scene started several times in it, choose the **Start in the log**; the last one is chosen first.
+
+A pink triangle at the bottom of a lane shows when the game did it, with a line to where the preview does; hover it for both times. The list on the right has the biggest differences first, then what happened only in the game and only in the preview. Click one to go there. It is compared again after each simulation. **Remove** takes the comparison away.
+
+Compared are the inputs that the scene sends and when the scripts fire their outputs. Entities that this map does not have are only counted. Of a file above 96 MB only the end is read.
+
 ## With an AI (MCP)
 
 `play_scene` plays a scene without a view and returns every actor over time, what it sees, the events and the speed of the lights:
@@ -82,7 +91,7 @@ Drag a diamond to change the delay of its output. Drag the white end of a bar to
 
 `at` is in seconds. `fire` also takes `Interrupt` on an NPC, which stands for damage.
 
-`test_player` puts the test player somewhere and tells which conditions would fire. `scene_timeline` simulates into lanes, tells for every bar which value of the map decides its end, and lists the warnings.
+`test_player` puts the test player somewhere and tells which conditions would fire. `scene_timeline` simulates into lanes, tells for every bar which value of the map decides its end, and lists the warnings. With `log_file` it also returns the comparison with the game as rows.
 
 ## Related pages
 

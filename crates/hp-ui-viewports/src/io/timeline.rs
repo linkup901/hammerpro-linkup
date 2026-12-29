@@ -140,6 +140,15 @@ pub struct BeamPoint {
     pub off: f64,
 }
 
+/// An input that came to an entity, or to a name that nothing had then. For the comparison with the game.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Happened {
+    pub at: f64,
+    pub entity: Option<Id>,
+    pub input: String,
+    pub link: Option<Link>,
+}
+
 #[derive(Debug, Default)]
 pub struct Timeline {
     pub lanes: Vec<Lane>,
@@ -156,6 +165,9 @@ pub struct Timeline {
     /// How many lanes are other logic of the map.
     pub others: usize,
     pub options: SceneRunOptions,
+    pub happened: Vec<Happened>,
+    /// What the start of the scene set off, and its actors.
+    pub part: HashSet<Id>,
 }
 
 fn bar_kind(doing: &str) -> BarKind {
@@ -172,7 +184,7 @@ fn bar_kind(doing: &str) -> BarKind {
     }
 }
 
-fn is_sound(input: &str) -> bool {
+pub(super) fn is_sound(input: &str) -> bool {
     let i = input.to_ascii_lowercase();
     matches!(i.as_str(), "playsound" | "stopsound" | "togglesound" | "fadein" | "fadeout" | "volume" | "pitch")
 }
@@ -523,6 +535,9 @@ pub fn build(state: &AppState, options: &SceneRunOptions, run: SceneRun) -> Time
         let marks = by_sender.remove(&id).unwrap_or_default();
         lanes.push(plain(LaneKind::Logic, Some(id), logic.name(id), marks, !part.contains(&id)));
     }
+    let came = run.events.iter().filter(|e| matches!(e.kind, "input" | "unresolved" | "unsupported"));
+    let happened =
+        came.map(|e| Happened { at: e.time, entity: e.entity, input: e.name.clone(), link: e.link }).collect();
     let mut out = Timeline {
         lanes,
         seconds: end,
@@ -535,6 +550,8 @@ pub fn build(state: &AppState, options: &SceneRunOptions, run: SceneRun) -> Time
         warnings: Vec::new(),
         others: 0,
         options: options.clone(),
+        happened,
+        part,
     };
     out.others = out.lanes.iter().filter(|l| l.other).count();
     out.warnings = super::checks::check(state, &run.around, &out);
@@ -619,4 +636,4 @@ pub fn apply(doc: &mut hp_editor::Document, edit: TimeEdit) -> hp_editor::EditRe
 
 #[cfg(test)]
 #[path = "timeline_tests.rs"]
-mod tests;
+pub(super) mod tests;

@@ -2,25 +2,25 @@ use super::*;
 use crate::io::run::{FireInput, PlayerPoint, run_scene_in};
 use crate::io::scene::tests::{around, entity, squad};
 
-fn state(entities: Vec<Entity>) -> AppState {
+pub(in crate::io) fn state(entities: Vec<Entity>) -> AppState {
     let mut state = hp_app::testing::test_state();
     state.doc = hp_editor::Document::from_map(hp_vmf::Map { entities, ..Default::default() });
     state
 }
 
-fn options(target: &str, input: &str, seconds: f64) -> SceneRunOptions {
+pub(in crate::io) fn options(target: &str, input: &str, seconds: f64) -> SceneRunOptions {
     let player = PlayerPoint { feet: DVec3::new(200.0, -5000.0, 0.0), ..Default::default() };
     let fire = FireInput { target: target.into(), input: input.into(), ..Default::default() };
     SceneRunOptions { fire: vec![fire], player: vec![player], seconds, every: 0.1, frames: true, ..Default::default() }
 }
 
-fn play(state: &mut AppState, options: &SceneRunOptions) -> Timeline {
+pub(in crate::io) fn play(state: &mut AppState, options: &SceneRunOptions) -> Timeline {
     let run = run_scene_in(state, options, around()).expect("runs");
     build(state, options, run)
 }
 
 /// The leader waits at a mark until a relay sends him on, and at the next until a timer does.
-fn waits() -> Vec<Entity> {
+pub(in crate::io) fn waits() -> Vec<Entity> {
     let keys = |play| [("m_iszEntity", "leader"), ("m_fMoveTo", "1"), ("m_iszPlay", play), ("spawnflags", "4")];
     let model = [("model", "m")];
     vec![

@@ -67,6 +67,15 @@ Glissez un losange pour changer le délai de sa sortie. Glissez la fin blanche d
 
 **Avertissements** liste ce qui peut clocher : un script au-dessus ou sous le sol ou sans place pour le PNJ, aucun chemin dans le graphe de nœuds, une séquence, un PNJ ou une cible qui manque, **No Interruptions** sur un PNJ qu'une alarme surveille, une lumière qui tourne à plus de 120 degrés par seconde ou pointe à plus de 45 degrés de côté pendant plus d'une demi-seconde, et plusieurs lumières projetées avec ombres à la fois. Cliquez pour y aller.
 
+#### Comparer avec le jeu
+
+1. Lancez le jeu avec l'option de lancement `-condebug`, tapez `developer 2` dans la console et jouez la scène. Le fichier est `console.log` dans le dossier du mod.
+2. Simulez la même scène, appuyez sur **Comparer au journal du jeu...** et ouvrez le fichier. Si la scène y a démarré plusieurs fois, choisissez le **Départ dans le journal** ; le dernier est pris d'abord.
+
+Un triangle rose en bas d'une ligne montre quand le jeu l'a fait, avec un trait vers le moment de l'aperçu ; survolez-le pour les deux temps. La liste à droite donne d'abord les plus grands écarts, puis ce qui n'est arrivé que dans le jeu et que dans l'aperçu. Cliquez pour y aller. La comparaison se refait après chaque simulation. **Retirer** l'enlève.
+
+Sont comparées les entrées que la scène envoie et le moment où les scripts déclenchent leurs sorties. Les entités que cette carte n'a pas sont seulement comptées. D'un fichier de plus de 96 Mo, seule la fin est lue.
+
 ## Avec une IA (MCP)
 
 `play_scene` joue une scène sans vue et renvoie chaque acteur au fil du temps, ce qu'il voit, les événements et la vitesse des lumières :
@@ -82,7 +91,7 @@ Glissez un losange pour changer le délai de sa sortie. Glissez la fin blanche d
 
 `at` est en secondes. `fire` accepte aussi `Interrupt` sur un PNJ, qui représente des dégâts.
 
-`test_player` place le joueur de test et dit quelles conditions se déclencheraient. `scene_timeline` simule en lignes, dit pour chaque barre quelle valeur de la carte décide de sa fin, et liste les avertissements.
+`test_player` place le joueur de test et dit quelles conditions se déclencheraient. `scene_timeline` simule en lignes, dit pour chaque barre quelle valeur de la carte décide de sa fin, et liste les avertissements. Avec `log_file`, il renvoie aussi la comparaison avec le jeu en lignes.
 
 ## Pages liées
 

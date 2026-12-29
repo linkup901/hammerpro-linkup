@@ -2,8 +2,10 @@
 //! times that one value of the map decides.
 
 use std::cell::RefCell;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use crossbeam_channel::{Receiver, TryRecvError};
 use egui::{Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 use glam::DVec3;
 use hp_app::data_colors as dc;
@@ -12,6 +14,7 @@ use hp_app::{AppState, Severity, t, tf};
 use hp_cine::timeline::TimelineView;
 use hp_editor::ObjRef;
 use hp_ui_viewports::io::checks::{WarnKind, Warning};
+use hp_ui_viewports::io::gamelog::{Comparison, GameLog, Row, RowKind, compare};
 use hp_ui_viewports::io::job::{Preparation, SceneJob};
 use hp_ui_viewports::io::run::{FireInput, LONGEST, PlayerPoint, SceneRunOptions};
 use hp_ui_viewports::io::surroundings::GraphState;
@@ -69,6 +72,20 @@ struct Drag {
     at: f64,
 }
 
+/// The log of a played scene beside the simulated one.
+pub(crate) struct Game {
+    pub path: PathBuf,
+    pub log: Rc<GameLog>,
+    /// Which start in the log.
+    pub start: usize,
+    pub result: Rc<Comparison>,
+}
+
+enum Reading {
+    Pick(Receiver<Option<PathBuf>>),
+    File(PathBuf, Receiver<Result<GameLog, String>>),
+}
+
 pub(crate) struct Panel {
     pub target: String,
     pub input: String,
@@ -94,6 +111,10 @@ pub(crate) struct Panel {
     pub list: bool,
     /// Also the logic that has nothing to do with the scene.
     pub all: bool,
+    pub game: Option<Game>,
+    reading: Option<Reading>,
+    game_error: Option<String>,
+    pub game_list: bool,
 }
 
 impl Default for Panel {
@@ -119,6 +140,10 @@ impl Default for Panel {
             fit: false,
             list: true,
             all: false,
+            game: None,
+            reading: None,
+            game_error: None,
+            game_list: true,
         }
     }
 }
@@ -142,6 +167,7 @@ pub(crate) fn open(state: &mut AppState, on: Option<bool>) {
             p.playing = None;
             p.prep = None;
             p.job = None;
+            p.reading = None;
         } else if p.target.is_empty()
             && p.timeline.is_none()
             && let Some((target, input)) = guess_start(state)
@@ -281,7 +307,7 @@ impl Panel {
         self.changed = None;
         self.revision = state.doc.revision();
         let result = hp_ui_viewports::io::job::simulate_now(state, &options);
-        self.take(result);
+        self.take(state, result);
         match (&self.timeline, &self.error) {
             (_, Some(e)) => Err(e.clone()),
             (Some(t), None) => Ok(Rc::clone(t)),
@@ -289,7 +315,7 @@ impl Panel {
         }
     }
 
-    fn take(&mut self, result: Result<Timeline, String>) {
+    fn take(&mut self, state: &AppState, result: Result<Timeline, String>) {
         match result {
             Ok(t) => {
                 let first = self.timeline.as_ref().is_none_or(|o| o.seconds != t.seconds);
@@ -297,8 +323,64 @@ impl Panel {
                 self.timeline = Some(Rc::new(t));
                 self.error = None;
                 self.fit |= first;
+                self.compare(state);
             }
             Err(e) => self.error = Some(e),
+        }
+    }
+
+    /// Puts the log beside the timeline.
+    pub fn compare(&mut self, state: &AppState) {
+        if let (Some(g), Some(t)) = (&mut self.game, &self.timeline) {
+            g.result = Rc::new(compare(state, t, &g.log, g.start));
+            g.start = g.result.start;
+        }
+    }
+
+    pub fn set_game(&mut self, state: &AppState, path: &Path, log: GameLog, start: usize) {
+        self.game = Some(Game { path: path.to_owned(), log: Rc::new(log), start, result: Rc::default() });
+        self.game_error = None;
+        self.game_list = true;
+        self.compare(state);
+    }
+
+    /// Goes on with choosing and reading a log. Both have their own threads.
+    fn read_game(&mut self, state: &AppState, ctx: &egui::Context) {
+        let Some(reading) = self.reading.take() else { return };
+        self.reading = match reading {
+            Reading::Pick(rx) => match rx.try_recv() {
+                Ok(Some(path)) => {
+                    let (tx, rx) = crossbeam_channel::bounded(1);
+                    let file = path.clone();
+                    let run = move || {
+                        let _ = tx.send(GameLog::read(&file));
+                    };
+                    match std::thread::Builder::new().name("hp-game-log".into()).spawn(run) {
+                        Ok(_) => Some(Reading::File(path, rx)),
+                        Err(e) => {
+                            self.game_error = Some(e.to_string());
+                            None
+                        }
+                    }
+                }
+                Err(TryRecvError::Empty) => Some(Reading::Pick(rx)),
+                _ => None,
+            },
+            Reading::File(path, rx) => match rx.try_recv() {
+                Ok(Ok(log)) => {
+                    self.set_game(state, &path, log, usize::MAX);
+                    None
+                }
+                Ok(Err(e)) => {
+                    self.game_error = Some(e);
+                    None
+                }
+                Err(TryRecvError::Empty) => Some(Reading::File(path, rx)),
+                Err(TryRecvError::Disconnected) => None,
+            },
+        };
+        if self.reading.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
     }
 
@@ -314,8 +396,9 @@ impl Panel {
         }
         if let Some(result) = self.job.as_mut().and_then(SceneJob::poll) {
             self.job = None;
-            self.take(result);
+            self.take(state, result);
         }
+        self.read_game(state, ctx);
         if self.job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(80));
         }
@@ -506,8 +589,16 @@ pub(crate) fn ui(ui: &mut egui::Ui, state: &mut AppState) {
     if let Some(e) = &p.error {
         ui.colored_label(ui.visuals().error_fg_color, tf!("scene_tl.failed", e));
     }
+    if let Some(e) = &p.game_error {
+        ui.colored_label(ui.visuals().error_fg_color, tf!("scene_tl.game_failed", e));
+    }
     match p.timeline.clone() {
         Some(t) => {
+            if p.game_list && p.game.is_some() {
+                egui::Panel::right("scene_tl_game").resizable(true).default_size(340.0).min_size(180.0).show(ui, |ui| {
+                    game_ui(ui, state, &mut p);
+                });
+            }
             if p.list && t.warnings.iter().any(|w| p.all || !w.other) {
                 egui::Panel::right("scene_tl_warnings").resizable(true).default_size(330.0).min_size(160.0).show(ui, |ui| {
                     warnings(ui, state, &mut p, &t);
@@ -636,6 +727,21 @@ fn header(ui: &mut egui::Ui, state: &mut AppState, p: &mut Panel) {
         if let Some(n) = p.timeline.as_ref().map(|t| t.warnings.iter().filter(|w| p.all || !w.other).count()).filter(|n| *n > 0) {
             ui.toggle_value(&mut p.list, tf!("scene_tl.warnings", n)).on_hover_text(t!("scene_tl.warnings_tip"));
         }
+        if let Some(n) = p.game.as_ref().map(|g| g.result.rows.len()) {
+            ui.toggle_value(&mut p.game_list, tf!("scene_tl.game", n)).on_hover_text(format!("{}\n{}", t!("scene_tl.game_tip"), t!("scene_tl.game_help")));
+        } else {
+            let button = ui.add_enabled(ready && p.reading.is_none(), egui::Button::new(t!("scene_tl.game_open")));
+            let tip = format!("{}\n{}", t!("scene_tl.game_open_tip"), t!("scene_tl.game_help"));
+            if button.on_hover_text(&tip).on_disabled_hover_text(&tip).clicked() {
+                let start = state.assets.fs().and_then(|fs| fs.game_dir().map(PathBuf::from)).filter(|p| p.is_dir());
+                let filter = t!("scene_tl.game_files").to_owned();
+                p.game_error = None;
+                p.reading = Some(Reading::Pick(crate::dispatch::lab::pick_from(start, filter, &["log", "txt"], ui.ctx())));
+            }
+            if matches!(p.reading, Some(Reading::File(..))) {
+                ui.spinner();
+            }
+        }
         if ui.button("\u{2715}").on_hover_text(t!("scene_tl.close")).clicked() {
             state.runtime.scene_design.timeline_open = false;
         }
@@ -679,19 +785,101 @@ fn warnings(ui: &mut egui::Ui, state: &mut AppState, p: &mut Panel, t: &Timeline
         }
     });
     if let Some(w) = go {
-        go_to(state, p, &w);
+        go_to(state, p, Some(w.entity), w.at);
     }
 }
 
-/// Selects what a warning is about, goes to its moment, and brings it into the views.
-pub(crate) fn go_to(state: &mut AppState, p: &mut Panel, w: &Warning) {
-    if let Some(at) = w.at {
+pub(crate) fn row_text(r: &Row) -> String {
+    match r.kind {
+        RowKind::Input => format!("{} {}", r.input, r.name),
+        RowKind::Script => tf!("scene_tl.game_script", r.name),
+    }
+}
+
+/// When the game and the preview did it.
+fn row_times(r: &Row) -> String {
+    let time = |t: f64| format!("{t:.2}");
+    match (r.game, r.preview) {
+        (Some(g), Some(p)) => tf!("scene_tl.game_both", time(g), time(p), format!("{:+.2}", p - g)),
+        (Some(g), None) => tf!("scene_tl.game_only", time(g)),
+        (None, p) => tf!("scene_tl.preview_only", time(p.unwrap_or_default())),
+    }
+}
+
+fn game_ui(ui: &mut egui::Ui, state: &mut AppState, p: &mut Panel) {
+    let Some(g) = &p.game else { return };
+    let (result, before, mut start) = (Rc::clone(&g.result), g.start, g.start);
+    let file = g.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut remove = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.colored_label(dc::SCENE_GAME, file).on_hover_text(g.path.display().to_string());
+        if result.starts.len() > 1 {
+            ui.label(t!("scene_tl.game_start"));
+            let time = |i: usize| format!("{:.2} s", result.starts.get(i).copied().unwrap_or_default());
+            egui::ComboBox::from_id_salt("scene_tl_game_start").selected_text(time(start)).width(80.0).show_ui(ui, |ui| {
+                for i in 0..result.starts.len() {
+                    ui.selectable_value(&mut start, i, time(i));
+                }
+            });
+        }
+        remove = ui.button(t!("scene_tl.game_remove")).clicked();
+    });
+    let problem = if g.log.lines.is_empty() {
+        Some(t!("scene_tl.game_empty"))
+    } else {
+        result.starts.is_empty().then_some(t!("scene_tl.game_no_start"))
+    };
+    if let Some(text) = problem {
+        ui.colored_label(ui.visuals().warn_fg_color, text);
+    } else {
+        let (both, biggest, middle) = result.sums();
+        ui.label(tf!("scene_tl.game_sums", both, format!("{biggest:.2}"), format!("{middle:.2}")));
+    }
+    let mut hints = vec![t!("scene_tl.game_help").to_owned()];
+    if g.log.cut {
+        hints.push(t!("scene_tl.game_cut").to_owned());
+    }
+    if result.unknown > 0 {
+        hints.push(tf!("scene_tl.game_unknown", result.unknown));
+    }
+    let mut go = None;
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        for r in result.rows.iter().take(500) {
+            let text = egui::RichText::new(format!("{}\n{}", row_text(r), row_times(r))).size(12.0);
+            let chosen = r.entity.is_some_and(|id| state.doc.is_selected(ObjRef::Entity(id)));
+            let button = egui::Button::selectable(chosen, text).wrap().min_size(vec2(ui.available_width(), 0.0));
+            if ui.add(button).on_hover_text(t!("scene_tl.go")).clicked() {
+                go = Some((r.entity, r.at()));
+            }
+        }
+        for hint in hints {
+            ui.weak(hint);
+        }
+    });
+    if remove {
+        p.game = None;
+    } else if start != before {
+        if let Some(g) = &mut p.game {
+            g.start = start;
+        }
+        p.compare(state);
+    }
+    if let Some((entity, at)) = go {
+        go_to(state, p, entity, Some(at));
+    }
+}
+
+/// Selects something of the scene, goes to its moment, and brings it into the views.
+fn go_to(state: &mut AppState, p: &mut Panel, entity: Option<Id>, at: Option<f64>) {
+    if let Some(at) = at {
         p.play(state.frame.time, false);
         p.seek(state.frame.time, at);
     }
-    select(state, w.entity);
-    let pose = p.frame().and_then(|f| f.poses.iter().find(|x| x.entity == w.entity && x.visible).map(|x| x.origin));
-    let place = pose.or_else(|| state.doc.scene().entity(w.entity)?.entity.origin()).filter(|o| o.is_finite());
+    let Some(id) = entity else { return };
+    select(state, id);
+    let pose = p.frame().and_then(|f| f.poses.iter().find(|x| x.entity == id && x.visible).map(|x| x.origin));
+    let place = pose.or_else(|| state.doc.scene().entity(id)?.entity.origin()).filter(|o| o.is_finite());
     if let Some(at) = place {
         state.cameras.center_2d(at);
         state.cameras.cam3d.frame_box(at - DVec3::new(64.0, 64.0, 8.0), at + DVec3::new(64.0, 64.0, 96.0));
@@ -716,7 +904,16 @@ fn lane_name(state: &AppState, lane: &Lane) -> String {
 }
 
 fn lanes(ui: &mut egui::Ui, state: &mut AppState, p: &mut Panel, t: &Timeline) {
-    let shown: Vec<&Lane> = t.lanes.iter().filter(|l| p.all || !l.other).collect();
+    let shown: Vec<(usize, &Lane)> = t.lanes.iter().enumerate().filter(|(_, l)| p.all || !l.other).collect();
+    let game = p.game.as_ref().map(|g| Rc::clone(&g.result));
+    let mut played: Vec<Vec<&Row>> = vec![Vec::new(); t.lanes.len()];
+    for r in game.iter().flat_map(|g| &g.rows).filter(|r| r.game.is_some()) {
+        for lane in &r.lanes {
+            if let Some(list) = played.get_mut(*lane) {
+                list.push(r);
+            }
+        }
+    }
     let area = ui.available_rect_before_wrap();
     if area.width() < NAMES + 60.0 || area.height() < 30.0 {
         return;
@@ -727,7 +924,7 @@ fn lanes(ui: &mut egui::Ui, state: &mut AppState, p: &mut Panel, t: &Timeline) {
             let bars = l.bars.iter().filter(|b| b.kind != BarKind::Free).map(|b| b.to);
             bars.chain(l.marks.iter().map(|m| m.at)).fold(0.0, f64::max)
         };
-        let last = shown.iter().map(|l| busy(l)).fold(0.0, f64::max);
+        let last = shown.iter().map(|(_, l)| busy(l)).fold(0.0, f64::max);
         p.view.start = -0.3;
         p.view.end = (last + 1.0).clamp(2.0, t.seconds.max(2.0)) + 0.2;
     }
@@ -756,10 +953,10 @@ fn lanes(ui: &mut egui::Ui, state: &mut AppState, p: &mut Panel, t: &Timeline) {
             seek = seek.or_else(|| scrub(&back));
         }
         let top = back.rect.top();
-        for (i, lane) in shown.iter().enumerate() {
+        for (i, (index, lane)) in shown.iter().enumerate() {
             let row = Rect::from_min_size(pos2(back.rect.left(), top + i as f32 * ROW), vec2(back.rect.width(), ROW - 1.0));
             if ui.is_rect_visible(row) {
-                lane_ui(ui, &painter, state, &axis, row, i, lane, &p.drag, &mut asked);
+                lane_ui(ui, &painter, state, &axis, row, i, lane, &played[*index], &p.drag, &mut asked);
             }
         }
         if shown.is_empty() {
@@ -840,6 +1037,7 @@ fn lane_ui(
     row: Rect,
     index: usize,
     lane: &Lane,
+    played: &[&Row],
     drag: &Option<Drag>,
     asked: &mut Asked,
 ) {
@@ -856,6 +1054,9 @@ fn lane_ui(
     }
     for (k, mark) in lane.marks.iter().enumerate() {
         mark_ui(ui, &times, state, axis, row, (index, k), mark, drag, asked);
+    }
+    for (k, r) in played.iter().enumerate() {
+        game_mark(ui, &times, axis, row, (index, k), r, drag, asked);
     }
     let cell = Rect::from_min_max(row.min, pos2(axis.left() - 1.0, row.bottom()));
     painter.rect_filled(cell, 0.0, Color32::from_gray(shade + 8));
@@ -994,6 +1195,43 @@ fn mark_ui(
     {
         let end = End::Delay(link);
         asked.grab = Some(Drag { end, grip: axis.t(at.x) - mark.at, from: mark.at, at: mark.at });
+    }
+}
+
+/// A small triangle at the bottom of the lane where the game did it, with a line to where the preview does.
+#[allow(clippy::too_many_arguments)]
+fn game_mark(
+    ui: &mut egui::Ui,
+    painter: &egui::Painter,
+    axis: &Axis,
+    row: Rect,
+    key: (usize, usize),
+    r: &Row,
+    drag: &Option<Drag>,
+    asked: &mut Asked,
+) {
+    let Some(game) = r.game else { return };
+    let (x, y) = (axis.x(game), row.bottom());
+    let from = r.preview.map_or(x, |p| axis.x(p));
+    if x.max(from) < axis.left() || x.min(from) > row.right() {
+        return;
+    }
+    if (from - x).abs() > 3.0 {
+        painter.line_segment([pos2(from, y - 1.0), pos2(x, y - 1.0)], Stroke::new(1.5, dc::SCENE_GAME));
+    }
+    let points = vec![pos2(x, y - 8.0), pos2(x + 4.0, y), pos2(x - 4.0, y)];
+    painter.add(egui::Shape::convex_polygon(points, dc::SCENE_GAME, Stroke::new(1.0, Color32::BLACK)));
+    let area = Rect::from_min_max(pos2(x - 5.0, y - 8.0), pos2(x + 5.0, y)).intersect(painter.clip_rect());
+    if area.width() <= 0.0 {
+        return;
+    }
+    let hit = ui.interact(area, ui.scope_id().with(("scene_tl_game_mark", key)), Sense::click());
+    if hit.clicked() {
+        asked.select = r.entity;
+    }
+    if hit.hovered() && drag.is_none() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        asked.tip = Some(format!("{}\n{}", row_text(r), row_times(r)));
     }
 }
 

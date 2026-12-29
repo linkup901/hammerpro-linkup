@@ -3,6 +3,7 @@
 use hp_app::AppState;
 use hp_app::runtime::TestPlayer;
 use hp_mcp::protocol::ToolResult;
+use hp_ui_viewports::io::gamelog::{GameLog, Row, RowKind};
 use hp_ui_viewports::io::timeline::{End, Lane, Timeline};
 use hp_vmf::Id;
 use serde_json::{Value, json};
@@ -34,7 +35,10 @@ domain! { "scripted scenes";
         changes, or the RefireTime of the logic_timer entity. Everything else follows from walking distance, animation \
         length, a passing train or the player. warnings lists design mistakes: a script above or under the floor or without room, a \
         missing sequence, NPC or target, No Interruptions with an alarm, a light that turns too fast or points aside, \
-        and several shadowed projected lights at once. To start where the player walks into a trigger use target \"#<entity id>\" and input \
+        and several shadowed projected lights at once. log_file compares with the game: a console log of the same scene, \
+        made with the launch option -condebug and developer 2 in the console (console.log in the mod folder). game then \
+        lists what both did with the difference in seconds (above zero: the preview is later), biggest first, and what \
+        only one of them did; times count from the start of the scene. To start where the player walks into a trigger use target \"#<entity id>\" and input \
         OnTrigger or OnStartTouch. For the raw samples of a scene see play_scene.",
         {
             "open": boolean("Show or hide the panel. Default: show."),
@@ -50,6 +54,8 @@ domain! { "scripted scenes";
             "lanes": boolean("Return the lanes. Default: only after simulate."),
             "all": boolean("Also lanes and warnings of map logic that the start did not set off. Default false."),
             "lane": string("Only lanes whose name contains this."),
+            "log_file": string("Full path of a console log to compare with. Stays until another map, or an empty text."),
+            "log_start": integer("Which start of the scene in the log, from 0. Default: the last one.", 0, 100000),
         }, [];
 }
 
@@ -144,6 +150,29 @@ fn lanes_json(state: &AppState, t: &Timeline, wanted: &str, all: bool) -> Vec<Va
     t.lanes.iter().filter(fits).map(|l| lane_json(state, l)).collect()
 }
 
+/// Rows of the comparison at most.
+const ROWS: usize = 400;
+
+fn game_json(g: &panel::Game) -> Value {
+    let c = &g.result;
+    let ((both, biggest, middle), (game, preview)) = (c.sums(), c.alone());
+    let row = |r: &Row| {
+        json!({
+            "what": if r.kind == RowKind::Script { "script_outputs" } else { "input" }, "entity": r.entity,
+            "name": r.name, "input": r.input, "game": r.game.map(round), "preview": r.preview.map(round),
+            "difference": r.difference().map(round),
+        })
+    };
+    json!({
+        "log_file": g.path, "log_lines": g.log.lines.len(), "only_end_read": g.log.cut,
+        "starts": c.starts.iter().rev().take(50).rev().map(|s| round(*s)).collect::<Vec<_>>(), "start_count": c.starts.len(),
+        "log_start": c.start, "compared_until": round(c.until), "in_both": both, "only_in_game": game,
+        "only_in_preview": preview, "biggest_difference": round(biggest), "middle_difference": round(middle),
+        "names_not_in_map": c.unknown, "rows": c.rows.iter().take(ROWS).map(row).collect::<Vec<_>>(),
+        "more_rows": c.rows.len().saturating_sub(ROWS),
+    })
+}
+
 fn scene_timeline(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let on = a.opt_bool("open")?.unwrap_or(true);
     if state.runtime.scene_design.timeline_open != on {
@@ -161,6 +190,19 @@ fn scene_timeline(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let lanes = a.opt_bool("lanes")?.unwrap_or(simulate);
     let all = a.opt_bool("all")?.unwrap_or(false);
     let wanted = a.opt_str("lane", 256)?.unwrap_or_default().to_ascii_lowercase();
+    let start = a.opt_u64("log_start", 0, 100_000)?.map(|n| n as usize);
+    let log = match a.opt_str("log_file", 1024)? {
+        None => None,
+        Some("") => Some(None),
+        Some(text) => {
+            let path = local_path(text)?;
+            let log = GameLog::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+            if log.lines.is_empty() {
+                return Err("the log has no inputs and outputs: type developer 2 in the console before the scene plays".into());
+            }
+            Some(Some((path, log)))
+        }
+    };
     if let Some(who) = &who {
         let d = &state.runtime.scene_design;
         if who == "test_player" && d.player.is_none() {
@@ -184,6 +226,16 @@ fn scene_timeline(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         p.shown = shown.unwrap_or(p.shown);
         p.auto = auto.unwrap_or(p.auto);
         let t = if simulate { Some(p.simulate_now(state)?) } else { p.timeline.clone() };
+        match log {
+            Some(None) => p.game = None,
+            Some(Some((path, log))) => p.set_game(state, &path, log, start.unwrap_or(usize::MAX)),
+            None => {
+                if let (Some(start), Some(g)) = (start, &mut p.game) {
+                    g.start = start;
+                    p.compare(state);
+                }
+            }
+        }
         if let Some(at) = seek {
             p.seek(now, at);
         }
@@ -193,6 +245,8 @@ fn scene_timeline(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         Ok::<_, String>((t, p.playhead, p.target.clone(), p.input.clone(), p.who.id(), p.is_old(state)))
     });
     let (timeline, playhead, target, input, who, old) = result?;
+    // Without a timeline there is nothing to compare yet.
+    let game = panel::with(|p| p.game.as_ref().filter(|_| timeline.is_some()).map(game_json));
     let lanes = timeline.as_ref().filter(|_| lanes).map(|t| lanes_json(state, t, &wanted, all));
     let notes: Vec<Value> = timeline
         .as_ref()
@@ -210,7 +264,7 @@ fn scene_timeline(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     Ok(ToolResult::json(json!({
         "open": on, "target": target, "input": input, "player": who, "playhead": round(playhead),
         "other_lanes": timeline.as_ref().map(|t| t.others), "seconds": timeline.as_ref().map(|t| round(t.seconds)), "map_changed_since": old, "lanes": lanes, "notes": notes,
-        "warnings": warnings,
+        "warnings": warnings, "game": game,
     })))
 }
 
@@ -274,6 +328,24 @@ mod tests {
         let only = ok(&mut s, "scene_timeline", json!({"lanes": true, "lane": "GO"}));
         assert_eq!(only["lanes"].as_array().map(Vec::len), Some(1), "{only}");
         assert_eq!(s.doc.revision(), revision);
+        // The same scene from the game.
+        let dir = std::env::temp_dir().join(format!("hp_scene_log_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let file = dir.join("console.log");
+        assert!(err(&mut s, "scene_timeline", json!({"log_file": dir.join("no.log")})).contains("cannot read"));
+        std::fs::write(&file, "no times here").expect("write");
+        assert!(err(&mut s, "scene_timeline", json!({"log_file": file})).contains("developer 2"));
+        let text = "(5.00) input <NULL>: go.Trigger()\n(6.50) input go: walk.BeginSequence()\n(9.0) input : x.Y()\n(60.00) input <NULL>: go.Trigger()\n";
+        std::fs::write(&file, text).expect("write");
+        let r = ok(&mut s, "scene_timeline", json!({"log_file": file, "log_start": 0}));
+        let g = &r["game"];
+        assert_eq!((g["starts"].clone(), g["log_start"].as_u64(), g["in_both"].as_u64()), (json!([5.0, 60.0]), Some(0), Some(2)), "{g}");
+        let (row, zero) = (&g["rows"][0], g["rows"][1]["difference"].as_f64());
+        assert_eq!((row["name"].as_str(), row["game"].as_f64(), zero), (Some("walk"), Some(1.5), Some(0.0)), "{g}");
+        assert!((row["difference"].as_f64().expect("both") + 0.5).abs() < 0.06, "{row}");
+        assert_eq!(ok(&mut s, "scene_timeline", json!({"log_start": 1}))["game"]["log_start"], 1);
+        assert!(ok(&mut s, "scene_timeline", json!({"log_file": ""}))["game"].is_null());
+        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(ok(&mut s, "scene_timeline", json!({"open": false}))["open"], false);
     }
 }

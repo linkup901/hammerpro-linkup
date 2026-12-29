@@ -134,6 +134,47 @@ fn simulate_scrub_and_drag_a_delay() {
 }
 
 #[test]
+fn a_game_log_is_read_beside_the_window_and_goes_with_the_map() {
+    let mut w = Window { ctx: egui::Context::default(), state: state(), time: 0.0 };
+    open(&mut w.state, Some(true));
+    with(|p| {
+        p.seconds = 8.0;
+        p.simulate(&w.state);
+    });
+    w.wait();
+    let path = std::env::temp_dir().join(format!("hp_panel_log_{}.log", std::process::id()));
+    std::fs::write(&path, "x\n(30.00) input <NULL>: go.Trigger()\n(32.60) input go: walk.BeginSequence()\n(50.00) input : a.B()\n").expect("write");
+    let (tx, rx) = crossbeam_channel::bounded(1);
+    tx.send(Some(path.clone())).expect("sends");
+    with(|p| p.reading = Some(Reading::Pick(rx)));
+    for _ in 0..400 {
+        w.frame(vec![]);
+        if with(|p| p.reading.is_none()) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let _ = std::fs::remove_file(&path);
+    let result = with(|p| p.game.as_ref().map(|g| Rc::clone(&g.result))).expect("a comparison");
+    assert_eq!((result.starts.as_slice(), result.sums().0), ([30.0].as_slice(), 2), "{result:#?}");
+    let walk = &result.rows[0];
+    assert_eq!((walk.entity, walk.lanes.as_slice()), (Some(3), [0, 1].as_slice()), "the guard and the relay");
+    assert!(row_times(walk).contains("2.60") && row_times(walk).contains("(-0."), "{}", row_times(walk));
+    // Another delay in the map: compared again.
+    w.state.doc.transaction("delay", |doc| doc.edit_entity(4, |e| e.connections[0].delay = 4.0)).expect("edits");
+    with(|p| p.simulate(&w.state));
+    w.wait();
+    let after = with(|p| p.game.as_ref().map(|g| Rc::clone(&g.result))).expect("a comparison");
+    assert!((after.rows[0].difference().expect("both") - 1.4).abs() < 0.06, "{after:#?}");
+    let (mut state, row) = (w.state, after.rows[0].clone());
+    with(|p| go_to(&mut state, p, row.entity, Some(row.at())));
+    assert!(state.doc.is_selected(ObjRef::Entity(3)) && with(|p| (p.playhead - row.at()).abs() < 1e-9));
+    forget(&mut state);
+    assert!(with(|p| p.game.is_none()));
+    open(&mut state, Some(false));
+}
+
+#[test]
 fn a_walk_keeps_its_corners() {
     let at = |t: f64, x: f64| WalkPoint { at: t, feet: DVec3::X * x, yaw: 0.0, crouched: false };
     let walk: Vec<WalkPoint> = (0..20).map(|i| at(f64::from(i) * 0.1, 0.0)).chain([at(2.0, 10.0), at(2.1, 20.0)]).collect();
