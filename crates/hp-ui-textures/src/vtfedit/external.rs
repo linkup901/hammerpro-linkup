@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn sessions_see_changes_after_they_settle() {
-        let dir = std::env::temp_dir().join("hp-vtf-session-test");
+        let dir = std::env::temp_dir().join(format!("hp-vtf-session-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let f = dir.join("a.vtf");
         std::fs::write(&f, b"x").unwrap();

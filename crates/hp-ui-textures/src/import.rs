@@ -357,7 +357,7 @@ mod tests {
     #[test]
     fn batched_import_with_mock_assets() {
         let mut state = hp_app::testing::test_state();
-        let dir = std::env::temp_dir().join("hp_ui_textures_import_dest");
+        let dir = std::env::temp_dir().join(format!("hp_ui_textures_import_dest-{}", std::process::id()));
         crate::folders::add_custom_dir(&mut state.settings, &dir);
         let mut d = ImportDialog::default();
         d.open(vec![PathBuf::from("b.png"), PathBuf::from("a.png"), PathBuf::from("a.png")]);
