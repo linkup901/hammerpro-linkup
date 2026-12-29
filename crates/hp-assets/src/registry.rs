@@ -220,6 +220,8 @@ impl AssetManager {
             MatSource::Flat(_) => return,
         };
         self.mats.mark_dirty(id);
+        // An HDR switch forgets the analysis of materials that are not in use.
+        self.request_analysis(&name, Lane::High);
         if let AnaLook::Ready(a) = self.mats.ana_look(&name) {
             let a = a.clone();
             self.want_textures(id, &a);
@@ -1172,5 +1174,30 @@ mod cache_tests {
         assert!(am.mats.analyses.contains_key("used/wall"), "materials of the map are kept");
         assert!(am.mats.infos.len() <= am.mats.analyses.len());
         assert!(am.material_info_impl("browsed/0").is_none(), "a trimmed material is analysed again on demand");
+    }
+
+    #[test]
+    fn a_material_unused_during_an_hdr_switch_is_analysed_again_when_it_is_used() {
+        let name = "detail/detailsprites";
+        let mut am = AssetManager::new(&hp_app::settings::Settings::default());
+        let vmt = hp_vmt::parse(r#"UnlitGeneric { $basetexture detail/detailsprites $translucent 1 }"#).unwrap();
+        let data = || crate::material::MaterialData {
+            analysis: Some(Arc::new(crate::material::analyze(name, &vmt, &|_| 0))),
+            info: Arc::new(crate::material::make_info(name, None, None, (0, 0), 0)),
+        };
+        let id = am.asset_material(name, MatKind::World);
+        am.on_material(name.to_owned(), data());
+        am.mats.record_mut(id).unwrap().cold = true;
+        am.mats.textures.map.clear();
+        am.mats.tex_users.clear();
+        am.set_material_hdr(!am.mats.hdr);
+        assert!(!am.mats.analyses.contains_key(name), "the switch forgets a material that is not in use");
+        assert_eq!(am.world_material(name), id);
+        assert!(
+            am.mats.analyses.get(name).is_some_and(|e| e.loading),
+            "using it again loads it, or it keeps the flat loading texture for good"
+        );
+        am.on_material(name.to_owned(), data());
+        assert!(am.mats.textures.map.contains_key(name), "its texture is requested");
     }
 }
