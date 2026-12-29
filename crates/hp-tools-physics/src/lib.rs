@@ -8,6 +8,7 @@ use glam::DMat4;
 use hp_app::{Action, AppState, Severity, Tool, ToolFlow, ToolId, ViewInput, ViewKind, t, tf};
 use hp_editor::{ObjRef, SelectOp};
 use hp_physics::{Simulation, Transform};
+use hp_scenephys::Ragdoll;
 
 mod scene;
 mod tr;
@@ -39,44 +40,6 @@ struct Session {
     bindings: Vec<Binding>,
     ragdolls: Vec<Ragdoll>,
     skipped: Vec<String>,
-}
-
-struct Ragdoll {
-    entity: u32,
-    rig: Arc<hp_ragdoll::Rig>,
-    bodies: Vec<u64>,
-    scale: f64,
-    initial: DMat4,
-}
-
-impl Ragdoll {
-    fn poses(&self, simulation: &Simulation) -> Option<Vec<DMat4>> {
-        self.bodies
-            .iter()
-            .map(|id| {
-                let transform = simulation.transform(*id)?;
-                Some(DMat4::from_scale_rotation_translation(
-                    glam::DVec3::splat(self.scale),
-                    transform.rotation,
-                    transform.position,
-                ))
-            })
-            .collect()
-    }
-
-    fn saved(&self, simulation: &Simulation) -> Option<(u32, String, String)> {
-        let origin = simulation.transform(*self.bodies.first()?)?.position;
-        let angles: Option<Vec<_>> = self
-            .rig
-            .body_order()
-            .iter()
-            .map(|index| {
-                let rotation = simulation.transform(self.bodies[*index])?.rotation;
-                Some(format!("{index},{}", hp_vmf::fmt_vec3(hp_geom::quat_to_angles(rotation))))
-            })
-            .collect();
-        Some((self.entity, hp_vmf::fmt_vec3(origin), angles?.join(",")))
-    }
 }
 
 impl Session {

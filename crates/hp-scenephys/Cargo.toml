@@ -1,0 +1,22 @@
+[package]
+name = "hp-scenephys"
+description = "Map collision and bodies for the physics simulation, and the physics of a playing scene (CSEET Sequence Preview)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+hp-physics.workspace = true
+hp-ragdoll.workspace = true
+hp-seq.workspace = true
+hp-editor.workspace = true
+hp-geom.workspace = true
+hp-vmf.workspace = true
+hp-fs.workspace = true
+hp-mdl.workspace = true
+hp-kv.workspace = true
+glam.workspace = true
+
+[dev-dependencies]
+hp-vpk.workspace = true

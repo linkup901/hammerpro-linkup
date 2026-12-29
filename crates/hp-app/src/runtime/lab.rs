@@ -229,6 +229,11 @@ pub struct PlayerState {
     pub noclip: bool,
     pub wireframe: u8,
     pub hide_counters: bool,
+    /// CSEET Sequence Preview: hides the view cones, rings and routes of the scene.
+    pub hide_scene: bool,
+    pub scene: std::sync::Arc<SceneReport>,
+    /// Inputs to send into the running scene at the next frame.
+    pub scene_inputs: Vec<SceneInput>,
     pub hide_tools: bool,
     pub editor_world: bool,
     pub model: String,
@@ -244,6 +249,75 @@ pub struct PlayerState {
     pub fires: Vec<(hp_vmf::Id, bool)>,
     pub train_requests: Vec<(Option<String>, Option<bool>)>,
     pub trains: Vec<TrainReport>,
+}
+
+/// CSEET Sequence Preview: an input sent into the scene of the player view, like `ent_fire`: to one entity, or to
+/// every entity named `target`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SceneInput {
+    pub id: Option<u32>,
+    pub target: String,
+    pub input: String,
+    pub param: String,
+}
+
+impl SceneInput {
+    pub fn to(id: u32, input: &str, param: &str) -> Self {
+        Self { id: Some(id), target: String::new(), input: input.to_owned(), param: param.to_owned() }
+    }
+}
+
+/// CSEET Sequence Preview: what the player view draws over a running scene. The texts are translated.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SceneReport {
+    pub npcs: Vec<SceneNpc>,
+    pub rings: Vec<SceneRing>,
+    pub notes: Vec<String>,
+    /// The name of the `point_viewcontrol` the player looks through.
+    pub camera: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SceneNpc {
+    pub id: u32,
+    pub name: String,
+    /// What it does: its script, attacking...
+    pub doing: String,
+    /// Why it sees the player or not.
+    pub sight: String,
+    pub seen: bool,
+    /// How the light it carries turns, when it has one.
+    pub light: String,
+    /// The light turns too fast, or points away from where the NPC faces.
+    pub light_wrong: bool,
+    pub attacks: bool,
+    pub origin: glam::DVec3,
+    pub eye: glam::DVec3,
+    pub yaw: f64,
+    /// The view cone: degrees to each side, and how far.
+    pub half_angle: f64,
+    pub distance: f64,
+    /// Where something is in the way of its eyes.
+    pub blocked: Option<glam::DVec3>,
+    pub ahead: Vec<glam::DVec3>,
+    /// The way is a straight guess: no node graph.
+    pub guess: bool,
+    /// Without its view cone and with a short label.
+    pub quiet: bool,
+}
+
+/// A distance an `ai_script_conditions` tests.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SceneRing {
+    pub center: glam::DVec3,
+    pub radius: f64,
+    /// The test passes now.
+    pub passed: bool,
+    pub text: String,
+    /// The `ai_script_conditions` and the keyvalue the distance comes from, and the value with its sign.
+    pub entity: u32,
+    pub key: &'static str,
+    pub value: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -292,6 +366,8 @@ impl Default for PlayerState {
             noclip: false,
             wireframe: 0,
             hide_counters: false,
+            hide_scene: false,
+            scene: Default::default(),
             hide_tools: true,
             editor_world: false,
             model: DEFAULT_PLAYER_MODEL.to_owned(),
@@ -305,6 +381,7 @@ impl Default for PlayerState {
             place_request: None,
             light_styles: LightStyleReport::default(),
             fires: Vec::new(),
+            scene_inputs: Vec::new(),
             train_requests: Vec::new(),
             trains: Vec::new(),
         }

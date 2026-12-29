@@ -462,7 +462,7 @@ pub(crate) fn skin_from_local(bones: &[Bone], local: &[([f32; 3], [f32; 4])]) ->
     model_from_local(bones, local).iter().zip(bones).map(|(m, b)| mul(m, &b.pose_to_bone)).collect()
 }
 
-fn model_from_local(bones: &[Bone], local: &[([f32; 3], [f32; 4])]) -> Vec<Mat34> {
+pub(crate) fn model_from_local(bones: &[Bone], local: &[([f32; 3], [f32; 4])]) -> Vec<Mat34> {
     let mut bone_to_model: Vec<Mat34> = Vec::with_capacity(bones.len());
     for (i, (bone, (pos, quat))) in bones.iter().zip(local).enumerate() {
         let m = quat_matrix(*quat, *pos);
@@ -502,6 +502,105 @@ impl AnimClip {
         let frame = t.floor();
         (frame as usize, (t - frame).clamp(0.0, 1.0))
     }
+}
+
+impl AnimClip {
+    /// CSEET: the frame shown at a cycle (0 to 1) of the sequence; a looping sequence wraps, others stop at the ends.
+    pub fn frame_at_cycle(&self, cycle: f32) -> (usize, f32) {
+        if self.frames <= 1 || !cycle.is_finite() {
+            return (0, 0.0);
+        }
+        let cycle = if self.looping { cycle.rem_euclid(1.0) } else { cycle.clamp(0.0, 1.0) };
+        let at = cycle * (self.frames - 1) as f32;
+        (at.floor() as usize, at.fract())
+    }
+}
+
+/// CSEET: one `mstudiomovement_t`, a stretch of root movement that studiomdl took out of an animation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Movement {
+    end_frame: f32,
+    v0: f32,
+    v1: f32,
+    yaw: f32,
+    vector: [f32; 3],
+    position: [f32; 3],
+}
+
+const MOVEMENT_SIZE: usize = 44;
+const MAX_MOVEMENTS: usize = 256;
+/// Samples inside a stretch that speeds up or slows down.
+const MOVEMENT_STEPS: usize = 8;
+
+pub(crate) fn anim_movements(r: &Reader<'_>, seq: usize, blend: usize) -> Vec<Movement> {
+    let read = || -> Option<Vec<Movement>> {
+        let (_, desc) = seq_anim(r, seq, blend)?;
+        let count = usize::try_from(r.i32(desc + 20).ok()?).ok().filter(|n| (1..=MAX_MOVEMENTS).contains(n))?;
+        let table = r.rel(desc, r.i32(desc + 24).ok()?, "movements").ok()?;
+        r.check(table, count * MOVEMENT_SIZE, "movements").ok()?;
+        let mut out = Vec::with_capacity(count);
+        for i in 0..count {
+            let at = table + i * MOVEMENT_SIZE;
+            let f: [f32; 9] = r.floats(at + 8).ok()?;
+            if !f.iter().all(|v| v.is_finite()) {
+                return None;
+            }
+            out.push(Movement {
+                end_frame: r.i32(at).ok()? as f32,
+                v0: f[0],
+                v1: f[1],
+                yaw: f[2],
+                vector: [f[3], f[4], f[5]],
+                position: [f[6], f[7], f[8]],
+            });
+        }
+        Some(out)
+    };
+    read().unwrap_or_default()
+}
+
+/// `Studio_AnimPosition` of the SDK for a frame inside the animation: position and yaw since its start.
+pub(crate) fn movement_at(moves: &[Movement], frame: f32) -> ([f32; 3], f32) {
+    let (mut previous, mut position, mut yaw) = (0.0, [0.0; 3], 0.0);
+    for m in moves {
+        if m.end_frame >= frame {
+            let length = m.end_frame - previous;
+            let f = if length > 0.0 { (frame - previous) / length } else { 1.0 };
+            let d = m.v0 * f + 0.5 * (m.v1 - m.v0) * f * f;
+            for (p, v) in position.iter_mut().zip(m.vector) {
+                *p += d * v;
+            }
+            return (position, yaw * (1.0 - f) + m.yaw * f);
+        }
+        (previous, position, yaw) = (m.end_frame, m.position, m.yaw);
+    }
+    (position, yaw)
+}
+
+/// The movement as points to go through: (cycle, position, yaw), the first at 0 and the last at 1.
+pub(crate) fn movement_points(moves: &[Movement], frames: usize) -> Vec<(f32, [f32; 3], f32)> {
+    let last = frames.saturating_sub(1) as f32;
+    if moves.is_empty() || last <= 0.0 {
+        return Vec::new();
+    }
+    let mut out = vec![(0.0, [0.0; 3], 0.0)];
+    let mut push = |frame: f32| {
+        let frame = frame.clamp(0.0, last);
+        if frame / last > out.last().map_or(0.0, |p| p.0) {
+            let (position, yaw) = movement_at(moves, frame);
+            out.push((frame / last, position, yaw));
+        }
+    };
+    let mut previous = 0.0;
+    for m in moves {
+        let steps = if (m.v0 - m.v1).abs() > 1e-4 { MOVEMENT_STEPS } else { 1 };
+        for i in 1..=steps {
+            push(previous + (m.end_frame - previous) * i as f32 / steps as f32);
+        }
+        previous = m.end_frame;
+    }
+    push(last);
+    out
 }
 
 pub fn animation_clip(mdl: &[u8], seq: usize) -> Option<AnimClip> {

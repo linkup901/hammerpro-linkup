@@ -107,6 +107,7 @@ New to Hammer Pro? Read [Installation](getting-started/installation.md), [Game s
 | [Render modes and display options](features/render-modes-display.md) | 3D render modes, every display toggle, background images, frame rate. |
 | [Lighting preview](features/lighting-preview.md) | Lit mode, baked lighting, shadows, normal maps, cubemap reflections, lightmap tools. |
 | [Player view](features/player-view.md) | Walking the map like a player, with the compiled world, lightmaps and counters. |
+| [Sequence Preview](features/sequence-preview.md) | Scripted scenes in the player view without the game: NPCs, their light, what they see. |
 
 ### Organizing the map
 

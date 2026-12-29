@@ -21,6 +21,8 @@ pub mod portals;
 pub mod problem_faces;
 pub mod render;
 pub mod roadside;
+pub mod scene;
+pub mod scene_design;
 pub mod selection;
 pub mod selection_top;
 pub mod sky_align;
@@ -51,7 +53,7 @@ pub trait OverlayLayer {
 }
 
 pub(crate) const TABLES: &[TrTable] =
-    &[pointfile::TR, cordon::TR, portals::TR, instances::TR, helpers::TR, labels::TR, render::TR, fog::TR, terrain::TR, contact_live::TR];
+    &[pointfile::TR, cordon::TR, portals::TR, instances::TR, helpers::TR, labels::TR, render::TR, fog::TR, terrain::TR, contact_live::TR, scene::TR, scene_design::TR];
 
 pub fn default_layers() -> Vec<Box<dyn OverlayLayer>> {
     let mut list = pointfile::layers();
@@ -74,6 +76,8 @@ pub fn default_layers() -> Vec<Box<dyn OverlayLayer>> {
     list.extend(cinematic::layers());
     list.extend(box_preview::layers());
     list.extend(labels::layers());
+    list.extend(scene::layers());
+    list.extend(scene_design::layers());
     list.extend(fog::layers());
     list.extend(render::layers());
     list.extend(brush_centers::layers());

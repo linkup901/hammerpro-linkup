@@ -291,6 +291,7 @@ impl Scene {
             next_order,
         };
         scene.hidden_visgroups = scene.derive_hidden_visgroups();
+        scene.adopt_hidden_reasons();
         let max_vis = max_visgroup_id(&scene.visgroups);
         let info = LoadInfo {
             renumbered,
@@ -556,25 +557,62 @@ impl Scene {
         o
     }
 
+    /// CSEET: a file puts every hidden object in a `hidden` block, whatever hides it. The block alone would read
+    /// as "hidden by hand", which no visgroup switch undoes, so an object its visgroups, an auto visgroup or its
+    /// group hide keeps only that reason.
+    fn adopt_hidden_reasons(&mut self) {
+        let hidden = crate::visibility::effective_hidden(&self.visgroups, &self.hidden_visgroups);
+        let groups = &self.groups;
+        let group_hidden = |mut g: Option<Id>| {
+            for _ in 0..=groups.len() {
+                let Some(n) = g.and_then(|id| groups.get(&id)) else { return false };
+                if !n.group.editor.visgroup_shown || !n.group.editor.visgroup_auto_shown {
+                    return true;
+                }
+                g = n.group.editor.group_id;
+            }
+            false
+        };
+        let adopt = |flag: &mut bool, e: &mut EditorInfo| {
+            if !*flag {
+                return;
+            }
+            if e.visgroup_ids.iter().any(|v| hidden.contains(v)) {
+                e.visgroup_shown = false;
+                *flag = false;
+            }
+            if !e.visgroup_auto_shown || group_hidden(e.group_id) {
+                *flag = false;
+            }
+        };
+        for n in self.solids.values_mut().filter(|n| n.solid.hidden) {
+            adopt(&mut n.solid.hidden, &mut n.solid.editor);
+        }
+        for n in self.entities.values_mut().filter(|n| n.entity.hidden) {
+            adopt(&mut n.entity.hidden, &mut n.entity.editor);
+        }
+    }
+
     pub(crate) fn derive_hidden_visgroups(&self) -> IdSet {
         let mut counts: IdMap<(usize, usize)> = id_map(8);
-        let mut add = |e: &EditorInfo| {
+        let mut add = |e: &EditorInfo, hidden: bool| {
             for v in &e.visgroup_ids {
                 let c = counts.entry(*v).or_insert((0, 0));
                 c.0 += 1;
-                if e.visgroup_shown {
+                // CSEET: old editors only wrote the `hidden` block, not the flag.
+                if e.visgroup_shown && !hidden {
                     c.1 += 1;
                 }
             }
         };
         for n in self.solids.values() {
-            add(&n.solid.editor);
+            add(&n.solid.editor, n.solid.hidden);
         }
         for n in self.entities.values() {
-            add(&n.entity.editor);
+            add(&n.entity.editor, n.entity.hidden);
         }
         for n in self.groups.values() {
-            add(&n.group.editor);
+            add(&n.group.editor, false);
         }
         let mut out = id_set(0);
         for (id, (members, shown)) in counts {

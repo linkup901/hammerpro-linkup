@@ -801,6 +801,7 @@ fn get_visibility(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
                 "object": obj_json(*o),
                 "visible": doc.is_visible(*o),
                 "hidden_flag": info.is_some_and(|e| !e.visgroup_shown),
+                "hidden_by": doc.hidden_by(*o),
                 "visgroups": info.map(|e| e.visgroup_ids.clone()).unwrap_or_default(),
                 "cordoned_out": doc.is_cordoned_out(*o),
             })

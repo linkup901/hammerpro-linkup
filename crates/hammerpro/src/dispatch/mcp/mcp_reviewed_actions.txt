@@ -429,3 +429,5 @@ toggle_contact_camera
 toggle_contact_xray
 toggle_contact_projection
 toggle_surface_following
+toggle_test_player
+scene_timeline

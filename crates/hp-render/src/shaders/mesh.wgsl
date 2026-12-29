@@ -491,7 +491,13 @@ fn fs_mesh(in: VsOut, @builtin(front_facing) front: bool) -> MeshPixel {
     } else if mode == MODE_UNSHADED {
         rgb = albedo.rgb;
     } else {
-        rgb = select(albedo.rgb * textured_shade(bn), albedo.rgb, unlit);
+        var shade = vec3<f32>(textured_shade(bn));
+        if (view.opts.x & OPT_TEXTURED_PROJECTORS) != 0u {
+            // No exposure in this mode: strong lights saturate softly.
+            let p = projector_light(in.world, bn);
+            shade += 2.0 * p / (vec3<f32>(1.0) + p);
+        }
+        rgb = select(albedo.rgb * shade, albedo.rgb, unlit);
     }
     // Attenuate thin model cutouts before reflections and atmospheric scattering.
     if ALPHA_TEST && in.state.z != 0u && !unlit && all(glow == vec3<f32>(0.0)) {

@@ -24,6 +24,87 @@ pub fn text_pill(painter: &Painter, pos: Pos2, anchor: Align2, text: String, col
     rect
 }
 
+/// CSEET: a label over something, with what it belongs to.
+#[derive(Clone, Debug)]
+pub struct Pill {
+    pub at: Pos2,
+    pub text: String,
+    pub color: Color32,
+}
+
+/// CSEET: places labels over their points without covering each other. A label that had to move up gets a line down to
+/// its point. Returns the rectangles in the order of the list.
+pub fn place_pills(area: Rect, sizes: &[(Pos2, Vec2)]) -> Vec<Rect> {
+    let mut order: Vec<usize> = (0..sizes.len()).collect();
+    order.sort_by(|a, b| sizes[*b].0.y.total_cmp(&sizes[*a].0.y));
+    let mut out = vec![Rect::NOTHING; sizes.len()];
+    let mut placed: Vec<Rect> = Vec::new();
+    let free = |r: &Rect, placed: &[Rect]| placed.iter().find(|p| p.intersects(*r)).copied();
+    for i in order {
+        let (at, size) = sizes[i];
+        let x = at.x.clamp(area.left() + size.x / 2.0, (area.right() - size.x / 2.0).max(area.left() + size.x / 2.0));
+        let start = Align2::CENTER_BOTTOM.anchor_size(pos2(x, at.y), size);
+        let mut best = start;
+        // Up first, then beside, one label width at a time, and down when there is no room above.
+        let columns = [0.0, 1.0, -1.0, 2.0, -2.0_f32];
+        let ways = columns.map(|c| (c, true)).into_iter().chain(columns.map(|c| (c, false)));
+        'columns: for (column, up) in ways {
+            let mut r = start.translate(vec2(column * (size.x + 6.0), 0.0));
+            if column != 0.0 && (r.left() < area.left() || r.right() > area.right()) {
+                continue;
+            }
+            for _ in 0..40 {
+                match free(&r, &placed) {
+                    None => {
+                        best = r;
+                        break 'columns;
+                    }
+                    Some(p) if up => r = r.translate(vec2(0.0, p.top() - 3.0 - r.bottom())),
+                    Some(p) => r = r.translate(vec2(0.0, p.bottom() + 3.0 - r.top())),
+                }
+                if (up && r.top() < area.top()) || r.bottom() > area.bottom() {
+                    break;
+                }
+            }
+        }
+        placed.push(best);
+        out[i] = best;
+    }
+    out
+}
+
+/// CSEET: draws labels with [`place_pills`].
+pub fn pills(painter: &Painter, area: Rect, list: Vec<Pill>) {
+    let list: Vec<(Pill, std::sync::Arc<egui::Galley>)> = list
+        .into_iter()
+        .filter(|p| area.expand(40.0).contains(p.at))
+        .map(|p| {
+            let g = painter.layout_no_wrap(p.text.clone(), small_font(), p.color);
+            (p, g)
+        })
+        .collect();
+    let sizes: Vec<(Pos2, Vec2)> = list.iter().map(|(p, g)| (p.at, g.size() + vec2(10.0, 4.0))).collect();
+    let rects = place_pills(area, &sizes);
+    for ((p, _), r) in list.iter().zip(&rects) {
+        let from = pos2(p.at.x.clamp(r.left() + 4.0, r.right() - 4.0), r.bottom());
+        if from.distance(p.at) > 6.0 {
+            painter.line_segment([from, p.at], Stroke::new(3.0, Color32::from_black_alpha(130)));
+            painter.line_segment([from, p.at], Stroke::new(1.0, p.color.gamma_multiply(0.8)));
+        }
+    }
+    for ((p, g), r) in list.into_iter().zip(rects) {
+        painter.rect_filled(r, 4, PILL_BG);
+        painter.galley(r.min + vec2(5.0, 2.0), g, p.color);
+    }
+}
+
+/// CSEET: a round handle that can be dragged.
+pub fn handle(painter: &Painter, at: Pos2, color: Color32, hot: bool) {
+    let r = if hot { 8.0 } else { 6.0 };
+    painter.circle_filled(at, r + 2.0, Color32::from_black_alpha(150));
+    painter.circle(at, r, color, Stroke::new(if hot { 2.5 } else { 1.5 }, Color32::WHITE));
+}
+
 pub fn walk_legend(painter: &Painter, corner: Pos2, mode: hp_app::settings::DispWalkMode, angle: f32) -> Rect {
     use hp_app::settings::DispWalkMode;
     let limit = f64::from(hp_app::runtime::render::walk_limit(angle)) / 100.0;
@@ -162,6 +243,22 @@ mod tests {
             pixels_per_point: 1.0,
             grid: 16.0,
         }
+    }
+
+    #[test]
+    fn labels_do_not_cover_each_other() {
+        let area = Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 700.0));
+        let sizes: Vec<_> = (0..7).map(|i| (pos2(500.0 + i as f32 * 12.0, 600.0 - i as f32 * 4.0), vec2(180.0, 44.0))).collect();
+        let rects = place_pills(area, &sizes);
+        for (i, a) in rects.iter().enumerate() {
+            assert!(area.contains_rect(*a), "{a:?}");
+            assert!(rects[i + 1..].iter().all(|b| !a.shrink(0.5).intersects(*b)), "{rects:?}");
+        }
+        // Near the top the labels go down.
+        let high: Vec<_> = (0..12).map(|i| (pos2(500.0, 60.0 + i as f32), vec2(400.0, 44.0))).collect();
+        let rects = place_pills(area, &high);
+        assert!(rects.iter().enumerate().all(|(i, a)| rects[i + 1..].iter().all(|b| !a.shrink(0.5).intersects(*b))), "{rects:?}");
+        assert_eq!(place_pills(area, &sizes[..1])[0].center_bottom(), sizes[0].0, "a single label stays where it belongs");
     }
 
     #[test]

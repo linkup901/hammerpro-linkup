@@ -1,11 +1,15 @@
 //! CSEET: the Smart Seamless window: survey and smart sew of displacement joins (vbsp neighbour rules), and
 //! smart tiling with stock shaders (variant tiling, road solver, overlays).
 
+use std::sync::Arc;
+
 use egui::{RichText, Ui};
+use hp_app::state::{AssetsApi, ThumbState};
+use hp_app::tiling_blend::{self, BlendCandidate, BlendPlan, PlainGround};
 use hp_app::{AppState, Severity, t, tf};
 use hp_editor::seamless::tiling::TilingFix;
 use hp_editor::seamless::{SewConfig, SewReport, SurveyReport};
-use hp_editor::{FaceRef, ObjRef, Problem, SelectOp};
+use hp_editor::{Document, FaceRef, ObjRef, Problem, SelectOp};
 
 use crate::util::{escape_pressed, icon_title};
 
@@ -26,6 +30,8 @@ pub(crate) struct SeamlessDialog {
     pub(crate) only_selection: bool,
     pub(crate) hold_selection: bool,
     pub(crate) tiling_selection: bool,
+    /// The blend material picked in the tiling tab (None: the best one).
+    pub(crate) blend_pick: Option<String>,
 }
 
 fn selected_solids(state: &AppState) -> Vec<hp_editor::Id> {
@@ -56,21 +62,39 @@ fn selected_faces(state: &AppState) -> Vec<FaceRef> {
     faces
 }
 
-/// Runs one tiling fix with the settings; `faces` limits it (None: the whole map).
-pub(crate) fn run_tiling(state: &mut AppState, fix: TilingFix, faces: Option<Vec<FaceRef>>, problem: Option<&Problem>) {
-    let cfg = match state.settings.seamless.tiling_config() {
+/// Runs one tiling fix with the settings; `faces` limits it (None: the whole map). `blend_with`: the blend material
+/// the blend fix uses for plain ground (None: the best one).
+pub(crate) fn run_tiling(
+    state: &mut AppState,
+    fix: TilingFix,
+    faces: Option<Vec<FaceRef>>,
+    problem: Option<&Problem>,
+    blend_with: Option<&str>,
+) {
+    let mut cfg = match state.settings.seamless.tiling_config() {
         Ok(c) => c,
         Err(e) => {
             state.notify(Severity::Error, tf!("seamless.table_error", e));
             return;
         }
     };
+    if fix == TilingFix::Blend {
+        let scope = problem.map(|p| p.faces.as_slice()).or(faces.as_deref());
+        match tiling_blend::plan_of(state, scope, blend_with) {
+            Ok(p) => cfg.blend = p.content,
+            Err(e) => {
+                state.notify(Severity::Error, tf!("seamless.failed", e));
+                return;
+            }
+        }
+    }
     let staged = hp_app::review::staging_on(state) && hp_app::review::begin(state, hp_app::review::Source::SmartSeamless, "seamless_tiling");
     let r = match (problem, fix) {
         (Some(p), _) => state.doc.fix_terrain_tiling(p, fix, &cfg),
         (None, TilingFix::Variants) => state.doc.apply_variant_tiling(&cfg, faces.as_deref()),
         (None, TilingFix::Roads) => state.doc.apply_road_solver(&cfg, faces.as_deref()),
         (None, TilingFix::Overlays) => state.doc.apply_tiling_overlays(&cfg, faces.as_deref()),
+        (None, TilingFix::Blend) => state.doc.apply_blend_noise(&cfg, faces.as_deref()),
         (None, TilingFix::Quick) => {
             let f = faces.unwrap_or_default();
             state.doc.vary_texture_alignment(&f, cfg.seed).map(|n| hp_editor::seamless::tiling::TilingReport {
@@ -86,12 +110,16 @@ pub(crate) fn run_tiling(state: &mut AppState, fix: TilingFix, faces: Option<Vec
         Ok(rep) => {
             let n = rep.changed_faces + rep.overlays.as_ref().map_or(0, |o| o.placed);
             if n == 0 {
+                let plain = rep.blend.as_ref().and_then(|b| b.plain.first());
                 let why = match (&rep.overlays, &rep.roads) {
+                    _ if plain.is_some() => tf!("seamless.blend_none", plain.map_or("", |p| p.0.as_str())),
                     (Some(o), _) if !o.missing_materials.is_empty() && o.placed == 0 => t!("seamless.overlay_no_materials").to_owned(),
                     _ if fix == TilingFix::Variants && cfg.variants.families.is_empty() => t!("seamless.no_table").to_owned(),
                     _ => t!("seamless.nothing").to_owned(),
                 };
                 state.notify(Severity::Info, why);
+            } else if let Some((from, to, k)) = rep.blend.as_ref().and_then(|b| b.swapped.first()) {
+                state.notify(Severity::Success, tf!("seamless.blend_swapped", k, from, to));
             } else {
                 state.notify(Severity::Success, tf!("seamless.tiling_done", fix_name(fix), n));
             }
@@ -107,6 +135,7 @@ pub(crate) fn fix_name(f: TilingFix) -> &'static str {
         TilingFix::Roads => t!("seamless.fix.roads"),
         TilingFix::Overlays => t!("seamless.fix.overlays"),
         TilingFix::Quick => t!("seamless.fix.quick"),
+        TilingFix::Blend => t!("seamless.fix.blend"),
     }
 }
 
@@ -116,6 +145,7 @@ pub(crate) fn fix_tip(f: TilingFix) -> &'static str {
         TilingFix::Roads => t!("seamless.fix.roads_tip"),
         TilingFix::Overlays => t!("seamless.fix.overlays_tip"),
         TilingFix::Quick => t!("seamless.fix.quick_tip"),
+        TilingFix::Blend => t!("seamless.fix.blend_tip"),
     }
 }
 
@@ -337,11 +367,13 @@ impl SeamlessDialog {
             ui.colored_label(hp_app::theme::warning(), tf!("seamless.table_error", e));
         }
         ui.checkbox(&mut self.tiling_selection, t!("seamless.tiling_selection"));
+        self.blend_with_ui(ui, state);
         ui.horizontal_wrapped(|ui| {
-            for fix in [TilingFix::Variants, TilingFix::Roads, TilingFix::Overlays] {
+            for fix in [TilingFix::Blend, TilingFix::Variants, TilingFix::Roads, TilingFix::Overlays] {
                 if ui.button(fix_name(fix)).on_hover_text(fix_tip(fix)).clicked() {
                     let faces = self.tiling_selection.then(|| selected_faces(state));
-                    run_tiling(state, fix, faces, None);
+                    let pick = self.blend_pick.clone();
+                    run_tiling(state, fix, faces, None, pick.as_deref());
                 }
             }
         });
@@ -349,16 +381,172 @@ impl SeamlessDialog {
     }
 }
 
-/// The terrain_tiling chooser of the problems list: returns the fix picked in the menu.
-pub(crate) fn tiling_menu(ui: &mut Ui) -> Option<TilingFix> {
+impl SeamlessDialog {
+    /// "Blend with": the mounted blends for the plain ground in scope (the ground with the most displacements).
+    fn blend_with_ui(&mut self, ui: &mut Ui, state: &mut AppState) {
+        let faces = self.tiling_selection.then(|| selected_faces(state));
+        let Some(plan) = shown_plan(ui, &*state.assets, &state.doc, faces.as_deref()) else {
+            ui.label(RichText::new(t!("seamless.blend_reading")).weak().italics());
+            return;
+        };
+        let Some(ground) = plan.plain.iter().filter(|g| !g.candidates.is_empty()).max_by_key(|g| g.displacements) else {
+            self.blend_pick = None;
+            if let Some(g) = plan.plain.first() {
+                ui.label(RichText::new(tf!("seamless.blend_none", g.material)).weak());
+            }
+            return;
+        };
+        if self.blend_pick.as_ref().is_some_and(|p| !ground.candidates.iter().any(|c| c.material == *p)) {
+            self.blend_pick = None;
+        }
+        let shown = self.blend_pick.clone().unwrap_or_else(|| best(ground).to_owned());
+        ui.horizontal(|ui| {
+            ui.label(t!("seamless.blend_with")).on_hover_text(tf!("seamless.blend_with_tip", ground.material));
+            thumb(ui, &mut *state.assets, &shown, 24.0);
+            egui::ComboBox::from_id_salt("hp_tiling_blend_with").width(320.0).selected_text(&shown).show_ui(ui, |ui| {
+                for c in ground.candidates.iter().take(MAX_CHOICES) {
+                    if blend_row(ui, &mut *state.assets, c, c.material == shown) {
+                        self.blend_pick = Some(c.material.clone());
+                    }
+                }
+            });
+        });
+    }
+}
+
+/// Most blends the choosers list (they are ranked, so the rest is a poor match).
+const MAX_CHOICES: usize = 24;
+
+fn best(ground: &PlainGround) -> &str {
+    ground.candidates.first().map_or("", |c| c.material.as_str())
+}
+
+/// The blend plan of a chooser on screen, kept until the map, the content or the faces change (None: still reading).
+fn shown_plan(ui: &Ui, assets: &dyn AssetsApi, doc: &Document, faces: Option<&[FaceRef]>) -> Option<Arc<BlendPlan>> {
+    let key = egui::Id::unique(("hp_tiling_blend", assets.generation(), doc.content_serial(), faces));
+    let slot = egui::Id::unique("hp_tiling_blend_plan");
+    if let Some((k, p)) = ui.data(|d| d.get_temp::<(egui::Id, Arc<BlendPlan>)>(slot))
+        && k == key
+    {
+        return Some(p);
+    }
+    let Some(p) = tiling_blend::plan_ready(assets, doc, faces) else {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+        return None;
+    };
+    ui.data_mut(|d| d.insert_temp(slot, (key, Arc::clone(&p))));
+    Some(p)
+}
+
+fn thumb(ui: &mut Ui, assets: &mut dyn AssetsApi, material: &str, size: f32) {
+    let ctx = ui.ctx().clone();
+    let size = egui::vec2(size, size);
+    if let ThumbState::Ready { texture, .. } = assets.thumbnail(&ctx, material) {
+        ui.add(egui::Image::new((texture, size)));
+    } else {
+        ui.allocate_exact_size(size, egui::Sense::hover());
+    }
+}
+
+fn blend_row(ui: &mut Ui, assets: &mut dyn AssetsApi, c: &BlendCandidate, selected: bool) -> bool {
+    ui.horizontal(|ui| {
+        thumb(ui, assets, &c.material, 32.0);
+        ui.selectable_label(selected, &c.material).on_hover_text(tf!("seamless.blend_mixes", c.other_texture)).clicked()
+    })
+    .inner
+}
+
+/// The terrain_tiling chooser of the problems list: the fix picked in the menu, and the blend material picked for it.
+pub(crate) fn tiling_menu(
+    ui: &mut Ui,
+    assets: &mut dyn AssetsApi,
+    doc: &Document,
+    faces: &[FaceRef],
+) -> Option<(TilingFix, Option<String>)> {
     let mut out = None;
-    ui.menu_button(format!("{} ▾", t!("problems.fix")), |ui| {
+    ui.menu_button(format!("{} \u{25be}", t!("problems.fix")), |ui| {
+        let plan = shown_plan(ui, assets, doc, Some(faces));
+        let ground = plan.as_ref().and_then(|p| p.plain.iter().find(|g| !g.candidates.is_empty()));
         for fix in TilingFix::ALL {
-            if ui.button(fix_name(fix)).on_hover_text(fix_tip(fix)).clicked() {
-                out = Some(fix);
+            let mut b = ui.button(fix_name(fix)).on_hover_text(fix_tip(fix));
+            if fix == TilingFix::Blend {
+                if let Some(g) = ground {
+                    b = b.on_hover_text(tf!("seamless.blend_with_best", g.material, best(g)));
+                } else if plan.is_none() {
+                    b = b.on_hover_text(t!("seamless.blend_reading"));
+                }
+            }
+            if b.clicked() {
+                out = Some((fix, None));
                 ui.close();
+            }
+            if let Some(g) = ground.filter(|_| fix == TilingFix::Blend) {
+                ui.menu_button(t!("seamless.blend_with"), |ui| {
+                    egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                        for (i, c) in g.candidates.iter().take(MAX_CHOICES).enumerate() {
+                            if blend_row(ui, assets, c, i == 0) {
+                                out = Some((fix, Some(c.material.clone())));
+                                ui.close();
+                            }
+                        }
+                    });
+                })
+                .response
+                .on_hover_text(tf!("seamless.blend_with_tip", g.material));
             }
         }
     });
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn field(name: &str, material: &str) -> (AppState, Vec<FaceRef>) {
+        let mut state = hp_app::testing::test_state();
+        let fs = hp_app::testing::blend_content(&crate::test_scratch(name));
+        state.assets = Box::new(hp_app::testing::MockAssets::with_fs(fs));
+        let faces = hp_app::testing::tiling_field(&mut state.doc, 4, material);
+        assert_eq!(faces.len(), 16);
+        (state, faces)
+    }
+
+    fn material(state: &AppState, f: FaceRef) -> String {
+        state.doc.face_side(f).expect("face").material.clone()
+    }
+
+    #[test]
+    fn the_blend_fix_swaps_plain_ground_for_the_picked_blend() {
+        let _lang = crate::lang_lock();
+        crate::register_translations();
+        let (mut state, faces) = field("tiling_blend_pick", "N/DIRT");
+        run_tiling(&mut state, TilingFix::Blend, Some(faces.clone()), None, None);
+        assert_eq!(material(&state, faces[0]), "n/patched");
+        assert!(state.doc.undo());
+        run_tiling(&mut state, TilingFix::Blend, Some(faces.clone()), None, Some("N/Dirt_Glow"));
+        assert_eq!(material(&state, faces[15]), "n/dirt_glow");
+        assert!(state.doc.undo());
+        run_tiling(&mut state, TilingFix::Blend, Some(faces.clone()), None, Some("n/nothing"));
+        assert_eq!(material(&state, faces[0]), "N/DIRT");
+        let (mut state, faces) = field("tiling_blend_none", "n/lonely");
+        run_tiling(&mut state, TilingFix::Blend, None, None, None);
+        assert_eq!(material(&state, faces[0]), "n/lonely");
+    }
+
+    #[test]
+    fn the_tiling_tab_offers_the_blends() {
+        let _lang = crate::lang_lock();
+        crate::register_translations();
+        let (mut state, _) = field("tiling_blend_tab", "N/DIRT");
+        state.assets.fs().expect("fs").material_blends();
+        let mut dialog = SeamlessDialog { tab: SeamlessTab::Tiling, blend_pick: Some("n/gone".to_owned()), ..Default::default() };
+        let mut seen = None;
+        hp_app::testing::run_ui(&mut state, |ui, state| {
+            dialog.ui(ui, state);
+            seen = shown_plan(ui, &*state.assets, &state.doc, None);
+        });
+        assert_eq!(dialog.blend_pick, None, "a blend that is not offered is dropped");
+        assert_eq!(best(&seen.expect("plan").plain[0]), "n/patched");
+    }
 }

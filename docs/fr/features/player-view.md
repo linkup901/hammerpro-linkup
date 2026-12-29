@@ -32,6 +32,11 @@ La vue joueur vous fait parcourir la map dans la vue 3D comme un joueur de Garry
 | `L` | Lightmaps de la map compilée, ou ombrage de l'éditeur. |
 | `K` | Écoute : joue le soundscape actif et les sons `ambient_generic` avec la distance, comme le moteur (désactivée par défaut, voir [Soundscapes](soundscapes.md)). |
 | `H` | Masque ou affiche les compteurs. |
+| `O` | Masque ou affiche les informations de la scène (voir [Sequence Preview](sequence-preview.md)). |
+| `R` | Relance la logique de la map. |
+| `G` | Lance ce qui est sélectionné dans l'éditeur : déclenche un relais, fait apparaître un modèle, commence un script... (voir [Sequence Preview](sequence-preview.md)). |
+| Click | Touche le PNJ ou l'objet cassable sous le viseur ; `Maj` + clic tue un PNJ. |
+| `J` | Va là où était la caméra de l'éditeur. |
 | `1` à `9` | Allumer ou éteindre une lumière nommée. |
 | `Échap`, `F6` | Quitter. |
 
@@ -118,6 +123,7 @@ Les sorties des entités déclenchent des entrées sur leurs cibles après leur 
 - [Aperçu de l'éclairage](lighting-preview.md)
 - [Fuites et pointfiles](leaks-pointfiles.md)
 - [E/S et vue logique](io-logical-view.md)
+- [Sequence Preview](sequence-preview.md)
 - [Lancer le jeu](game-launch.md)
 - [Caméra et navigation](camera-navigation.md)
 

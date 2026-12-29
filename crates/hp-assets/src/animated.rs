@@ -55,6 +55,8 @@ struct GroupKey {
     skin: u32,
     body: u32,
     sequence: usize,
+    /// CSEET Sequence Preview: the posed entity that has this model to itself.
+    entity: Option<hp_vmf::Id>,
     rate: u32,
     cycle: u32,
 }
@@ -68,6 +70,8 @@ struct Group {
     vertices: usize,
     rate: f32,
     cycle: f32,
+    /// CSEET Sequence Preview: shown at exactly this cycle; the simulation owns the time.
+    fixed: Option<f32>,
     born: f64,
     posed: Option<(usize, u32)>,
     boxes: Vec<(Vec3, Vec3)>,
@@ -80,18 +84,24 @@ impl Group {
     /// Seconds this model has played: from its first appearance, or the cinematic clock during a
     /// CSEET cinematic render (every model starts at 0, so takes repeat exactly).
     fn age(&self, now: f64) -> f64 {
+        if let Some(cycle) = self.fixed {
+            return f64::from(cycle.max(0.0) * self.anim.clip.duration());
+        }
         hp_app::cinematic::clock_override().unwrap_or((now - self.born).max(0.0))
     }
 
     fn target(&self, now: f64) -> (usize, f32) {
         let clip = self.anim.clip;
+        if let Some(cycle) = self.fixed {
+            return clip.frame_at_cycle(cycle);
+        }
         let elapsed = (self.age(now) as f32) * self.rate;
         clip.frame_at(elapsed + self.cycle * clip.duration())
     }
 
     fn finished(&self, now: f64) -> bool {
         let clip = self.anim.clip;
-        if self.rate == 0.0 {
+        if self.rate == 0.0 || self.fixed.is_some() {
             return true;
         }
         if clip.looping {
@@ -106,6 +116,15 @@ pub(crate) enum Animated {
     Model(ModelId),
     Waiting,
     Still,
+}
+
+/// What a model plays.
+#[derive(Clone, Copy)]
+enum Playing<'a> {
+    /// Its own idle, on the clock of the window; entities that look the same share the model.
+    Own(&'a AnimSpec),
+    /// CSEET Sequence Preview: a sequence at a cycle, for one entity.
+    Posed(hp_vmf::Id, &'a str, f32),
 }
 
 #[derive(Default)]
@@ -139,7 +158,8 @@ impl AnimatedModels {
 
     #[cfg(test)]
     pub(crate) fn note_test_model(&mut self, id: ModelId) {
-        let key = GroupKey { path: format!("test{}", id.raw()), skin: 0, body: 0, sequence: 0, rate: 0, cycle: 0 };
+        let path = format!("test{}", id.raw());
+        let key = GroupKey { path, skin: 0, body: 0, sequence: 0, entity: None, rate: 0, cycle: 0 };
         self.ids.insert(id, key);
     }
 
@@ -284,7 +304,34 @@ impl AssetManager {
         spec: &AnimSpec,
         still_key: &str,
     ) -> Animated {
-        let still = |static_prop: bool, frames: &[u32]| static_prop || frames.iter().all(|f| *f <= 1);
+        self.play_model(renderer, path, skin, body, Playing::Own(spec), still_key)
+    }
+
+    /// CSEET Sequence Preview: the model of one entity in a sequence at a cycle: (entity, sequence, cycle). `Still`
+    /// when the model has no such sequence.
+    pub(crate) fn posed_model(
+        &mut self,
+        renderer: &mut Renderer,
+        path: &str,
+        skin: u32,
+        body: u32,
+        (entity, sequence, cycle): (hp_vmf::Id, &str, f32),
+        still_key: &str,
+    ) -> Animated {
+        self.play_model(renderer, path, skin, body, Playing::Posed(entity, sequence, cycle), still_key)
+    }
+
+    fn play_model(
+        &mut self,
+        renderer: &mut Renderer,
+        path: &str,
+        skin: u32,
+        body: u32,
+        playing: Playing<'_>,
+        still_key: &str,
+    ) -> Animated {
+        let own = matches!(playing, Playing::Own(_));
+        let still = |static_prop: bool, frames: &[u32]| static_prop || own && frames.iter().all(|f| *f <= 1);
         let entry = self.models.map.get(still_key).or_else(|| self.models.map.get(path));
         match entry {
             Some(ModelEntry::Ready(d)) if still(d.info.is_static_prop, &d.info.sequence_frames) => {
@@ -314,27 +361,36 @@ impl AssetManager {
         };
         let Some(source) = data.particle_animation.clone() else { return Animated::Still };
         let Some(set) = source.set.clone() else { return Animated::Still };
-        let Some(sequence) = set.default_sequence(spec.preferred.as_deref(), spec.idle_first) else {
-            return Animated::Still;
+        let sequence = match playing {
+            Playing::Own(spec) => set.default_sequence(spec.preferred.as_deref(), spec.idle_first),
+            Playing::Posed(_, name, _) => set.sequence_index(name),
         };
+        let Some(sequence) = sequence else { return Animated::Still };
         let Some(anim) = set.sequence_at(sequence, &[]) else { return Animated::Still };
-        if anim.clip.frames <= 1 {
+        if own && anim.clip.frames <= 1 {
             return Animated::Still;
         }
         let skin = if (skin as usize) < data.skin_count() { skin } else { 0 };
         let body = data.body_key(body);
+        let (entity, rate, cycle, fixed) = match playing {
+            Playing::Own(spec) => (None, spec.rate, spec.cycle, None),
+            Playing::Posed(entity, _, cycle) => (Some(entity), 0.0, 0.0, Some(cycle)),
+        };
         let gkey = GroupKey {
             path: path.to_owned(),
             skin,
             body,
             sequence,
-            rate: spec.rate.to_bits(),
-            cycle: spec.cycle.to_bits(),
+            entity,
+            rate: rate.to_bits(),
+            cycle: cycle.to_bits(),
         };
-        if let Some(g) = self.anim_models.groups.get(&gkey)
+        if let Some(g) = self.anim_models.groups.get_mut(&gkey)
             && Arc::ptr_eq(&g.source, &source)
             && renderer.has_model(g.id)
         {
+            self.anim_models.fresh |= g.fixed != fixed;
+            g.fixed = fixed;
             let (id, materials) = (g.id, g.materials.clone());
             for m in materials {
                 self.touch_material(m);
@@ -395,8 +451,9 @@ impl AssetManager {
                 anim,
                 meshes,
                 vertices,
-                rate: spec.rate,
-                cycle: spec.cycle,
+                rate,
+                cycle,
+                fixed,
                 born,
                 posed: None,
                 boxes: Vec::new(),
@@ -417,6 +474,7 @@ impl AssetManager {
         for parked in &self.parked {
             live.extend(parked.models());
         }
+        live.extend(self.poses.models.values());
         let dead: Vec<GroupKey> =
             a.groups.iter().filter(|(_, g)| !live.contains(&g.id)).map(|(k, _)| k.clone()).collect();
         for key in dead {
@@ -447,7 +505,9 @@ impl AssetManager {
         // CSEET Cinematic Mode: during a render every visible model is posed at the clock's time, this frame,
         // even when the editor does not animate models (background window, setting off).
         let cine = hp_app::cinematic::clock_override().is_some();
-        if (!display.animate_models && !cine) || !shown || a.groups.is_empty() {
+        // CSEET Sequence Preview: posed models follow the simulation, whatever the settings say.
+        let own = display.animate_models || cine;
+        if !shown || a.groups.is_empty() || !own && a.groups.values().all(|g| g.fixed.is_none()) {
             a.animating = false;
             a.next_due = None;
             return;
@@ -465,6 +525,16 @@ impl AssetManager {
         let mut next_due = f64::INFINITY;
         let mut due: Vec<(f32, GroupKey, (usize, f32))> = Vec::new();
         for (key, g) in a.groups.iter_mut() {
+            if g.fixed.is_some() {
+                let target = g.target(now);
+                if g.posed != Some((target.0, target.1.to_bits())) {
+                    due.push((-1.0, key.clone(), target));
+                }
+                continue;
+            }
+            if !own {
+                continue;
+            }
             let (distance, visible) = if views.is_empty() {
                 (0.0, !g.boxes.is_empty())
             } else {
@@ -510,7 +580,7 @@ impl AssetManager {
         let mut chosen: Vec<(&Group, (usize, f32))> = Vec::new();
         for (_, key, target) in &due {
             let Some(g) = a.groups.get(key) else { continue };
-            if !cine && !chosen.is_empty() && budget + g.vertices > VERTEX_BUDGET {
+            if !cine && g.fixed.is_none() && !chosen.is_empty() && budget + g.vertices > VERTEX_BUDGET {
                 next_due = now;
                 break;
             }
@@ -526,11 +596,13 @@ impl AssetManager {
                 .collect()
         });
         let mut updated = 0;
+        let mut exact = false;
         for (id, target, result) in skinned {
             let Some(key) = a.ids.get(&id).cloned() else { continue };
             let Some(g) = a.groups.get_mut(&key) else { continue };
             g.posed = Some((target.0, target.1.to_bits()));
             g.posed_at = now;
+            exact |= g.fixed.is_some();
             next_due = next_due.min(now + update_step(0.0));
             if let Some((vertices, tangents)) = result
                 && renderer.update_model_vertices(id, &vertices, &tangents)
@@ -540,7 +612,7 @@ impl AssetManager {
         }
         if updated > 0 {
             a.updated += updated;
-            let shadows = cine || now - a.last_shadow >= SHADOW_INTERVAL;
+            let shadows = cine || exact || now - a.last_shadow >= SHADOW_INTERVAL;
             if shadows {
                 a.last_shadow = now;
             }

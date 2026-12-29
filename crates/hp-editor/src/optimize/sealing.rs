@@ -89,11 +89,24 @@ pub fn sealing_brushes(
         let reduced = LeakInput {
             brushes: input.brushes.iter().filter(|b| !set.contains(&b.id)).cloned().collect(),
             seeds: input.seeds.clone(),
+            portals: input.portals.clone(),
         };
         floods += 1;
         let r = find_leaks(&reduced, cancel)?;
         if r.incomplete {
             return Some(SealCheck { incomplete: true, floods, ..SealCheck::default() });
+        }
+        if r.leak.is_none() && !r.portals_intact(report) {
+            // CSEET: they open the wall between two areaportal areas.
+            let (mut on_hull, others): (Vec<Id>, Vec<Id>) = removed.into_iter().partition(|id| hull.contains(id));
+            if on_hull.is_empty() {
+                sealing.extend(others);
+                removed = Vec::new();
+            } else {
+                sealing.append(&mut on_hull);
+                removed = others;
+            }
+            continue;
         }
         let Some(path) = r.leak else {
             sealing.sort_unstable();

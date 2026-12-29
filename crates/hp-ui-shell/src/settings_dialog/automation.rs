@@ -399,6 +399,7 @@ pub(crate) const TR: TrTable = &[
     ("shell.automation.item.check_lightmap_scales", "Lightmap scales", "Échelles de lightmap"),
     ("shell.automation.item.check_texture_seams", "Texture seams", "Raccords de texture"),
     ("shell.automation.item.check_disp_power_seams", "Displacement power seams", "Raccords de puissance des déplacements"),
+    ("shell.automation.item.check_buried_terrain", "Terrain inside brushes", "Terrain dans les brushes"),
     ("shell.automation.item.check_changelevels", "Level changes", "Changements de niveau"),
     ("shell.automation.item.check_changelevel_pairs", "Changelevel pairs with the next map", "Paires de changelevel avec la map suivante"),
     ("shell.automation.item.check_auto_nodraw", "Faces that could be nodraw", "Faces qui pourraient être en nodraw"),

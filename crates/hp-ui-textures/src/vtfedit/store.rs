@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn writes_keep_one_backup() {
-        let dir = std::env::temp_dir().join("hp-vtf-store-test");
+        let dir = std::env::temp_dir().join(format!("hp-vtf-store-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let f = dir.join("sub").join("a.vtf");
         let w = write_bytes_with_backup(&f, b"one").unwrap();
@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn vmt_is_created_once() {
-        let dir = std::env::temp_dir().join("hp-vtf-vmt-test");
+        let dir = std::env::temp_dir().join(format!("hp-vtf-vmt-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let target = Target { path: dir.join("wall.vtf"), name: "custom/wall".into() };
         let plan = MaterialPlan {

@@ -49,21 +49,27 @@ domain! { "seamless";
     seamless_tiling: Edit, "Smart tiling",
         "Breaks texture repetition with stock shaders only. fix: variants (matched-edge variants and blend variation \
         from the variant table), roads (the road chain solver, variant changes on tile lines), overlays (seeded \
-        info_overlays within the overlay budget) or quick (one random rotation and offset of the faces). faces or \
-        solids limit it (default: the whole map; quick needs faces or solids). dry_run reports without changing \
+        info_overlays within the overlay budget), blend (smooth noise in the texture blend: added to the painting of \
+        blend materials; plain ground is changed to a mounted blend material of the same texture, at most 55 percent \
+        of the other one; without faces or solids only plain materials of 8 or more displacements) or quick (one random rotation and offset of the faces). When nothing changes the \
+        report says why. dry_run with blend lists the blend materials that fit, best first (blend_with picks \
+        one). faces or solids limit it (default: the whole map; quick needs faces or solids). dry_run reports without changing \
         anything. One undo step.",
         {
-            "fix": choice("Which fix.", &["variants", "roads", "overlays", "quick"]),
+            "fix": choice("Which fix.", &["blend", "variants", "roads", "overlays", "quick"]),
             "faces": faces("Limit to these faces."),
             "solids": ids("Limit to every face of these solids."),
+            "blend_with": string("Fix blend: the blend material plain ground is changed to (default: the best match)."),
             "dry_run": boolean("Report only."),
         }, ["fix"];
     fix_terrain_tiling: Edit, "Fix terrain tiling",
-        "The chooser of a terrain_tiling problem (index from get_problems): fix variants, roads, overlays or quick. \
-        dry_run reports what the fix would do.",
+        "The chooser of a terrain_tiling problem (index from get_problems): fix blend, variants, roads, overlays or quick. \
+        blend changes plain ground to a mounted blend material of the same texture and paints a smooth mix \
+        (blend_with picks it). dry_run reports what the fix would do and, for blend, lists the materials that fit.",
         {
             "index": integer("Problem index from get_problems.", 0, 1_000_000),
-            "fix": choice("Which fix.", &["variants", "roads", "overlays", "quick"]),
+            "fix": choice("Which fix.", &["blend", "variants", "roads", "overlays", "quick"]),
+            "blend_with": string("Fix blend: the blend material plain ground is changed to (default: the best match)."),
             "dry_run": boolean("Report only."),
         }, ["index", "fix"];
     seamless_settings: Editor, "Smart Seamless settings",
@@ -181,9 +187,10 @@ fn smart_sew(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     Ok(ToolResult::json(json!({ "dry_run": false, "report": sew_json(&r, limit) })))
 }
 
-fn tiling_json(r: &TilingReport) -> Value {
+fn tiling_json(r: &TilingReport, cfg: &hp_editor::seamless::tiling::TilingConfig) -> Value {
     json!({
         "fix": r.fix,
+        "note": r.why_nothing(cfg),
         "changed_faces": r.changed_faces,
         "variants": r.variants.as_ref().map(|v| json!({
             "disp_blended": v.disp_blended, "disp_variant": v.disp_variant, "disp_kept_unaligned": v.disp_kept_unaligned,
@@ -199,17 +206,51 @@ fn tiling_json(r: &TilingReport) -> Value {
             "existing": o.existing, "budget": o.budget, "placed": o.placed, "per_type": o.per_type,
             "types_without_materials": o.missing_materials,
         })),
+        "blend": r.blend.as_ref().map(|b| json!({
+            "varied": b.varied,
+            "swapped": b.swapped.iter().map(|(from, to, n)| json!({ "from": from, "to": to, "displacements": n })).collect::<Vec<_>>(),
+            "plain_left_alone": b.plain.iter().map(|(m, n)| json!({ "material": m, "displacements": n })).collect::<Vec<_>>(),
+        })),
     })
 }
 
 fn fix_of(a: &Args<'_>) -> R<TilingFix> {
-    let f = a.opt_enum("fix", &["variants", "roads", "overlays", "quick"])?.ok_or("fix is required")?;
+    let f = a.opt_enum("fix", &["blend", "variants", "roads", "overlays", "quick"])?.ok_or("fix is required")?;
     TilingFix::parse(&f).ok_or_else(|| "unknown fix".to_owned())
+}
+
+/// The blend fix: looks the ground up in the mounted content. Returns the blend materials that fit, for dry runs.
+fn blend_plan(
+    state: &AppState,
+    a: &Args<'_>,
+    fix: TilingFix,
+    faces: Option<&[FaceRef]>,
+    cfg: &mut hp_editor::seamless::tiling::TilingConfig,
+) -> R<Value> {
+    let pick = a.opt_str("blend_with", MAX_NAME)?;
+    if fix != TilingFix::Blend {
+        return if pick.is_some() { Err("blend_with only goes with fix blend".to_owned()) } else { Ok(Value::Null) };
+    }
+    let plan = hp_app::tiling_blend::plan_of(state, faces, pick)?;
+    cfg.blend = plan.content;
+    Ok(plan
+        .plain
+        .iter()
+        .map(|g| {
+            json!({
+                "material": g.material, "displacements": g.displacements, "candidates_total": g.candidates.len(),
+                "candidates": g.candidates.iter().take(20).map(|c| json!({
+                    "material": c.material, "mixes_in": c.other_texture, "surface_prop": c.surface_prop,
+                    "colour_difference": c.colour_difference.map(|d| (d * 1000.0).round() / 1000.0), "in_map": c.in_map,
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect())
 }
 
 fn seamless_tiling(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let fix = fix_of(a)?;
-    let cfg = state.settings.seamless.tiling_config()?;
+    let mut cfg = state.settings.seamless.tiling_config()?;
     let mut faces: Option<Vec<FaceRef>> = opt_faces(&state.doc, a, "faces")?;
     if a.get("solids").is_some() {
         let ids = a.ids("solids")?;
@@ -219,14 +260,16 @@ fn seamless_tiling(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
             f.extend((0..n.solid.sides.len()).map(|i| FaceRef::new(id, i)));
         }
     }
+    let fits = blend_plan(state, a, fix, faces.as_deref(), &mut cfg)?;
     if a.opt_bool("dry_run")?.unwrap_or(false) {
         let r = state.doc.tiling_dry_run(fix, &cfg, faces.as_deref());
-        return Ok(ToolResult::json(json!({ "dry_run": true, "report": tiling_json(&r) })));
+        return Ok(ToolResult::json(json!({ "dry_run": true, "report": tiling_json(&r, &cfg), "blend_with": fits })));
     }
     let r = edit(state, "seamless_tiling", |doc| match fix {
         TilingFix::Variants => doc.apply_variant_tiling(&cfg, faces.as_deref()),
         TilingFix::Roads => doc.apply_road_solver(&cfg, faces.as_deref()),
         TilingFix::Overlays => doc.apply_tiling_overlays(&cfg, faces.as_deref()),
+        TilingFix::Blend => doc.apply_blend_noise(&cfg, faces.as_deref()),
         TilingFix::Quick => {
             let f = faces.clone().unwrap_or_default();
             if f.is_empty() {
@@ -236,7 +279,7 @@ fn seamless_tiling(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         }
     })?;
     state.runtime.health.recheck = true;
-    Ok(ToolResult::json(json!({ "dry_run": false, "report": tiling_json(&r) })))
+    Ok(ToolResult::json(json!({ "dry_run": false, "report": tiling_json(&r, &cfg) })))
 }
 
 fn fix_terrain_tiling(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
@@ -247,14 +290,15 @@ fn fix_terrain_tiling(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     if p.code != "terrain_tiling" {
         return Err(format!("problem {index} is {}, not terrain_tiling", p.code));
     }
-    let cfg = state.settings.seamless.tiling_config()?;
+    let mut cfg = state.settings.seamless.tiling_config()?;
+    let fits = blend_plan(state, a, fix, Some(&p.faces), &mut cfg)?;
     if a.opt_bool("dry_run")?.unwrap_or(false) {
         let r = state.doc.tiling_dry_run(fix, &cfg, Some(&p.faces));
-        return Ok(ToolResult::json(json!({ "dry_run": true, "report": tiling_json(&r) })));
+        return Ok(ToolResult::json(json!({ "dry_run": true, "report": tiling_json(&r, &cfg), "blend_with": fits })));
     }
     let r = edit(state, "fix_terrain_tiling", |doc| doc.fix_terrain_tiling(&p, fix, &cfg))?;
     state.runtime.health.recheck = true;
-    Ok(ToolResult::json(json!({ "dry_run": false, "report": tiling_json(&r) })))
+    Ok(ToolResult::json(json!({ "dry_run": false, "report": tiling_json(&r, &cfg) })))
 }
 
 fn settings_json(s: &SeamlessSettings) -> Value {
@@ -315,4 +359,34 @@ fn seamless_settings(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     s.tiling_config()?;
     state.settings.seamless = s;
     Ok(ToolResult::json(settings_json(&state.settings.seamless)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::semantic_tests::{err, ok};
+    use super::*;
+
+    #[test]
+    fn the_blend_fix_lists_the_blends_and_uses_the_picked_one() {
+        let root = std::env::var_os("HP_SCRATCH").map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+        let dir = root.join("hammerpro-mcp-tiling-blend");
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut s = hp_app::testing::test_state();
+        s.assets = Box::new(hp_app::testing::MockAssets::with_fs(hp_app::testing::blend_content(&dir)));
+        let faces = hp_app::testing::tiling_field(&mut s.doc, 5, "N/DIRT");
+        let r = ok(&mut s, "seamless_tiling", json!({ "fix": "blend", "dry_run": true }));
+        assert_eq!(r["report"]["changed_faces"], 25);
+        assert_eq!(r["blend_with"][0]["candidates"][0]["material"], "n/patched");
+        assert_eq!(r["blend_with"][0]["candidates"].as_array().unwrap().len(), 3);
+        assert_eq!(s.doc.face_side(faces[0]).unwrap().material, "N/DIRT");
+        err(&mut s, "seamless_tiling", json!({ "fix": "blend", "blend_with": "n/other" }));
+        err(&mut s, "seamless_tiling", json!({ "fix": "roads", "blend_with": "n/dirt_glow" }));
+        let list = ok(&mut s, "get_problems", json!({ "code": "terrain_tiling" }));
+        let index = list["problems"][0]["index"].clone();
+        let r = ok(&mut s, "fix_terrain_tiling", json!({ "index": index, "fix": "blend", "blend_with": "n/dirt_glow" }));
+        assert_eq!(r["report"]["blend"]["swapped"][0]["to"], "n/dirt_glow");
+        assert_eq!(s.doc.face_side(faces[24]).unwrap().material, "n/dirt_glow");
+        assert!(s.doc.undo());
+        assert_eq!(s.doc.face_side(faces[24]).unwrap().material, "N/DIRT");
+    }
 }

@@ -233,11 +233,28 @@ fn prop_infos(state: &AppState) -> Vec<PropInfo> {
     out
 }
 
+/// CSEET Sequence Preview: the places and models of the props that stop a line of sight.
+pub fn solid_prop_models(state: &AppState) -> Vec<(DVec3, String)> {
+    prop_infos(state).into_iter().map(|p| (p.origin, p.model)).collect()
+}
+
 impl PropBodies {
     pub fn update(
         &mut self,
         state: &mut AppState,
         center: DVec3,
+        doors: &Doors,
+        trains: &crate::trains::Trains,
+        hidden: &std::collections::HashSet<hp_vmf::Id>,
+    ) {
+        self.update_around(state, &[center], doors, trains, hidden);
+    }
+
+    /// CSEET Sequence Preview: the props near any of the places.
+    pub fn update_around(
+        &mut self,
+        state: &mut AppState,
+        centers: &[DVec3],
         doors: &Doors,
         trains: &crate::trains::Trains,
         hidden: &std::collections::HashSet<hp_vmf::Id>,
@@ -252,7 +269,8 @@ impl PropBodies {
                 continue;
             }
             let moved = trains.child_transform(info.id).unwrap_or_else(|| doors.transform(info.id));
-            if moved.transform_point3(info.origin).distance(center) > PROP_RANGE {
+            let at = moved.transform_point3(info.origin);
+            if centers.iter().all(|c| c.distance(at) > PROP_RANGE) {
                 continue;
             }
             wanted.push((info.id, (info.model.clone(), info.origin, info.angles, info.scale, moved), info.pushable));
@@ -425,6 +443,17 @@ impl Collider for DocCollider<'_> {
 enum DoorMove {
     Rotate { pivot: DVec3, axis: DVec3, degrees: f64 },
     Slide { dir: DVec3, distance: f64 },
+    /// CSEET: no door itself, it rides on one.
+    Fixed,
+}
+
+/// What a door does at a moment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DoorPhase {
+    Closed,
+    Opening,
+    Open,
+    Closing,
 }
 
 #[derive(Clone, Debug)]
@@ -434,6 +463,12 @@ struct Door {
     open: f64,
     target: f64,
     sign: f64,
+    /// The side the map gives it. An input opens it there; a player who touches or uses it, away from him.
+    base: f64,
+    /// CSEET: the entity it is parented to, when a door carries that or is it.
+    parent: Option<hp_vmf::Id>,
+    /// From its place in the map to where it is now.
+    world: glam::DMat4,
     tris: Vec<[DVec3; 3]>,
     moved: Vec<[DVec3; 3]>,
     bounds: hp_geom::Aabb,
@@ -450,19 +485,66 @@ impl Door {
                     * glam::DMat4::from_translation(-pivot)
             }
             DoorMove::Slide { dir, distance } => glam::DMat4::from_translation(dir * distance * open),
+            DoorMove::Fixed => glam::DMat4::IDENTITY,
         }
     }
 
-    fn transform(&self) -> glam::DMat4 {
-        self.transform_at(self.open, self.sign)
+    /// Without what it rides on.
+    fn own_transform(&self) -> glam::DMat4 {
+        if self.open > 0.0 { self.transform_at(self.open, self.sign) } else { glam::DMat4::IDENTITY }
+    }
+
+    fn phase(&self) -> DoorPhase {
+        match (self.open, self.target > 0.5) {
+            (o, true) if o >= 1.0 => DoorPhase::Open,
+            (_, true) => DoorPhase::Opening,
+            (o, false) if o <= 0.0 => DoorPhase::Closed,
+            _ => DoorPhase::Closing,
+        }
     }
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Doors {
     map: std::collections::HashMap<hp_vmf::Id, Door>,
+    family: Option<Family>,
     events: Vec<(hp_vmf::Id, bool)>,
 }
+
+/// CSEET: who is parented to whom, by the names in the map.
+#[derive(Clone, Debug, Default)]
+struct Family {
+    parents: std::collections::HashMap<hp_vmf::Id, hp_vmf::Id>,
+    children: std::collections::HashMap<hp_vmf::Id, Vec<hp_vmf::Id>>,
+}
+
+impl Family {
+    fn new(state: &AppState) -> Family {
+        let mut entities: Vec<&hp_vmf::Entity> = state.doc.scene().entities().values().map(|n| &n.entity).collect();
+        entities.sort_by_key(|e| e.id);
+        let key = |e: &hp_vmf::Entity, key: &str| {
+            let name = e.get(key).unwrap_or_default().split(',').next().unwrap_or_default();
+            Some(name.trim().to_ascii_lowercase()).filter(|n| !n.is_empty())
+        };
+        let mut names = std::collections::HashMap::new();
+        for e in &entities {
+            if let Some(n) = key(e, "targetname") {
+                names.entry(n).or_insert(e.id);
+            }
+        }
+        let mut out = Family::default();
+        for e in &entities {
+            if let Some(parent) = key(e, "parentname").and_then(|p| names.get(&p)).filter(|p| **p != e.id) {
+                out.parents.insert(e.id, *parent);
+                out.children.entry(*parent).or_default().push(e.id);
+            }
+        }
+        out
+    }
+}
+
+/// Parents above a door at most.
+const DOOR_DEPTH: usize = 16;
 
 const USE_DISTANCE: f64 = 96.0;
 
@@ -474,11 +556,9 @@ fn float_key(e: &hp_vmf::Entity, key: &str, default: f64) -> f64 {
     e.get(key).and_then(|s| s.trim().parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(default)
 }
 
-fn door_of(state: &AppState, id: hp_vmf::Id) -> Option<Door> {
+/// The faces of a brush entity.
+fn brush_shape(state: &AppState, id: hp_vmf::Id) -> (Vec<[DVec3; 3]>, hp_geom::Aabb) {
     let scene = state.doc.scene();
-    let e = &scene.entity(id)?.entity;
-    let class = e.classname.to_ascii_lowercase();
-    let flags = e.get("spawnflags").and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(0);
     let mut tris = Vec::new();
     let mut bounds = hp_geom::Aabb::EMPTY;
     for n in scene.solids().values() {
@@ -494,6 +574,23 @@ fn door_of(state: &AppState, id: hp_vmf::Id) -> Option<Door> {
             }
         }
     }
+    (tris, bounds)
+}
+
+/// CSEET: the shape of a door in the map, closed: its faces, none for a model, and its box.
+pub(crate) fn door_shape(state: &AppState, id: hp_vmf::Id) -> Option<(Vec<[DVec3; 3]>, hp_geom::Aabb)> {
+    door_of(state, id).map(|d| (d.tris, d.bounds))
+}
+
+fn door_of(state: &AppState, id: hp_vmf::Id) -> Option<Door> {
+    let scene = state.doc.scene();
+    let e = &scene.entity(id)?.entity;
+    let class = e.classname.to_ascii_lowercase();
+    if !matches!(class.as_str(), "prop_door_rotating" | "func_door_rotating" | "func_rotating_door" | "func_door") {
+        return None;
+    }
+    let flags = e.get("spawnflags").and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(0);
+    let (tris, mut bounds) = brush_shape(state, id);
     let origin = e.origin().filter(|o| o.is_finite());
     let movement = match class.as_str() {
         "prop_door_rotating" => {
@@ -553,6 +650,9 @@ fn door_of(state: &AppState, id: hp_vmf::Id) -> Option<Door> {
         open: 0.0,
         target: 0.0,
         sign,
+        base: sign,
+        parent: None,
+        world: glam::DMat4::IDENTITY,
         moved: tris.clone(),
         tris,
         bounds,
@@ -688,16 +788,104 @@ impl Doors {
     }
 
     pub fn moved(&self, id: hp_vmf::Id) -> bool {
-        self.map.get(&id).is_some_and(|d| d.open > 0.0 && !d.tris.is_empty())
+        self.map.get(&id).is_some_and(|d| d.world != glam::DMat4::IDENTITY && !d.tris.is_empty())
+    }
+
+    /// CSEET: puts a door into the list, with the doors that carry it and all that it carries itself.
+    fn know(&mut self, state: &AppState, id: hp_vmf::Id) -> bool {
+        if self.map.contains_key(&id) {
+            return true;
+        }
+        if door_of(state, id).is_none() {
+            return false;
+        }
+        let family = self.family.take().unwrap_or_else(|| Family::new(state));
+        let is_door = |id: hp_vmf::Id| {
+            let class = state.doc.scene().entity(id).map(|n| n.entity.classname.to_ascii_lowercase());
+            class.is_some_and(|c| c.contains("_door") && !c.starts_with("func_areaportal"))
+        };
+        // From the outermost door that carries it on.
+        let (mut root, mut at) = (id, id);
+        for _ in 0..DOOR_DEPTH {
+            let Some(parent) = family.parents.get(&at) else { break };
+            at = *parent;
+            if is_door(at) && door_of(state, at).is_some() {
+                root = at;
+            }
+        }
+        let mut todo = vec![(root, None, 0)];
+        while let Some((id, parent, depth)) = todo.pop() {
+            if depth < DOOR_DEPTH {
+                todo.extend(family.children.get(&id).into_iter().flatten().map(|c| (*c, Some(id), depth + 1)));
+            }
+            if self.map.contains_key(&id) {
+                continue;
+            }
+            let door = door_of(state, id).or_else(|| {
+                let solid = state.doc.scene().entity(id).is_some_and(|n| !non_solid_class(&n.entity.classname));
+                let (tris, bounds) = if solid { brush_shape(state, id) } else { Default::default() };
+                Some(Door {
+                    movement: DoorMove::Fixed,
+                    speed: 1.0,
+                    open: 0.0,
+                    target: 0.0,
+                    sign: 1.0,
+                    base: 1.0,
+                    parent: None,
+                    world: glam::DMat4::IDENTITY,
+                    moved: tris.clone(),
+                    tris,
+                    bounds,
+                    wait: None,
+                    close_in: None,
+                })
+            });
+            if let Some(mut door) = door {
+                door.parent = parent;
+                self.map.insert(id, door);
+            }
+        }
+        self.family = Some(family);
+        self.map.contains_key(&id)
+    }
+
+    fn placed(&self, id: hp_vmf::Id, depth: usize) -> glam::DMat4 {
+        let Some(d) = self.map.get(&id) else { return glam::DMat4::IDENTITY };
+        match d.parent.filter(|_| depth < DOOR_DEPTH) {
+            Some(parent) => self.placed(parent, depth + 1) * d.own_transform(),
+            None => d.own_transform(),
+        }
+    }
+
+    /// Puts all doors where they are now, with what they carry.
+    fn settle(&mut self) {
+        let places: Vec<(hp_vmf::Id, glam::DMat4)> = self.map.keys().map(|id| (*id, self.placed(*id, 0))).collect();
+        for (id, m) in places {
+            if let Some(d) = self.map.get_mut(&id).filter(|d| d.world != m) {
+                d.world = m;
+                d.moved = d.tris.iter().map(|t| t.map(|v| m.transform_point3(v))).collect();
+            }
+        }
+    }
+
+    /// CSEET: every door that was touched so far, and what it does.
+    pub fn phases(&self) -> impl Iterator<Item = (hp_vmf::Id, DoorPhase)> + '_ {
+        self.map.iter().filter(|(_, d)| d.movement != DoorMove::Fixed).map(|(id, d)| (*id, d.phase()))
+    }
+
+    /// All that is not where the map has it: doors and what they carry.
+    pub fn transforms(&self) -> Vec<(hp_vmf::Id, glam::DMat4)> {
+        let away = self.map.iter().filter(|(_, d)| d.world != glam::DMat4::IDENTITY);
+        away.map(|(id, d)| (*id, d.world)).collect()
     }
 
     pub fn transform(&self, id: hp_vmf::Id) -> glam::DMat4 {
-        self.map.get(&id).filter(|d| d.open > 0.0).map_or(glam::DMat4::IDENTITY, Door::transform)
+        self.map.get(&id).map_or(glam::DMat4::IDENTITY, |d| d.world)
     }
 
-    fn trace(&self, ray: &hp_geom::Ray, max: f64) -> Option<f64> {
+    pub(crate) fn trace(&self, ray: &hp_geom::Ray, max: f64) -> Option<f64> {
         let mut best: Option<f64> = None;
-        for d in self.map.values().filter(|d| d.open > 0.0) {
+        for d in self.map.values().filter(|d| d.world != glam::DMat4::IDENTITY) {
             for t in &d.moved {
                 if let Some(h) = hp_geom::ray_triangle(ray, t[0], t[1], t[2], false)
                     && h <= max
@@ -747,7 +935,7 @@ impl Doors {
             };
             best = Some((h.t, owner));
         }
-        for (id, d) in self.map.iter().filter(|(_, d)| d.open > 0.0) {
+        for (id, d) in self.map.iter().filter(|(_, d)| d.world != glam::DMat4::IDENTITY) {
             for t in &d.moved {
                 if let Some(h) = hp_geom::ray_triangle(&ray, t[0], t[1], t[2], false)
                     && h <= USE_DISTANCE
@@ -768,18 +956,28 @@ impl Doors {
         best.and_then(|(_, id)| id)
     }
 
-    pub fn set_door(&mut self, state: &AppState, id: hp_vmf::Id, open: Option<bool>, feet: DVec3) -> Option<bool> {
-        if let std::collections::hash_map::Entry::Vacant(slot) = self.map.entry(id) {
-            slot.insert(door_of(state, id)?);
+    /// `by`: where a player stands who touches or uses it. Without one an input opens it to the side the map gives.
+    pub fn set_door(
+        &mut self,
+        state: &AppState,
+        id: hp_vmf::Id,
+        open: Option<bool>,
+        by: Option<DVec3>,
+    ) -> Option<bool> {
+        if !self.know(state, id) {
+            return None;
         }
         let both = state.doc.scene().entity(id).is_some_and(|n| opens_both_ways(&n.entity));
         let d = self.map.get_mut(&id)?;
         let opening = open.unwrap_or(d.target <= 0.5);
         if opening {
-            if d.target <= 0.5 && both && d.open <= 0.0 {
-                let c = d.bounds.center();
-                let away = |s: f64| d.transform_at(1.0, s).transform_point3(c).distance(feet);
-                d.sign = if away(-1.0) > away(1.0) { -1.0 } else { 1.0 };
+            if d.target <= 0.5 && d.open <= 0.0 {
+                d.sign = d.base;
+                if let Some(feet) = by.filter(|_| both) {
+                    let c = d.bounds.center();
+                    let away = |s: f64| d.transform_at(1.0, s).transform_point3(c).distance(feet);
+                    d.sign = if away(-1.0) > away(1.0) { -1.0 } else { 1.0 };
+                }
             }
             d.target = 1.0;
         } else {
@@ -790,12 +988,12 @@ impl Doors {
     }
 
     pub fn start_open(&mut self, state: &AppState, id: hp_vmf::Id) {
-        if let std::collections::hash_map::Entry::Vacant(slot) = self.map.entry(id)
-            && let Some(mut d) = door_of(state, id)
+        if self.know(state, id)
+            && let Some(d) = self.map.get_mut(&id)
         {
             d.open = 1.0;
             d.target = 1.0;
-            slot.insert(d);
+            self.settle();
         }
     }
 
@@ -804,13 +1002,8 @@ impl Doors {
     }
 
     pub fn touches(&mut self, state: &AppState, id: hp_vmf::Id, feet: DVec3, height: f64) -> bool {
-        if let std::collections::hash_map::Entry::Vacant(slot) = self.map.entry(id) {
-            match door_of(state, id) {
-                Some(d) => {
-                    slot.insert(d);
-                }
-                None => return false,
-            }
+        if !self.know(state, id) {
+            return false;
         }
         let Some(d) = self.map.get(&id) else { return false };
         let r = 16.0 + 2.0;
@@ -834,11 +1027,11 @@ impl Doors {
 
     pub fn animate(&mut self, dt: f64) -> Vec<(hp_vmf::Id, glam::DMat4)> {
         let dt = if dt.is_finite() { dt.clamp(0.0, 0.1) } else { 0.0 };
-        let mut out = Vec::new();
         for (id, d) in &mut self.map {
             let span = match d.movement {
                 DoorMove::Rotate { degrees, .. } => degrees.abs(),
                 DoorMove::Slide { distance, .. } => distance,
+                DoorMove::Fixed => continue,
             }
             .max(1.0);
             let step = d.speed * dt / span;
@@ -860,15 +1053,9 @@ impl Doors {
                     d.target = 0.0;
                 }
             }
-            if d.open != before || d.moved.len() != d.tris.len() {
-                let m = d.transform();
-                d.moved = d.tris.iter().map(|t| t.map(|v| m.transform_point3(v))).collect();
-            }
-            if d.open > 0.0 {
-                out.push((*id, d.transform()));
-            }
         }
-        out
+        self.settle();
+        self.transforms()
     }
 }
 
@@ -1327,6 +1514,8 @@ pub fn counter_lines(
     }
     lines.push(hearing_line(state));
     lines.push(t!("viewport.player.keys").to_owned());
+    lines.push(t!("viewport.scene.keys").to_owned());
+    lines.push(t!("viewport.design.keys").to_owned());
     lines
 }
 

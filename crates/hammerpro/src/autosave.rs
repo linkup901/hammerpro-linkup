@@ -72,7 +72,7 @@ pub fn save_doc_now(
     std::fs::create_dir_all(dir)?;
     let key = map_key(doc.path());
     let path = dir.join(file_name(&key, unix_secs(SystemTime::now())));
-    let mut map = doc.to_map();
+    let mut map = doc.to_map_for_file();
     crate::files::store_view_with(cameras, settings, &mut map);
     hp_vmf::save_with(&map, &path, &hp_vmf::SaveOptions { backup: false, sync: true })
         .map_err(|e| std::io::Error::other(e.to_string()))?;

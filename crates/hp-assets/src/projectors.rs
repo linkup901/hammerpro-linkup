@@ -14,6 +14,8 @@ const MAX_FOV: f64 = 170.0;
 const DEFAULT_FOV: f64 = 45.0;
 
 pub(crate) const BRIGHTNESS: f32 = 0.567;
+/// CSEET: the shaders of SDK 2013 scale a projected light by a quarter in HDR.
+const SDK_BRIGHTNESS: f32 = 0.25;
 pub(crate) const ATTENUATION: [f32; 3] = [0.0, 100.0, 0.0];
 
 fn key_f(e: &Entity, key: &str) -> Option<f64> {
@@ -48,7 +50,14 @@ pub(crate) fn light_color(e: &Entity) -> [f32; 3] {
             *slot = v;
         }
     }
-    let strength = key_f(e, "lightstrength").unwrap_or(1.0).max(0.0) as f32;
+    let strength = key_f(e, "lightstrength").map(|v| v.max(0.0) as f32);
+    // CSEET: SDK 2013 has no lightstrength: the 4th number of the color is the brightness, 255 = 1
+    // (UTIL_ColorStringToLinearFloatColor).
+    let fourth = text.split_whitespace().nth(3).and_then(|w| w.parse::<f32>().ok()).filter(|v| v.is_finite() && *v > 0.0);
+    if let (None, Some(a)) = (strength, fourth) {
+        return c.map(|v| (v / 255.0).max(0.0).powf(2.2) * (a / 255.0) * SDK_BRIGHTNESS);
+    }
+    let strength = strength.unwrap_or(1.0);
     c.map(|v| (v / 255.0).max(0.0) * strength * BRIGHTNESS)
 }
 
@@ -135,6 +144,7 @@ pub(crate) fn collect(
     fs: Option<&hp_fs::GameFs>,
     targets: &AHashMap<String, DVec3>,
     overrides: &[hp_app::state::ProjectorOverride],
+    poses: &AHashMap<hp_vmf::Id, crate::posed::Posed>,
 ) -> Vec<Projector> {
     let mut nodes: Vec<_> = doc
         .scene()
@@ -149,7 +159,19 @@ pub(crate) fn collect(
         if !doc.is_entity_visible(id) {
             continue;
         }
-        let aim = e.get("target").and_then(|t| targets.get(t.trim())).copied();
+        let mut aim = e.get("target").and_then(|t| targets.get(t.trim())).copied();
+        // CSEET Sequence Preview: the light goes where the running scene has it, and the pose says where it aims.
+        let moved = poses.get(&id).map(|p| {
+            let mut moved = e.clone();
+            moved.set("origin", format!("{} {} {}", p.origin.x, p.origin.y, p.origin.z));
+            moved.set("angles", format!("{} {} {}", p.angles.x, p.angles.y, p.angles.z));
+            aim = None;
+            moved
+        });
+        if poses.get(&id).is_some_and(|p| !p.visible) {
+            continue;
+        }
+        let e = moved.as_ref().unwrap_or(e);
         let io = overrides.iter().find(|o| o.id == id);
         let Some(mut p) = describe_with(e, aim, io) else { continue };
         let frame = key_f(e, "textureframe").unwrap_or(0.0).max(0.0) as u32;
@@ -248,6 +270,14 @@ mod tests {
         let d = describe(&ent(&[("origin", "0 0 0")]), None).unwrap();
         assert_eq!((d.fov_deg, d.near_z, d.far_z), (45.0, 4.0, 750.0));
         assert!(close(d.color, [BRIGHTNESS; 3]));
+    }
+
+    #[test]
+    fn the_fourth_number_of_the_color_is_the_brightness() {
+        let p = describe(&ent(&[("origin", "0 0 0"), ("lightcolor", "255 0 255 5100")]), None).unwrap();
+        assert!((p.color[0] - 20.0 * SDK_BRIGHTNESS).abs() < 1e-3 && p.color[1] == 0.0);
+        let gmod = ent(&[("origin", "0 0 0"), ("lightcolor", "255 255 255 200"), ("lightstrength", "3")]);
+        assert!((describe(&gmod, None).unwrap().color[0] - 3.0 * BRIGHTNESS).abs() < 1e-4);
     }
 
     #[test]

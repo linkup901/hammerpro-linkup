@@ -1385,6 +1385,34 @@ fn sew_closes_cracks_between_equal_powers() {
     assert!(untouched(&state, fb));
 }
 
+/// Isa's exam terrain strip: the heights met, the texture blend did not.
+#[test]
+fn sew_joins_the_texture_blend_of_one_material() {
+    let mut state = state_with(&[]);
+    let mut tool = DisplacementTool::new();
+    let a = block(&mut state, DVec3::new(-256.0, -128.0, -16.0), DVec3::new(0.0, 128.0, 0.0));
+    let b = block(&mut state, DVec3::new(0.0, -128.0, -16.0), DVec3::new(256.0, 128.0, 0.0));
+    let (fa, fb) = (side_facing(&state, a, DVec3::Z), side_facing(&state, b, DVec3::Z));
+    make_disps(&mut state, &mut tool, &[fa, fb], 2);
+    let set = |state: &mut AppState, f: FaceRef, v: f64| {
+        let mut d = state.doc.face_side(f).and_then(|s| s.disp.as_deref().cloned()).expect("disp");
+        d.alphas = vec![v; 25];
+        state.doc.set_disp_data("set", vec![(f, d)]).expect("set");
+    };
+    set(&mut state, fa, 200.0);
+    set(&mut state, fb, 100.0);
+    let seam = |state: &AppState, f: FaceRef| -> Vec<f64> {
+        let m = mesh(state, f);
+        let d = state.doc.face_side(f).and_then(|s| s.disp.as_deref().cloned()).expect("disp");
+        (0..25).filter(|k| m.base_positions[*k].x.abs() < 1e-6).map(|k| d.alphas[k]).collect()
+    };
+    state.doc.select_faces(&[fa, fb], SelectOp::Replace);
+    assert!(tool.sew(&mut state) > 0);
+    assert_eq!(seam(&state, fa), vec![150.0; 5]);
+    assert_eq!(seam(&state, fb), vec![150.0; 5]);
+    assert_eq!(tool.sew(&mut state), 0, "nothing left to join");
+}
+
 #[test]
 fn sew_puts_finer_edges_on_coarser_ones_and_joins_corners() {
     let mut state = state_with(&[]);

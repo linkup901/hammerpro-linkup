@@ -289,6 +289,12 @@ impl Engine {
                 match job.rx.try_recv() {
                     Ok(Msg::Checks(r)) => {
                         job.answered = true;
+                        // CSEET: the blend fix will want the mounted blend materials.
+                        if r.problems.iter().any(|p| p.code == "terrain_tiling")
+                            && let Some(fs) = crate::tiling_blend::content(assets)
+                        {
+                            crate::tiling_blend::warm(fs);
+                        }
                         out.checks = Some(r);
                     }
                     Ok(Msg::Leak(r)) => {
@@ -519,9 +525,10 @@ fn run_job(
         let reduced = LeakInput {
             brushes: input.brushes.iter().filter(|b| !set.contains(&b.id)).cloned().collect(),
             seeds: input.seeds.clone(),
+            portals: input.portals.clone(),
         };
         match find_leaks(&reduced, cancel) {
-            Some(r) if !r.leaks() && !r.incomplete => {}
+            Some(r) if !r.leaks() && !r.incomplete && r.portals_intact(&report) => {}
             Some(_) => candidates.clear(),
             None => return,
         }

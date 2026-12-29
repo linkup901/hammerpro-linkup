@@ -7,7 +7,7 @@ use super::*;
 
 fn scratch(name: &str) -> PathBuf {
     let root = std::env::var_os("HP_SCRATCH").map_or_else(std::env::temp_dir, PathBuf::from);
-    let dir = root.join("hp-ui-textures-shader").join(name);
+    let dir = root.join(format!("hp-ui-textures-shader-{}", std::process::id())).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::create_dir_all(&dir);
     dir

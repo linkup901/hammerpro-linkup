@@ -1,7 +1,7 @@
 use egui::{RichText, Ui};
 use hp_app::actions::key_label;
 use hp_app::runtime::HealthRuntime;
-use hp_app::state::AssetStatus;
+use hp_app::state::{AssetStatus, AssetsApi};
 use hp_app::{AppState, Severity, t, tf, theme};
 use hp_editor::{Document, ObjRef, Problem, Severity as ProblemSeverity};
 
@@ -62,6 +62,11 @@ pub(crate) fn limit_name(id: &str) -> String {
 }
 
 pub(crate) fn describe(p: &Problem, doc: &Document) -> String {
+    let text = describe_visible(p, doc);
+    if p.hidden { tf!("problems.on_hidden", text) } else { text }
+}
+
+fn describe_visible(p: &Problem, doc: &Document) -> String {
     let n = p.objects.len();
     let faces = p.faces.len();
     let a = |i: usize| p.arg(i);
@@ -220,6 +225,7 @@ pub(crate) fn describe(p: &Problem, doc: &Document) -> String {
         "parent_ambiguous" => tf!("problems.parent_ambiguous", a(0), a(1), a(2), a(3)),
         "terrain_tiling" => tf!("problems.terrain_tiling", a(1), a(2), a(0)),
         "disp_unlinked_join" => tf!("problems.disp_unlinked_join", a(0), a(1), a(2)),
+        "buried_terrain" => tf!("problems.buried_terrain", a(0), a(1), a(2)),
         "light_group_mismatch" => tf!("problems.light_group_mismatch", a(0), a(1)),
         "light_no_falloff" => tf!("problems.light_no_falloff", a(0)),
         "footstep_no_surfaceprop" => tf!("problems.footstep_no_surfaceprop", a(0), a(3)),
@@ -232,6 +238,7 @@ pub(crate) fn describe(p: &Problem, doc: &Document) -> String {
         "static_physics_model" => tf!("problems.static_physics_model", a(0), a(1), a(2)),
         "static_not_staticprop" => tf!("problems.static_not_staticprop", a(0), a(1), a(2)),
         "physics_no_collision" => tf!("problems.physics_no_collision", a(0), a(1), a(2)),
+        "static_prop_scale" => tf!("problems.static_prop_scale", a(0), a(1), a(3), a(2)),
         "bad_skin" => tf!("problems.bad_skin", a(0), a(1), a(2), a(3)),
         "bad_body" => tf!("problems.bad_body", a(0), a(1), a(2), a(3)),
         c @ ("edict_dynamic_to_static"
@@ -687,6 +694,7 @@ impl ProblemsDialog {
             }
             let row_h = 24.0;
             let doc = &state.doc;
+            let assets = &mut *state.assets;
             let any_fixable =
                 self.rows.iter().filter_map(|&pi| rt.problems.get(pi)).any(|p| p.fixable && !rt.is_ignored(p));
             let fix_slot = if any_fixable { button_width(ui, t!("problems.fix")) } else { 0.0 };
@@ -700,7 +708,7 @@ impl ProblemsDialog {
                         let Some(&pi) = self.rows.get(i) else { continue };
                         let Some(p) = rt.problems.get(pi) else { continue };
                         let slots = RowSlots { row_h, fix: fix_slot };
-                        if let Some(a) = row_ui(ui, slots, p, pi, doc, rt.is_ignored(p), &self.selected, review_name) {
+                        if let Some(a) = row_ui(ui, slots, p, pi, doc, assets, rt.is_ignored(p), &self.selected, review_name) {
                             action = Some(a);
                         }
                     }
@@ -712,9 +720,9 @@ impl ProblemsDialog {
         }
         match action {
             Some(RowAction::Fix(i)) => self.fix(state, i),
-            Some(RowAction::FixTiling(i, fix)) => {
+            Some(RowAction::FixTiling(i, fix, blend)) => {
                 if let Some(p) = state.runtime.health.problems.get(i).cloned() {
-                    super::seamless::run_tiling(state, fix, None, Some(&p));
+                    super::seamless::run_tiling(state, fix, None, Some(&p), blend.as_deref());
                 }
             }
             Some(RowAction::GoTo(i)) => self.go_to(state, i),
@@ -756,8 +764,8 @@ impl ProblemsDialog {
 enum RowAction {
     ShowDetail,
     Fix(usize),
-    /// CSEET: the terrain_tiling chooser.
-    FixTiling(usize, hp_editor::seamless::tiling::TilingFix),
+    /// CSEET: the terrain_tiling chooser, with the blend material picked for the blend fix.
+    FixTiling(usize, hp_editor::seamless::tiling::TilingFix, Option<String>),
     GoTo(usize),
     View(usize, bool),
     Ignore(usize),
@@ -788,6 +796,7 @@ fn row_ui(
     p: &Problem,
     index: usize,
     doc: &Document,
+    assets: &mut dyn AssetsApi,
     ignored: bool,
     selected: &Option<String>,
     review_name: &mut String,
@@ -825,8 +834,8 @@ fn row_ui(
         if slots.fix > 0.0 {
             slot(ui, slots.fix, &mut |ui| {
                 if p.fixable && !ignored && p.code == "terrain_tiling" {
-                    if let Some(fix) = super::seamless::tiling_menu(ui) {
-                        action = Some(RowAction::FixTiling(index, fix));
+                    if let Some((fix, blend)) = super::seamless::tiling_menu(ui, assets, doc, &p.faces) {
+                        action = Some(RowAction::FixTiling(index, fix, blend));
                     }
                 } else if p.fixable && !ignored && ui.button(t!("problems.fix")).on_hover_text(fix_hint(p.code)).clicked() {
                     action = Some(RowAction::Fix(index));

@@ -274,7 +274,7 @@ fn collect_paths<'a>(v: &'a Value, key: Option<&str>, out: &mut Vec<&'a str>) {
 }
 
 /// Tools whose path arguments are only read (opened), never written.
-pub(crate) const READ_PATH_TOOLS: &[&str] = &["open_map"];
+pub(crate) const READ_PATH_TOOLS: &[&str] = &["open_map", "scene_timeline"];
 
 /// What a tool does with a path, for the folder prompt.
 pub(crate) fn verb_for(tool: &str, path: &Path) -> &'static str {

@@ -44,7 +44,7 @@ use paint::{
 pub use sculpt::BoundsLimit;
 #[cfg(test)]
 use seams::nearest_disp_face;
-use seams::{UNDO_SEW, brush_faces, edge_neighbours, plan_live_sew, plan_sew};
+use seams::{UNDO_SEW, brush_faces, edge_neighbours, plan_live_sew, plan_sew, plan_sew_with_blend};
 pub use subdivision::SubdivisionShape;
 pub use tags::{TagKind, TagSettings, TagValue};
 
@@ -390,7 +390,7 @@ impl DisplacementTool {
             self.warn(state, text);
             return 0;
         }
-        let plan = plan_sew(&state.doc, &faces, &[]);
+        let plan = plan_sew_with_blend(&state.doc, &faces);
         if plan.updates.is_empty() {
             state.notify(Severity::Info, t!("disp.sew_nothing"));
             return 0;

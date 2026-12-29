@@ -118,6 +118,15 @@ fn pick_file(
         app.state.doc.path().and_then(|p| p.parent()).map(PathBuf::from).or_else(|| {
             app.state.assets.fs().and_then(|fs| fs.game_dir().map(|g| g.join("maps"))).filter(|p| p.is_dir())
         });
+    pick_from(start, filter, ext, ctx)
+}
+
+pub(crate) fn pick_from(
+    start: Option<PathBuf>,
+    filter: String,
+    ext: &'static [&'static str],
+    ctx: &egui::Context,
+) -> Receiver<Option<PathBuf>> {
     let (tx, rx) = crossbeam_channel::bounded(1);
     let mut dialog = rfd::FileDialog::new().add_filter(filter, ext);
     if let Some(s) = start {

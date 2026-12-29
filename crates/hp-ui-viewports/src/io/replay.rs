@@ -17,12 +17,21 @@ pub struct ReplayEvent {
     pub name: String,
     pub parameter: String,
     pub target: String,
+    /// For an input: the connection that sent it.
+    pub link: Option<super::timeline::Link>,
 }
 
-#[derive(Default, Debug)]
+#[derive(Debug)]
 pub(super) struct Trace {
     pub events: Vec<ReplayEvent>,
     pub limited: bool,
+    pub limit: usize,
+}
+
+impl Default for Trace {
+    fn default() -> Self {
+        Trace { events: Vec::new(), limited: false, limit: EVENT_LIMIT }
+    }
 }
 
 impl Trace {
@@ -37,7 +46,7 @@ impl Trace {
         parameter: &str,
         target: &str,
     ) {
-        if self.events.len() >= EVENT_LIMIT {
+        if self.events.len() >= self.limit {
             self.limited = true;
             return;
         }
@@ -50,7 +59,15 @@ impl Trace {
             name: text(name),
             parameter: text(parameter),
             target: text(target),
+            link: None,
         });
+    }
+
+    /// Where the last event came from.
+    pub(super) fn link(&mut self, link: Option<super::timeline::Link>) {
+        if let Some(e) = self.events.last_mut().filter(|_| !self.limited) {
+            e.link = link;
+        }
     }
 }
 
@@ -287,7 +304,7 @@ pub fn replay_with(
             for (id, output) in fired {
                 sim.fire(state, id, output);
             }
-            sim.set_moved(&trains.transforms());
+            sim.set_carried(&doors, &trains);
             if blocked_step.is_some() || sim.trace.as_ref().is_some_and(|t| t.limited) {
                 break 'route;
             }

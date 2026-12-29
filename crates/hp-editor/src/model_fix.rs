@@ -90,7 +90,7 @@ fn file_stem(path: &str) -> &str {
     name.strip_suffix(".mdl").unwrap_or(name)
 }
 
-fn edit_distance(a: &str, b: &str) -> usize {
+pub(crate) fn edit_distance(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();
     let mut prev: Vec<usize> = (0..=b.len()).collect();
@@ -154,6 +154,44 @@ fn int_key(e: &Entity, key: &str) -> Option<i64> {
     v.parse::<i64>().ok().or_else(|| v.parse::<f64>().ok().filter(|f| f.is_finite()).map(|f| f as i64))
 }
 
+/// CSEET: the scale of a prop, when it is not 1.
+fn prop_scale(e: &Entity) -> Option<f64> {
+    ["modelscale", "uniformscale"]
+        .iter()
+        .find_map(|k| e.get(k)?.trim().parse::<f64>().ok())
+        .filter(|s| s.is_finite() && *s > 0.0 && (s - 1.0).abs() > 1e-3)
+}
+
+/// CSEET: scaled `prop_static`s in games whose static prop lump has no scale (stock SDK 2013: version 6): the
+/// editor draws them scaled, the game at their own size.
+pub(crate) fn check_static_scale(snap: &MapSnapshot, supported: bool, out: &mut Vec<Problem>) {
+    if supported {
+        return;
+    }
+    for r in &snap.entities {
+        let e = &r.entity;
+        if !class_is(e, &["prop_static"]) {
+            continue;
+        }
+        let Some(s) = prop_scale(e) else { continue };
+        let (id, scale) = (e.id.to_string(), format!("{}", (s * 1000.0).round() / 1000.0));
+        let model = e.get("model").unwrap_or("").to_owned();
+        out.push(
+            problem(
+                Severity::Warning,
+                "static_prop_scale",
+                format!(
+                    "prop_static {id} ({model}) is scaled to {scale}, but this game cannot store the scale of static \
+                     props: it appears at its normal size. Make it prop_dynamic_override"
+                ),
+                vec![ObjRef::Entity(e.id)],
+                true,
+            )
+            .with_args(vec![id, model, "prop_dynamic_override".to_owned(), scale]),
+        );
+    }
+}
+
 /// Model fixer checks: needs [`CheckKnowledge::model_facts`]; without it nothing is reported.
 pub(crate) fn check_models(snap: &MapSnapshot, k: &dyn CheckKnowledge, out: &mut Vec<Problem>) {
     let mut cache: HashMap<String, Option<ModelFacts>> = HashMap::new();
@@ -166,7 +204,9 @@ pub(crate) fn check_models(snap: &MapSnapshot, k: &dyn CheckKnowledge, out: &mut
         let obj = vec![ObjRef::Entity(e.id)];
         if class_is(e, &["prop_static"]) {
             if !f.compiler_keeps_static() {
-                let to = if f.collision { "prop_physics" } else { "prop_dynamic" };
+                // CSEET: it was placed as a static prop, so it must stay where it is: a prop_physics on a wall or
+                // shelf would fall when the map starts. Plain prop_dynamic refuses models with prop_data.
+                let to = "prop_dynamic_override";
                 out.push(
                     problem(
                         Severity::Error,
@@ -504,7 +544,7 @@ pub(crate) fn check_edicts(snap: &MapSnapshot, k: &dyn CheckKnowledge, out: &mut
 
 /// True for the codes whose fix only ever runs when asked one by one (not "Fix all").
 pub fn manual_model_or_edict_fix(code: &str) -> bool {
-    code == "missing_model" || EdictConversion::from_code(code).is_some()
+    code == "missing_model" || code == "static_prop_scale" || EdictConversion::from_code(code).is_some()
 }
 
 impl Document {
@@ -553,7 +593,7 @@ impl Document {
     pub(crate) fn fix_model_problem(&mut self, p: &Problem) -> EditResult<bool> {
         let ids = Self::entity_ids_of(p);
         match p.code {
-            "static_physics_model" | "static_not_staticprop" | "physics_no_collision" => {
+            "static_physics_model" | "static_not_staticprop" | "physics_no_collision" | "static_prop_scale" => {
                 let to = p.arg(2);
                 if to.is_empty() {
                     return Ok(false);
@@ -890,7 +930,7 @@ mod tests {
         let m = ent(&mut doc, "prop_static", &[("model", "models/a/barrel01.mdl")]);
         let p = run(&doc);
         let get = |code: &str| p.iter().find(|x| x.code == code).unwrap_or_else(|| panic!("{code}")).clone();
-        assert_eq!(get("static_physics_model").arg(2), "prop_physics");
+        assert_eq!(get("static_physics_model").arg(2), "prop_dynamic_override");
         assert_eq!(get("static_not_staticprop").objects, vec![ObjRef::Entity(b)]);
         assert_eq!(get("physics_no_collision").objects, vec![ObjRef::Entity(c)]);
         assert_eq!(get("bad_skin").arg(3), "2");
@@ -900,7 +940,7 @@ mod tests {
         assert_eq!(missing.arg(3).split('|').next(), Some("models/b/barrel01.mdl"));
         assert!(crate::problems::Problem::manual_fix_only(&missing));
         check_undo_redo(&mut doc, |doc| assert!(doc.fix_problem(&get("static_physics_model")).expect("fix")));
-        assert_eq!(doc.scene.entities[&a].entity.classname, "prop_physics");
+        assert_eq!(doc.scene.entities[&a].entity.classname, "prop_dynamic_override", "it stays on its wall");
         let vg = doc.visgroup_by_name(MODEL_FIX_VISGROUP).expect("visgroup");
         assert!(doc.visgroup_members(vg).contains(&ObjRef::Entity(a)));
         for code in ["bad_skin", "bad_body", "static_not_staticprop", "physics_no_collision", "missing_model"] {
@@ -915,6 +955,29 @@ mod tests {
         for code in ["static_physics_model", "static_not_staticprop", "physics_no_collision", "bad_skin", "bad_body"] {
             assert!(!left.iter().any(|x| x.code == code), "{code}");
         }
+    }
+
+    #[test]
+    fn scaled_static_props_are_reported_for_games_without_the_field() {
+        use crate::limits::LimitProfile;
+        let mut doc = Document::new_empty();
+        let big = ent(&mut doc, "prop_static", &[("model", "models/a/crate.mdl"), ("modelscale", "1.5")]);
+        ent(&mut doc, "prop_static", &[("model", "models/a/crate.mdl"), ("modelscale", "1.0")]);
+        ent(&mut doc, "prop_dynamic", &[("model", "models/a/crate.mdl"), ("modelscale", "2")]);
+        let of = |doc: &Document, p: LimitProfile| -> Vec<Problem> {
+            check_snapshot(&MapSnapshot::capture(doc), &facts(), &p.check_options())
+                .into_iter()
+                .filter(|x| x.code == "static_prop_scale")
+                .collect()
+        };
+        assert!(of(&doc, LimitProfile::Gmod64).is_empty());
+        let p = of(&doc, LimitProfile::Stock);
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].objects, vec![ObjRef::Entity(big)]);
+        assert!(p[0].manual_fix_only());
+        assert!(doc.fix_problem(&p[0]).expect("fix"));
+        assert_eq!(doc.scene.entities[&big].entity.get("modelscale"), Some("1.5"), "the size is kept");
+        assert!(of(&doc, LimitProfile::Stock).is_empty());
     }
 
     #[test]

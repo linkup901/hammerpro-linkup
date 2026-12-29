@@ -509,6 +509,29 @@ fn one_grounding_tolerance_for_settle_and_the_placement_tools() {
     assert!(near(origin(&s, p).z, 3.0));
 }
 
+/// Isa's exam house: drawers most of the way under a thin func_detail floor fell to the ground below it, while the
+/// taller stove, just as deep, came back up.
+#[test]
+fn settle_brings_a_mostly_sunk_prop_back_up_through_a_thin_floor() {
+    let m = "models/hp_test/sunk_drawer.mdl";
+    pin_shape(m, 0, crate_shape(m));
+    let mut s = hp_app::testing::test_state();
+    for (lo, hi) in [([900.0, 900.0, 96.0], [1100.0, 1100.0, 100.0]), ([900.0, 900.0, 0.0], [1100.0, 1100.0, 16.0])] {
+        ok(&mut s, "create_brush", json!({ "min": lo, "max": hi, "material": "BRICK/WALL" }));
+    }
+    // 20 units tall, base 3 under its origin: three quarters of it are under the thin floor (top at 100).
+    let p = prop(&mut s, m, [1000.0, 1000.0, 88.0]);
+    let me = [hp_editor::ObjRef::Entity(p as u32)];
+    let rep = super::place_ui::settle(&mut s, Some(&me), "Settle floating objects").expect("settle");
+    assert_eq!((rep.floating, rep.sunk), (0, 1));
+    assert!(near(origin(&s, p).z, 103.0), "{}", origin(&s, p).z);
+    // Entirely under it: the ground below is where it belongs.
+    let q = prop(&mut s, m, [1000.0, 1000.0, 60.0]);
+    let rep = super::place_ui::settle(&mut s, Some(&[hp_editor::ObjRef::Entity(q as u32)]), "Settle floating objects").expect("settle");
+    assert_eq!((rep.floating, rep.sunk), (1, 0));
+    assert!(near(origin(&s, q).z, 19.0), "{}", origin(&s, q).z);
+}
+
 #[test]
 fn review_visgroup_and_model_inventory_tools() {
     let m = "models/hp_test/review_crate.mdl";

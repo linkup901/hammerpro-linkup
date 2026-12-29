@@ -213,12 +213,19 @@ impl DetailJob {
             let reduced = LeakInput {
                 brushes: input.brushes.iter().filter(|b| !set.contains(&b.id)).cloned().collect(),
                 seeds: input.seeds.clone(),
+                portals: input.portals.clone(),
             };
             let Some(r) = find_leaks(&reduced, cancel) else {
                 return DetailSuggestion { incomplete: true, ..DetailSuggestion::default() };
             };
             if r.incomplete {
                 return DetailSuggestion { candidates, incomplete: true, ..DetailSuggestion::default() };
+            }
+            if r.leak.is_none() && !r.portals_intact(&report) {
+                // CSEET: together they open the wall between two areaportal areas: keep half of them and look again.
+                let half = candidates.len().div_ceil(2);
+                kept.extend(candidates.drain(..half).map(|c| c.id));
+                continue;
             }
             let Some(path) = r.leak else {
                 return DetailSuggestion {

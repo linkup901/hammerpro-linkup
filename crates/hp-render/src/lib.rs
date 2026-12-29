@@ -791,6 +791,7 @@ const OPT_HDR_TINT: u32 = 1 << 27;
 const OPT_MODEL_LODS: u32 = 1 << 28;
 pub(crate) const OPT_BAKED_SHADOW_PASS: u32 = 1 << 29;
 const OPT_LIT_LDR: u32 = 1 << 30;
+const OPT_TEXTURED_PROJECTORS: u32 = 1 << 31;
 const VERTEX_DOT_PX: u32 = 3;
 
 struct OptionsUniform {
@@ -3030,6 +3031,9 @@ impl Renderer {
         }
         if cam.is_ortho && light_background(params.background) {
             o.opts[0] |= OPT_LIGHT_BACKGROUND;
+        }
+        if !cam.is_ortho && self.textured_projectors() {
+            o.opts[0] |= OPT_TEXTURED_PROJECTORS;
         }
         if self.probing {
             o.opts[0] |= OPT_PROBE;

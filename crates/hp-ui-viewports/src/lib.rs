@@ -1,6 +1,8 @@
 pub mod autopan;
 pub mod camera;
+pub mod design;
 pub mod fly_texture;
+pub mod ghost;
 pub mod input;
 pub mod io;
 pub mod layers;
@@ -15,6 +17,7 @@ pub mod perf_ui;
 pub mod pick;
 pub mod placement;
 pub mod player;
+pub mod scene_start;
 pub mod render_cache;
 mod tr;
 pub mod trackpad;
@@ -259,6 +262,16 @@ pub struct Viewports {
     player_clusters: player::ObjClusters,
     player_groups: Option<std::sync::Arc<Vec<bool>>>,
     player_flow_key: Option<(Vec<bool>, Vec<Option<hp_editor::limits::portals::ScreenRect>>)>,
+    /// CSEET Sequence Preview: the eyes of the player while a scene camera has the view.
+    player_eyes: Option<hp_app::view::Camera3d>,
+    /// CSEET Sequence Preview: distances, view cones and the test player in the editor views.
+    design: design::Design,
+    /// The views show a moment of the Scene timeline.
+    timeline_shown: bool,
+    /// The actor of the selected script is shown.
+    ghost: bool,
+    /// The clock of the recorded walk.
+    walk_time: f64,
     capture_view: Option<usize>,
     swallow: bool,
     menu: Option<OpenMenu>,
@@ -344,6 +357,11 @@ impl Viewports {
             player_clusters: player::ObjClusters::default(),
             player_groups: None,
             player_flow_key: None,
+            player_eyes: None,
+            design: design::Design::default(),
+            timeline_shown: false,
+            ghost: false,
+            walk_time: 0.0,
             capture_view: None,
             swallow: false,
             menu: None,
@@ -479,6 +497,8 @@ impl Viewports {
 
         self.poll_prefab(state);
         self.picker.sync(state);
+        self.show_timeline(state);
+        self.design.update(state);
         for layer in &mut self.layers {
             layer.prepare(state);
         }
@@ -551,6 +571,8 @@ impl Viewports {
 
         let tool_id = tool.id();
         let nav_view = self.navigate(&ctx, state, &input, &slots, hovered, &cfg, ppp, dnd_active, tool);
+        // CSEET Sequence Preview: after the simulation of this frame, before the scene sync.
+        state.assets.set_scene_poses(&state.scene_play);
         if self.is_cursor_free() {
             input.modifiers.alt = false;
         }
@@ -601,6 +623,53 @@ impl Viewports {
         if self.wants_frames() {
             ctx.request_repaint();
         }
+    }
+
+    /// CSEET Sequence Preview: the moment of the Scene timeline, unless the player view runs the scene itself.
+    fn show_timeline(&mut self, state: &mut AppState) {
+        if self.player_view.is_some() {
+            self.timeline_shown = false;
+            self.ghost = false;
+            state.runtime.scene_design.ghost = None;
+            return;
+        }
+        self.ghost = ghost::update(state, self.ghost);
+        match &state.runtime.scene_design.frame {
+            Some(f) => {
+                state.scene_play.set(f.poses.clone());
+                state.assets.set_projector_overrides(&f.lights);
+                let moved: Vec<_> = f.moved.iter().map(|m| (m.entity, m.matrix)).collect();
+                state.assets.set_play_transforms(&moved);
+                self.timeline_shown = true;
+            }
+            None if self.timeline_shown => {
+                state.scene_play.set(Vec::new());
+                state.assets.set_projector_overrides(&[]);
+                state.assets.set_play_transforms(&[]);
+                self.timeline_shown = false;
+            }
+            None => {}
+        }
+    }
+
+    /// Keeps the way of the player for the Scene timeline.
+    fn record_walk(&mut self, state: &mut AppState, dt: f64) {
+        if self.player_io.is_none() {
+            self.walk_time = 0.0;
+            state.runtime.scene_design.walk.clear();
+        }
+        let walk = &mut state.runtime.scene_design.walk;
+        if self.walk_time <= io::run::LONGEST && walk.last().is_none_or(|w| self.walk_time - w.at >= 0.1) {
+            let p = &state.runtime.lab.player;
+            walk.push(hp_app::runtime::WalkPoint {
+                at: self.walk_time,
+                feet: p.feet,
+                yaw: state.cameras.cam3d.yaw_deg,
+                crouched: p.crouched,
+            });
+        }
+        // The simulation takes no longer steps either.
+        self.walk_time += dt.clamp(0.0, 0.1);
     }
 
     pub fn wants_frames(&self) -> bool {
@@ -676,18 +745,31 @@ impl Viewports {
         if dt > 0.2 {
             log::info!("player view: a frame took {:.0} ms", dt * 1000.0);
         }
-        let leave = !state.runtime.lab.player.active || three_d(v).is_none() || input.escape_pressed;
+        // CSEET: Escape leaves a scene camera first.
+        let mut escape = input.escape_pressed;
+        if escape && self.player_io.as_mut().is_some_and(|s| s.leave_scene_view()) {
+            input::consume_escape(ctx);
+            escape = false;
+        }
+        if let Some(eyes) = self.player_eyes.take() {
+            state.cameras.cam3d = eyes;
+        }
+        let leave = !state.runtime.lab.player.active || three_d(v).is_none() || escape;
         if leave {
             if input.escape_pressed {
                 input::consume_escape(ctx);
             }
             state.runtime.lab.player.active = false;
+            design::finish_tuning(state);
             if let Some(cam) = state.runtime.lab.player.saved_camera.take() {
                 state.cameras.cam3d = cam;
             }
             state.assets.set_player_model(None);
+            state.scene_play.set(Vec::new());
+            state.runtime.lab.player.scene = Default::default();
             self.player_doors = player::Doors::default();
             state.assets.set_play_transforms(&[]);
+            state.assets.set_physics_bones(&[]);
             state.runtime.health.play_from = None;
             state.runtime.health.play_view = None;
             state.runtime.health.play_open_doors.clear();
@@ -739,6 +821,75 @@ impl Viewports {
             s.hearing = !s.hearing;
             state.settings_dirty = true;
         }
+        let (scene_key, restart) = ctx.input_mut(|i| {
+            (
+                i.consume_key(egui::Modifiers::NONE, egui::Key::O),
+                i.consume_key(egui::Modifiers::NONE, egui::Key::R),
+            )
+        });
+        state.runtime.lab.player.hide_scene ^= scene_key;
+        let (up, down, all, keep) = ctx.input_mut(|i| {
+            let all = i.modifiers.shift;
+            let mut key = |key| {
+                i.consume_key(egui::Modifiers::NONE, key) || i.consume_key(egui::Modifiers::SHIFT, key)
+            };
+            (key(egui::Key::PageUp), key(egui::Key::PageDown), all, key(egui::Key::P))
+        });
+        state.runtime.scene_design.keep ^= keep && !state.runtime.scene_design.tuned.is_empty();
+        if up || down {
+            for t in design::tune(state, if up { 50.0 } else { -50.0 }, all) {
+                if let Some(sim) = &mut self.player_io {
+                    sim.tune(t.entity, t.key, t.value);
+                }
+            }
+        }
+        let (start_key, camera_key) = ctx.input_mut(|i| {
+            (
+                i.consume_key(egui::Modifiers::NONE, egui::Key::G),
+                i.consume_key(egui::Modifiers::NONE, egui::Key::J),
+            )
+        });
+        if start_key {
+            let picked: Vec<_> = state
+                .doc
+                .scene()
+                .entities()
+                .values()
+                .filter(|n| state.doc.selection().contains(hp_editor::ObjRef::Entity(n.entity.id)))
+                .map(|n| hp_app::runtime::SceneInput::to(n.entity.id, scene_start::start_input(&n.entity.classname), ""))
+                .collect();
+            if picked.is_empty() {
+                state.notify(Severity::Info, t!("viewport.scene.nothing_selected"));
+            }
+            state.runtime.lab.player.scene_inputs.extend(picked);
+        }
+        if camera_key && let Some(cam) = state.runtime.lab.player.saved_camera {
+            let p = &mut state.runtime.lab.player;
+            p.feet = cam.pos - DVec3::Z * player::EYE;
+            p.velocity = DVec3::ZERO;
+            p.on_ground = false;
+        }
+        if input.pressed[PRIMARY] && input.focused {
+            let none = std::collections::HashSet::new();
+            let hidden = self.player_io.as_ref().map_or(&none, |s| s.hidden());
+            let eye = player::eye(&state.runtime.lab.player);
+            if let Some(id) = scene_start::aimed(state, hidden, eye, state.cameras.cam3d.forward()) {
+                let class = state.doc.scene().entity(id).map(|n| n.entity.classname.clone()).unwrap_or_default();
+                let (what, param) = match class.to_ascii_lowercase().starts_with("npc_") {
+                    true if input.modifiers.shift => ("SetHealth", "0"),
+                    true => ("Interrupt", ""),
+                    false => ("Break", ""),
+                };
+                state.runtime.lab.player.scene_inputs.push(hp_app::runtime::SceneInput::to(id, what, param));
+            }
+        }
+        if restart {
+            self.player_io = None;
+            self.player_trains = None;
+            self.player_doors = player::Doors::default();
+            self.player_lights = player::PlayerLights::default();
+        }
+        self.record_walk(state, dt);
         let next = next_model.then(|| player::next_player_model(state, &state.runtime.lab.player.model)).flatten();
         {
             let p = &mut state.runtime.lab.player;
@@ -762,7 +913,7 @@ impl Viewports {
             }
         }
         let fly = self.keys.fly_input_with(input.modifiers, true);
-        let m = player::Move {
+        let mut m = player::Move {
             forward: fly.forward,
             right: fly.right,
             jump: ctx.input(|i| i.key_down(egui::Key::Space)) && input.focused,
@@ -771,7 +922,13 @@ impl Viewports {
         };
         let mut p = state.runtime.lab.player.clone();
         let cam = state.cameras.cam3d;
-        let sim = self.player_io.get_or_insert_with(|| io::IoSim::new(state));
+        let sim = self.player_io.get_or_insert_with(|| {
+            let mut sim = io::IoSim::new(state);
+            for t in &state.runtime.scene_design.tuned {
+                sim.tune(t.entity, t.key, t.value);
+            }
+            sim
+        });
         let trains = self.player_trains.get_or_insert_with(|| trains::Trains::new(state));
         for (name, start) in std::mem::take(&mut p.train_requests) {
             trains.request(name.as_deref(), start);
@@ -788,9 +945,18 @@ impl Viewports {
                 sim.use_entity(state, &mut self.player_doors, id, p.feet);
             }
         }
-        let mut transforms = self.player_doors.animate(dt);
+        self.player_doors.animate(dt);
         let height = if p.crouched { player::CROUCH_HEIGHT } else { player::HEIGHT };
         let span = hp_app::runtime::Span::new("player_io");
+        sim.refresh(state, &self.player_doors, trains, p.feet, dt);
+        // Down is positive in the game, up in the camera.
+        sim.set_look(-cam.pitch_deg, cam.yaw_deg);
+        for i in std::mem::take(&mut p.scene_inputs) {
+            match i.id {
+                Some(id) => sim.send_to(id, &i.input, &i.param),
+                None => sim.send(&i.target, &i.input, &i.param),
+            }
+        }
         sim.step(state, &mut self.player_doors, p.feet, height, dt);
         drop(span);
         for (id, input, param) in sim.take_train_inputs() {
@@ -820,9 +986,18 @@ impl Viewports {
         for (id, output) in trains.take_fired() {
             sim.fire(state, id, output);
         }
-        let moved = trains.transforms();
-        sim.set_moved(&moved);
-        transforms.extend(moved);
+        let mut transforms = sim.set_carried(&self.player_doors, trains);
+        state.scene_play.set(sim.scene_poses(state, &self.player_doors, p.feet));
+        if sim.has_scene() {
+            p.scene = std::sync::Arc::new(sim.scene_report(state, &self.player_doors, p.feet));
+        }
+        let scene_view = sim.scene_view();
+        if scene_view.is_some_and(|(_, _, held)| held) {
+            m = player::Move::default();
+        }
+        // CSEET: what the scene's physics moves.
+        transforms.extend(sim.physics_transforms(state));
+        state.assets.set_physics_bones(&sim.physics().bones());
         p.trains = trains.report();
         if world.as_ref().map(std::sync::Arc::as_ptr)
             != self.player_world.as_ref().map(|(w, _)| std::sync::Arc::as_ptr(w))
@@ -940,24 +1115,35 @@ impl Viewports {
             state.assets.set_play_hidden(&objs);
         }
         let span = hp_app::runtime::Span::new("player_props");
-        self.player_props.update(state, p.feet, &self.player_doors, trains, &self.player_io_hidden);
+        // CSEET: what the scene moves is not where the map has it: the player does not bump into the empty place.
+        let mut absent = self.player_io_hidden.clone();
+        absent.extend(state.scene_play.poses.iter().map(|pose| pose.entity));
+        absent.extend(sim.physics_transforms(state).into_iter().map(|(id, _)| id));
+        self.player_props.update(state, p.feet, &self.player_doors, trains, &absent);
         drop(span);
         let c = player::DocCollider {
             state,
             props: Some(&self.player_props),
             except: None,
             doors: Some(&self.player_doors),
-            hidden: Some(&self.player_io_hidden),
+            hidden: Some(&absent),
             trains: Some(&*trains),
         };
         let span = hp_app::runtime::Span::new("player_move");
-        let pushes = player::step(&mut p, m, cam.yaw_deg, cam.pitch_deg, dt, &c);
+        let mut pushes = player::step(&mut p, m, cam.yaw_deg, cam.pitch_deg, dt, &c);
+        pushes.retain(|(id, _)| !sim.physics().owns(*id));
         drop(span);
         if let Some(yaw) = player::teleport(state, &mut p, Some(&*trains)) {
             state.cameras.cam3d.yaw_deg = yaw;
         }
         state.cameras.cam3d.pos = player::camera_position(state, &p, Some(&*trains));
         let pose = player::model_pose(&mut p, cam.yaw_deg, dt);
+        if let Some((origin, angles, _)) = scene_view {
+            self.player_eyes = Some(state.cameras.cam3d);
+            state.cameras.cam3d.pos = origin;
+            state.cameras.cam3d.pitch_deg = (-angles.x).clamp(-89.0, 89.0);
+            state.cameras.cam3d.yaw_deg = angles.y;
+        }
         let third = p.third_person;
         p.light_styles = light_report;
         state.runtime.lab.player = p;
@@ -1689,6 +1875,8 @@ impl Viewports {
                     let depth = self.depth_2d(state, view.kind);
                     self.picker.click(state, &view, p, input.modifiers, depth);
                 }
+            } else if !nav_here && self.design.input(ctx, state, &view, input, pointer_here) {
+                // CSEET: the pointer has a distance ring or the test player.
             } else {
                 let vi = ViewInput {
                     view: &view,
@@ -2299,6 +2487,16 @@ impl Viewports {
                                 choice = Some(MenuChoice::CreateHere);
                             }
                         }
+                        MenuEntry::TestPlayer => {
+                            if ui.add_enabled(enabled, egui::Button::new(t!("viewport.design.here"))).clicked() {
+                                choice = Some(MenuChoice::TestPlayer);
+                            }
+                            if state.runtime.scene_design.player.is_some()
+                                && ui.button(t!("viewport.design.remove")).clicked()
+                            {
+                                choice = Some(MenuChoice::NoTestPlayer);
+                            }
+                        }
                         MenuEntry::PingHere => {
                             if cx.team && ui.add_enabled(enabled, egui::Button::new(t!("viewport.team_ping"))).clicked()
                             {
@@ -2345,6 +2543,12 @@ impl Viewports {
                     );
                 }
             }
+            MenuChoice::TestPlayer => {
+                if let Some(p) = menu.point.filter(|p| p.is_finite()) {
+                    design::put_player(state, p, menu.view.is_2d().then_some(menu.view.kind));
+                }
+            }
+            MenuChoice::NoTestPlayer => state.runtime.scene_design.player = None,
             MenuChoice::CenterHere => {
                 let Some(mut p) = menu.point else { return };
                 match menu.view.kind {

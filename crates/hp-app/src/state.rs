@@ -78,6 +78,27 @@ pub struct MaterialInfo {
 
 pub type CollisionTriangles = Arc<Vec<[[f32; 3]; 3]>>;
 
+/// CSEET Sequence Preview: written by the I/O simulation, read by everything that draws entities.
+#[derive(Clone, Debug, Default)]
+pub struct ScenePlay {
+    pub poses: Vec<hp_seq::actor::ActorPose>,
+    /// Changes whenever `poses` does.
+    pub revision: u64,
+}
+
+impl ScenePlay {
+    pub fn set(&mut self, poses: Vec<hp_seq::actor::ActorPose>) {
+        if self.poses != poses {
+            self.poses = poses;
+            self.revision = self.revision.wrapping_add(1);
+        }
+    }
+
+    pub fn pose(&self, entity: u32) -> Option<&hp_seq::actor::ActorPose> {
+        self.poses.iter().find(|p| p.entity == entity)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProjectorOverride {
     pub id: hp_vmf::Id,
@@ -400,6 +421,14 @@ pub trait AssetsApi {
         Vec::new()
     }
     fn set_projector_overrides(&mut self, _overrides: &[ProjectorOverride]) {}
+    /// CSEET Sequence Preview: draw the entities as the running scene has them (called every frame; no poses, no
+    /// change).
+    fn set_scene_poses(&mut self, _play: &ScenePlay) {}
+    /// CSEET Sequence Preview: lengths, movements, walks and attachments of the models of the mounted game. None
+    /// until the game content is mounted. The answers are cached, so it may be asked every frame.
+    fn anim_source(&self) -> Option<Arc<dyn hp_seq::actor::AnimSource + Send + Sync>> {
+        None
+    }
     fn light_preview(&self) -> Option<LightPreviewReport> {
         None
     }
@@ -730,6 +759,8 @@ pub struct Pointfile {
 }
 
 pub struct AppState {
+    /// CSEET Sequence Preview: how the running scene shows entities now (empty when nothing plays).
+    pub scene_play: ScenePlay,
     pub settings: Settings,
     pub settings_dirty: bool,
     pub keys: KeyBindings,
@@ -768,6 +799,7 @@ impl AppState {
         doc.options_mut().texture_scale_lock = settings.edit.texture_scale_lock;
         doc.options_mut().keep_displacements_on_cut = settings.edit.keep_displacements_on_cut;
         Self {
+            scene_play: ScenePlay::default(),
             settings,
             settings_dirty: false,
             keys,

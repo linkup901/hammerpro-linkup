@@ -105,4 +105,8 @@ extern crate self as hp_mdl;
 #[cfg(test)]
 mod corpus_tests;
 #[cfg(test)]
+mod movement_tests;
+#[cfg(test)]
 mod synthetic_tests;
+#[cfg(test)]
+mod test_walker;

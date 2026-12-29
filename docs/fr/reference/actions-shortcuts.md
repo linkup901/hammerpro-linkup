@@ -219,6 +219,7 @@ Les touches qui ne sont pas des actions (voler dans la vue 3D avec `Z Q S D`, le
 | Options d'affichage > Teinter les brushes func_detail | `toggle_detail_tint` |  |  |  |
 | Options d'affichage > Afficher les clusters visibles | `toggle_pvs` |  |  |  |
 | Options d'affichage > Afficher le nav mesh | `toggle_nav_mesh` |  |  |  |
+| Options d'affichage > Joueur de test (qui le voit là) | `toggle_test_player` |  |  |  |
 | Options d'affichage > Afficher les particules | `toggle_particles` |  |  |  |
 | Options d'affichage > Particules de la sélection uniquement | `toggle_particles_selected` |  |  |  |
 | Options d'affichage > Aperçu des effets de volume | `toggle_entity_fx` |  |  |  |
@@ -258,6 +259,7 @@ Les touches qui ne sont pas des actions (voler dans la vue 3D avec `Z Q S D`, le
 | Panneaux > Navigateur de sons | `show_sound_browser` |  |  | `Maj+F12` |
 | Panneaux > Navigateur de particules | `show_particle_browser` |  |  | `Maj+F11` |
 | Panneaux > Aperçu des particules... | `particle_preview` |  |  |  |
+| Panneaux > Chronologie de scène | `scene_timeline` |  |  |  |
 | Panneaux > Éclairage | `show_lighting` |  |  |  |
 | Panneaux > Prefabs | `show_prefabs` |  |  |  |
 

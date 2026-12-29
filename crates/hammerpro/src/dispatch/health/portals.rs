@@ -68,6 +68,12 @@ fn compiled_files(state: &AppState, ext: &str) -> Vec<PathBuf> {
     {
         out.push(maps.join(&name));
     }
+    // CSEET: the maps folder of the mounted mod, where a map compiled outside the editor goes.
+    if ext == "bsp"
+        && let Some(game) = state.assets.fs().and_then(|fs| fs.game_dir())
+    {
+        out.push(game.join("maps").join(&name));
+    }
     out
 }
 

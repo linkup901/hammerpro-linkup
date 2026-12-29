@@ -734,6 +734,8 @@ fn browser_frames_stay_fast_with_60k_materials() {
 
 #[test]
 fn grid_takes_its_keys_only_while_hovered() {
+    // The toolbar is taller in other languages: another test switching the language would move the grid.
+    let _lang = hp_app::testing::lang_lock();
     let mut state = setup();
     let mut b = TextureBrowser::new();
     let ctx = egui::Context::default();

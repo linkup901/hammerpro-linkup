@@ -445,6 +445,20 @@ impl HealthRuntime {
         let mut sky = self.sky_align.clone();
         self.extra_plan.severity_of(crate::sky_align::CHECK_ID).apply(&mut sky);
         all.extend(sky);
+        // CSEET: hidden objects are not compiled, so problems that are only about them are no errors now.
+        if let Some(snap) = self.checks.as_ref().map(|c| std::sync::Arc::clone(&c.snapshot)) {
+            let solids: std::collections::HashSet<u32> = snap.solids.iter().map(|s| s.id).collect();
+            let entities: std::collections::HashSet<u32> = snap.entities.iter().map(|r| r.entity.id).collect();
+            for p in &mut all {
+                p.mark_hidden(|o| {
+                    let known = match o {
+                        hp_editor::ObjRef::Solid(id) => solids.contains(&id),
+                        hp_editor::ObjRef::Entity(id) => entities.contains(&id),
+                    };
+                    !known || snap.is_visible(o)
+                });
+            }
+        }
         all.sort_by_key(|p| std::cmp::Reverse(p.severity));
         self.problems = all;
         self.recount();

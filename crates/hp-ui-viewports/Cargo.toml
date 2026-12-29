@@ -10,13 +10,15 @@ authors.workspace = true
 hp-app = { path = "../hp-app" }
 hp-cine = { path = "../hp-cine" }
 hp-editor.workspace = true
+hp-fs = { workspace = true }
+hp-fgd = { workspace = true }
 hp-geom.workspace = true
 hp-render.workspace = true
+hp-scenephys.workspace = true
+hp-seq.workspace = true
 hp-vmf.workspace = true
 egui.workspace = true
 glam.workspace = true
 log.workspace = true
 
 [dev-dependencies]
-hp-fgd.workspace = true
-hp-fs.workspace = true

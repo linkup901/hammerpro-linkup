@@ -10,6 +10,7 @@ authors.workspace = true
 hp-app = { path = "../hp-app" }
 hp-physics.workspace = true
 hp-ragdoll.workspace = true
+hp-scenephys.workspace = true
 hp-editor.workspace = true
 hp-geom.workspace = true
 hp-vmf.workspace = true

@@ -143,7 +143,14 @@ impl Document {
         let scene = self.scene();
         let mut hidden = 0usize;
         match export.visibility {
-            VisibilityExport::AsSaved => {}
+            VisibilityExport::AsSaved => {
+                // CSEET: a saved file has everything invisible in `hidden` blocks.
+                map.world.solids.iter_mut().for_each(|s| s.hidden |= !self.is_solid_visible(s.id));
+                for e in &mut map.entities {
+                    e.hidden |= !self.is_entity_visible(e.id);
+                    e.solids.iter_mut().for_each(|s| s.hidden |= !self.is_solid_visible(s.id));
+                }
+            }
             VisibilityExport::Everything => {
                 for e in &mut map.entities {
                     e.hidden = false;
@@ -354,7 +361,7 @@ entity { "id" "12" "classname" "info_player_start" "origin" "1032 1032 100" }
         assert!(everything.map.entities.iter().all(|e| !e.hidden));
         let saved =
             d.compile_snapshot(&CompileExport { visibility: VisibilityExport::AsSaved, ..CompileExport::default() });
-        assert!(!saved.map.entities.iter().any(|e| e.hidden), "a visgroup hide is not a Hide");
+        assert!(saved.map.entities.iter().any(|e| e.hidden), "a saved file has hidden visgroups in `hidden` blocks");
         assert!(saved.map.world.solids.iter().any(|s| s.hidden));
         assert!(!snap.is_cordoned());
     }

@@ -28,6 +28,7 @@ use hp_cine::timeline::{SnapMode, Track};
 use hp_cine::{Interp, Keyframe, Shot};
 
 use super::{effects, jobs, produce, render, scout};
+use crate::dispatch::time_axis::{Axis, diamond};
 
 pub(crate) const PREVIEW_VIEW: u32 = 0x4349_4E47;
 const THUMB: [u32; 2] = [160, 90];
@@ -995,13 +996,11 @@ fn opt_value(ui: &mut egui::Ui, label: &str, v: &mut Option<f64>, default: f64, 
 // ---- timeline ----
 
 fn x_of(t: f64, r: Rect, tv: &hp_cine::timeline::TimelineView) -> f32 {
-    let w = f64::from(r.width() - LABEL_W).max(1.0);
-    r.left() + LABEL_W + ((t - tv.start) / (tv.end - tv.start).max(1e-6) * w) as f32
+    Axis::new(r, LABEL_W, tv).x(t)
 }
 
 fn t_of(x: f32, r: Rect, tv: &hp_cine::timeline::TimelineView) -> f64 {
-    let w = f64::from(r.width() - LABEL_W).max(1.0);
-    tv.start + f64::from(x - r.left() - LABEL_W) / w * (tv.end - tv.start)
+    Axis::new(r, LABEL_W, tv).t(x)
 }
 
 fn timeline(ui: &mut egui::Ui, state: &mut AppState) {
@@ -1054,19 +1053,8 @@ fn timeline(ui: &mut egui::Ui, state: &mut AppState) {
     let Some(shot) = state.runtime.cine.shot().cloned() else { return };
     // Zoom (Ctrl + wheel) and pan (wheel).
     if resp.hovered() {
-        let (scroll, zoom, mods) = ui.ctx().input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.modifiers));
         let tv = &mut state.runtime.cine.timeline;
-        let span = tv.end - tv.start;
-        if (zoom - 1.0).abs() > 1e-3 || (mods.ctrl && scroll.y.abs() > 0.0) {
-            let f = if (zoom - 1.0).abs() > 1e-3 { 1.0 / f64::from(zoom) } else { (1.0 - f64::from(scroll.y) * 0.002).clamp(0.5, 2.0) };
-            let at = resp.hover_pos().map_or(tv.start + span * 0.5, |p| t_of(p.x, r, tv));
-            tv.start = at - (at - tv.start) * f;
-            tv.end = at + (tv.end - at) * f;
-        } else if scroll.x.abs() + scroll.y.abs() > 0.0 {
-            let d = -f64::from(scroll.x + scroll.y) / f64::from(r.width()) * span;
-            tv.start += d;
-            tv.end += d;
-        }
+        Axis::new(r, LABEL_W, tv).zoom_and_pan(ui.ctx(), resp.hover_pos(), tv, false);
     }
     let tv = state.runtime.cine.timeline.clone();
     let fps = state.runtime.cine.project.as_ref().map_or(24, |p| p.render.fps);
@@ -1089,16 +1077,8 @@ fn timeline(ui: &mut egui::Ui, state: &mut AppState) {
         }
     }
     let ruler = Rect::from_min_size(r.min + vec2(0.0, 17.0), vec2(r.width(), 18.0));
-    painter.rect_filled(ruler, 0.0, Color32::from_gray(32));
-    let span = tv.end - tv.start;
-    let step = [0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0].into_iter().find(|s| span / s < 14.0).unwrap_or(60.0);
-    let mut tk = (tv.start / step).ceil() * step;
-    while tk <= tv.end {
-        let x = x_of(tk, r, &tv);
-        painter.line_segment([pos2(x, ruler.bottom() - 6.0), pos2(x, ruler.bottom())], Stroke::new(1.0, Color32::GRAY));
-        painter.text(pos2(x + 2.0, ruler.top() + 1.0), Align2::LEFT_TOP, format!("{tk:.2}"), FontId::monospace(10.0), Color32::GRAY);
-        tk += step;
-    }
+    let axis = Axis::new(r, LABEL_W, &tv);
+    axis.ruler(&painter, ruler);
     // Shot end.
     let xe = x_of(shot.duration(), r, &tv);
     painter.line_segment([pos2(xe, ruler.bottom()), pos2(xe, r.bottom())], Stroke::new(1.0, dc::CINE_SHOT_END));
@@ -1120,7 +1100,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut AppState) {
             Track::Environment => {
                 for (i, e) in shot.env.keys.iter().enumerate() {
                     let p = pos2(x_of(e.time, r, &tv), cy);
-                    diamond(&painter, p, dc::CINE_ENV, false);
+                    diamond(&painter, p, DIAMOND, dc::CINE_ENV, false);
                     let ir = ui.interact(Rect::from_center_size(p, vec2(12.0, 12.0)), ui.scope_id().with(("cine_env_key", i)), Sense::click_and_drag());
                     if ir.drag_started() {
                         drag_started = Some((vec![i], t_of(ir.interact_pointer_pos().map_or(p.x, |q| q.x), r, &tv), true));
@@ -1134,7 +1114,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut AppState) {
                     }
                     let p = pos2(x_of(k.time, r, &tv), cy);
                     let is_sel = sel.contains(&i);
-                    diamond(&painter, p, track_color(*track), is_sel);
+                    diamond(&painter, p, DIAMOND, track_color(*track), is_sel);
                     let ir = ui.interact(Rect::from_center_size(p, vec2(12.0, 12.0)), ui.scope_id().with(("cine_tl_key", row, i)), Sense::click_and_drag());
                     if ir.clicked() {
                         clicked_key = Some((i, ui.ctx().input(|x| x.modifiers.shift || x.modifiers.ctrl), false));
@@ -1218,8 +1198,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut AppState) {
         }
     }
     // Playhead.
-    let xp = x_of(state.runtime.cine.playhead, r, &tv);
-    painter.line_segment([pos2(xp, ruler.top()), pos2(xp, r.bottom())], Stroke::new(2.0, dc::CINE_CAMERA));
+    axis.playhead(&painter, state.runtime.cine.playhead, ruler.top(), r.bottom());
     // Keys: Delete removes the selected keys, Space plays, K adds a key at the playhead.
     let typing = ui.ctx().memory(|m| m.focused().is_some());
     if resp.hovered() && !typing {
@@ -1252,12 +1231,6 @@ fn track_color(t: Track) -> Color32 {
         Track::Focus => dc::CINE_FOCUS,
         _ => Color32::WHITE,
     }
-}
-
-fn diamond(p: &egui::Painter, c: Pos2, color: Color32, selected: bool) {
-    let d = DIAMOND;
-    let pts = vec![c + vec2(0.0, -d), c + vec2(d, 0.0), c + vec2(0.0, d), c + vec2(-d, 0.0)];
-    p.add(egui::Shape::convex_polygon(pts, color, Stroke::new(if selected { 2.0 } else { 1.0 }, if selected { Color32::WHITE } else { Color32::BLACK })));
 }
 
 fn music_track(ui: &mut egui::Ui, painter: &egui::Painter, state: &mut AppState, tr: Rect, tv: &hp_cine::timeline::TimelineView, start: f64) {

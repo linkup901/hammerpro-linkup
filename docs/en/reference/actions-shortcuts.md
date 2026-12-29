@@ -222,6 +222,7 @@ Keys that are not actions (flying the 3D camera with `W A S D`, mouse gestures, 
 | Display options > Tint func_detail brushes | `toggle_detail_tint` |  |  |  |
 | Display options > Show visible clusters | `toggle_pvs` |  |  |  |
 | Display options > Show nav mesh | `toggle_nav_mesh` |  |  |  |
+| Display options > Test player (who sees him there) | `toggle_test_player` |  |  |  |
 | Display options > Show particles | `toggle_particles` |  |  |  |
 | Display options > Particles of the selection only | `toggle_particles_selected` |  |  |  |
 | Display options > Preview volume effects | `toggle_entity_fx` |  |  |  |
@@ -261,6 +262,7 @@ Keys that are not actions (flying the 3D camera with `W A S D`, mouse gestures, 
 | Panels > Sound browser | `show_sound_browser` |  |  | `Shift+F12` |
 | Panels > Particle browser | `show_particle_browser` |  |  | `Shift+F11` |
 | Panels > Particle preview... | `particle_preview` |  |  |  |
+| Panels > Scene timeline | `scene_timeline` |  |  |  |
 | Panels > Lighting | `show_lighting` |  |  |  |
 | Panels > Prefabs | `show_prefabs` |  |  |  |
 

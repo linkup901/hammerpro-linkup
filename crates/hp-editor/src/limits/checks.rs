@@ -36,9 +36,16 @@ pub struct MaterialFacts {
     pub tool: Option<ToolUse>,
     pub water: bool,
     pub translucent: bool,
+    /// CSEET: whether the shader mixes two textures by displacement alpha (None: the shader is not known).
+    pub blend: Option<bool>,
 }
 
 impl MaterialFacts {
+    /// CSEET: whether painted displacement alpha shows on this material; without content the name decides.
+    pub fn blends(&self, name: &str) -> bool {
+        self.blend.unwrap_or_else(|| name.to_ascii_lowercase().contains("blend"))
+    }
+
     pub fn kind(&self) -> MaterialKind {
         if self.missing {
             MaterialKind::Missing
@@ -86,7 +93,7 @@ impl MaterialFacts {
             _ => ToolUse::NonSolid,
         });
         let water = tool.is_none() && (m.starts_with("liquids/") || m.contains("/water") || m.starts_with("water"));
-        MaterialFacts { missing: false, tool, water, translucent: false }
+        MaterialFacts { missing: false, tool, water, translucent: false, blend: None }
     }
 
     pub fn from_kind(name: &str, kind: MaterialKind) -> MaterialFacts {
@@ -178,11 +185,13 @@ impl CheckKnowledge for NoKnowledge {}
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CheckOptions {
     pub max_switchable_lights: usize,
+    /// CSEET: whether the static prop lump of the game keeps a scale (not in stock SDK 2013).
+    pub static_prop_scale: bool,
 }
 
 impl Default for CheckOptions {
     fn default() -> Self {
-        Self { max_switchable_lights: hp_bsp::limits::SWITCHED_LIGHTS.max_usize() }
+        Self { max_switchable_lights: hp_bsp::limits::SWITCHED_LIGHTS.max_usize(), static_prop_scale: true }
     }
 }
 
@@ -330,6 +339,43 @@ pub(crate) fn target_exists(names: &HashSet<String>, target: &str) -> bool {
     names.contains(&lower)
 }
 
+/// CSEET: keys an entity cannot work without (the templates of spawners): emptying one hides the warning and
+/// leaves a spawner that spawns nothing.
+pub(crate) fn needs_target(key: &str) -> bool {
+    let k = key.trim().to_ascii_lowercase();
+    k == "npctemplate" || k.starts_with("template")
+}
+
+/// CSEET: the one name a missing target was probably meant to be: at most a quarter of its letters differ, and
+/// no other name is as close.
+pub(crate) fn closest_target<'a>(names: &'a HashSet<String>, target: &str) -> Option<&'a str> {
+    let t = target.trim().to_ascii_lowercase();
+    let limit = t.chars().count() / 4;
+    if limit == 0 || t.contains('*') {
+        return None;
+    }
+    let mut best: Option<(usize, &str)> = None;
+    let mut tie = false;
+    for n in names {
+        if n.len().abs_diff(t.len()) > limit * 4 {
+            continue;
+        }
+        let d = crate::model_fix::edit_distance(&t, n);
+        if d > limit {
+            continue;
+        }
+        match best {
+            Some((b, _)) if d > b => {}
+            Some((b, _)) if d == b => tie = true,
+            _ => {
+                best = Some((d, n));
+                tie = false;
+            }
+        }
+    }
+    best.filter(|_| !tie).map(|(_, n)| n)
+}
+
 fn is_model_path(model: &str) -> bool {
     let lower = model.trim().replace('\\', "/").to_ascii_lowercase();
     lower.len() > "models/.mdl".len()
@@ -370,7 +416,7 @@ pub(crate) fn face_problem(
     faces: Vec<FaceRef>,
     fixable: bool,
 ) -> Problem {
-    Problem { severity, code, message, objects: faces_objects(&faces), faces, fixable, args: Vec::new() }
+    Problem { severity, code, message, objects: faces_objects(&faces), faces, fixable, args: Vec::new(), hidden: false }
 }
 
 pub(crate) struct Materials<'a> {
@@ -441,6 +487,7 @@ pub const CHECK_GROUPS: &[&str] = &[
     "check_lightmap_scales",
     "check_texture_seams",
     "check_disp_power_seams",
+    "check_buried_terrain",
     "check_changelevels",
     "check_changelevel_pairs",
     "check_auto_nodraw",
@@ -561,6 +608,7 @@ pub fn check_groups(
     timed!("check_lightmap_scales", super::audit_ports::check_lightmap_scales(snap, &mut mats, &mut out));
     timed!("check_texture_seams", super::audit_ports::check_texture_seams(snap, &mut mats, &mut out));
     timed!("check_disp_power_seams", super::audit_ports::check_disp_power_seams(snap, &mut out));
+    timed!("check_buried_terrain", super::buried::check_buried_terrain(snap, &mut mats, &mut out));
     timed!("check_changelevels", super::audit_ports::check_changelevels(snap, &mut out));
     timed!("check_changelevel_pairs", super::audit_ports::check_changelevel_pairs(snap, k, &mut out));
     timed!("check_auto_nodraw", super::auto_nodraw::check_auto_nodraw(snap, &mut out));
@@ -568,12 +616,15 @@ pub fn check_groups(
     timed!("check_lights", super::light_checks::check_lights(snap, &mut out));
     timed!("check_audio", crate::audio_audit::check_audio(snap, k, &mut out));
     timed!("check_footsteps", crate::audio_audit::check_footsteps(snap, k, &mut out));
-    timed!("check_models", crate::model_fix::check_models(snap, k, &mut out));
+    timed!("check_models", {
+        crate::model_fix::check_static_scale(snap, opts.static_prop_scale, &mut out);
+        crate::model_fix::check_models(snap, k, &mut out);
+    });
     timed!("check_edict_savings", crate::model_fix::check_edicts(snap, k, &mut out));
     runs
 }
 
-fn content_class(
+pub(super) fn content_class(
     snap: &MapSnapshot,
     s: &SolidRec,
     facts: &mut dyn FnMut(u32) -> MaterialFacts,
@@ -1900,6 +1951,7 @@ fn check_target_keys(snap: &MapSnapshot, k: &dyn CheckKnowledge, names: &HashSet
         let e = &r.entity;
         let mut bad: Vec<String> = Vec::new();
         let mut keys: Vec<String> = Vec::new();
+        let mut fixable = false;
         for (key, v) in &e.props {
             if v.trim().is_empty() {
                 continue;
@@ -1912,7 +1964,12 @@ fn check_target_keys(snap: &MapSnapshot, k: &dyn CheckKnowledge, names: &HashSet
                 .unwrap_or_else(|| COMMON_TARGET_KEYS.iter().any(|c| key.eq_ignore_ascii_case(c)));
             let target = if key.eq_ignore_ascii_case("parentname") { parent_name(v) } else { v.as_str() };
             if is_target && !target_exists(names, target) {
-                bad.push(format!("{key} = '{v}'"));
+                let close = closest_target(names, target);
+                fixable |= close.is_some() || !needs_target(key);
+                bad.push(match close {
+                    Some(c) => format!("{key} = '{v}' (did you mean '{c}'?)"),
+                    None => format!("{key} = '{v}'"),
+                });
                 keys.push(format!("{key}={v}"));
             }
         }
@@ -1923,7 +1980,7 @@ fn check_target_keys(snap: &MapSnapshot, k: &dyn CheckKnowledge, names: &HashSet
                     "missing_target",
                     format!("Entity {} ({}) names entities that do not exist: {}", e.id, e.classname, bad.join(", ")),
                     vec![ObjRef::Entity(e.id)],
-                    true,
+                    fixable,
                 )
                 .with_args(keys),
             );
@@ -2672,7 +2729,7 @@ mod tests {
             doc.create_point_entity("light", DVec3::ZERO, &[kv("targetname", &format!("l{i}"))]).expect("light");
         }
         let snap = MapSnapshot::capture(&doc);
-        let p = check_snapshot(&snap, &NoKnowledge, &CheckOptions { max_switchable_lights: 2 });
+        let p = check_snapshot(&snap, &NoKnowledge, &CheckOptions { max_switchable_lights: 2, ..CheckOptions::default() });
         assert!(p.iter().any(|x| x.code == "overlay_too_many_faces" && x.objects == vec![ObjRef::Entity(ov)]));
         assert!(p.iter().any(|x| x.code == "too_many_named_lights" && x.objects.len() == 3));
     }

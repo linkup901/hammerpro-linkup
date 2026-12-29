@@ -181,6 +181,7 @@ pub(crate) const DOMAINS: &[&Domain] = &[
     &super::tools_discord::DOMAIN,
     &super::tools_layout::DOMAIN,
     &super::tools_tour::DOMAIN,
+    &super::tools_scene::DOMAIN,
     &super::tools_workers::DOMAIN,
     &super::tools_privacy::DOMAIN,
     &super::tools_rad::DOMAIN,
@@ -879,7 +880,7 @@ fn check_problems(state: &mut AppState, v: &Value) -> R<ToolResult> {
                 hp_editor::Severity::Error => "error",
             };
             let objs: Vec<Value> = p.objects.iter().take(50).map(|o| obj_json(*o)).collect();
-            json!({ "severity": severity, "code": p.code, "message": p.message, "objects": objs, "fixable": p.fixable })
+            json!({ "severity": severity, "code": p.code, "message": p.message, "objects": objs, "fixable": p.fixable, "hidden": p.hidden })
         })
         .collect();
     Ok(ToolResult::json(json!({ "total": problems.len(), "problems": list })))

@@ -264,6 +264,16 @@ pub const TR: TrTable = &[
     ("viewport.io.no_target", "-> {0}.{1}: no entity of that name", "-> {0}.{1} : aucune entité de ce nom"),
     ("viewport.io.not_simulated", "(not simulated)", "(non simulé)"),
     (
+        "viewport.io.physics_left_out",
+        "physics: {0} objects without collision, the scene is too big",
+        "physique : {0} objets sans collision, la scène est trop grande",
+    ),
+    (
+        "viewport.io.physics_no_model",
+        "physics: {0} has no usable collision model and stays in place",
+        "physique : {0} n'a pas de modèle de collision utilisable et reste en place",
+    ),
+    (
         "viewport.player.started",
         "Player view: Esc or F6 to go back to the editor.",
         "Vue joueur : Échap ou F6 pour revenir à l'éditeur.",

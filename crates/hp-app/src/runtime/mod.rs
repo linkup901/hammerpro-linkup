@@ -33,6 +33,7 @@ pub mod primitive_scene;
 pub mod primitives;
 pub mod render;
 mod roadside;
+mod scene_design;
 mod selection;
 mod shader;
 pub mod shadow;
@@ -67,7 +68,7 @@ pub use helpers::HelpersRuntime;
 pub use instances::InstancesRuntime;
 pub use lab::{
     CollisionElement, CombineRequest, CombineTarget, DEFAULT_CAMERA_DISTANCE, DeformBakeRequest, DeformBakeStatus, DeformRuntime, DEFAULT_PLAYER_MODEL, FlyTextureOp, FlyTextureRuntime,
-    LabRuntime, LightStyleReport, ParticlePreviewRuntime, PlayerPlace, PlayerState, PropCreationRequest,
+    LabRuntime, LightStyleReport, ParticlePreviewRuntime, PlayerPlace, PlayerState, SceneInput, SceneNpc, SceneReport, SceneRing, PropCreationRequest,
     PropperCollisionCommand, PropperCollisionInfo, PropperPieceInfo, TrainReport,
 };
 pub use launch::{ContentUse, GameState, LaunchRuntime, MapLoadReport, content_use};
@@ -90,6 +91,7 @@ pub use placement::{
     file_stamp, placement_unit_text, real_num,
 };
 pub use render::RenderRuntime;
+pub use scene_design::{RangeHandle, RangeTune, SceneDesign, SceneFrame, SceneMove, TestPlayer, Verdict, WalkPoint};
 pub use roadside::{PreviewLine, PreviewTri, RoadPreview, RoadsideRuntime};
 pub use selection::{DragTransform, LiftedFace, SelectionRuntime};
 pub use shader::{LiveGraph, ShaderRequest, ShaderRuntime};
@@ -151,4 +153,6 @@ pub struct Runtime {
     pub settings_sync: crate::settings_sync::SyncRuntime,
     /// CSEET: the 3D skybox alignment check.
     pub sky_align: SkyAlignRuntime,
+    /// CSEET Sequence Preview: ranges, test player and timeline moment of the editor views.
+    pub scene_design: SceneDesign,
 }

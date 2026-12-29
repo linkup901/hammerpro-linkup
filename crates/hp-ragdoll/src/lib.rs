@@ -281,6 +281,12 @@ impl Rig {
         poses
     }
 
+    /// CSEET: the bodies in the pose of an animation: `skin` holds one matrix per bone, as `hp_mdl::AnimSet` gives it.
+    pub fn body_poses_from(&self, entity: DMat4, skin: &[hp_mdl::SkinMatrix]) -> Option<Vec<DMat4>> {
+        let pose = |body: &Body| Some(entity * matrix(skin.get(body.bone)?) * self.bind[body.bone]);
+        self.bodies.iter().map(pose).collect::<Option<Vec<_>>>().filter(|poses| poses.iter().all(|m| m.is_finite()))
+    }
+
     pub fn joint_frames(&self, joint: &Joint, scale: f64) -> (DMat4, DMat4) {
         let mut frame = self.bind[self.bodies[joint.parent].bone].inverse() * self.bind[self.bodies[joint.child].bone];
         frame.w_axis = (frame.w_axis.truncate() * scale).extend(1.0);

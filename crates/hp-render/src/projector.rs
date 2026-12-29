@@ -77,6 +77,7 @@ pub(crate) struct Projectors {
     texture: wgpu::Texture,
     list: Vec<Projector>,
     layers_with_image: [bool; MAX_PROJECTORS],
+    textured: bool,
     shadow: Option<ShadowMaps>,
     pipelines: Option<ShadowPipelines>,
     drawn: [u64; MAX_SHADOWED],
@@ -230,6 +231,7 @@ impl Projectors {
             texture,
             list: Vec::new(),
             layers_with_image: [false; MAX_PROJECTORS],
+            textured: false,
             shadow: None,
             pipelines: None,
             drawn: [0; MAX_SHADOWED],
@@ -321,6 +323,18 @@ impl Renderer {
                 self.scene_gen += 1;
             }
         }
+    }
+
+    /// CSEET: whether the textured mode (no lighting) shows the projected lights too, for playing a scene.
+    pub fn set_textured_projectors(&mut self, on: bool) {
+        if self.projectors.textured != on {
+            self.projectors.textured = on;
+            self.bump_3d_content();
+        }
+    }
+
+    pub(crate) fn textured_projectors(&self) -> bool {
+        self.projectors.textured && self.projectors.count() > 0
     }
 
     pub fn projector_count(&self) -> usize {

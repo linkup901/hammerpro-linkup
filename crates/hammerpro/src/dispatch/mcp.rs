@@ -136,6 +136,7 @@ mod tools_budget;
 mod tools_cinematic;
 mod tools_cinematic_ws;
 mod tools_roadside;
+mod tools_scene;
 mod tools_settings;
 mod tools_shader;
 mod tools_sky;

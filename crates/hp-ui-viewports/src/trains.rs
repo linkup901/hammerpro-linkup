@@ -1197,6 +1197,18 @@ impl Trains {
         out
     }
 
+    /// CSEET Sequence Preview: how far each train and its children are from their place in the map, as entities: with
+    /// the angles of the train in the map taken off (its brushes in the map stand at angles 0).
+    pub fn frames(&self) -> Vec<(Id, DMat4)> {
+        let mut out = Vec::new();
+        for tr in self.trains.iter().filter(|t| t.activated) {
+            let d = tr.delta();
+            out.push((tr.id, d));
+            out.extend(tr.children.iter().map(|c| (*c, d)));
+        }
+        out
+    }
+
     pub fn child_transform(&self, id: Id) -> Option<DMat4> {
         let tr = &self.trains[*self.children.get(&id)?];
         tr.activated.then(|| tr.delta())

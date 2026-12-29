@@ -873,6 +873,12 @@ pub const TR: TrTable = &[
     ("problems.kind.solid_unused_plane", "unused solid plane", "plan de solide inutilisé"),
     ("problems.kind.parent_cycle", "parent loop", "boucle de parents"),
     ("problems.kind.parent_ambiguous", "ambiguous parent", "parent ambigu"),
+    (
+        "problems.buried_terrain",
+        "Terrain is buried inside {0} solid brushes ({1} displacements, {2} completely): the light on the buried part is black and can leave dark blotches on the ground next to the brush. Remove the buried displacements or lower them under the brush",
+        "Du terrain est enfoui dans {0} brushes solides ({1} displacements, {2} entièrement) : la lumière de la partie enfouie est noire et peut laisser des taches sombres sur le sol à côté du brush. Supprimez les displacements enfouis ou abaissez-les sous le brush",
+    ),
+    ("problems.kind.buried_terrain", "buried terrain", "terrain enfoui"),
     ("problems.disp_unlinked_join", "{0} displacement joins meant to meet are not linked by vbsp or are open ({1}, gap up to {2} units): lighting breaks and cracks can show", "{0} jointures de displacements censées se toucher ne sont pas reliées par vbsp ou sont ouvertes ({1}, écart jusqu'à {2} unités) : l'éclairage casse et des fissures peuvent se voir"),
     ("problems.fix.disp_unlinked_join", "Smart sew these displacements (snap, re-patch, fill, sew) in one undo step; not part of Fix all", "Couture intelligente de ces displacements (alignement, redécoupage, bouche-trous, couture) en une étape ; hors Tout corriger"),
     ("problems.kind.disp_unlinked_join", "unlinked displacement join", "jointure de displacement non reliée"),
@@ -977,6 +983,13 @@ pub const TR: TrTable = &[
         "prop_static {0} uses {1}, which was not compiled with $staticprop: it can be lit and placed wrong. Make it {2} or recompile the model",
         "Le prop_static {0} utilise {1}, qui n'a pas été compilé avec $staticprop : son éclairage et sa position peuvent être faux. Faites-en un {2} ou recompilez le modèle",
     ),
+    ("problems.on_hidden", "{0} (hidden: not compiled)", "{0} (masqué : non compilé)"),
+    (
+        "problems.static_prop_scale",
+        "prop_static {0} ({1}) is scaled to {2}, but this game cannot store the scale of static props: it appears at its normal size. Make it {3}",
+        "prop_static {0} ({1}) est à l'échelle {2}, mais ce jeu ne peut pas enregistrer l'échelle des props statiques : il apparaît à sa taille normale. Faites-en un {3}",
+    ),
+    ("problems.kind.static_prop_scale", "scaled static prop", "prop statique mis à l'échelle"),
     (
         "problems.physics_no_collision",
         "Physics prop {0} uses {1}, which has no collision model: the game removes it. Make it {2}",

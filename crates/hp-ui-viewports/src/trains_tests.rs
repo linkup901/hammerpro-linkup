@@ -19,7 +19,7 @@ fn ent(id: Id, class: &str, kv: &[(&str, &str)]) -> Entity {
     e
 }
 
-fn block(id: Id, lo: DVec3, hi: DVec3) -> Solid {
+pub(crate) fn block(id: Id, lo: DVec3, hi: DVec3) -> Solid {
     let p = DVec3::new;
     let planes = [
         [p(lo.x, hi.y, hi.z), p(hi.x, hi.y, hi.z), p(hi.x, lo.y, hi.z)],
@@ -479,6 +479,22 @@ fn triggers_parented_to_a_train_touch_where_the_train_is() {
         t.input(id, &input, &param);
     }
     assert!(!t.report()[0].moving);
+}
+
+#[test]
+fn the_frame_of_a_train_takes_its_map_angles_off() {
+    let cart = train(
+        10,
+        "func_tracktrain",
+        &[("targetname", "cart"), ("target", "a"), ("speed", "100"), ("origin", "0 0 0"), ("angles", "0 90 0")],
+    );
+    let state = state_of(vec![track(1, "a", "0 0 0", "b", &[]), track(2, "b", "0 1000 0", "", &[]), cart]);
+    let mut t = Trains::new(&state);
+    run(&mut t, 2.0);
+    let home = glam::DMat4::from_mat3(hp_geom::angle_matrix(DVec3::new(0.0, 90.0, 0.0)));
+    let frame = t.frames().iter().find(|f| f.0 == 10).map(|f| f.1 * home).expect("the train");
+    let ahead = frame.transform_vector3(DVec3::X);
+    assert!((ahead - DVec3::Y).length() < 1e-6, "it goes north and faces north: {ahead:?}");
 }
 
 #[test]

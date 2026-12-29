@@ -63,6 +63,7 @@ pub(crate) fn material_facts(info: &MaterialInfo) -> MaterialFacts {
         tool,
         water: info.is_water && tool.is_none(),
         translucent: (info.translucent || info.non_solid) && tool.is_none(),
+        blend: (!info.missing).then_some(info.is_blend),
     }
 }
 

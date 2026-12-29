@@ -109,7 +109,8 @@ pub struct SolidRec {
     /// CSEET: the displacement meshes of the scene (per side), for the displacement join check.
     pub disp_meshes: Box<[Option<Arc<hp_geom::DispMesh>>]>,
     pub volume: f64,
-    pub bevels: u8,
+    /// CSEET: the planes vbsp adds to this brush (missing axial sides and edge bevels), one key per added side.
+    pub bevels: Box<[u64]>,
     pub axial: bool,
     pub shape: u64,
 }
@@ -255,6 +256,88 @@ fn plane_key(p: &Plane) -> u64 {
     h.finish() | 1
 }
 
+/// CSEET: a corner as vbsp's 32-bit windings have it: each face cuts its own copy, a float step or so off. Far from
+/// the origin two faces of one slanted edge then give two bevels where exact numbers give one, which is most of the
+/// plane count of a detailed map (gm_lair: 82,280 planes in vbsp, 45,340 without this).
+fn vbsp_corner(p: DVec3, face: usize, corner: usize) -> DVec3 {
+    let mut h = FastHasher::default();
+    h.add(((face as u64) << 32) | corner as u64);
+    let mut out = p;
+    for k in 0..3 {
+        h.add(p[k].to_bits() ^ k as u64);
+        let c = (p[k] as f32).abs();
+        let step = f64::from(f32::from_bits(c.to_bits() + 1) - c);
+        let r = (h.finish() >> 40) as f64 / f64::from(1u32 << 24) * 2.0 - 1.0;
+        out[k] += r * 1.1 * step;
+    }
+    out
+}
+
+/// CSEET: the bevel sides vbsp's AddBrushBevels gives a brush so boxes slide along it: the axial sides it lacks,
+/// then a plane through every slanted edge along each axis that keeps the whole brush behind it.
+fn bevel_keys(geom: &SolidGeom, axial_dirs: &[bool; 6]) -> Vec<u64> {
+    let mut out = Vec::new();
+    let mut planes: Vec<Plane> = geom.faces.iter().map(|f| f.plane).collect();
+    let b = &geom.aabb;
+    for (k, has) in axial_dirs.iter().enumerate() {
+        if *has {
+            continue;
+        }
+        let axis = k / 2;
+        let mut normal = DVec3::ZERO;
+        normal[axis] = if k % 2 == 1 { 1.0 } else { -1.0 };
+        let p = Plane { normal, dist: if k % 2 == 1 { b.max[axis] } else { -b.min[axis] } };
+        out.push(plane_key(&p));
+        planes.push(p);
+    }
+    if planes.len() <= 6 {
+        return out;
+    }
+    let windings: Vec<Vec<DVec3>> = geom
+        .faces
+        .iter()
+        .enumerate()
+        .map(|(i, f)| f.vertices.iter().enumerate().map(|(j, v)| vbsp_corner(*v, i, j)).collect())
+        .collect();
+    let points: Vec<DVec3> = windings.iter().flatten().copied().collect();
+    for (f, winding) in geom.faces.iter().zip(&windings) {
+        if f.plane.normal.abs().max_element() > 1.0 - 1e-5 {
+            continue;
+        }
+        for (j, p) in winding.iter().enumerate() {
+            let edge = *p - winding[(j + 1) % winding.len()];
+            let len = edge.length();
+            if len < 0.5 || (edge / len).abs().max_element() > 1.0 - 1e-5 {
+                continue;
+            }
+            let edge = edge / len;
+            for axis in 0..3 {
+                for dir in [-1.0, 1.0] {
+                    let mut along = DVec3::ZERO;
+                    along[axis] = dir;
+                    let n = edge.cross(along);
+                    let l = n.length();
+                    if l < 0.5 {
+                        continue;
+                    }
+                    let q = Plane { normal: n / l, dist: p.dot(n / l) };
+                    if q.normal.abs().max_element() > 1.0 - 1e-5
+                        || planes.iter().any(|e| {
+                            (e.normal - q.normal).abs().max_element() < 0.01 && (e.dist - q.dist).abs() < 0.01
+                        })
+                        || points.iter().any(|v| v.dot(q.normal) - q.dist > 0.1)
+                    {
+                        continue;
+                    }
+                    out.push(plane_key(&q));
+                    planes.push(q);
+                }
+            }
+        }
+    }
+    out
+}
+
 fn face_luxels(vertices: &[DVec3], side: &Side) -> u32 {
     let scale = if side.lightmap_scale > 0 { f64::from(side.lightmap_scale) } else { 16.0 };
     let (Some(u), Some(v)) = (side.uaxis.axis.try_normalize(), side.vaxis.axis.try_normalize()) else {
@@ -347,7 +430,11 @@ fn solid_draft(n: &SolidNode) -> Draft<'_> {
         }
         axial &= hit;
     }
-    let bevels = axial_dirs.iter().filter(|d| !**d).count() as u8;
+    let bevels = if geom.valid && !sides.iter().any(|s| s.disp.is_some()) {
+        bevel_keys(geom, &axial_dirs)
+    } else {
+        Vec::new()
+    };
     let invalid_reason = (!geom.valid)
         .then(|| validate_solid(sides).err().map_or_else(|| "invalid geometry".to_owned(), |e| e.to_string()));
     let rec = SolidRec {
@@ -365,7 +452,7 @@ fn solid_draft(n: &SolidNode) -> Draft<'_> {
         disp_mismatch: disp_mismatch.into_boxed_slice(),
         disp_meshes: n.disp.clone().into_boxed_slice(),
         volume: if geom.valid { geom.volume() } else { 0.0 },
-        bevels: if geom.valid { bevels } else { 0 },
+        bevels: bevels.into_boxed_slice(),
         axial: geom.valid && axial,
         shape: crate::duplicates::node_shape(n),
     };
@@ -679,7 +766,7 @@ mod tests {
         let snap = MapSnapshot::capture(&doc);
         let s = &snap.solids[0];
         assert!(s.axial);
-        assert_eq!(s.bevels, 0);
+        assert!(s.bevels.is_empty());
         assert!((s.volume - 64.0 * 64.0 * 64.0).abs() < 1e-6);
         let planes: std::collections::HashSet<u64> = s.sides.iter().map(|x| x.plane).collect();
         assert_eq!(planes.len(), 6);

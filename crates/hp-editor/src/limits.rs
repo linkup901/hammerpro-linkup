@@ -3,6 +3,7 @@ pub mod audit_ports;
 pub mod auto_nodraw;
 pub mod breakable;
 pub mod budget;
+pub(crate) mod buried;
 pub mod checks;
 pub mod cost;
 pub mod fog_visibility;
@@ -182,7 +183,10 @@ impl LimitProfile {
     }
 
     pub fn check_options(self) -> checks::CheckOptions {
-        checks::CheckOptions { max_switchable_lights: self.max_switchable_lights() }
+        checks::CheckOptions {
+            max_switchable_lights: self.max_switchable_lights(),
+            static_prop_scale: self != LimitProfile::Stock,
+        }
     }
 }
 
@@ -256,7 +260,7 @@ pub fn estimate_limits(snap: &MapSnapshot, k: &dyn CheckKnowledge, profile: Limi
     let (mut sides, mut disps, mut luxels) = (0u64, 0u64, 0u64);
     let (mut side_top, mut lux_top) = (Vec::new(), Vec::new());
     for s in &solids {
-        let n = s.sides.len() as u64 + u64::from(s.bevels);
+        let n = s.sides.len() as u64 + s.bevels.len() as u64;
         sides += n;
         side_top.push((ObjRef::Solid(s.id), n));
         let mut lx = 0u64;
@@ -273,6 +277,7 @@ pub fn estimate_limits(snap: &MapSnapshot, k: &dyn CheckKnowledge, profile: Limi
                 lx += u64::from(x.luxels);
             }
         }
+        planes.extend(s.bevels.iter().copied());
         luxels += lx;
         lux_top.push((ObjRef::Solid(s.id), lx * 4));
     }
@@ -286,14 +291,13 @@ pub fn estimate_limits(snap: &MapSnapshot, k: &dyn CheckKnowledge, profile: Limi
         })
         .count();
     let lights = class_count(&["light", "light_spot"]) + 2 * class_count(&["light_environment"]);
-    let bevel_planes: u64 = solids.iter().map(|s| u64::from(s.bevels)).sum();
     let unique_planes = planes.len() as u64;
     let make =
         |limit: Limit, used: u64, top: Vec<(ObjRef, u64)>| LimitUse { limit, used, max: profile.max(limit), top };
     vec![
         make(Limit::Brushes, solids.len() as u64, Vec::new()),
         make(Limit::BrushSides, sides, top_of(side_top)),
-        make(Limit::Planes, 2 * unique_planes + bevel_planes.min(2 * unique_planes), Vec::new()),
+        make(Limit::Planes, 2 * unique_planes, Vec::new()),
         make(Limit::Entities, entity_lump as u64, Vec::new()),
         make(Limit::Models, models as u64, Vec::new()),
         make(Limit::Texinfo, texinfo.len() as u64, Vec::new()),
