@@ -304,8 +304,7 @@ pub fn replay_with(
             for (id, output) in fired {
                 sim.fire(state, id, output);
             }
-            sim.set_moved(&trains.transforms());
-        sim.set_frames(&trains.frames());
+            sim.set_carried(&doors, &trains);
             if blocked_step.is_some() || sim.trace.as_ref().is_some_and(|t| t.limited) {
                 break 'route;
             }

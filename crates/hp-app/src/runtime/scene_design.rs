@@ -42,12 +42,22 @@ pub struct WalkPoint {
     pub crouched: bool,
 }
 
+/// A door, a train or what they carry, away from its place in the map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SceneMove {
+    pub entity: Id,
+    /// Its middle in the map.
+    pub center: glam::DVec3,
+    pub matrix: glam::DMat4,
+}
+
 /// One moment of a simulated scene, shown in the editor views.
 #[derive(Clone, Debug, Default)]
 pub struct SceneFrame {
     pub time: f64,
     pub poses: Vec<hp_seq::actor::ActorPose>,
     pub lights: Vec<ProjectorOverride>,
+    pub moved: Vec<SceneMove>,
     pub player: glam::DVec3,
     pub report: Arc<SceneReport>,
 }

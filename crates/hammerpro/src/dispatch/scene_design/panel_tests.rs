@@ -159,7 +159,8 @@ fn a_game_log_is_read_beside_the_window_and_goes_with_the_map() {
     assert_eq!((result.starts.as_slice(), result.sums().0), ([30.0].as_slice(), 2), "{result:#?}");
     let walk = &result.rows[0];
     assert_eq!((walk.entity, walk.lanes.as_slice()), (Some(3), [0, 1].as_slice()), "the guard and the relay");
-    assert!(row_times(walk).contains("2.60") && row_times(walk).contains("(-0."), "{}", row_times(walk));
+    assert!(walk.game.is_some_and(|g| (g - 2.6).abs() < 1e-6), "{walk:?}");
+    assert!(walk.difference().is_some_and(|d| (d + 0.6).abs() < 0.06), "{walk:?}");
     // Another delay in the map: compared again.
     w.state.doc.transaction("delay", |doc| doc.edit_entity(4, |e| e.connections[0].delay = 4.0)).expect("edits");
     with(|p| p.simulate(&w.state));
@@ -172,6 +173,23 @@ fn a_game_log_is_read_beside_the_window_and_goes_with_the_map() {
     forget(&mut state);
     assert!(with(|p| p.game.is_none()));
     open(&mut state, Some(false));
+}
+
+#[test]
+fn earlier_starts_are_kept_for_each_map() {
+    let mut s = state();
+    let map = |s: &mut AppState, name: &str| {
+        s.doc.set_path(Some(name.into()));
+        forget(s);
+        with(|p| p.before.clone())
+    };
+    assert!(map(&mut s, "a.vmf").is_empty());
+    let other = earlier_start(&s, "OTHER").expect("the relay with its usual input");
+    assert_eq!(other, ("other".to_owned(), "Trigger".to_owned()));
+    with(|p| p.set_before(&s, vec![other.clone()]));
+    assert_eq!(with(|p| p.options(&s)).before.len(), 1);
+    assert!(map(&mut s, "b.vmf").is_empty());
+    assert_eq!(map(&mut s, "a.vmf"), [other]);
 }
 
 #[test]

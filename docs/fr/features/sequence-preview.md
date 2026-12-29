@@ -59,13 +59,18 @@ Ceci fonctionne dans les vues 2D et 3D normales, sans `F6`.
 
 1. Choisissez le **Départ** : un relais, modèle, trigger, bouton ou script, ou sélectionnez-en un et appuyez sur **Sélection**. Pour un trigger, sa sortie se déclenche, comme si le joueur entrait.
 2. Choisissez le **Joueur** : absent, le joueur de test, ou le chemin parcouru dans la dernière vue `F6`.
-3. Appuyez sur **Simuler**. Cela tourne en arrière-plan. Avec **Auto**, cela recommence après chaque modification de la carte.
+3. Si quelque chose de plus tôt dans la carte compte, comme une porte déjà ouverte, choisissez-le sous **Avant le départ** (voir plus bas).
+4. Appuyez sur **Simuler**. Cela tourne en arrière-plan. Avec **Auto**, cela recommence après chaque modification de la carte.
 
-Chaque acteur a une ligne : bleu les trajets, vert d'eau les rotations, orange les animations, violet les attentes, gris sans script. Le trait vert dessous dit quand il voit le joueur. Suivent les lumières, les sons, les conditions remplies, et une ligne par entité qui envoie des sorties. Cliquez ou glissez dans les lignes pour déplacer la tête de lecture, `Espace` lance la lecture ; les vues montrent les acteurs et lumières à cet instant (la lumière projetée se voit le mieux en mode Éclairé). `Ctrl` + molette zoome, `Maj` + molette déplace. Cliquez une barre pour sélectionner son script.
+Chaque acteur a une ligne : bleu les trajets, vert d'eau les rotations, orange les animations, violet les attentes, gris sans script. Le trait vert dessous dit quand il voit le joueur. Suivent les portes qui bougent (brun ouverte, brun clair en mouvement, gris fermée ; survolez pour lire quelle sortie en est la cause), les lumières, les sons, les conditions remplies, et une ligne par entité qui envoie des sorties. Cliquez ou glissez dans les lignes pour déplacer la tête de lecture, `Espace` lance la lecture ; les vues montrent les acteurs, portes, trains et lumières à cet instant (la lumière projetée se voit le mieux en mode Éclairé). `Ctrl` + molette zoome, `Maj` + molette déplace. Cliquez une barre pour sélectionner son script.
 
 Glissez un losange pour changer le délai de sa sortie. Glissez la fin blanche d'une barre pour changer la seule valeur qui en décide : un délai, ou le **Refire Interval** d'un `logic_timer`. Pas de 0,1 s, `Maj` : plus fin. Une fin sans trait blanc vient de la distance, de la durée de l'animation, d'un train qui passe un `path_track`, ou du joueur ; survolez-la pour savoir.
 
-**Avertissements** liste ce qui peut clocher : un script au-dessus ou sous le sol ou sans place pour le PNJ, aucun chemin dans le graphe de nœuds, une séquence, un PNJ ou une cible qui manque, **No Interruptions** sur un PNJ qu'une alarme surveille, une lumière qui tourne à plus de 120 degrés par seconde ou pointe à plus de 45 degrés de côté pendant plus d'une demi-seconde, et plusieurs lumières projetées avec ombres à la fois. Cliquez pour y aller.
+**Avertissements** liste ce qui peut clocher : un script au-dessus ou sous le sol ou sans place pour le PNJ, aucun chemin dans le graphe de nœuds, une séquence, un PNJ ou une cible qui manque, **No Interruptions** sur un PNJ qu'une alarme surveille, une lumière qui tourne à plus de 120 degrés par seconde ou pointe à plus de 45 degrés de côté pendant plus d'une demi-seconde, plusieurs lumières projetées avec ombres à la fois, et un PNJ qui traverse une porte fermée à ce moment, avec ce qui l'ouvre. Les PNJ ouvrent eux-mêmes une `prop_door_rotating` : elle ne compte que verrouillée. Cliquez pour y aller.
+
+#### Avant le départ
+
+La simulation commence avec la carte telle qu'elle apparaît : portes fermées, aucun relais utilisé. **Avant le départ** est une liste de départs antérieurs joués rapidement d'abord, l'un après l'autre, chacun jusqu'à sa dernière sortie et l'arrêt des portes. Ceux qui ouvrent des portes sur le trajet des PNJ sont proposés en haut. Si le dernier de la liste mène au départ de la scène, la scène commence à ce moment et ne démarre pas deux fois. Pendant ce temps le joueur est absent et ne touche rien. La liste est gardée pour chaque carte jusqu'à la fermeture de l'éditeur. La carte ne change pas.
 
 #### Comparer avec le jeu
 
@@ -91,7 +96,7 @@ Sont comparées les entrées que la scène envoie et le moment où les scripts d
 
 `at` est en secondes. `fire` accepte aussi `Interrupt` sur un PNJ, qui représente des dégâts.
 
-`test_player` place le joueur de test et dit quelles conditions se déclencheraient. `scene_timeline` simule en lignes, dit pour chaque barre quelle valeur de la carte décide de sa fin, et liste les avertissements. Avec `log_file`, il renvoie aussi la comparaison avec le jeu en lignes.
+`test_player` place le joueur de test et dit quelles conditions se déclencheraient. `scene_timeline` simule en lignes, dit pour chaque barre quelle valeur de la carte décide de sa fin, et liste les avertissements. Avec `log_file`, il renvoie aussi la comparaison avec le jeu en lignes. `before` est la liste des départs antérieurs, comme `["cp_scan.Trigger"]`.
 
 ## Pages liées
 

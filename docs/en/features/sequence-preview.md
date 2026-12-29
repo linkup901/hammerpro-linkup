@@ -59,13 +59,18 @@ This works in the normal 2D and 3D views, without `F6`.
 
 1. Choose the **Start**: a relay, template, trigger, button or script, or select one and press **Selected**. For a trigger its output fires, as if the player walked in.
 2. Choose the **Player**: not there, the test player, or the way you walked in the last `F6` view.
-3. Press **Simulate**. It runs in the background. With **Auto** on it runs again after each change of the map.
+3. If something earlier in the map matters, such as a door that is open by then, choose it under **Before the start** (see below).
+4. Press **Simulate**. It runs in the background. With **Auto** on it runs again after each change of the map.
 
-Every actor has a lane: blue walks, teal turns, orange animations, violet waits, grey without a script. The green line below says when it sees the player. Below are the lights, the sounds, the conditions that fired, and a lane for each entity that sends outputs. Click or drag in the lanes to move the playhead, `Space` plays; the views show the actors and lights at that moment (projected light shows best in the Lit render mode). `Ctrl` + wheel zooms, `Shift` + wheel moves. Click a bar to select its script.
+Every actor has a lane: blue walks, teal turns, orange animations, violet waits, grey without a script. The green line below says when it sees the player. Below are the doors that move (brown open, light brown opening or closing, grey closed; hover to read which output did it), the lights, the sounds, the conditions that fired, and a lane for each entity that sends outputs. Click or drag in the lanes to move the playhead, `Space` plays; the views show the actors, doors, trains and lights at that moment (projected light shows best in the Lit render mode). `Ctrl` + wheel zooms, `Shift` + wheel moves. Click a bar to select its script.
 
 Drag a diamond to change the delay of its output. Drag the white end of a bar to change the one value that decides it: a delay, or the **Refire Interval** of a `logic_timer`. Steps of 0.1 s, `Shift`: finer. An end without a white line follows from the walking distance, the length of the animation, a train that passes a `path_track`, or the player; hover it to read which.
 
-**Warnings** lists what may be wrong: a script above or under the floor or without room for the NPC, no way in the node graph, a missing sequence, NPC or target, **No Interruptions** on an NPC that an alarm watches, a light that turns faster than 120 degrees per second or points more than 45 degrees aside for over half a second, and several projected lights with shadows at once. Click one to go there.
+**Warnings** lists what may be wrong: a script above or under the floor or without room for the NPC, no way in the node graph, a missing sequence, NPC or target, **No Interruptions** on an NPC that an alarm watches, a light that turns faster than 120 degrees per second or points more than 45 degrees aside for over half a second, several projected lights with shadows at once, and an NPC that walks through a door that is closed at that moment, with what opens it. NPCs open a `prop_door_rotating` themselves, so that one only counts when it is locked. Click one to go there.
+
+#### Before the start
+
+The simulation begins with the map as it spawns: all doors closed, no relay used. **Before the start** is a list of earlier starts that are played through quickly first, one after the other, each until its last output came and the doors rest. Starts that open doors in the way of the NPCs are suggested at the top. If the last one in the list leads to the start of the scene itself, the scene begins at that moment and does not start twice. While they are played the player is away and touches nothing. The list is kept for each map until you close the editor. The map does not change.
 
 #### Compare with the game
 
@@ -91,7 +96,7 @@ Compared are the inputs that the scene sends and when the scripts fire their out
 
 `at` is in seconds. `fire` also takes `Interrupt` on an NPC, which stands for damage.
 
-`test_player` puts the test player somewhere and tells which conditions would fire. `scene_timeline` simulates into lanes, tells for every bar which value of the map decides its end, and lists the warnings. With `log_file` it also returns the comparison with the game as rows.
+`test_player` puts the test player somewhere and tells which conditions would fire. `scene_timeline` simulates into lanes, tells for every bar which value of the map decides its end, and lists the warnings. With `log_file` it also returns the comparison with the game as rows. `before` is the list of earlier starts, such as `["cp_scan.Trigger"]`.
 
 ## Related pages
 

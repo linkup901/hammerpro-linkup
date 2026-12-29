@@ -10,6 +10,7 @@ use hp_app::runtime::helpers::fire;
 use crate::player::{self, Doors};
 
 pub mod checks;
+pub mod doors;
 pub mod gamelog;
 pub mod job;
 mod physics;
@@ -33,6 +34,8 @@ struct Pending {
     caller: Option<Id>,
     /// CSEET: which connection of the caller, and when its output fired.
     link: Option<timeline::Link>,
+    /// Sent by what is played before the scene starts.
+    lead: bool,
 }
 
 type TriggerList = ((u64, usize), Vec<(Id, String)>);
@@ -80,6 +83,11 @@ pub struct IoSim {
     /// CSEET: props and ragdolls set free by the scene, and what was said about them (models, limit).
     physics: hp_scenephys::LivePhysics,
     physics_noted: (usize, bool),
+    /// What happens now comes from what is played before the start.
+    leading: bool,
+    /// The start of the scene: it is not let through while that is played, and whether it came.
+    awaited: Option<run::FireInput>,
+    reached: bool,
 }
 
 fn flag(e: &Entity, bit: i64) -> bool {
@@ -248,6 +256,10 @@ impl IoSim {
     fn fire_value(&mut self, state: &AppState, id: Id, output: &str, value: &str) {
         let Some(node) = state.doc.scene().entity(id) else { return };
         let e = &node.entity;
+        if self.leading && self.awaited.as_ref().is_some_and(|a| a.is_output(id, output)) {
+            self.reached = true;
+            return;
+        }
         if let Some(trace) = &mut self.trace {
             trace.record(self.time, "output", Some(id), None, output, value, "");
             if trace.limited {
@@ -280,6 +292,7 @@ impl IoSim {
                 param: if c.param.is_empty() { value.to_owned() } else { c.param.clone() },
                 caller: Some(id),
                 link: Some(timeline::Link { entity: id, connection: k, fired_at: self.time, delay }),
+                lead: self.leading,
             });
             fired = true;
         }
@@ -298,7 +311,7 @@ impl IoSim {
             if locked {
                 self.fire(state, id, "OnLockedUse");
             } else if usable {
-                match doors.set_door(state, id, None, feet) {
+                match doors.set_door(state, id, None, Some(feet)) {
                     Some(true) => self.fire(state, id, "OnOpen"),
                     Some(false) => self.fire(state, id, "OnClose"),
                     None => {}
@@ -369,7 +382,9 @@ impl IoSim {
                 break;
             };
             let p = self.queue.remove(i);
+            self.leading = p.lead;
             self.input(state, doors, &p, feet);
+            self.leading = false;
         }
     }
 
@@ -388,7 +403,7 @@ impl IoSim {
             }
             if self.locked.contains(&id) {
                 self.fire(state, id, "OnLockedUse");
-            } else if doors.set_door(state, id, Some(true), feet) == Some(true) {
+            } else if doors.set_door(state, id, Some(true), Some(feet)) == Some(true) {
                 self.fire(state, id, "OnOpen");
             }
         }
@@ -468,6 +483,16 @@ impl IoSim {
         };
         let input = p.input.trim();
         targets.sort_unstable();
+        if let Some(start) = self.awaited.as_ref().filter(|a| p.lead && a.input.eq_ignore_ascii_case(input)) {
+            let before = targets.len();
+            targets.retain(|id| scene.entity(*id).is_none_or(|n| !names(&n.entity, &start.target)));
+            if targets.len() < before {
+                self.reached = true;
+                if targets.is_empty() {
+                    return;
+                }
+            }
+        }
         if targets.is_empty() {
             if let Some(trace) = &mut self.trace {
                 trace.record(self.time, "unresolved", None, p.caller, input, &p.param, target);
@@ -552,6 +577,23 @@ impl IoSim {
         self.moved.clear();
         self.moved.extend(moved.iter().copied());
         self.frames.clone_from(&self.moved);
+    }
+
+    /// CSEET: tells the logic where doors, trains and all they carry are, and returns that for the views: how far each
+    /// is from its place in the map.
+    pub fn set_carried(&mut self, doors: &Doors, trains: &crate::trains::Trains) -> Vec<(Id, glam::DMat4)> {
+        let mut all = doors.transforms();
+        for (id, m) in &mut all {
+            // A door on a train.
+            if let Some(train) = trains.child_transform(*id) {
+                *m = train * *m;
+            }
+        }
+        let moved: HashSet<Id> = all.iter().map(|m| m.0).collect();
+        all.extend(trains.transforms().into_iter().filter(|m| !moved.contains(&m.0)));
+        self.set_moved(&all);
+        self.set_frames(&trains.frames().into_iter().filter(|m| !moved.contains(&m.0)).collect::<Vec<_>>());
+        all
     }
 
     /// CSEET Sequence Preview: how far trains and what they carry are from their place in the map, as entities.
@@ -673,7 +715,9 @@ impl IoSim {
                         "close" => Some(false),
                         _ => None,
                     };
-                    match doors.set_door(state, id, open, feet) {
+                    // In the game an input tells a brush door nothing of who sent it, so it does not turn away from him.
+                    let by = (c == "prop_door_rotating").then_some(feet);
+                    match doors.set_door(state, id, open, by) {
                         Some(true) => self.fire(state, id, "OnOpen"),
                         Some(false) => self.fire(state, id, "OnClose"),
                         None => {}

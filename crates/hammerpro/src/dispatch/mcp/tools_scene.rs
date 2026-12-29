@@ -35,7 +35,9 @@ domain! { "scripted scenes";
         changes, or the RefireTime of the logic_timer entity. Everything else follows from walking distance, animation \
         length, a passing train or the player. warnings lists design mistakes: a script above or under the floor or without room, a \
         missing sequence, NPC or target, No Interruptions with an alarm, a light that turns too fast or points aside, \
-        and several shadowed projected lights at once. log_file compares with the game: a console log of the same scene, \
+        several shadowed projected lights at once, and an NPC that walks through a closed door. Doors that move have a \
+        lane of their own. The simulation starts from the map as it spawns: before plays earlier starts first, quickly, \
+        so that doors they open are open; before_suggestions names those that open the doors in the way. log_file compares with the game: a console log of the same scene, \
         made with the launch option -condebug and developer 2 in the console (console.log in the mod folder). game then \
         lists what both did with the difference in seconds (above zero: the preview is later), biggest first, and what \
         only one of them did; times count from the start of the scene. To start where the player walks into a trigger use target \"#<entity id>\" and input \
@@ -44,6 +46,7 @@ domain! { "scripted scenes";
             "open": boolean("Show or hide the panel. Default: show."),
             "target": string("Name of the entity that starts the scene, or #<entity id> to fire one of its outputs. Empty: only the map start."),
             "input": string("Input, for example Trigger, or the output to fire."),
+            "before": strings("Earlier starts to play first, in this order, as name.Input (cp_scan.Trigger) or #<entity id>.OnOutput; a name alone gets its usual input. Stays for this map; an empty list takes them away. When the last one sends the start of the scene itself, the scene begins at that moment.", 16),
             "player": choice("Where the player is meanwhile.", &["nobody", "test_player", "recorded_walk"]),
             "seconds": number("How long to simulate.", 1.0, 180.0),
             "simulate": boolean("Simulate now."),
@@ -106,6 +109,8 @@ fn end_json(state: &AppState, end: &End) -> Value {
         End::Walk => ("walking_distance", None, None),
         End::Turn => ("turning_speed", None, None),
         End::Animation => ("animation_length", None, None),
+        End::Door => ("door_speed", None, None),
+        End::Reset(id) => ("door_reset_delay", Some(*id), None),
         End::Script(id) => ("script_end", Some(*id), None),
         End::Train(id) => ("train", Some(*id), None),
         End::Conditions(id) => ("conditions", Some(*id), None),
@@ -190,6 +195,13 @@ fn scene_timeline(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let lanes = a.opt_bool("lanes")?.unwrap_or(simulate);
     let all = a.opt_bool("all")?.unwrap_or(false);
     let wanted = a.opt_str("lane", 256)?.unwrap_or_default().to_ascii_lowercase();
+    let before = match a.get("before") {
+        None => None,
+        Some(_) => {
+            let one = |text: String| panel::earlier_start(state, &text).ok_or(format!("no start for \"{text}\": use name.Input"));
+            Some(a.strings("before", 16)?.into_iter().map(one).collect::<Result<Vec<_>, String>>()?)
+        }
+    };
     let start = a.opt_u64("log_start", 0, 100_000)?.map(|n| n as usize);
     let log = match a.opt_str("log_file", 1024)? {
         None => None,
@@ -222,6 +234,9 @@ fn scene_timeline(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
         if let Some(who) = who.and_then(|w| Who::ALL.into_iter().find(|x| x.id() == w)) {
             p.who = who;
         }
+        if let Some(before) = before {
+            p.set_before(state, before);
+        }
         p.seconds = seconds.unwrap_or(p.seconds);
         p.shown = shown.unwrap_or(p.shown);
         p.auto = auto.unwrap_or(p.auto);
@@ -247,6 +262,12 @@ fn scene_timeline(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let (timeline, playhead, target, input, who, old) = result?;
     // Without a timeline there is nothing to compare yet.
     let game = panel::with(|p| p.game.as_ref().filter(|_| timeline.is_some()).map(game_json));
+    let (before, suggested) = panel::with(|p| {
+        let named = |target: &str, input: &str| format!("{target}.{input}");
+        let before: Vec<String> = p.before.iter().map(|b| named(&b.0, &b.1)).collect();
+        let suggested: Vec<String> = p.suggested.iter().map(|s| named(&s.1, &s.2)).collect();
+        (before, suggested)
+    });
     let lanes = timeline.as_ref().filter(|_| lanes).map(|t| lanes_json(state, t, &wanted, all));
     let notes: Vec<Value> = timeline
         .as_ref()
@@ -264,7 +285,8 @@ fn scene_timeline(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     Ok(ToolResult::json(json!({
         "open": on, "target": target, "input": input, "player": who, "playhead": round(playhead),
         "other_lanes": timeline.as_ref().map(|t| t.others), "seconds": timeline.as_ref().map(|t| round(t.seconds)), "map_changed_since": old, "lanes": lanes, "notes": notes,
-        "warnings": warnings, "game": game,
+        "warnings": warnings, "game": game, "before": before, "before_suggestions": suggested,
+        "before_seconds": timeline.as_ref().map(|t| round(t.lead)),
     })))
 }
 
@@ -309,6 +331,20 @@ mod tests {
         assert_eq!((r["conditions"][0]["fires"].as_bool(), r["crouched"].as_bool()), (Some(true), Some(true)), "{r}");
         assert_eq!(r["npcs"][0]["sees_player"], true);
         assert_eq!(ok(&mut s, "test_player", json!({"remove": true}))["removed"], true);
+    }
+
+    #[test]
+    fn earlier_starts_are_given_by_name() {
+        let _lang = hp_app::testing::lang_lock();
+        let mut s = state();
+        assert!(err(&mut s, "scene_timeline", json!({"before": ["nothing"]})).contains("name.Input"));
+        let call = json!({"target": "walk", "input": "BeginSequence", "before": ["go"], "seconds": 4, "simulate": true});
+        let r = ok(&mut s, "scene_timeline", call);
+        assert_eq!((r["before"].clone(), r["before_suggestions"].clone()), (json!(["go.Trigger"]), json!([])), "{r}");
+        assert!(r["before_seconds"].as_f64().is_some_and(|v| (v - 1.0).abs() < 0.06), "the relay waits a second: {r}");
+        let r = ok(&mut s, "scene_timeline", json!({"before": ["go.Disable", "#4.OnTrigger"]}));
+        assert_eq!(r["before"], json!(["go.Disable", "#4.OnTrigger"]));
+        assert_eq!(ok(&mut s, "scene_timeline", json!({"before": []}))["before"], json!([]));
     }
 
     #[test]

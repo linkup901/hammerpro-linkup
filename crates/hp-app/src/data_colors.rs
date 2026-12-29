@@ -83,6 +83,9 @@ pub const SCENE_WAIT: Color32 = Color32::from_rgb(92, 84, 120);
 pub const SCENE_LIGHT: Color32 = Color32::from_rgb(240, 214, 120);
 pub const SCENE_SEEN: Color32 = Color32::from_rgb(90, 225, 120);
 pub const SCENE_ALARM: Color32 = Color32::from_rgb(235, 84, 74);
+/// Scene timeline: a door that is open, and one that moves.
+pub const SCENE_DOOR: Color32 = Color32::from_rgb(176, 140, 100);
+pub const SCENE_DOOR_MOVES: Color32 = Color32::from_rgb(232, 196, 150);
 /// Scene timeline: when the game did it.
 pub const SCENE_GAME: Color32 = Color32::from_rgb(255, 45, 160);
 

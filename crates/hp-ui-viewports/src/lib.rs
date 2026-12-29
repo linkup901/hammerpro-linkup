@@ -638,11 +638,14 @@ impl Viewports {
             Some(f) => {
                 state.scene_play.set(f.poses.clone());
                 state.assets.set_projector_overrides(&f.lights);
+                let moved: Vec<_> = f.moved.iter().map(|m| (m.entity, m.matrix)).collect();
+                state.assets.set_play_transforms(&moved);
                 self.timeline_shown = true;
             }
             None if self.timeline_shown => {
                 state.scene_play.set(Vec::new());
                 state.assets.set_projector_overrides(&[]);
+                state.assets.set_play_transforms(&[]);
                 self.timeline_shown = false;
             }
             None => {}
@@ -942,7 +945,7 @@ impl Viewports {
                 sim.use_entity(state, &mut self.player_doors, id, p.feet);
             }
         }
-        let mut transforms = self.player_doors.animate(dt);
+        self.player_doors.animate(dt);
         let height = if p.crouched { player::CROUCH_HEIGHT } else { player::HEIGHT };
         let span = hp_app::runtime::Span::new("player_io");
         sim.refresh(state, &self.player_doors, trains, p.feet, dt);
@@ -983,10 +986,7 @@ impl Viewports {
         for (id, output) in trains.take_fired() {
             sim.fire(state, id, output);
         }
-        let moved = trains.transforms();
-        sim.set_moved(&moved);
-        sim.set_frames(&trains.frames());
-        transforms.extend(moved);
+        let mut transforms = sim.set_carried(&self.player_doors, trains);
         state.scene_play.set(sim.scene_poses(state, &self.player_doors, p.feet));
         if sim.has_scene() {
             p.scene = std::sync::Arc::new(sim.scene_report(state, &self.player_doors, p.feet));

@@ -46,6 +46,9 @@ pub enum WarnKind {
     LightAside,
     /// Several lights with shadows at once.
     Shadows,
+    /// An NPC walks through a door that is closed at that moment. Something opens it, or nothing does.
+    ClosedDoor,
+    LockedDoor,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -224,6 +227,12 @@ pub fn check(state: &AppState, around: &Surroundings, t: &Timeline) -> Vec<Warni
         }
     }
     c.shadows(&t.frames);
+    for p in &t.passages {
+        let name = |id: Id| entities.get(&id).map(|e| label(e)).unwrap_or_default();
+        let opens = super::doors::openers(state, p.door).into_iter().map(|o| o.1).collect::<Vec<_>>().join(", ");
+        let kind = if p.locked { WarnKind::LockedDoor } else { WarnKind::ClosedDoor };
+        c.warn(kind, p.door, Some(p.at), 0.0, vec![name(p.actor), name(p.door), opens]);
+    }
     let mut out = c.out;
     out.sort_by(|a, b| a.at.unwrap_or(-1.0).total_cmp(&b.at.unwrap_or(-1.0)));
     out

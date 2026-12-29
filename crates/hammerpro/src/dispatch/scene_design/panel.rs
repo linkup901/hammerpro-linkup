@@ -2,6 +2,7 @@
 //! times that one value of the map decides.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -115,6 +116,12 @@ pub(crate) struct Panel {
     reading: Option<Reading>,
     game_error: Option<String>,
     pub game_list: bool,
+    /// Earlier starts, as target and input: what happened in the map before the scene.
+    pub before: Vec<(String, String)>,
+    /// The same of the maps that were open in this session.
+    kept: HashMap<PathBuf, Vec<(String, String)>>,
+    /// Earlier starts that would open doors in the way, as label, target and input.
+    pub suggested: Vec<(String, String, String)>,
 }
 
 impl Default for Panel {
@@ -144,6 +151,9 @@ impl Default for Panel {
             reading: None,
             game_error: None,
             game_list: true,
+            before: Vec::new(),
+            kept: HashMap::new(),
+            suggested: Vec::new(),
         }
     }
 }
@@ -183,7 +193,12 @@ pub(crate) fn open(state: &mut AppState, on: Option<bool>) {
 
 /// Another map: nothing of the old one stays.
 pub(crate) fn forget(state: &mut AppState) {
-    with(|p| *p = Panel { shown: p.shown, auto: p.auto, seconds: p.seconds, ..Default::default() });
+    let before = |p: &Panel| state.doc.path().and_then(|path| p.kept.get(path)).cloned().unwrap_or_default();
+    with(|p| {
+        let kept = std::mem::take(&mut p.kept);
+        *p = Panel { shown: p.shown, auto: p.auto, seconds: p.seconds, kept, ..Default::default() };
+        p.before = before(p);
+    });
     let d = &mut state.runtime.scene_design;
     d.frame = None;
     d.walk.clear();
@@ -211,12 +226,28 @@ fn start_of(e: &Entity) -> Option<(String, String)> {
         "func_button" | "func_rot_button" => Some((number(), "OnPressed".into())),
         "ai_script_conditions" => Some((number(), "OnConditionsSatisfied".into())),
         "logic_timer" => Some((number(), "OnTimer".into())),
+        "func_breakable" | "func_breakable_surf" => named("Break").or_else(|| Some((number(), "OnBreak".into()))),
         c if c.starts_with("trigger_") => {
             let first = e.connections.first().map_or("OnTrigger", |c| c.output.as_str());
             Some((number(), first.to_owned()))
         }
         _ => None,
     }
+}
+
+/// "name.Input", "#12.OnOutput", or a name alone with its usual input.
+pub(crate) fn earlier_start(state: &AppState, text: &str) -> Option<(String, String)> {
+    let text = text.trim();
+    let entities = || state.doc.scene().entities().values().map(|n| &n.entity);
+    let named = |target: &str| match target.strip_prefix('#') {
+        Some(id) => id.parse::<Id>().is_ok_and(|id| state.doc.scene().entity(id).is_some()),
+        None => entities().any(|e| name(e).eq_ignore_ascii_case(target)),
+    };
+    if let Some((target, input)) = text.rsplit_once('.').filter(|(t, i)| named(t) && !i.is_empty()) {
+        return Some((target.to_owned(), input.to_owned()));
+    }
+    let known = |e: &&Entity| text.strip_prefix('#').map_or(name(e).eq_ignore_ascii_case(text), |id| id == e.id.to_string());
+    entities().filter(known).find_map(start_of)
 }
 
 /// Every place a scene can start at: a label, the target and the input.
@@ -279,7 +310,13 @@ impl Panel {
         };
         let fire = FireInput { target: self.target.trim().into(), input: self.input.trim().into(), ..Default::default() };
         let known = !fire.target.is_empty() && !fire.input.is_empty();
+        let earlier = |(target, input): &(String, String)| FireInput {
+            target: target.clone(),
+            input: input.clone(),
+            ..Default::default()
+        };
         SceneRunOptions {
+            before: self.before.iter().map(earlier).collect(),
             fire: known.then_some(fire).into_iter().collect(),
             player,
             seconds: self.seconds.clamp(1.0, LONGEST),
@@ -323,9 +360,28 @@ impl Panel {
                 self.timeline = Some(Rc::new(t));
                 self.error = None;
                 self.fit |= first;
+                self.suggest(state);
                 self.compare(state);
             }
             Err(e) => self.error = Some(e),
+        }
+    }
+
+    fn suggest(&mut self, state: &AppState) {
+        let Some(t) = &self.timeline else { return };
+        let ids = hp_ui_viewports::io::doors::earlier_starts(state, t, |e| start_of(e).is_some());
+        let start = |id: Id| {
+            let (target, input) = start_of(&state.doc.scene().entity(id)?.entity)?;
+            Some((entity_name(state, id), target, input))
+        };
+        self.suggested = ids.into_iter().filter_map(start).collect();
+    }
+
+    /// Another list of earlier starts: kept for this map, and played.
+    pub fn set_before(&mut self, state: &AppState, before: Vec<(String, String)>) {
+        self.before = before;
+        if let Some(path) = state.doc.path() {
+            self.kept.insert(path.to_path_buf(), self.before.clone());
         }
     }
 
@@ -502,6 +558,9 @@ fn kind_color(kind: BarKind) -> Color32 {
         BarKind::Attack => dc::SCENE_ALARM,
         BarKind::Dead => Color32::from_gray(30),
         BarKind::LightOn => dc::SCENE_LIGHT,
+        BarKind::Closed => Color32::from_gray(74),
+        BarKind::Open => dc::SCENE_DOOR,
+        BarKind::Opening | BarKind::Closing => dc::SCENE_DOOR_MOVES,
     }
 }
 
@@ -525,6 +584,10 @@ fn kind_text(kind: BarKind) -> &'static str {
         BarKind::Attack => t!("scene_tl.attacks"),
         BarKind::Dead => t!("scene_tl.dead"),
         BarKind::LightOn => t!("scene_tl.light_on"),
+        BarKind::Closed => t!("scene_tl.door_closed"),
+        BarKind::Opening => t!("scene_tl.door_opening"),
+        BarKind::Open => t!("scene_tl.door_open"),
+        BarKind::Closing => t!("scene_tl.door_closing"),
     }
 }
 
@@ -544,6 +607,8 @@ pub(crate) fn end_text(state: &AppState, end: &End) -> String {
         End::Timer { entity, .. } => tf!("scene_tl.end_timer", entity_name(state, *entity)),
         End::Walk => t!("scene_tl.end_walk").to_owned(),
         End::Turn => t!("scene_tl.end_turn").to_owned(),
+        End::Door => t!("scene_tl.end_door").to_owned(),
+        End::Reset(id) => tf!("scene_tl.end_reset", entity_name(state, *id)),
         End::Animation => t!("scene_tl.end_animation").to_owned(),
         End::Script(id) => tf!("scene_tl.end_script", entity_name(state, *id)),
         End::Train(id) => tf!("scene_tl.end_train", entity_name(state, *id)),
@@ -651,6 +716,7 @@ fn header(ui: &mut egui::Ui, state: &mut AppState, p: &mut Panel) {
         if !p.target.trim().is_empty() {
             ui.add(egui::TextEdit::singleline(&mut p.input).desired_width(110.0)).on_hover_text(t!("scene_tl.input_tip"));
         }
+        before_ui(ui, state, p);
         let selected = state.doc.selected_entity_ids();
         let from = selected.iter().filter_map(|id| state.doc.scene().entity(*id)).find_map(|n| start_of(&n.entity));
         let button = ui.add_enabled(from.is_some(), egui::Button::new(t!("scene_tl.from_selection")));
@@ -748,6 +814,59 @@ fn header(ui: &mut egui::Ui, state: &mut AppState, p: &mut Panel) {
     });
 }
 
+/// The earlier starts: those that are played, those that would open doors in the way, and all others.
+fn before_ui(ui: &mut egui::Ui, state: &AppState, p: &mut Panel) {
+    let mut list = p.before.clone();
+    let name = |target: &str| match target.strip_prefix('#').and_then(|id| id.parse().ok()) {
+        Some(id) => entity_name(state, id),
+        None => target.to_owned(),
+    };
+    let shown = match p.before.as_slice() {
+        [] => t!("scene_tl.before").to_owned(),
+        some => tf!("scene_tl.before_n", some.iter().map(|b| name(&b.0)).collect::<Vec<_>>().join(", ")),
+    };
+    hp_app::widgets::dropdown(ui, "scene_tl_before", &shown, !p.before.is_empty(), |ui| {
+        ui.set_min_width(340.0);
+        for (i, (target, input)) in p.before.iter().enumerate() {
+            if ui.button(format!("\u{2715}   {}. {}   {input}", i + 1, name(target))).on_hover_text(t!("scene_tl.before_remove")).clicked() {
+                list.remove(i);
+                ui.close();
+            }
+        }
+        let fresh = |target: &String, input: &String| !p.before.iter().any(|b| b.0 == *target && b.1 == *input);
+        let mut head = true;
+        for (label, target, input) in p.suggested.iter().filter(|s| fresh(&s.1, &s.2)) {
+            if std::mem::take(&mut head) {
+                ui.weak(t!("scene_tl.before_doors"));
+            }
+            if ui.button(format!("+   {label}   {input}")).clicked() {
+                list.push((target.clone(), input.clone()));
+                ui.close();
+            }
+        }
+        ui.separator();
+        hp_app::widgets::search_box(ui, &mut p.filter, t!("scene_tl.filter"));
+        egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+            let words = p.filter.to_ascii_lowercase();
+            let fits = |s: &str| words.split_whitespace().all(|w| s.to_ascii_lowercase().contains(w));
+            let own = |target: &str| target == p.target.trim();
+            for (label, target, input) in starts(state).into_iter().filter(|s| fits(&s.0) && !own(&s.1)).take(200) {
+                if ui.button(format!("{label}   {input}")).clicked() {
+                    list.push((target, input));
+                    ui.close();
+                }
+            }
+        });
+    })
+    .on_hover_text(t!("scene_tl.before_tip"));
+    if list != p.before {
+        p.set_before(state, list);
+        if p.timeline.is_some() {
+            p.simulate(state);
+        }
+    }
+}
+
 pub(crate) fn warning_text(w: &Warning) -> String {
     let name = |i: usize| w.names.get(i).cloned().unwrap_or_default();
     let value = format!("{:.0}", w.value.abs());
@@ -766,6 +885,13 @@ pub(crate) fn warning_text(w: &Warning) -> String {
             tf!("scene_tl.warn_aside", name(0), value, side, name(1))
         }
         WarnKind::Shadows => tf!("scene_tl.warn_shadows", value, name(0)),
+        WarnKind::ClosedDoor | WarnKind::LockedDoor => {
+            let locked = w.kind == WarnKind::LockedDoor;
+            let text = if locked { t!("scene_tl.warn_locked") } else { t!("scene_tl.warn_closed") };
+            let text = text.replace("{0}", &name(0)).replace("{1}", &name(1));
+            let why = if name(2).is_empty() { t!("scene_tl.warn_no_opener").to_owned() } else { tf!("scene_tl.warn_opener", name(2)) };
+            format!("{text}. {why}")
+        }
     }
 }
 
@@ -921,7 +1047,9 @@ fn lanes(ui: &mut egui::Ui, state: &mut AppState, p: &mut Panel, t: &Timeline) {
     if std::mem::take(&mut p.fit) {
         // Not further than something happens.
         let busy = |l: &Lane| {
-            let bars = l.bars.iter().filter(|b| b.kind != BarKind::Free).map(|b| b.to);
+            // The last state of a door lasts to the end.
+            let door = l.kind == LaneKind::Door;
+            let bars = l.bars.iter().filter(|b| b.kind != BarKind::Free).map(|b| if door { b.from } else { b.to });
             bars.chain(l.marks.iter().map(|m| m.at)).fold(0.0, f64::max)
         };
         let last = shown.iter().map(|(_, l)| busy(l)).fold(0.0, f64::max);
@@ -1063,6 +1191,7 @@ fn lane_ui(
     let color = match lane.kind {
         LaneKind::Actor => Color32::from_gray(225),
         LaneKind::Light => dc::SCENE_LIGHT,
+        LaneKind::Door => dc::SCENE_DOOR_MOVES,
         LaneKind::Sound => dc::CINE_FOV,
         LaneKind::Conditions => dc::SCENE_ALARM,
         LaneKind::Logic => Color32::from_gray(165),

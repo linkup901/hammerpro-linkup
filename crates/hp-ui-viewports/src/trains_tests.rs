@@ -19,7 +19,7 @@ fn ent(id: Id, class: &str, kv: &[(&str, &str)]) -> Entity {
     e
 }
 
-fn block(id: Id, lo: DVec3, hi: DVec3) -> Solid {
+pub(crate) fn block(id: Id, lo: DVec3, hi: DVec3) -> Solid {
     let p = DVec3::new;
     let planes = [
         [p(lo.x, hi.y, hi.z), p(hi.x, hi.y, hi.z), p(hi.x, lo.y, hi.z)],

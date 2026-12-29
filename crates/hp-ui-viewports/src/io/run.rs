@@ -2,19 +2,25 @@
 
 use glam::DVec3;
 use hp_app::AppState;
-use hp_app::runtime::SceneFrame;
+use hp_app::runtime::{SceneFrame, SceneMove};
 use hp_vmf::Id;
 
+use super::doors::{Doorways, Passage};
 use super::replay::{ReplayEvent, Trace};
 use super::scene::report::doing;
 use super::surroundings::{GraphState, Surroundings};
 use super::{IoSim, Pending};
-use crate::player::{self, Doors};
+use crate::player::{self, DoorPhase, Doors};
+use crate::trains::Trains;
 
 const TICK: f64 = 0.05;
 /// Seconds a run may take in the scene.
 pub const LONGEST: f64 = 180.0;
 const TRACE_LIMIT: usize = 20_000;
+/// Seconds that each of the earlier starts may take.
+const LEAD: f64 = 120.0;
+/// Where nobody sees the player and he touches nothing.
+const NOWHERE: DVec3 = DVec3::new(0.0, 0.0, -60_000.0);
 
 /// Where the player is at a time. He walks straight from one point to the next, through anything.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -35,8 +41,22 @@ pub struct FireInput {
     pub parameter: String,
 }
 
+impl FireInput {
+    /// The entity and output, when it stands for one.
+    pub fn output(&self) -> Option<(Id, &str)> {
+        let id = self.target.strip_prefix('#')?.parse().ok()?;
+        self.input.get(..2).is_some_and(|s| s.eq_ignore_ascii_case("on")).then_some((id, self.input.as_str()))
+    }
+
+    pub(super) fn is_output(&self, entity: Id, output: &str) -> bool {
+        self.output().is_some_and(|(id, o)| id == entity && o.eq_ignore_ascii_case(output))
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct SceneRunOptions {
+    /// Played through quickly before the scene, one after the other: what happened in the map until then.
+    pub before: Vec<FireInput>,
     pub fire: Vec<FireInput>,
     /// In the order of time, at least one.
     pub player: Vec<PlayerPoint>,
@@ -117,6 +137,87 @@ pub struct SceneRun {
     /// One for each sample, when asked for.
     pub frames: Vec<SceneFrame>,
     pub around: Surroundings,
+    /// What each door did, from the time on, when frames were asked for. Closed ones say nothing until they move.
+    pub doors: Vec<(f64, Id, DoorPhase)>,
+    /// NPCs that walked through doors that were not open.
+    pub passages: Vec<Passage>,
+    /// Seconds that were played before the start.
+    pub lead: f64,
+}
+
+/// The logic with the doors and trains it moves.
+struct Stage {
+    sim: IoSim,
+    doors: Doors,
+    trains: Trains,
+}
+
+impl Stage {
+    fn push(&mut self, state: &AppState, f: &FireInput) {
+        match f.output() {
+            Some((id, output)) => {
+                self.sim.fire(state, id, output);
+                // As if the player had walked in, once.
+                let class = state.doc.scene().entity(id).map(|n| super::class(&n.entity));
+                if class.as_deref() == Some("trigger_once") {
+                    self.sim.disabled.insert(id);
+                }
+            }
+            None => self.sim.send(&f.target, &f.input, &f.parameter),
+        }
+    }
+
+    /// Returns what moved, for the views.
+    fn advance(&mut self, state: &mut AppState, feet: DVec3, height: f64, dt: f64) -> Vec<(Id, glam::DMat4)> {
+        let Stage { sim, doors, trains } = self;
+        doors.animate(dt);
+        sim.refresh(state, doors, trains, feet, dt);
+        sim.step(state, doors, feet, height, dt);
+        for (id, input, param) in sim.take_train_inputs() {
+            trains.input(id, &input, &param);
+        }
+        trains.step(dt, sim.hidden());
+        for (id, output) in trains.take_fired() {
+            sim.fire(state, id, output);
+        }
+        let mut moved = sim.set_carried(doors, trains);
+        moved.extend(sim.physics_transforms(state));
+        moved
+    }
+
+    /// Plays what happened before the scene: each start until nothing it sent is on its way and the doors rest. When
+    /// the last one leads to the start of the scene itself, the scene begins at that moment, with what else is coming.
+    fn lead(
+        &mut self,
+        state: &mut AppState,
+        options: &SceneRunOptions,
+        go_on: &mut dyn FnMut(f64) -> bool,
+    ) -> Result<f64, String> {
+        self.sim.awaited = options.fire.first().cloned();
+        self.sim.set_look(0.0, 0.0);
+        for (i, f) in options.before.iter().enumerate() {
+            self.sim.reached = false;
+            self.sim.leading = true;
+            self.push(state, f);
+            self.sim.leading = false;
+            for tick in 0..(LEAD / TICK) as usize {
+                if !go_on(0.0) {
+                    return Err("stopped".into());
+                }
+                self.advance(state, NOWHERE, player::HEIGHT, TICK);
+                let resting = |p: DoorPhase| matches!(p, DoorPhase::Open | DoorPhase::Closed);
+                let quiet = !self.sim.queue.iter().any(|p| p.lead) && self.doors.phases().all(|d| resting(d.1));
+                if (self.sim.reached && i + 1 == options.before.len()) || (quiet && tick > 0) {
+                    break;
+                }
+            }
+        }
+        if let Some(trace) = &mut self.sim.trace {
+            trace.events.clear();
+            trace.limited = false;
+        }
+        Ok(self.sim.time)
+    }
 }
 
 impl IoSim {
@@ -129,6 +230,7 @@ impl IoSim {
             param: param.to_owned(),
             caller: None,
             link: None,
+            lead: self.leading,
         });
     }
 
@@ -141,6 +243,7 @@ impl IoSim {
             param: param.to_owned(),
             caller: Some(id),
             link: None,
+            lead: self.leading,
         });
     }
 }
@@ -192,9 +295,11 @@ pub(super) fn run_scene_watched(
         return Err(format!("Unknown entity {id}"));
     }
     let trace = Trace { limit: TRACE_LIMIT, ..Default::default() };
-    let mut sim = IoSim::start_in(state, Some(trace), options.startup, around);
-    let mut doors = Doors::default();
-    let mut trains = crate::trains::Trains::new(state);
+    let sim = IoSim::start_in(state, Some(trace), options.startup, around);
+    let mut stage = Stage { sim, doors: Doors::default(), trains: Trains::new(state) };
+    let lead = if options.before.is_empty() { 0.0 } else { stage.lead(state, options, go_on)? };
+    let mut doorways = Doorways::new(state, options.frames);
+    let mut centers = std::collections::HashMap::new();
     let mut fire = options.fire.clone();
     fire.sort_by(|a, b| b.at.total_cmp(&a.at));
     let mut lights = std::collections::BTreeMap::new();
@@ -211,53 +316,70 @@ pub(super) fn run_scene_watched(
         let (feet, crouch, yaw) = player_at(&options.player, time);
         while fire.last().is_some_and(|f| f.at <= time + 1e-9) {
             let Some(f) = fire.pop() else { break };
-            let output = f.target.strip_prefix('#').and_then(|id| id.parse::<Id>().ok());
-            match output.filter(|_| f.input.get(..2).is_some_and(|s| s.eq_ignore_ascii_case("on"))) {
-                Some(id) => sim.fire(state, id, &f.input),
-                None => sim.send(&f.target, &f.input, &f.parameter),
-            }
+            stage.push(state, &f);
         }
         let to_actor = || {
-            let to = sim.with_scene(state, &doors, feet, |s, _| s.centers(feet).get(1).copied())??;
+            let to = stage.sim.with_scene(state, &stage.doors, feet, |s, _| s.centers(feet).get(1).copied())??;
             Some((to.y - feet.y).atan2(to.x - feet.x).to_degrees())
         };
         let yaw = yaw.or_else(to_actor).unwrap_or(0.0);
-        sim.set_look(0.0, yaw);
-        doors.animate(dt);
-        sim.refresh(state, &doors, &trains, feet, dt);
+        stage.sim.set_look(0.0, yaw);
         let height = if crouch { player::CROUCH_HEIGHT } else { player::HEIGHT };
-        sim.step(state, &mut doors, feet, height, dt);
-        for (id, input, param) in sim.take_train_inputs() {
-            trains.input(id, &input, &param);
-        }
-        trains.step(dt, sim.hidden());
-        for (id, output) in trains.take_fired() {
-            sim.fire(state, id, output);
-        }
-        sim.set_moved(&trains.transforms());
-        sim.set_frames(&trains.frames());
+        let moved = stage.advance(state, feet, height, dt);
+        let Stage { sim, doors, .. } = &mut stage;
+        doorways.watch(state, sim, doors, time);
         if time + 1e-9 >= next || tick == ticks {
             next += options.every.max(TICK);
-            sim.with_scene(state, &doors, feet, |s, _| {
+            sim.with_scene(state, doors, feet, |s, _| {
                 for (id, b) in s.beams() {
-                    let (fastest, fastest_at) = (b.fastest, b.fastest_at);
+                    let (fastest, fastest_at) = (b.fastest, (b.fastest_at - lead).max(0.0));
                     let light = LightRun { id: *id, actor: b.actor, fastest, fastest_at, off_facing: b.most_off };
                     lights.insert(*id, light);
                 }
             });
-            samples.push(sample(state, &sim, &doors, feet, time, &options.watch));
+            samples.push(sample(state, sim, doors, feet, time, &options.watch));
             if options.frames {
-                frames.push(frame(state, &sim, &doors, feet, time));
+                let mut frame = frame(state, sim, doors, feet, time);
+                frame.moved = moved
+                    .into_iter()
+                    .map(|(entity, matrix)| {
+                        let center = *centers.entry(entity).or_insert_with(|| center(state, entity));
+                        SceneMove { entity, center, matrix }
+                    })
+                    .collect();
+                frames.push(frame);
             }
         }
-        if sim.trace.as_ref().is_some_and(|t| t.limited) {
+        if stage.sim.trace.as_ref().is_some_and(|t| t.limited) {
             break;
         }
     }
+    let mut sim = stage.sim;
     let graph = sim.around.graph_state;
-    let time = sim.time;
-    let trace = sim.trace.take().unwrap_or_default();
-    Ok(SceneRun { samples, lights: lights.into_values().collect(), events: trace.events, limited: trace.limited, graph, time, frames, around: std::mem::take(&mut sim.around) })
+    let time = sim.time - lead;
+    let mut trace = sim.trace.take().unwrap_or_default();
+    for e in &mut trace.events {
+        e.time -= lead;
+        if let Some(link) = &mut e.link {
+            link.fired_at -= lead;
+        }
+    }
+    let (doors, passages) = doorways.done();
+    Ok(SceneRun { samples, lights: lights.into_values().collect(), events: trace.events, limited: trace.limited, graph, time, frames, around: std::mem::take(&mut sim.around), doors, passages, lead })
+}
+
+/// The middle of an entity in the map.
+fn center(state: &AppState, id: Id) -> DVec3 {
+    let scene = state.doc.scene();
+    let mut bounds = hp_geom::Aabb::EMPTY;
+    for s in scene.entity_solid_ids(id).into_iter().filter_map(|s| scene.solid(s)) {
+        bounds.extend(s.bounds.min);
+        bounds.extend(s.bounds.max);
+    }
+    if !bounds.is_empty() {
+        return bounds.center();
+    }
+    scene.entity(id).and_then(|n| n.entity.origin()).filter(|o| o.is_finite()).unwrap_or_default()
 }
 
 fn frame(state: &AppState, sim: &IoSim, doors: &Doors, feet: DVec3, time: f64) -> SceneFrame {
@@ -266,7 +388,7 @@ fn frame(state: &AppState, sim: &IoSim, doors: &Doors, feet: DVec3, time: f64) -
         p.visible &= !sim.hidden().contains(&p.entity);
     }
     let report = std::sync::Arc::new(sim.scene_report(state, doors, feet));
-    SceneFrame { time, poses, lights: sim.projector_overrides(), player: feet, report }
+    SceneFrame { time, poses, lights: sim.projector_overrides(), moved: Vec::new(), player: feet, report }
 }
 
 fn sample(state: &AppState, sim: &IoSim, doors: &Doors, feet: DVec3, time: f64, watch: &[Id]) -> Sample {

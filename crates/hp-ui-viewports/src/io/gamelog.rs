@@ -439,7 +439,7 @@ impl<'a> Lanes<'a> {
             }
             let ids = match lane.kind {
                 LaneKind::Actor => lane.bars.iter().map(|b| b.entity).chain(lane.entity).collect(),
-                LaneKind::Light => lane.entity.into_iter().collect(),
+                LaneKind::Light | LaneKind::Door => lane.entity.into_iter().collect(),
                 _ => HashSet::new(),
             };
             for id in ids {

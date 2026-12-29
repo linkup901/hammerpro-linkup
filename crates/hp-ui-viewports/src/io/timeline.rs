@@ -10,10 +10,12 @@ use hp_app::runtime::SceneFrame;
 use hp_seq::script::normalized;
 use hp_vmf::{Entity, Id};
 
+use super::doors::Passage;
 use super::replay::ReplayEvent;
 use super::run::{ActorSample, Sample, SceneRun, SceneRunOptions};
 use super::surroundings::GraphState;
 use super::{class, flag, float, key_true, label};
+use crate::player::DoorPhase;
 
 /// Lanes of the logic at most.
 const LOGIC_LANES: usize = 200;
@@ -23,6 +25,8 @@ const SAME: f64 = 1e-6;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaneKind {
     Actor,
+    /// A door that moved.
+    Door,
     Light,
     Sound,
     /// The `ai_script_conditions` that fired.
@@ -44,6 +48,10 @@ pub enum BarKind {
     Attack,
     Dead,
     LightOn,
+    Closed,
+    Opening,
+    Open,
+    Closing,
 }
 
 /// The connection of the map that sent an input, and when its output fired.
@@ -68,6 +76,10 @@ pub enum End {
     /// The way to the mark.
     Walk,
     Turn,
+    /// The way of a door and its speed.
+    Door,
+    /// The door closes by itself after a while.
+    Reset(Id),
     Animation,
     /// Another script ends: its walk or animation decides.
     Script(Id),
@@ -168,6 +180,10 @@ pub struct Timeline {
     pub happened: Vec<Happened>,
     /// What the start of the scene set off, and its actors.
     pub part: HashSet<Id>,
+    /// NPCs that walked through doors that were not open.
+    pub passages: Vec<Passage>,
+    /// Seconds that were played before the start.
+    pub lead: f64,
 }
 
 fn bar_kind(doing: &str) -> BarKind {
@@ -228,7 +244,7 @@ impl Logic<'_> {
             return all().map(|e| e.id).collect();
         }
         let mut out: HashSet<Id> = actors.iter().copied().collect();
-        for f in &options.fire {
+        for f in options.fire.iter().chain(&options.before) {
             match f.target.strip_prefix('#').and_then(|id| id.parse().ok()) {
                 Some(id) => {
                     out.insert(id);
@@ -394,6 +410,52 @@ impl Logic<'_> {
         Lane { kind: LaneKind::Actor, entity: Some(id), name: self.name(id), bars, marks: Vec::new(), seen, other: false }
     }
 
+    /// The input that made a door open or close at a time.
+    fn turned(&self, door: Id, at: f64) -> Option<usize> {
+        self.events.iter().rposition(|e| {
+            e.kind == "input"
+                && e.entity == Some(door)
+                && (at - 0.051..=at + SAME).contains(&e.time)
+                && matches!(e.name.to_ascii_lowercase().as_str(), "open" | "close" | "toggle")
+        })
+    }
+
+    fn door_lane(&self, id: Id, changes: &[(f64, DoorPhase)], end: f64, other: bool) -> Lane {
+        let kind = |p: DoorPhase| match p {
+            DoorPhase::Closed => BarKind::Closed,
+            DoorPhase::Opening => BarKind::Opening,
+            DoorPhase::Open => BarKind::Open,
+            DoorPhase::Closing => BarKind::Closing,
+        };
+        let bar = |from: f64, to: f64, p: DoorPhase| {
+            let end = if p == DoorPhase::Opening || p == DoorPhase::Closing { End::Door } else { End::Start };
+            Bar { from, to, kind: kind(p), entity: id, label: String::new(), sequence: None, end }
+        };
+        let mut bars = vec![bar(0.0, 0.0, DoorPhase::Closed)];
+        for (at, phase) in changes {
+            if let Some(last) = bars.last_mut() {
+                last.to = *at;
+                let input = self.turned(id, *at);
+                if last.end != End::Door || input.is_some() {
+                    let by_itself = if last.kind == BarKind::Open { End::Reset(id) } else { End::Player };
+                    last.end = input.map_or(by_itself, |i| self.decides(i));
+                }
+            }
+            let mut next = bar(*at, *at, *phase);
+            let sent = self.turned(id, *at).and_then(|i| self.events.get(i)).and_then(|e| self.mark(e));
+            if let Some(m) = sent.filter(|_| next.end == End::Door) {
+                next.label = format!("{}: {}", self.name(m.from), m.label);
+            }
+            bars.push(next);
+        }
+        if let Some(last) = bars.last_mut() {
+            last.to = end;
+            last.end = End::Start;
+        }
+        bars.retain(|b| b.to - b.from > SAME);
+        Lane { kind: LaneKind::Door, entity: Some(id), name: self.name(id), bars, marks: Vec::new(), seen: Vec::new(), other }
+    }
+
     fn mark(&self, e: &ReplayEvent) -> Option<Mark> {
         let link = e.link?;
         let sender = self.entity(link.entity)?;
@@ -485,6 +547,19 @@ pub fn build(state: &AppState, options: &SceneRunOptions, run: SceneRun) -> Time
         lanes.extend(light_lane(&logic, e, &run.frames, end, carried));
     }
 
+    let part = logic.set_off(options, &ids);
+    let mut doors: BTreeMap<Id, Vec<(f64, DoorPhase)>> = BTreeMap::new();
+    for (at, id, phase) in &run.doors {
+        doors.entry(*id).or_default().push((*at, *phase));
+    }
+    let mut doors: Vec<Lane> = doors
+        .iter()
+        // Open or moving from the start, it is what the earlier starts did, or the map.
+        .map(|(id, list)| logic.door_lane(*id, list, end, !part.contains(id) && list[0].0 > SAME))
+        .collect();
+    doors.sort_by_key(|l| (l.other, l.name.to_ascii_lowercase(), l.entity));
+    lanes.extend(doors);
+
     let mut sounds = Vec::new();
     let mut alarms = Vec::new();
     let mut by_sender: HashMap<Id, Vec<Mark>> = HashMap::new();
@@ -519,7 +594,6 @@ pub fn build(state: &AppState, options: &SceneRunOptions, run: SceneRun) -> Time
         }
     }
     let plain = |kind, entity, name, marks, other| Lane { kind, entity, name, bars: Vec::new(), marks, seen: Vec::new(), other };
-    let part = logic.set_off(options, &ids);
     let (own, rest): (Vec<Mark>, Vec<Mark>) = sounds.into_iter().partition(|m| part.contains(&m.from));
     if !own.is_empty() {
         lanes.push(plain(LaneKind::Sound, None, String::new(), own, false));
@@ -552,6 +626,8 @@ pub fn build(state: &AppState, options: &SceneRunOptions, run: SceneRun) -> Time
         options: options.clone(),
         happened,
         part,
+        passages: run.passages,
+        lead: run.lead,
     };
     out.others = out.lanes.iter().filter(|l| l.other).count();
     out.warnings = super::checks::check(state, &run.around, &out);
@@ -567,6 +643,17 @@ impl Timeline {
         out.time = at;
         let Some(b) = self.frames.get(i + 1).filter(|b| b.time > a.time) else { return Some(out) };
         let share = ((at - a.time) / (b.time - a.time)).clamp(0.0, 1.0);
+        for m in &mut out.moved {
+            let Some(n) = b.moved.iter().find(|n| n.entity == m.entity) else { continue };
+            let middle = |m: &hp_app::runtime::SceneMove| m.matrix.transform_point3(m.center);
+            let (from, to) = (middle(m), middle(n));
+            if from.distance(to) < 96.0 {
+                let turn = |m: &glam::DMat4| glam::DQuat::from_mat3(&glam::DMat3::from_mat4(*m)).normalize();
+                let turned = turn(&m.matrix).slerp(turn(&n.matrix), share);
+                m.matrix = glam::DMat4::from_rotation_translation(turned, from.lerp(to, share))
+                    * glam::DMat4::from_translation(-m.center);
+            }
+        }
         out.player = a.player.lerp(b.player, share);
         for (k, p) in out.poses.iter_mut().enumerate() {
             let next = b.poses.get(k).filter(|n| n.entity == p.entity);
