@@ -669,6 +669,10 @@ impl Preview {
             // Probe-only jobs discard prop vertex colors. Keep prop occluders
             // in the scene, but publish probes without waiting for vertex lighting.
             prop_lighting: !lit && (super::final_rad(state) || state.settings.compile.static_prop_lighting),
+            prop_falloff: state.settings.render.lit_prop_falloff
+                && state.settings.view.render_mode == hp_app::settings::RenderModeSetting::Lit,
+            ambient_luxels: state.settings.render.lit_ambient_luxels
+                && state.settings.view.render_mode == hp_app::settings::RenderModeSetting::Lit,
             incremental_props: state.settings.render.lit_incremental_props
                 && state.settings.view.render_mode == hp_app::settings::RenderModeSetting::Lit,
             fast_props: state.settings.render.lit_fast_props
@@ -766,6 +770,10 @@ impl Preview {
                 prop_shadows: super::final_rad(state) || state.settings.compile.static_prop_shadows,
                 prop_lighting: super::final_rad(state) || state.settings.compile.static_prop_lighting,
                 tuning: tuning.arg(),
+                prop_falloff: state.settings.render.lit_prop_falloff
+                    && state.settings.view.render_mode == hp_app::settings::RenderModeSetting::Lit,
+                ambient_luxels: state.settings.render.lit_ambient_luxels
+                    && state.settings.view.render_mode == hp_app::settings::RenderModeSetting::Lit,
                 incremental_props: state.settings.render.lit_incremental_props,
                 fast_props: state.settings.render.lit_fast_props,
                 threads: super::bake_threads(s.threads).1,
@@ -1077,6 +1085,7 @@ impl Preview {
         }
         self.models_for = None;
         state.runtime.lighting.reused_vertex_props = m.reused;
+        state.runtime.lighting.reused_geometry_models = m.reused_models;
         if m.failed {
             if lit && self.running.is_none() {
                 state.runtime.lighting.progress = None;

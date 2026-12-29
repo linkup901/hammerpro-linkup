@@ -296,7 +296,23 @@ fn env_reflection(
     let f = material.env_flags;
     let at = slot * CUBE_INFO_STRIDE;
     var dir = r;
-    if (f & E_PARALLAX) != 0u {
+    let room = cube_info[at + 4u];
+    if room.w > 1.5 && view.lit_sampling.w > 0.0 {
+        let scale = vec3<f32>(cube_info[at + 1u].x, cube_info[at + 2u].y, cube_info[at + 3u].z);
+        let offset = vec3<f32>(cube_info[at + 1u].w, cube_info[at + 2u].w, cube_info[at + 3u].w);
+        let p = world * scale + offset;
+        if all(p >= vec3<f32>(-0.001)) && all(p <= vec3<f32>(1.001)) {
+            let ray = r * scale;
+            let gap = select(p, 1.0 - p, ray > vec3<f32>(0.0));
+            let t = select(gap / max(abs(ray), vec3<f32>(1e-9)), vec3<f32>(1e20), abs(ray) < vec3<f32>(1e-9));
+            let distance = min(t.x, min(t.y, t.z));
+            let hit = world + r * distance - room.xyz;
+            if distance > 0.0 && distance < 1e10 && dot(hit, hit) > 0.0001 {
+                let corrected = mix(r, normalize(hit), view.lit_sampling.w);
+                if dot(corrected, corrected) > 0.0001 { dir = corrected; }
+            }
+        }
+    } else if room.w <= 1.5 && (f & E_PARALLAX) != 0u {
         dir = parallax_reflection(world, r, cube_info[at + 1u], cube_info[at + 2u], cube_info[at + 3u], cube_info[at + 4u]);
     }
     var c = textureSample(cube_maps, samp, dir, i32(slot)).rgb * cube_info[at].y;

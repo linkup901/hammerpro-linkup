@@ -252,6 +252,8 @@ fn job(doc: &Document, gfx: &Gfx, fs: Option<hp_fs::GameFs>, around: Option<(DVe
         bounces: super::bounces(options.bounced),
         prop_shadows: true,
         prop_lighting: true,
+        prop_falloff: false,
+        ambient_luxels: false,
         incremental_props: false,
         fast_props: false,
         threads,

@@ -219,7 +219,19 @@ impl EditorCubes {
         let boxes: AHashMap<Id, hp_render::parallax::ParallaxBox> =
             crate::parallax::boxes_of_document(doc).into_iter().collect();
         for (id, p) in &self.probes {
-            renderer.set_cubemap_parallax(p.id, boxes.get(id).copied());
+            let authored = boxes.get(id).copied();
+            renderer.set_cubemap_parallax(p.id, authored);
+            let room = if authored.is_none() {
+                probe_room(Vec3::from(p.def.origin.map(|v| v as f32)), |o, dir| {
+                    let skip = |mat: &str| mat.to_ascii_lowercase().starts_with("tools/");
+                    let opts = hp_editor::PickOptions {
+                        include_entities: false, max_distance: 2048.0, face_hidden: Some(&skip), ..Default::default()
+                    };
+                    let ray = hp_geom::Ray::new(o.as_dvec3(), dir.as_dvec3());
+                    doc.pick_ray(&ray, &opts, &|_| None).map(|h| h.t as f32)
+                })
+            } else { None };
+            renderer.set_probe_room(p.id, room);
         }
     }
 
@@ -306,4 +318,30 @@ mod tests {
         let light = hp_vmf::Entity { classname: "light".into(), ..Default::default() };
         assert!(probe_def(&light).is_none());
     }
+}
+
+// Three parallel samples reject an isolated post or small gap.
+fn probe_room(origin: Vec3, cast: impl Fn(Vec3, Vec3) -> Option<f32>) -> Option<hp_render::parallax::ParallaxBox> {
+    let mut lo = origin;
+    let mut hi = origin;
+    for (i, axis) in [Vec3::X, Vec3::Y, Vec3::Z].into_iter().enumerate() {
+        let offset = [Vec3::Y, Vec3::X, Vec3::X][i] * 8.0;
+        for sign in [-1.0, 1.0] {
+            let mut distances = [origin, origin + offset, origin - offset].map(|o| {
+                cast(o, axis * sign).filter(|v| (1.0..=2048.0).contains(v)).unwrap_or(f32::INFINITY)
+            });
+            distances.sort_by(f32::total_cmp);
+            let d = distances[1];
+            if !d.is_finite() { return None; }
+            if sign < 0.0 { lo[i] -= d; } else { hi[i] += d; }
+        }
+    }
+    Some(hp_render::parallax::ParallaxBox::axis_aligned(lo, hi, origin))
+}
+
+#[test]
+fn probe_room_rejects_open_sky_and_filters_a_thin_obstacle() {
+    assert!(probe_room(Vec3::ZERO, |_, d| (d.z < 1.0).then_some(64.0)).is_none());
+    let room = probe_room(Vec3::ZERO, |o, _| Some(if o == Vec3::ZERO { 8.0 } else { 64.0 })).unwrap();
+    assert_eq!(room, hp_render::parallax::ParallaxBox::axis_aligned(Vec3::splat(-64.0), Vec3::splat(64.0), Vec3::ZERO));
 }

@@ -171,6 +171,9 @@ pub(crate) struct ViewUniform {
     pub quality: [u32; 4],
     pub bs2: [u32; 4],
     pub lit_response: [f32; 4],
+    pub lit_foliage: [f32; 4],
+    pub lit_sampling: [f32; 4],
+    pub lit_canopy: [f32; 4],
     pub lit_material: [f32; 4],
     /// CSEET: tint (RGB, strength) and transparency of the 3D skybox drawn in place. Zero: nothing changes.
     pub sky_tint: [f32; 4],
@@ -240,7 +243,7 @@ mod tests {
         assert_eq!(size_of::<ObjState>(), 16);
         assert_eq!(size_of::<MaterialUniform>(), 480);
         assert_eq!(size_of::<LightGpu>(), 112);
-        assert_eq!(size_of::<ViewUniform>(), 64 * 3 + 16 * 65);
+        assert_eq!(size_of::<ViewUniform>(), 64 * 3 + 16 * 68);
         assert_eq!(std::mem::offset_of!(ViewUniform, sky_march), 752);
     }
 

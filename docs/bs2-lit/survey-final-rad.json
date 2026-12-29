@@ -2,6 +2,111 @@
   {
     "name": "set_setting",
     "arguments": {
+      "path": "render.cubemaps",
+      "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_probe_rays",
+      "value": 0.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_lod_scale",
+      "value": 1.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_mip_bias",
+      "value": 0.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_mip_bias",
+      "value": 0.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_light_limit",
+      "value": 4.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_contrast",
+      "value": 1.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_threshold",
+      "value": 0.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_visibility",
+      "value": 0.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_ambient_luxels",
+      "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_prop_falloff",
+      "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_ambient",
+      "value": 0.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_vertex",
+      "value": 0.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_probe_confidence",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_indirect",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
       "path": "render.lit_incremental_props",
       "value": false
     }

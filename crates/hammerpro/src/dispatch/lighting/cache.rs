@@ -88,7 +88,13 @@ fn settings_fingerprint(state: &AppState, lit: bool) -> u64 {
             state.settings.compile.static_prop_shadows,
             state.settings.compile.static_prop_lighting,
             state.settings.compile.no_skybox_recurse(),
-            super::final_rad(state),
+            (
+                super::final_rad(state),
+                !lit && state.settings.view.render_mode == hp_app::settings::RenderModeSetting::Lit
+                    && state.settings.render.lit_prop_falloff,
+                !lit && state.settings.view.render_mode == hp_app::settings::RenderModeSetting::Lit
+                    && state.settings.render.lit_ambient_luxels,
+            ),
             physical_options(state.doc.light_plus()),
             state.assets.lighting_generation(),
             super::rad_stamp(state),
@@ -458,6 +464,26 @@ mod tests {
             state.cameras.cam3d.pos.x += f64::from(i);
             assert_eq!(cache.resolve(&state, false, 1.0, false), Some(new));
             assert_eq!(cache.scene, scene);
+        }
+    }
+
+    #[test]
+    fn prop_falloff_invalidates_refined_lit_but_not_probe_only_or_other_views() {
+        use hp_app::settings::RenderModeSetting;
+        let mut state = hp_app::testing::test_state();
+        for mode in [RenderModeSetting::Lit, RenderModeSetting::Textured] {
+            state.settings.view.render_mode = mode;
+            state.settings.render.lit_prop_falloff = false;
+            let surface = settings_fingerprint(&state, false);
+            let probes = settings_fingerprint(&state, true);
+            state.settings.render.lit_prop_falloff = true;
+            assert_eq!(surface != settings_fingerprint(&state, false), mode == RenderModeSetting::Lit);
+            assert_eq!(probes, settings_fingerprint(&state, true));
+            state.settings.render.lit_prop_falloff = false;
+            state.settings.render.lit_ambient_luxels = true;
+            assert_eq!(surface != settings_fingerprint(&state, false), mode == RenderModeSetting::Lit);
+            assert_eq!(probes, settings_fingerprint(&state, true));
+            state.settings.render.lit_ambient_luxels = false;
         }
     }
 

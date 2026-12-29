@@ -375,11 +375,11 @@ fn shadow_triangles_with(forced: bool, polys: bool, texture_shadows: bool, lamps
     let rules = super::ShadowRules { no_shadow: &no_shadow, forced: &force };
     let what = super::ReadWhat { collision: true, texture_shadows, lighting: false, every_model: false };
     let mut log = Vec::new();
-    let mut dict = super::read_model("models/test/box.mdl", &models, what, &rules, &mut log);
-    dict.collide = vec![[[0.0, 0.0, 500.0], [1.0, 0.0, 500.0], [0.0, 1.0, 500.0]]];
+    let mut dict = super::read_model("models/test/box.mdl", &models, what, &rules, &mut log, None);
+    dict.collide = vec![[[0.0, 0.0, 500.0], [1.0, 0.0, 500.0], [0.0, 1.0, 500.0]]].into();
     let prop = super::Prop { origin: Vec3A::ZERO, angles: [0.0; 3], model: 0, flags: 0, lighting_origin: Vec3A::ZERO };
     let mut props =
-        super::StaticProps { names: vec!["models/test/box.mdl".to_owned()], props: vec![prop], dicts: vec![dict] };
+        super::StaticProps { names: vec!["models/test/box.mdl".to_owned()], props: vec![prop], dicts: vec![dict], reused_models: None };
     let (tris, _) = props.occluders(polys, true, &rules, &models, lamps, &mut log);
     tris.into_iter().map(|t| t.p).collect()
 }

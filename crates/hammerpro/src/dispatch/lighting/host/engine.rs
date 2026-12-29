@@ -31,6 +31,7 @@ struct Warm {
 
 #[derive(Default)]
 pub(crate) struct Engine {
+    model_cache: hp_bspc::rad::PreviewModelCache,
     mounts: Option<Mounts>,
     fs: Option<hp_fs::GameFs>,
     threads: usize,
@@ -43,10 +44,15 @@ pub(crate) struct Engine {
 }
 
 pub(super) struct RadModels<'a> {
+    pub(super) cache: Option<&'a hp_bspc::rad::PreviewModelCache>,
     pub(super) fs: &'a hp_fs::GameFs,
 }
 
 impl hp_bspc::props::ModelSource for RadModels<'_> {
+    fn preview_model_cache(&self) -> Option<&hp_bspc::rad::PreviewModelCache> {
+        self.cache
+    }
+
     fn bounds(&self, _path: &str) -> Option<(glam::DVec3, glam::DVec3)> {
         None
     }
@@ -208,6 +214,7 @@ impl Engine {
                         hp_fs::GameFs::from_source_mounts(mounts.root.clone(), mounts.game_dir.clone(), &mounts.mounts)
                             .map_err(|e| e.to_string())?;
                     self.fs = Some(fs);
+                    self.model_cache = Default::default();
                     self.mounts = Some(mounts);
                     self.light_files = None;
                     self.warm = None;
@@ -392,6 +399,8 @@ impl Engine {
             o.prop_lighting,
             tuning,
         );
+        opts.props.source_falloff = o.prop_falloff;
+        opts.props.ambient_luxels = o.ambient_luxels;
         let world = self.geometry.as_ref().and_then(|g| {
             g.entities
                 .first()
@@ -433,7 +442,7 @@ impl Engine {
         self.apply_entities(removed, blob)?;
         let opts = self.rad_options(options);
         let fs = self.fs();
-        let models = RadModels { fs: &fs };
+        let models = RadModels { fs: &fs, cache: options.incremental_props.then_some(&self.model_cache) };
         let geometry = self.geometry.as_ref().ok_or_else(|| Stop::Failed("no geometry".into()))?;
         let last = Mutex::new((Instant::now(), None::<Phase>));
         let progress = |phase: Phase, fraction: f32| {
@@ -545,6 +554,7 @@ impl Engine {
         incremental_props: bool,
     ) -> Result<(), Stop> {
         let flag = Arc::new(AtomicBool::new(false));
+        let reused_models = snapshot.reused_models();
         self.models = Some(flag.clone());
         let shared = shared.clone();
         let workers = if fast_props { self.threads } else { self.threads / 2 }.max(1);
@@ -557,7 +567,7 @@ impl Engine {
                     .stack_size(8 << 20)
                     .start_handler(|_| super::server::idle_priority())
                     .build();
-                let models = RadModels { fs: &fs };
+                let models = RadModels { fs: &fs, cache: None };
                 let stopped = || flag.load(Ordering::Acquire);
                 let last = Mutex::new(Instant::now());
                 let progress = |phase: Phase, fraction: f32| {
@@ -585,7 +595,7 @@ impl Engine {
                 }));
                 match result {
                     Ok(Ok((bytes, reused))) if !stopped() => {
-                        shared(Reply::Models { job, reused, seconds: started.elapsed().as_secs_f32() }, bytes);
+                        shared(Reply::Models { job, reused, reused_models, seconds: started.elapsed().as_secs_f32() }, bytes);
                     }
                     Ok(Err(Stop::Failed(message))) => {
                         shared(Reply::Failed { job, cancelled: false, message }, Vec::new())

@@ -148,6 +148,15 @@ fn cpu_lods_match_individually_selected_models_in_both_lighting_modes() {
         renderer.set_model_instances(&[at(automatic, 10, -60.0, 300.0, 0.0), at(automatic, 11, 80.0, 1500.0, 0.0)]);
         renderer.render_view(1, &params, &Overlay::default());
         let picked = renderer.read_view_rgba8(1).expect("automatic pixels").2;
+        if mode == RenderMode::Lit {
+            renderer.set_view_options(1, ViewOptions { model_lods: true, lit_lod_scale: 4.0, ..Default::default() });
+            renderer.render_view(1, &params, &Overlay::default());
+            let scaled = renderer.read_view_rgba8(1).unwrap().2;
+            assert!(scaled != picked, "changing LOD scale must invalidate the packed view");
+            renderer.set_model_instances(&[at(near, 10, -60.0, 300.0, 0.0), at(near, 11, 80.0, 1500.0, 0.0)]);
+            renderer.render_view(2, &params, &Overlay::default());
+            assert!(scaled == renderer.read_view_rgba8(2).unwrap().2);
+        }
         renderer.set_model_instances(&[at(near, 10, -60.0, 300.0, 0.0), at(far, 11, 80.0, 1500.0, 0.0)]);
         renderer.render_view(2, &params, &Overlay::default());
         let expected = renderer.read_view_rgba8(2).expect("selected pixels").2;

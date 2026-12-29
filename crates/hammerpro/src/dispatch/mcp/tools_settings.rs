@@ -806,10 +806,24 @@ mod tests {
             ("render.lit_probe_gain", json!(0.75)),
             ("render.lit_grade_weight", json!(0.5)),
             ("render.lit_leaf_rolloff", json!(0.5)),
+            ("render.lit_leaf_indirect", json!(0.5)),
+            ("render.lit_leaf_vertex", json!(0.25)),
+            ("render.lit_mip_bias", json!(-0.5)),
+            ("render.lit_leaf_mip_bias", json!(0.5)),
+            ("render.lit_lod_scale", json!(1.25)),
+            ("render.lit_probe_rays", json!(0.75)),
+            ("render.lit_leaf_visibility", json!(0.75)),
+            ("render.lit_leaf_threshold", json!(-0.125)),
+            ("render.lit_leaf_contrast", json!(1.25)),
+            ("render.lit_leaf_light_limit", json!(2.0)),
+            ("render.lit_leaf_ambient", json!(0.75)),
+            ("render.lit_probe_confidence", json!(0.5)),
             ("render.lit_leaf_fill", json!(0.75)),
             ("render.lit_sst_saturation", json!(0.75)),
             ("render.lit_meter_trim", json!(true)),
             ("render.lit_final_rad", json!(true)),
+            ("render.lit_prop_falloff", json!(true)),
+            ("render.lit_ambient_luxels", json!(true)),
             ("render.lit_incremental_props", json!(true)),
             ("render.lit_fast_props", json!(true)),
             ("render.lit_sky_floor", json!(true)),
@@ -831,8 +845,22 @@ mod tests {
         let cfg = hp_ui_viewports::params::RenderConfig::from_state(&state);
         assert_eq!(cfg.options_3d.lit_probe_gain, 0.75);
         assert_eq!(state.settings.render.lit_grade_weight, 0.5);
+        assert!(state.settings.render.lit_prop_falloff);
+        assert!(state.settings.render.lit_ambient_luxels);
         assert!(state.settings.render.lit_incremental_props);
         assert_eq!(cfg.options_3d.lit_leaf_rolloff, 0.5);
+        assert_eq!(cfg.options_3d.lit_leaf_indirect, 0.5);
+        assert_eq!(cfg.options_3d.lit_leaf_vertex, 0.25);
+        assert_eq!(cfg.options_3d.lit_mip_bias, -0.5);
+        assert_eq!(cfg.options_3d.lit_leaf_mip_bias, 0.5);
+        assert_eq!(cfg.options_3d.lit_lod_scale, 1.25);
+        assert_eq!(cfg.options_3d.lit_probe_rays, 0.75);
+        assert_eq!(cfg.options_3d.lit_leaf_visibility, 0.75);
+        assert_eq!(cfg.options_3d.lit_leaf_threshold, -0.125);
+        assert_eq!(cfg.options_3d.lit_leaf_contrast, 1.25);
+        assert_eq!(cfg.options_3d.lit_leaf_light_limit, 2.0);
+        assert_eq!(cfg.options_3d.lit_leaf_ambient, 0.75);
+        assert_eq!(cfg.options_3d.lit_probe_confidence, 0.5);
         assert_eq!(cfg.options_3d.lit_leaf_fill, 0.75);
         assert_eq!(cfg.options_3d.lit_sst_saturation, 0.75);
         assert_eq!(cfg.options_3d.lit_meter_trim, true);

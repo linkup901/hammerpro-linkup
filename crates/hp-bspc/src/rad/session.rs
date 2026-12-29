@@ -1256,6 +1256,10 @@ pub struct ModelsJob {
 }
 
 impl ModelsJob {
+    pub fn reused_models(&self) -> Option<usize> {
+        self.scene.static_props.reused_models
+    }
+
     pub(crate) fn of(
         scene: std::sync::Arc<Scene>,
         lights: Lights,
@@ -1344,7 +1348,7 @@ fn write(
             })
             .collect();
         let colors = ambient::FaceColors { light: &light, average };
-        let ambient = ambient::leaf_ambient(&ctx, &colors);
+        let ambient = ambient::leaf_ambient(&ctx, &colors, opts.props.ambient_luxels);
         let probes = opts.probes.as_ref().and_then(|po| ambient::probe_volume(&ctx, &colors, po));
         log(&format!("leaf ambient in {} ms", t.elapsed().as_millis()));
         if (ctl.cancelled)() {

@@ -870,6 +870,11 @@ fn an_indirect_light_volume_lights_the_surfaces_it_covers() {
         px(&img, hole.0, hole.1)
     );
     assert!(px(&img, outside.0, outside.1)[0] < 4, "nothing outside the volume");
+    let edge = screen(&view, [-256.0, -100.0, 0.0]);
+    r.set_view_options(13, ViewOptions { lit_probe_confidence: 1.0, ..on });
+    let strict = shot(&mut r, 13, &view, "indirect_sparse");
+    assert!(px(&strict, edge.0, edge.1)[0] + 20 < px(&img, edge.0, edge.1)[0]);
+    assert_eq!(px(&strict, c.0, c.1), px(&img, c.0, c.1));
     r.set_view_options(13, ViewOptions { indirect_light: true, lit_probe_gain: 0.5, ..Default::default() });
     let dim = shot(&mut r, 13, &view, "indirect_half");
     close(px(&dim, c.0, c.1)[0], srgb(0.25), 6.0, "probe gain scales irradiance");
@@ -1070,6 +1075,96 @@ fn lit_ldr_light_values_shade_like_the_game_ldr_lightmaps() {
 }
 
 #[test]
+fn ambient_cutout_controls_select_lights_and_keep_sheltered_fill_dark() {
+    let (device, queue) = gpu_or_skip!();
+    let mut r = Renderer::new(&device, &queue);
+    mat(&mut r, PROP, [200, 200, 200, 255], MaterialFlags::ALPHA_TEST);
+    let model = square_model(&mut r);
+    r.set_model_instances(&[facing_eye(model, MODEL_OBJ)]);
+    r.set_lightmap_display(LightmapDisplay::Baked, 1.0);
+    r.set_lights(&[], [0.5; 3]);
+    let view = front_view();
+    let rec = ModelLighting {
+        object: MODEL_OBJ, ambient: [[0.04; 3]; 6],
+        lights: vec![ModelLocalLight {
+            kind: 0, origin: [0.0; 3], color: [0.8; 3], attenuation: [1.0, 0.0, 0.0], ..Default::default()
+        }], ..Default::default()
+    };
+    r.set_model_lighting(&[rec]);
+    let sample = |r: &mut Renderer, opts, name| {
+        r.set_view_options(1, opts);
+        px(&shot(r, 1, &view, name), 100, 100)[0]
+    };
+    let off = ViewOptions { lit_leaf_light_limit: 0.0, ..Default::default() };
+    let dark = sample(&mut r, off, "leaf_limit_zero");
+    let all = sample(&mut r, ViewOptions::default(), "leaf_all");
+    assert!(all > dark + 50, "all {all}, dark {dark}");
+    let fill = ViewOptions { lit_leaf_fill: 1.0, ..off };
+    let open = sample(&mut r, fill, "leaf_fill_open");
+    let sheltered = sample(&mut r, ViewOptions { lit_leaf_visibility: 1.0, ..fill }, "leaf_sheltered");
+    assert!(sheltered < open && sheltered >= dark);
+    assert!(sample(&mut r, ViewOptions { lit_leaf_contrast: 1.5, ..off }, "leaf_contrast") < dark);
+    mat(&mut r, PROP, [200, 200, 200, 150], MaterialFlags::ALPHA_TEST);
+    let visible = sample(&mut r, ViewOptions { lit_leaf_threshold: -0.3, ..fill }, "leaf_visible");
+    let hidden = sample(&mut r, ViewOptions { lit_leaf_threshold: 0.3, ..fill }, "leaf_hidden");
+    assert_ne!(visible, hidden);
+}
+
+#[test]
+fn leaf_bake_controls_separate_vertex_colors_from_directional_ambient() {
+    let (device, queue) = gpu_or_skip!();
+    let mut r = Renderer::new(&device, &queue);
+    mat(&mut r, PROP, [200, 200, 200, 255], MaterialFlags::ALPHA_TEST);
+    let model = square_model(&mut r);
+    r.set_model_instances(&[facing_eye(model, MODEL_OBJ)]);
+    r.set_lightmap_display(LightmapDisplay::Baked, 1.0);
+    r.set_lights(&[], [0.0; 3]);
+    let view = front_view();
+    let sample = |r: &mut Renderer, vertex, ambient, name| {
+        r.set_view_options(1, ViewOptions {
+            lit_cutout_light: 0.25, lit_leaf_vertex: vertex, lit_leaf_ambient: ambient, ..Default::default()
+        });
+        px(&shot(r, 1, &view, name), 100, 100)[0]
+    };
+    let mut ambient = [[0.0; 3]; 6];
+    ambient[3] = [0.4; 3];
+    let mut rec = ModelLighting { object: MODEL_OBJ, ambient, ..Default::default() };
+    r.set_model_lighting(std::slice::from_ref(&rec));
+    let a = linear(200);
+    close(sample(&mut r, 1.0, 0.0, "cube_dim"), srgb(a * 0.1), 4.0, "cube only");
+    close(sample(&mut r, 0.0, 1.0, "cube_raw"), srgb(a * 0.4), 4.0, "oriented cube");
+    rec.model = Some(model);
+    rec.vertex_colors = vec![[0, 0, 128, 255]; 4];
+    r.set_model_lighting(&[rec]);
+    close(sample(&mut r, 0.0, 1.0, "vhv_dim"), srgb(a * 0.25), 4.0, "no double ambient");
+    close(sample(&mut r, 1.0, 0.0, "vhv_raw"), 200.0, 4.0, "VHV overbright");
+    close(sample(&mut r, 0.5, 0.0, "vhv_half"), srgb(a * 0.625), 4.0, "linear blend");
+}
+
+#[test]
+fn thin_cutouts_use_both_probe_faces_and_fall_back_without_coverage() {
+    let (device, queue) = gpu_or_skip!();
+    let mut r = Renderer::new(&device, &queue);
+    mat(&mut r, PROP, [200, 200, 200, 255], MaterialFlags::ALPHA_TEST);
+    let model = square_model(&mut r);
+    r.set_model_instances(&[facing_eye(model, MODEL_OBJ)]);
+    r.set_lights(&[], [0.0; 3]);
+    let view = front_view();
+    let opts = ViewOptions { indirect_light: true, lit_leaf_fill: 1.0, lit_leaf_indirect: 1.0, ..Default::default() };
+    r.set_view_options(1, opts);
+    let sample = |r: &mut Renderer, name| px(&shot(r, 1, &view, name), 100, 100)[0];
+    assert!(sample(&mut r, "leaf_without_cells") < 4);
+    let mut cube = [[0.0; 3]; 6];
+    cube[2] = [1.0; 3];
+    let volume = IndirectVolume::new([-64.0, 100.0, -64.0], 128.0, &[[0, -1, 0], [0, 0, 0]], &[cube, cube]).unwrap();
+    r.set_indirect_volume(Some(std::sync::Arc::new(volume)));
+    let both = sample(&mut r, "leaf_back_lit");
+    r.set_view_options(1, ViewOptions { lit_leaf_indirect: 0.0, ..opts });
+    let front = sample(&mut r, "leaf_front_only");
+    assert!(both > 90 && front < 5, "backlit {both}, front only {front}");
+}
+
+#[test]
 fn bs2_prop_material_and_range_fog_are_independent() {
     let (device, queue) = gpu_or_skip!();
     let mut r = Renderer::new(&device, &queue);
@@ -1120,4 +1215,33 @@ fn bs2_prop_material_and_range_fog_are_independent() {
     r.set_view_options(1, ViewOptions { lit_sst_light: 0.25, ..Default::default() });
     close(sample(&mut r, &view, "sst_light"), srgb(linear(200) * 0.25), 3.0, "SST light");
 
+}
+
+#[test]
+fn lit_model_mips_combine_material_and_cutout_bias() {
+    let (device, queue) = gpu_or_skip!();
+    let mut r = Renderer::new(&device, &queue);
+    let tex = r.create_texture(&TextureUpload {
+        width: 4, height: 4, format: TexFormat::Rgba8Srgb,
+        levels: vec![[255, 0, 0, 255].repeat(16), [0, 255, 0, 255].repeat(4), vec![0, 0, 255, 255]],
+    });
+    r.set_material(PROP, &MaterialDesc {
+        texture: Some(tex), tex_size: [4.0; 2], flags: MaterialFlags::ALPHA_TEST, ..Default::default()
+    });
+    let vertex = |y, z| Vertex { pos: [0.0, y, z], normal: [1.0, 0.0, 0.0], uv: [y, z], alpha: 1.0 };
+    let model = r.create_model(&[ModelPart {
+        material: PROP,
+        vertices: vec![vertex(-90.0, -90.0), vertex(90.0, -90.0), vertex(90.0, 90.0), vertex(-90.0, 90.0)],
+        indices: vec![0, 1, 2, 0, 2, 3], tangents: Vec::new(),
+    }]);
+    r.set_model_instances(&[facing_eye(model, MODEL_OBJ)]);
+    r.set_lights(&[], [1.0; 3]);
+    let sample = |r: &mut Renderer, bias, leaf| {
+        r.set_view_options(1, ViewOptions { lit_mip_bias: bias, lit_leaf_mip_bias: leaf, ..Default::default() });
+        px(&shot(r, 1, &front_view(), "material_mips"), 100, 100)
+    };
+    let fine = sample(&mut r, 0.0, 0.0);
+    let coarse = sample(&mut r, 1.0, 1.0);
+    assert!(fine[0] > fine[2] && coarse[2] > coarse[0], "fine {fine:?}, coarse {coarse:?}");
+    assert_eq!(fine, sample(&mut r, 1.0, -1.0));
 }

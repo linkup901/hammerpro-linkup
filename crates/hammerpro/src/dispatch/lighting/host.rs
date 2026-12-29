@@ -31,6 +31,10 @@ pub(crate) struct LightOptions {
     pub prop_lighting: bool,
     pub tuning: String,
     #[serde(default)]
+    pub prop_falloff: bool,
+    #[serde(default)]
+    pub ambient_luxels: bool,
+    #[serde(default)]
     pub incremental_props: bool,
     #[serde(default)]
     pub fast_props: bool,
@@ -182,6 +186,8 @@ pub(crate) enum Reply {
         job: u64,
         #[serde(default)]
         reused: Option<usize>,
+        #[serde(default)]
+        reused_models: Option<usize>,
         seconds: f32,
     },
     Costs {
@@ -472,6 +478,8 @@ mod tests {
                 prop_shadows: true,
                 prop_lighting: false,
                 tuning: "6,40,0,1,0,0,0,0".into(),
+                prop_falloff: true,
+                ambient_luxels: true,
                 incremental_props: true,
                 fast_props: true,
                 threads: 4,

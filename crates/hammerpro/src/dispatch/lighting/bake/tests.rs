@@ -72,6 +72,8 @@ fn job(id: u64, map: Option<hp_vmf::Map>, solids: HashMap<u32, SolidInfo>) -> Jo
         bounces: 2,
         prop_shadows: true,
         prop_lighting: true,
+        prop_falloff: false,
+        ambient_luxels: false,
         incremental_props: false,
         fast_props: false,
         threads: (2, 2),

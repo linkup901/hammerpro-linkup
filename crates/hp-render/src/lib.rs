@@ -3117,6 +3117,9 @@ impl Renderer {
             quality: [u32::from(self.governor.level()), o.env[0], o.env[1], o.env[2]],
             bs2: [0; 4],
             lit_response: [1.0, 0.0, 1.0, 0.0],
+            lit_foliage: [0.0; 4],
+            lit_sampling: [0.0, 0.0, 1.0, 0.0],
+            lit_canopy: [0.0, 0.0, 1.0, 4.0],
             lit_material: [1.0; 4],
             sky_tint: [0.0; 4],
             sky_place: [0.0; 4],
@@ -3346,6 +3349,22 @@ impl Renderer {
                 finite_or(opts.lit_sst_saturation, 1.0).clamp(0.0, 2.0),
                 finite_or(opts.lit_leaf_rolloff, 0.0).clamp(0.0, 1.0),
             ];
+            uniform.lit_foliage[1] = finite_or(opts.lit_probe_confidence, 0.0).clamp(0.0, 1.0);
+            uniform.lit_foliage[0] = finite_or(opts.lit_leaf_indirect, 0.0).clamp(0.0, 1.0);
+            uniform.lit_foliage[2] = finite_or(opts.lit_leaf_vertex, 0.0).clamp(0.0, 1.0);
+            uniform.lit_foliage[3] = finite_or(opts.lit_leaf_ambient, 0.0).clamp(0.0, 1.0);
+            uniform.lit_sampling = [
+                finite_or(opts.lit_mip_bias, 0.0).clamp(-2.0, 2.0),
+                finite_or(opts.lit_leaf_mip_bias, 0.0).clamp(-2.0, 2.0),
+                finite_or(opts.lit_lod_scale, 1.0).clamp(0.25, 4.0),
+                finite_or(opts.lit_probe_rays, 0.0).clamp(0.0, 1.0),
+            ];
+            uniform.lit_canopy = [
+                finite_or(opts.lit_leaf_visibility, 0.0).clamp(0.0, 1.0),
+                finite_or(opts.lit_leaf_threshold, 0.0).clamp(-0.35, 0.35),
+                finite_or(opts.lit_leaf_contrast, 1.0).clamp(0.5, 2.0),
+                finite_or(opts.lit_leaf_light_limit, 4.0).round().clamp(0.0, 4.0),
+            ];
             uniform.lit_material = [
                 finite_or(opts.lit_cutout_light, 1.0).clamp(0.0, 2.0),
                 finite_or(opts.lit_haze_density, 1.0).clamp(0.0, 4.0),
@@ -3437,7 +3456,12 @@ impl Renderer {
         let mut hooks = std::mem::take(&mut self.hooks);
         let mut animated = false;
         let packed = if shaded_3d && params.show_models && !self.probing {
-            self.pack_view_cached(view_id, &cam, opts.model_lods)
+            // The instance cache keys the projected LOD metric by height.
+            let mut lod_cam = cam;
+            if params.mode == RenderMode::Lit && !cam.is_ortho {
+                lod_cam.height *= finite_or(opts.lit_lod_scale, 1.0).clamp(0.25, 4.0);
+            }
+            self.pack_view_cached(view_id, &lod_cam, opts.model_lods)
         } else {
             None
         };

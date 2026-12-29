@@ -2,15 +2,36 @@
   {
     "name": "set_setting",
     "arguments": {
-      "path": "render.lit_incremental_props",
+      "path": "render.cubemaps",
       "value": false
     }
   },
   {
     "name": "set_setting",
     "arguments": {
-      "path": "render.lit_grade_weight",
+      "path": "render.lit_probe_rays",
+      "value": 0.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_lod_scale",
       "value": 1.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_mip_bias",
+      "value": 0.0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_mip_bias",
+      "value": 0.0
     }
   },
   {
@@ -115,7 +136,7 @@
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_exposure_ev",
-      "value": -0.2
+      "value": -0.24
     }
   },
   {
@@ -157,7 +178,7 @@
     "name": "set_setting",
     "arguments": {
       "path": "lab.color_correction_preview",
-      "value": false
+      "value": true
     }
   },
   {
@@ -227,7 +248,7 @@
     "name": "set_setting",
     "arguments": {
       "path": "render.lit_probe_gain",
-      "value": 1.0
+      "value": 1
     }
   },
   {
@@ -235,6 +256,90 @@
     "arguments": {
       "path": "render.lit_leaf_rolloff",
       "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_grade_weight",
+      "value": 0.5
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_incremental_props",
+      "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_indirect",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_probe_confidence",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_vertex",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_ambient",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_prop_falloff",
+      "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_ambient_luxels",
+      "value": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_visibility",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_threshold",
+      "value": 0
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_contrast",
+      "value": 1
+    }
+  },
+  {
+    "name": "set_setting",
+    "arguments": {
+      "path": "render.lit_leaf_light_limit",
+      "value": 4
     }
   },
   {
