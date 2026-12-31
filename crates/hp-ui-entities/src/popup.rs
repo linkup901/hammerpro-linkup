@@ -443,7 +443,7 @@ fn editor(ui: &mut Ui, cx: &mut Cx, p: &mut Parts<'_>, ops: &mut Vec<Op>) {
     ui.label(t!("entities.popup.help"));
     let comments = if world { 0.0 } else { COMMENTS };
     let all = ui.available_rect_before_wrap();
-    let help = all.with_max_y((all.bottom() - comments).max(all.top() + 40.0));
+    let help = all.with_max_y((all.bottom() - comments).max(all.top() + all.height() * 0.45));
     let (fill, line) = (ui.visuals().extreme_bg_color, ui.visuals().widgets.noninteractive.bg_stroke);
     ui.painter().rect(help, 0.0, fill, line, StrokeKind::Inside);
     ui.scope_builder(UiBuilder::new().max_rect(help.shrink(6.0)).layout(Layout::top_down(Align::Min)), |ui| {

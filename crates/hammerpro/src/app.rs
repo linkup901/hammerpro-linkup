@@ -1170,8 +1170,8 @@ impl HammerProApp {
         // Next to the right side, not over the menus.
         let screen = ctx.content_rect();
         let beside = egui::pos2(screen.right() - self.state.ui.dock_size - 450.0, screen.top() + 130.0);
-        for (i, (tab, label)) in tabs.iter().enumerate() {
-            let place = beside + egui::vec2(-24.0, 24.0) * (i % 8) as f32;
+        for (tab, label) in tabs {
+            let place = beside + egui::vec2(-24.0, 24.0) * crate::hammer_dock::panel_step(*tab) as f32;
             let key = panel_key(*tab);
             let hammer = self.state.settings.layout.hammer_dock;
             let windows = if hammer {

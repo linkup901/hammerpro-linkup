@@ -38,7 +38,7 @@ impl HammerDock {
     }
 }
 
-/// A panel that opens as a window: its tab, the text key of its name and its action, if it has one.
+/// A panel that opens as a window: its tab and the text key of its name.
 type Panel = (RightTab, &'static str);
 
 const MAIN_PANELS: [Panel; 6] = [
@@ -60,6 +60,11 @@ const OTHER_PANELS: [Panel; 8] = [
     (RightTab::Package(hp_ui_entities::SOUND_TAB), "entities.dock_sounds"),
     (RightTab::Package("cinematic"), "action.show_cinematic"),
 ];
+
+/// How many steps a window opens from the first place, so that two panels never cover each other fully.
+pub(crate) fn panel_step(tab: RightTab) -> usize {
+    MAIN_PANELS.iter().chain(&OTHER_PANELS).position(|(t, _)| *t == tab).unwrap_or(0)
+}
 
 fn boxed<R>(ui: &mut Ui, title: Option<&str>, add: impl FnOnce(&mut Ui) -> R) -> R {
     let line = ui.visuals().widgets.noninteractive.bg_stroke;
