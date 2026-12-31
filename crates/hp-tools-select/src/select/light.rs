@@ -46,6 +46,7 @@ pub(super) fn paint(state: &AppState, view: &ViewInfo, painter: &Painter, pos: D
     let r = if hovered { LIGHT_RADIUS + 1.5 } else { LIGHT_RADIUS };
     painter.circle(s, r, COLOR.gamma_multiply(0.27), Stroke::new(2.5, COLOR));
     if let Some(name) = &point.name {
-        painter.text(s + vec2(14.0, -9.0), Align2::LEFT_CENTER, name, FontId::proportional(12.0), TEXT_COLOR);
+        // Above the name that the 2D views may draw next to the entity.
+        painter.text(s + vec2(12.0, -15.0), Align2::LEFT_CENTER, name, FontId::proportional(12.0), TEXT_COLOR);
     }
 }

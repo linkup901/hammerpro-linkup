@@ -133,7 +133,8 @@ pub fn find(state: &AppState) -> Option<LightPoint> {
     if centers.is_empty() {
         return None;
     }
-    let pos = centers.iter().sum::<DVec3>() / centers.len() as f64;
+    // Whole units: a drag in a 2D view keeps the third number, and model bounds have long ones.
+    let pos = (centers.iter().sum::<DVec3>() / centers.len() as f64).round();
     Some(LightPoint { props, centers, name: None, pos })
 }
 
