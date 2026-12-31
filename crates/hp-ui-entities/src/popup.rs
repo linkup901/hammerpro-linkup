@@ -17,7 +17,7 @@ const SIZE: [i32; 2] = [650, 404];
 const MIN_SIZE: [f32; 2] = [520.0, 330.0];
 const ROW: f32 = 18.0;
 const FOOTER: f32 = 32.0;
-const COMMENTS: f32 = 74.0;
+const COMMENTS: f32 = 84.0;
 const GAP: f32 = 12.0;
 
 #[derive(Default)]
@@ -272,7 +272,8 @@ fn lines<'a>(view: &'a EntityView, raw: bool, show_keys: bool, filter: &str) -> 
             .iter()
             .map(|r| {
                 let name = r.prop.as_ref().filter(|_| !show_keys).map_or(r.key.as_str(), |p| p.label());
-                Line { key: &r.key, name, value: shown_value(r), modified: r.modified, row: Some(r) }
+                let has_default = r.prop.as_ref().and_then(|p| p.default.as_deref()).is_some_and(|d| !d.is_empty());
+                Line { key: &r.key, name, value: shown_value(r), modified: r.modified && has_default, row: Some(r) }
             })
             .collect()
     };

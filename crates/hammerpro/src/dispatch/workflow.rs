@@ -452,6 +452,9 @@ fn reset_layout(state: &mut AppState) {
     apply_layout(state, &SavedLayout::default());
     let defaults = hp_app::settings::UiSettings::default();
     state.settings.ui.dock_width = defaults.dock_width;
+    state.settings.layout.hammer_dock_width = hp_app::layout::HAMMER_DOCK_WIDTH;
+    state.settings.layout.dock_windows.clear();
+    state.settings.layout.properties_rect = None;
     state.settings.ui.console_height = defaults.console_height;
 }
 

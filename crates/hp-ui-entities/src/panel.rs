@@ -354,10 +354,6 @@ impl EntityPanel {
         }
     }
 
-    pub(crate) fn single_class(&self) -> Option<&str> {
-        self.view.single_class()
-    }
-
     fn refresh(&mut self, state: &AppState, fgd_override: Option<&ResolvedFgd>) {
         let doc = &state.doc;
         let rev = DocStamp::of(doc);
@@ -804,6 +800,25 @@ fn world_brushes_ui(
     });
     ui.add_space(8.0);
     crate::display_color::section(ui, cx.doc, cx.settings, cx.settings_dirty, ops);
+}
+
+/// The point classes of the game in a searchable list. Returns the one picked.
+pub fn point_class_combo(ui: &mut Ui, state: &AppState, current: &str) -> Option<String> {
+    let width = ui.available_width();
+    let button = picker_button(ui, current, width);
+    let fgd = state.assets.fgd();
+    if !picker_is_open(&button) {
+        let about = fgd.and_then(|f| f.class(current)).map_or("", |c| c.description.trim());
+        if !about.is_empty() {
+            button.on_hover_text(about);
+        }
+        return None;
+    }
+    let classes = fgd.map_or(&[][..], |f| f.point_classes());
+    picker_popup(&button, true, classes.len(), |i| {
+        let name = classes.get(i).map_or("", String::as_str);
+        PickerItem { name, detail: fgd.and_then(|f| f.class(name)).map_or("", |c| c.description.as_str()) }
+    })
 }
 
 pub(crate) fn tie_classes(fgd: Option<&ResolvedFgd>) -> Vec<&str> {

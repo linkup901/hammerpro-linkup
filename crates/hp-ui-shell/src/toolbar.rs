@@ -869,22 +869,46 @@ fn grid_controls(ui: &mut Ui, state: &mut AppState, nested: bool) {
     }
 }
 
+fn mode_button(
+    ui: &mut Ui,
+    state: &mut AppState,
+    mode: SelectModeSetting,
+    button: egui::Button<'_>,
+    button_size: Option<egui::Vec2>,
+) {
+    let tip = match mode {
+        SelectModeSetting::Groups => t!("shell.toolbar.mode_groups_tip"),
+        SelectModeSetting::Objects => t!("shell.toolbar.mode_objects_tip"),
+        SelectModeSetting::Solids => t!("shell.toolbar.mode_solids_tip"),
+    };
+    let on = state.settings.edit.select_mode == mode;
+    // A button of a fixed size keeps its text in the middle.
+    let r = match button_size {
+        Some(size) => ui.add_sized(size, button),
+        None => ui.add(button),
+    };
+    if r.on_hover_text(tip).clicked() && !on {
+        state.settings.edit.select_mode = mode;
+        state.settings_dirty = true;
+    }
+}
+
+/// Groups, Objects and Solids of the Hammer++ right side: one wide button each.
+pub fn select_mode_column(ui: &mut Ui, state: &mut AppState) {
+    let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+    for (mode, action) in SELECT_MODES {
+        let on = state.settings.edit.select_mode == mode;
+        mode_button(ui, state, mode, egui::Button::new(action.label()).selected(on), Some(size));
+    }
+}
+
 fn select_mode_control(ui: &mut Ui, state: &mut AppState) {
     ui.label(RichText::new(t!("select_mode.label")).color(ui.visuals().weak_text_color()));
     ui.add_space(4.0);
     let current = state.settings.edit.select_mode;
     for (mode, action) in SELECT_MODES {
-        let on = current == mode;
-        let b = egui::Button::selectable(on, action.label()).min_size(egui::vec2(0.0, 24.0));
-        let tip = match mode {
-            SelectModeSetting::Groups => t!("shell.toolbar.mode_groups_tip"),
-            SelectModeSetting::Objects => t!("shell.toolbar.mode_objects_tip"),
-            SelectModeSetting::Solids => t!("shell.toolbar.mode_solids_tip"),
-        };
-        if ui.add(b).on_hover_text(tip).clicked() && !on {
-            state.settings.edit.select_mode = mode;
-            state.settings_dirty = true;
-        }
+        let button = egui::Button::selectable(current == mode, action.label()).min_size(egui::vec2(0.0, 24.0));
+        mode_button(ui, state, mode, button, None);
     }
 }
 

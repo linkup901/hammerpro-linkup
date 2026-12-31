@@ -170,7 +170,21 @@ pub struct VisgroupPanel {
     force_recount: bool,
     cordons: crate::cordons::CordonList,
     sel_groups: Option<(SelKey, Vec<Id>)>,
+    /// Drawing the small list of the Hammer++ right side.
+    compact: bool,
+    dock_tab: DockTab,
 }
+
+/// The tabs of the VisGroups part of the Hammer++ right side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum DockTab {
+    #[default]
+    User,
+    Auto,
+    Cordon,
+}
+
+const COMPACT_ROW: f32 = 17.0;
 
 type SelKey = (u64, usize, Option<ObjRef>, Option<ObjRef>);
 
@@ -264,6 +278,108 @@ impl VisgroupPanel {
 
         self.drag_preview(ui, state);
         self.apply(state, actions);
+    }
+
+    fn row_height(&self) -> f32 {
+        if self.compact { COMPACT_ROW } else { ROW_HEIGHT }
+    }
+
+    /// The VisGroups part of the Hammer++ right side, in the space `ui` has: the same lists, smaller.
+    /// Returns whether Edit was clicked, which opens the whole panel.
+    pub fn dock_ui(&mut self, ui: &mut Ui, state: &mut AppState) -> bool {
+        if self.refresh(state) {
+            ui.ctx().request_repaint_after(AUTO_RECOUNT_INTERVAL);
+        }
+        let mut actions: Vec<VisAction> = Vec::new();
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 1.0;
+            for (tab, label) in [
+                (DockTab::User, t!("visgroups.dock.user")),
+                (DockTab::Auto, t!("visgroups.dock.auto")),
+                (DockTab::Cordon, t!("visgroups.dock.cordon")),
+            ] {
+                if hp_app::widgets::page_tab(ui, self.dock_tab == tab, label, None).clicked() {
+                    self.dock_tab = tab;
+                }
+            }
+        });
+        let button_h = ui.spacing().interact_size.y;
+        let all = ui.available_rect_before_wrap();
+        let tree = all.with_max_y((all.bottom() - button_h - 4.0).max(all.top() + 40.0));
+        let (fill, line) = (ui.visuals().extreme_bg_color, ui.visuals().widgets.noninteractive.bg_stroke);
+        ui.painter().rect(tree, 0.0, fill, line, egui::StrokeKind::Inside);
+        self.compact = true;
+        let inner = UiBuilder::new().max_rect(tree.shrink(3.0)).layout(egui::Layout::top_down(egui::Align::Min));
+        ui.scope_builder(inner, |ui| {
+            ui.shrink_clip_rect(tree.shrink(1.0));
+            ui.spacing_mut().item_spacing.y = 0.0;
+            egui::ScrollArea::vertical().id_salt(("hp_visgroups_dock", self.dock_tab as u8)).auto_shrink([false, false]).show(
+                ui,
+                |ui| match self.dock_tab {
+                    DockTab::User if self.rows.is_empty() => {
+                        ui.add(egui::Label::new(RichText::new(t!("visgroups.empty")).weak()).wrap());
+                    }
+                    DockTab::User => {
+                        for row in self.rows.clone() {
+                            self.row_ui(ui, state, &row, &mut actions);
+                        }
+                    }
+                    DockTab::Auto => self.auto_ui(ui, state),
+                    DockTab::Cordon => self.cordons.dock_ui(ui, state),
+                },
+            );
+        });
+        self.compact = false;
+        ui.advance_cursor_after_rect(tree);
+        ui.add_space(4.0);
+        let edit = self.dock_buttons(ui, state, &mut actions);
+        self.drag_preview(ui, state);
+        self.apply(state, actions);
+        edit
+    }
+
+    fn dock_buttons(&mut self, ui: &mut Ui, state: &mut AppState, actions: &mut Vec<VisAction>) -> bool {
+        let user = self.dock_tab == DockTab::User;
+        let focused = self.focused.filter(|id| user && state.doc.visgroup(*id).is_some());
+        let mut edit = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
+            ui.spacing_mut().button_padding.x = 2.0;
+            let h = ui.spacing().interact_size.y;
+            let w = ((ui.available_width() - 2.0 * 20.0 - 4.0 * 3.0) / 3.0).max(24.0);
+            let button = |ui: &mut Ui, on: bool, w: f32, text: RichText, tip: &str| {
+                let b = egui::Button::new(text).truncate().min_size(vec2(w, h));
+                let r = ui.add_enabled_ui(on, |ui| ui.add_sized(vec2(w, h), b)).inner;
+                r.on_hover_text(tip).on_disabled_hover_text(tip).clicked()
+            };
+            let show = self.dock_tab != DockTab::Cordon;
+            if button(ui, show, w, t!("visgroups.dock.show").into(), t!("visgroups.show_all")) {
+                if user {
+                    state.doc.show_all_visgroups();
+                } else {
+                    autovis::show_all_auto(&mut state.doc);
+                    self.force_recount = true;
+                }
+            }
+            edit = button(ui, true, w, t!("visgroups.dock.edit").into(), t!("visgroups.dock.edit_tip"));
+            if button(ui, focused.is_some(), w, t!("visgroups.dock.mark").into(), t!("visgroups.select_members"))
+                && let Some(id) = focused
+            {
+                actions.push(VisAction::SelectMembers(id));
+            }
+            for (glyph, delta, tip) in
+                [("⏶", -1, t!("visgroups.move_up")), ("⏷", 1, t!("visgroups.move_down"))]
+            {
+                let target = focused.filter(|id| state.doc.can_reorder_visgroup(*id, delta));
+                if button(ui, target.is_some(), 20.0, RichText::new(glyph).size(10.0), tip)
+                    && let Some(id) = target
+                {
+                    actions.push(VisAction::Reorder(id, delta));
+                }
+            }
+        });
+        edit
     }
 
     fn drag_preview(&self, ui: &Ui, state: &AppState) {
@@ -390,7 +506,8 @@ impl VisgroupPanel {
 
     fn row_ui(&mut self, ui: &mut Ui, state: &mut AppState, row: &VisRow, actions: &mut Vec<VisAction>) {
         let width = ui.available_width();
-        let (rect, resp) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::click_and_drag());
+        let row_h = self.row_height();
+        let (rect, resp) = ui.allocate_exact_size(vec2(width, row_h), Sense::click_and_drag());
         let id = row.id;
         let painter = ui.painter_at(rect);
         let (sel_bg, hover_bg, text, strong, weak) = {
@@ -427,7 +544,7 @@ impl VisgroupPanel {
         let mut x = rect.left() + 2.0 + row.depth as f32 * INDENT;
         let cy = rect.center().y;
 
-        let arrow_rect = egui::Rect::from_center_size(egui::pos2(x + 7.0, cy), vec2(14.0, ROW_HEIGHT));
+        let arrow_rect = egui::Rect::from_center_size(egui::pos2(x + 7.0, cy), vec2(14.0, row_h));
         if row.has_children {
             let arrow_resp = ui.interact(arrow_rect, ui.scope_id().with(("vis_arrow", id)), Sense::click());
             let color = if arrow_resp.hovered() { strong } else { text };
@@ -442,9 +559,11 @@ impl VisgroupPanel {
                 actions.push(VisAction::ToggleExpanded(id));
             }
         }
-        x += 16.0;
+        if !self.compact || self.rows.iter().any(|r| r.has_children) {
+            x += if self.compact { 13.0 } else { 16.0 };
+        }
 
-        let check_rect = egui::Rect::from_min_size(egui::pos2(x, rect.top() + 1.0), vec2(20.0, ROW_HEIGHT - 2.0));
+        let check_rect = egui::Rect::from_min_size(egui::pos2(x, rect.top() + 1.0), vec2(20.0, row_h - 2.0));
         let mut checked = row.state != VisgroupState::Hidden;
         let check = ui
             .put(
@@ -458,22 +577,26 @@ impl VisgroupPanel {
         }
         x += 22.0;
 
-        let swatch_rect = egui::Rect::from_min_size(egui::pos2(x, rect.top() + 3.0), vec2(18.0, ROW_HEIGHT - 6.0));
+        if !self.compact {
+        let swatch_rect = egui::Rect::from_min_size(egui::pos2(x, rect.top() + 3.0), vec2(18.0, row_h - 6.0));
         let mut color = row.color;
         let mut swatch_ui = ui.new_child(UiBuilder::new().max_rect(swatch_rect));
-        swatch_ui.spacing_mut().interact_size = vec2(18.0, ROW_HEIGHT - 6.0);
+        swatch_ui.spacing_mut().interact_size = vec2(18.0, row_h - 6.0);
         let swatch = egui::color_picker::color_edit_button_srgb(&mut swatch_ui, &mut color)
             .on_hover_text(t!("visgroups.color_tip"));
         if swatch.changed() && color != row.color {
             actions.push(VisAction::SetColor(id, color));
         }
         x += 24.0;
+        }
 
         let count_text = if row.has_children && row.total != row.count {
             format!("{} / {}", row.count, row.total)
         } else {
             row.count.to_string()
         };
+        // The small list has no room for the numbers: they are in the hover text.
+        let count_text = if self.compact { String::new() } else { count_text };
         let count_galley = painter.layout_no_wrap(count_text, FontId::proportional(11.5), weak);
         let count_pos = egui::pos2(rect.right() - 6.0 - count_galley.size().x, cy - count_galley.size().y * 0.5);
         let name_right = count_pos.x - 6.0;
@@ -507,7 +630,7 @@ impl VisgroupPanel {
                 VisgroupState::Hidden => weak,
                 _ => text,
             };
-            let galley = painter.layout_no_wrap(row.name.clone(), FontId::proportional(13.0), text_color);
+            let galley = painter.layout_no_wrap(row.name.clone(), FontId::proportional(if self.compact { 12.0 } else { 13.0 }), text_color);
             ui.painter().with_clip_rect(hp_app::widgets::clip_x(name_rect, ui.clip_rect())).galley(
                 egui::pos2(name_rect.left(), cy - galley.size().y * 0.5),
                 galley,

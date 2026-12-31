@@ -1,6 +1,13 @@
 use hp_app::i18n::TrTable;
 
 pub const TR: TrTable = &[
+    ("visgroups.dock.user", "User", "Manuels"),
+    ("visgroups.dock.auto", "Auto", "Auto"),
+    ("visgroups.dock.cordon", "Cordon", "Cordon"),
+    ("visgroups.dock.show", "Show", "Montrer"),
+    ("visgroups.dock.edit", "Edit", "Éditer"),
+    ("visgroups.dock.edit_tip", "Opens the whole panel: new groups, names, colours", "Ouvre le panneau complet : nouveaux groupes, noms, couleurs"),
+    ("visgroups.dock.mark", "Mark", "Marquer"),
     ("visgroups.user", "Visgroups", "Visgroups"),
     (
         "visgroups.empty",

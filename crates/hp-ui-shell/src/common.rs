@@ -20,6 +20,14 @@ pub fn action_enabled(state: &AppState, action: Action) -> bool {
 }
 
 pub fn action_check(state: &AppState, action: Action) -> Check {
+    // With the Hammer++ right side the panels are windows: the tick shows whether the window is open.
+    let layout = &state.settings.layout;
+    if layout.hammer_dock
+        && let Some(key) = hp_app::layout::dock_key_of(action)
+    {
+        let popup = key == "entity" && layout.use_properties_popup();
+        return Check::Toggle(if popup { state.ui.show_properties } else { layout.dock_windows.contains(key) });
+    }
     action.check(state)
 }
 

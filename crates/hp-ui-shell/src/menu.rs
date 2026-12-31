@@ -892,6 +892,10 @@ fn panel_toggle(ui: &mut Ui, state: &mut AppState, action: Action) {
         _ => false,
     };
     if menu_entry(ui, action.label(), state.keys.shortcut(action), true, Check::Toggle(on)).clicked() {
+        if state.settings.layout.hammer_dock && hp_app::layout::dock_key_of(action).is_some() {
+            state.request(action);
+            return;
+        }
         let ui_settings = &mut state.settings.ui;
         let (flag, tab) = match action {
             Action::ShowTextureBrowser => (&mut ui_settings.show_texture_browser, Some(RightTab::Textures)),

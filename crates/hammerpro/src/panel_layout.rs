@@ -46,6 +46,18 @@ pub fn sized_panel(
     range: (f32, f32),
     add: impl FnOnce(&mut egui::Ui),
 ) -> SizedPanel {
+    sized_panel_in(ui, side, id_salt, wanted, range, None, add)
+}
+
+pub fn sized_panel_in(
+    ui: &mut egui::Ui,
+    side: Side,
+    id_salt: &'static str,
+    wanted: f32,
+    range: (f32, f32),
+    frame: Option<egui::Frame>,
+    add: impl FnOnce(&mut egui::Ui),
+) -> SizedPanel {
     let id = ui.scope_id().with(id_salt);
     let resize_id = id.with("__resize");
     let (min, max) = (range.0, range.1.max(range.0));
@@ -53,6 +65,10 @@ pub fn sized_panel(
     let user_drag = ui.ctx().read_response(resize_id).is_some_and(|r| r.dragged());
     let stored = egui::PanelState::load(ui.ctx(), id).map(|s| side.of(s.size()));
     let panel = side.panel(id_salt).resizable(true).default_size(target).min_size(min).max_size(max);
+    let panel = match frame {
+        Some(frame) => panel.frame(frame),
+        None => panel,
+    };
     let panel = match stored {
         Some(size) if !user_drag && (size - target).abs() > 0.5 => panel.exact_size(target),
         _ => panel,

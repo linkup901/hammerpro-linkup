@@ -173,7 +173,7 @@ impl ShapeCount {
     }
 }
 
-pub(crate) fn primitive_key(kind: Primitive) -> &'static str {
+pub fn primitive_key(kind: Primitive) -> &'static str {
     match kind {
         Primitive::Block => "create.prim.block",
         Primitive::Wedge => "create.prim.wedge",
