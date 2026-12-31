@@ -8,7 +8,7 @@ use crate::cx::Cx;
 use crate::edit::Op;
 use crate::io_ui::IoAction;
 use crate::panel::{EntityPanel, EntityTab, Parts};
-use crate::smartedit::{choice_label, is_selected_key, prop_help};
+use crate::smartedit::{choice_label, prop_help};
 use crate::values::{choice_index, format_angles, parse_angles, parse_bool};
 use crate::view::{Agg, EntityView, PropRow};
 use crate::widgets::{CLICK, content_width, icon, search_box, side_menu_button, yaw_dial};
@@ -284,6 +284,8 @@ fn lines<'a>(view: &'a EntityView, raw: bool, show_keys: bool, filter: &str) -> 
 }
 
 fn table(ui: &mut Ui, cx: &mut Cx, p: &mut Parts<'_>, ops: &mut Vec<Op>) {
+    // The views show the handle of the chosen key only while a list with it is drawn.
+    cx.runtime.entities.show_key(cx.frame);
     let raw = *p.tab == EntityTab::Raw;
     let view = p.view;
     let list = lines(view, raw, p.smart.show_keys, &p.smart.filter);
@@ -304,12 +306,12 @@ fn table(ui: &mut Ui, cx: &mut Cx, p: &mut Parts<'_>, ops: &mut Vec<Op>) {
     text(ui, head, area.left() + 6.0, value_x - 4.0, name_head, v.text_color());
     text(ui, head, value_x, area.right(), t!("common.value"), v.text_color());
 
-    let at = list.iter().position(|l| is_selected_key(cx, l.key));
+    let at = list.iter().position(|l| cx.runtime.entities.key_selected(l.key));
     let moved = arrow_step(ui)
         .filter(|_| !list.is_empty())
         .map(|d| at.map_or(0, |i| i.saturating_add_signed(d).min(list.len() - 1)));
     if let Some(i) = moved {
-        cx.runtime.entities.selected_key = Some(list[i].key.to_owned());
+        cx.runtime.entities.select_key(list[i].key);
     }
     let body = UiBuilder::new().max_rect(area.with_min_y(head.bottom()).shrink2(vec2(1.0, 1.0)));
     ui.scope_builder(body.layout(Layout::top_down(Align::Min)), |ui| {
@@ -323,10 +325,10 @@ fn table(ui: &mut Ui, cx: &mut Cx, p: &mut Parts<'_>, ops: &mut Vec<Op>) {
                     ui.scroll_to_rect(rect, None);
                 }
                 if resp.clicked() || resp.secondary_clicked() {
-                    cx.runtime.entities.selected_key = Some(l.key.to_owned());
+                    cx.runtime.entities.select_key(l.key);
                 }
                 if ui.is_rect_visible(rect) {
-                    let on = is_selected_key(cx, l.key);
+                    let on = cx.runtime.entities.key_selected(l.key);
                     if on {
                         ui.painter().rect_filled(rect, 0.0, v.selection.bg_fill);
                     } else if resp.hovered() {
@@ -399,7 +401,7 @@ fn editor(ui: &mut Ui, cx: &mut Cx, p: &mut Parts<'_>, ops: &mut Vec<Op>) {
         angles(ui, view, ops);
     });
     ui.add_space(2.0);
-    let key = cx.runtime.entities.selected_key.clone();
+    let key = cx.runtime.entities.selected_key().map(str::to_owned);
     let row = key.as_deref().and_then(|k| view.props.iter().find(|r| r.key.eq_ignore_ascii_case(k)));
     if raw {
         p.smart.raw_editor(ui, view, key.as_deref(), ops);
@@ -410,6 +412,7 @@ fn editor(ui: &mut Ui, cx: &mut Cx, p: &mut Parts<'_>, ops: &mut Vec<Op>) {
                 ui.set_width(size.x);
                 p.smart.value_widget(ui, cx, view, p.names, row, ops);
             });
+            crate::light_origin_ui::notes(ui, cx, view, row);
         });
     } else {
         ui.add(egui::Label::new(RichText::new(t!("entities.popup.pick_row")).weak()).wrap());
@@ -420,7 +423,12 @@ fn editor(ui: &mut Ui, cx: &mut Cx, p: &mut Parts<'_>, ops: &mut Vec<Op>) {
         if remove.on_hover_text(t!("entities.remove_key")).clicked()
             && let Some(k) = present
         {
-            ops.push(Op::RemoveKey { target: view.target.clone(), key: k.to_owned() });
+            let light = view.props.iter().find(|r| r.key.eq_ignore_ascii_case(k));
+            if light.is_some_and(|r| crate::light_origin_ui::can_remove(cx, view, r)) {
+                ops.push(Op::RemoveLightOrigin { ids: view.target.ids().to_vec() });
+            } else {
+                ops.push(Op::RemoveKey { target: view.target.clone(), key: k.to_owned() });
+            }
         }
         let prop = row.and_then(|r| r.prop.as_ref());
         let back = ui.add_enabled(prop.is_some(), egui::Button::new(t!("entities.popup.default")));
@@ -518,6 +526,7 @@ mod tests {
 
         fn frame(&mut self, events: Vec<egui::Event>) -> Vec<egui::epaint::ClippedShape> {
             self.time += 0.5;
+            self.state.frame.index += 1;
             let input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 800.0))),
                 time: Some(self.time),
@@ -557,7 +566,7 @@ mod tests {
         }
 
         fn selected(&self) -> Option<&str> {
-            self.state.runtime.entities.selected_key.as_deref()
+            self.state.runtime.entities.selected_key()
         }
     }
 
@@ -599,8 +608,37 @@ mod tests {
         r.state.doc.set_selection(&[]);
         r.frame(Vec::new());
         assert!(find(&r.frame(Vec::new()), "Map Properties").is_some(), "nothing selected: the map");
-        assert_eq!(r.selected(), None, "the map has no such key");
         assert!(r.state.ui.show_properties, "it stays open");
+    }
+
+    #[test]
+    fn the_light_origin_line_shows_its_circle_while_the_window_is_open() {
+        let _lang = hp_app::testing::lang_lock();
+        let mut r = Run::new();
+        r.fgd = hp_fgd::Fgd::parse(
+            r#"@PointClass studioprop() = prop_static [ model(studio) : "World Model" lightingorigin(target_destination) : "Lighting Origin" ]"#,
+            None,
+        )
+        .resolve();
+        let kv = [("model".to_owned(), "models/a.mdl".to_owned())];
+        let id = r.state.doc.create_point_entity("prop_static", glam::DVec3::ZERO, &kv).expect("prop");
+        r.state.doc.set_selection(&[ObjRef::Entity(id)]);
+        r.frame(Vec::new());
+        r.click_text("Lighting Origin");
+        let shown = |r: &Run| r.state.runtime.entities.key_on_screen("lightingorigin", r.state.frame.index);
+        assert!(shown(&r), "one click on the line");
+        for _ in 0..5 {
+            r.frame(Vec::new());
+        }
+        assert!(shown(&r), "as long as the window is open");
+        r.click_text("World Model");
+        assert!(!shown(&r), "another line");
+        r.click_text("Lighting Origin");
+        r.state.ui.show_properties = false;
+        for _ in 0..4 {
+            r.frame(Vec::new());
+        }
+        assert!(!shown(&r), "gone with the window");
     }
 
     #[test]
@@ -614,7 +652,7 @@ mod tests {
         r.key(Key::Escape, egui::Modifiers::NONE);
         assert!(!r.state.ui.show_properties, "Escape");
         r.state.ui.show_properties = true;
-        r.state.runtime.entities.selected_key = Some("_light".to_owned());
+        r.state.runtime.entities.select_key("_light");
         r.frame(Vec::new());
         let field = r.panel.field_id("_light");
         r.ctx.memory_mut(|m| m.request_focus(field));

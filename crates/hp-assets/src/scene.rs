@@ -108,6 +108,8 @@ pub(crate) struct SceneSync {
     pub see_through_loaded: u64,
     pub light_targets: AHashSet<String>,
     pub lighting_origin_names: AHashSet<String>,
+    /// CSEET: props with a lighting origin and vertex lighting off: lit from that point alone.
+    pub point_lit: AHashSet<u32>,
     pub light_mode: Option<(bool, bool, Option<u16>)>,
     pub light_report: LightPreviewReport,
     pub placements: crate::residency::ScenePlacements,
@@ -1711,6 +1713,7 @@ impl AssetManager {
         let mut names: Option<AHashMap<String, glam::DVec3>> = None;
         let mut origins: AHashMap<u32, [f32; 3]> = AHashMap::new();
         let mut wanted: AHashSet<String> = AHashSet::new();
+        let mut point_lit: AHashSet<u32> = AHashSet::new();
         for (id, s) in &self.scene.ents {
             if s.model.is_none() {
                 continue;
@@ -1720,9 +1723,13 @@ impl AssetManager {
             wanted.insert(name.to_owned());
             if let Some(o) = names.get_or_insert_with(|| target_origins(doc)).get(name) {
                 origins.insert(entity_object(*id), o.as_vec3().to_array());
+                if e.get("disablevertexlighting").is_some_and(|v| v.trim() == "1") {
+                    point_lit.insert(entity_object(*id));
+                }
             }
         }
         self.scene.lighting_origin_names = wanted;
+        self.scene.point_lit = point_lit;
         self.posed_models(renderer);
         let player = self.player_instance(renderer);
         let ragdolls = self.ragdoll_models(doc, renderer);

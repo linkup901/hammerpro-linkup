@@ -3,6 +3,7 @@ mod draw;
 mod element;
 mod extra;
 mod keys;
+mod light;
 mod live;
 mod options;
 mod repeat_drag;
@@ -21,7 +22,7 @@ use hp_geom::{Aabb, Ray};
 use hp_render::Overlay;
 
 use crate::gizmo::{GizmoLayout, GizmoMode, GizmoPart, WORLD_AXES};
-use crate::handles::{HANDLE_PICK, HelperHandle, helper_handles, value_with_point};
+use crate::handles::{HelperHandle, HelperKind, helper_handles, value_with_point};
 use crate::input::{PointerEvent, ctrl};
 use crate::math::{
     Handle, HandleMode, angle_2d_deg, closest_param_on_line, fmt_len, hit_handle_sized, normalize_deg, ray_plane,
@@ -776,6 +777,10 @@ impl SelectTool {
             }
             PointerEvent::Click(p) => {
                 if self.drag.is_none() {
+                    // CSEET: a click on the light origin circle keeps its prop selected.
+                    if self.helper_hit(state, view, p).is_some_and(|(_, h)| h.kind == HelperKind::LightOrigin) {
+                        return ToolFlow::Handled;
+                    }
                     if view.is_2d() && self.pending_hit(state, view, p).is_some() {
                         return ToolFlow::Handled;
                     }
@@ -874,6 +879,14 @@ impl SelectTool {
     }
 
     fn helper_points(&self, state: &AppState) -> Option<(hp_editor::Id, Vec<HelperHandle>)> {
+        let own = self.key_points(state);
+        let Some((id, light)) = light::handle(state) else { return own };
+        let mut list = own.map(|(_, list)| list).unwrap_or_default();
+        list.push(light);
+        Some((id, list))
+    }
+
+    fn key_points(&self, state: &AppState) -> Option<(hp_editor::Id, Vec<HelperHandle>)> {
         let sel = &state.doc.selection().objects;
         let (1, Some(ObjRef::Entity(id))) = (sel.len(), sel.first().copied()) else { return None };
         let scene = state.doc.scene();
@@ -886,7 +899,7 @@ impl SelectTool {
         let (id, list) = self.helper_points(state)?;
         list.into_iter()
             .filter_map(|h| view.world_to_screen(h.pos).map(|s| (s.distance(pos), h)))
-            .filter(|(d, _)| *d <= HANDLE_PICK)
+            .filter(|(d, h)| *d <= h.kind.pick())
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, h)| (id, h))
     }
@@ -1613,6 +1626,13 @@ impl SelectTool {
             }
             DragOp::BoxEdit { .. } => return,
             DragOp::Paint { .. } => return,
+            DragOp::Helper { handle, pos, .. } if handle.kind == HelperKind::LightOrigin => {
+                if (*pos - handle.pos).length_squared() > 1e-12 {
+                    let r = light::finish(state, *pos);
+                    Self::report(state, r);
+                }
+                return;
+            }
             DragOp::Helper { entity, handle, pos } => {
                 if (*pos - handle.pos).length_squared() > 1e-12
                     && let Some(value) =

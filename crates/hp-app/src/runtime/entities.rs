@@ -52,6 +52,33 @@ pub struct EntitiesRuntime {
     pub particle_window: bool,
     pub set_max_distance: bool,
     pub rename_references: bool,
-    /// CSEET: the keyvalue chosen in the entity panel or in Object Properties.
-    pub selected_key: Option<String>,
+    /// CSEET: the selected line of the entity properties, and the last frame that drew it.
+    selected_key: Option<String>,
+    key_frame: Option<u64>,
+}
+
+/// The views may be drawn before the panel, so a line counts as on screen a frame longer.
+const KEY_FRAMES: u64 = 2;
+
+impl EntitiesRuntime {
+    pub fn select_key(&mut self, key: &str) {
+        self.selected_key = Some(key.trim().to_ascii_lowercase());
+    }
+
+    pub fn selected_key(&self) -> Option<&str> {
+        self.selected_key.as_deref()
+    }
+
+    pub fn key_selected(&self, key: &str) -> bool {
+        self.selected_key.as_deref().is_some_and(|k| k.eq_ignore_ascii_case(key))
+    }
+
+    /// Every list of entity properties calls it while it is drawn.
+    pub fn show_key(&mut self, frame: u64) {
+        self.key_frame = Some(frame);
+    }
+
+    pub fn key_on_screen(&self, key: &str, frame: u64) -> bool {
+        self.key_selected(key) && self.key_frame.is_some_and(|f| frame.saturating_sub(f) <= KEY_FRAMES)
+    }
 }

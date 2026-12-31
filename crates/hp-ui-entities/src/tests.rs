@@ -38,6 +38,7 @@ fn every_used_key_is_translated() {
         include_str!("io_ui.rs"),
         include_str!("model_tools.rs"),
         include_str!("keyvalues.rs"),
+        include_str!("light_origin_ui.rs"),
         include_str!("models.rs"),
         include_str!("panel.rs"),
         include_str!("panel_tabs.rs"),
@@ -86,6 +87,7 @@ fn no_dash_characters_in_sources() {
         include_str!("io_ui.rs"),
         include_str!("model_tools.rs"),
         include_str!("keyvalues.rs"),
+        include_str!("light_origin_ui.rs"),
         include_str!("models.rs"),
         include_str!("names.rs"),
         include_str!("panel.rs"),
@@ -1947,4 +1949,106 @@ fn clicking_a_suggestion_fills_the_output_target() {
     let c = &state.doc.scene().entity(6).unwrap().entity.connections[0];
     assert_eq!(c.target, "spot_aim", "the clicked suggestion fills the field");
     assert_eq!(state.doc.history_len().0, 1, "one undo step");
+}
+
+const LIGHT_FGD: &str = r#"
+@PointClass = info_lighting : "Light point" [ targetname(target_source) : "Name" ]
+@PointClass = info_target : "Target" [ targetname(target_source) : "Name" ]
+@PointClass = prop_static : "Static" [
+    model(string) : "Model"
+    lightingorigin(target_destination) : "Lighting Origin"
+    disablevertexlighting(integer) : "Disable Vertex lighting" : 0
+]
+@PointClass = light : "Light" [ targetname(target_source) : "Name" lamp(target_destination) : "Lamp" ]
+"#;
+
+struct LightPanel {
+    ctx: egui::Context,
+    panel: EntityPanel,
+    fgd: hp_fgd::ResolvedFgd,
+    state: hp_app::AppState,
+    frame: u64,
+}
+
+impl LightPanel {
+    fn texts(&mut self, events: Vec<egui::Event>) -> Vec<(String, egui::Rect)> {
+        fn walk(s: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
+            match s {
+                egui::Shape::Text(t) => out.push((t.galley.text().to_owned(), t.visual_bounding_rect())),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                _ => {}
+            }
+        }
+        self.frame += 1;
+        self.state.frame.index = self.frame;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 800.0))),
+            time: Some(self.frame as f64 * 0.1),
+            events,
+            ..Default::default()
+        };
+        let Self { ctx, panel, fgd, state, .. } = self;
+        let mut out = ctx.run_ui(input, |ui| panel.ui_with_fgd(ui, state, Some(fgd)));
+        out.textures_delta.clear();
+        let mut texts = Vec::new();
+        out.shapes.iter().for_each(|c| walk(&c.shape, &mut texts));
+        texts
+    }
+
+    fn find(&mut self, text: &str) -> Option<egui::Pos2> {
+        self.texts(Vec::new());
+        self.texts(Vec::new()).into_iter().find(|(t, _)| t.starts_with(text)).map(|(_, r)| r.center())
+    }
+
+    /// The button of the line; the search box above has a cross too.
+    fn remove_button(&mut self) -> Option<egui::Pos2> {
+        self.texts(Vec::new());
+        self.texts(Vec::new()).into_iter().filter(|(t, _)| t == "×").nth(1).map(|(_, r)| r.center())
+    }
+
+    fn click(&mut self, pos: egui::Pos2) {
+        self.texts(vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            let button = egui::PointerButton::Primary;
+            self.texts(vec![egui::Event::PointerButton { pos, button, pressed, modifiers: egui::Modifiers::NONE }]);
+        }
+    }
+}
+
+#[test]
+fn the_lighting_origin_line_is_selected_by_a_click_and_has_a_remove_button() {
+    let _lang = hp_app::testing::lang_lock();
+    hp_app::i18n::set_lang(hp_app::i18n::Lang::En);
+    let mut state = setup();
+    hp_app::register_translations();
+    let kv = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+    let at = glam::DVec3::ZERO;
+    let point = state.doc.create_point_entity("info_lighting", at, &[kv("targetname", "spot")]).unwrap();
+    let keys = [kv("lightingorigin", "spot"), kv("disablevertexlighting", "0")];
+    let prop = state.doc.create_point_entity("prop_static", at, &keys).unwrap();
+    state.doc.set_selection(&[ObjRef::Entity(prop)]);
+    let fgd = hp_fgd::Fgd::parse(LIGHT_FGD, None).resolve();
+    let mut p = LightPanel { ctx: egui::Context::default(), panel: EntityPanel::new(), fgd, state, frame: 10 };
+    assert!(p.find("Drag the blue circle").is_none(), "another line is selected");
+    let line = p.find("Lighting Origin").expect("line");
+    p.click(line);
+    assert!(p.state.runtime.entities.key_on_screen("lightingorigin", p.state.frame.index));
+    assert!(p.find("Drag the blue circle").is_some());
+    assert!(p.find("Disable Vertex lighting is No").is_some(), "the point has no effect yet");
+    let steps = p.state.doc.history_len().0;
+    let button = p.remove_button().expect("remove button");
+    p.click(button);
+    assert!(p.state.doc.scene().entity(prop).unwrap().entity.get("lightingorigin").is_none());
+    assert!(p.state.doc.scene().entity(point).is_none(), "nothing else used the point");
+    assert_eq!(p.state.doc.history_len().0, steps + 1);
+    assert!(p.remove_button().is_none(), "nothing to remove");
+    assert!(p.state.doc.undo());
+    assert!(p.state.doc.scene().entity(point).is_some());
+
+    p.state.doc.set_entity_key(&[5], "lamp", "spot").unwrap();
+    p.state.doc.set_selection(&[ObjRef::Entity(5)]);
+    let lamp = p.find("Lamp").expect("line");
+    p.click(lamp);
+    assert!(p.state.runtime.entities.key_selected("lamp"));
+    assert!(p.remove_button().is_none() && p.find("Drag the blue").is_none(), "only the lighting origin has them");
 }

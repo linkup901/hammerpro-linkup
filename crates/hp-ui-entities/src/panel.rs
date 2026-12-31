@@ -200,13 +200,6 @@ impl EntityPanel {
         popup: bool,
     ) -> bool {
         self.refresh(state, fgd);
-        let selected = &mut state.runtime.entities.selected_key;
-        if let Some(key) = selected.as_deref() {
-            let known = |k: &str| k.eq_ignore_ascii_case(key);
-            if !self.view.props.iter().any(|r| known(&r.key)) && !self.view.raw.iter().any(|r| known(&r.key)) {
-                *selected = None;
-            }
-        }
         if self.names_pending {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(crate::names::REFRESH_INTERVAL_S));
         }

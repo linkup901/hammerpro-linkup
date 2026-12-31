@@ -1125,7 +1125,7 @@ mod tests {
         let steps = state.doc.history_len().0;
         let mut panel = VisgroupPanel::new();
         let ctx = egui::Context::default();
-        let mut frame = |panel: &mut VisgroupPanel, state: &mut AppState, events: Vec<egui::Event>| {
+        let frame = |panel: &mut VisgroupPanel, state: &mut AppState, events: Vec<egui::Event>| {
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(600.0, 400.0));
             let mut edit = false;
             let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
@@ -1150,7 +1150,7 @@ mod tests {
         hp_app::i18n::set_lang(hp_app::i18n::Lang::En);
         assert_eq!(state.doc.history_len().0, steps, "drawing never edits");
         assert!(!panel.compact, "the whole panel keeps its size");
-        let mut click = |panel: &mut VisgroupPanel, state: &mut AppState, x: f32| {
+        let click = |panel: &mut VisgroupPanel, state: &mut AppState, x: f32| {
             let pos = egui::pos2(x, 300.0);
             let button = |pressed| egui::Event::PointerButton {
                 pos,

@@ -11,6 +11,7 @@ mod inspect;
 pub mod instance_ui;
 mod io_ui;
 mod keyvalues;
+mod light_origin_ui;
 pub mod max_distance;
 pub mod model_import;
 pub mod model_tools;
