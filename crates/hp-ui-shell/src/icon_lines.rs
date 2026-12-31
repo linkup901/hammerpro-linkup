@@ -1,6 +1,8 @@
 //! Line drawings for toolbar buttons without a drawn icon: open lines, x and y in points around the middle of a
 //! 20 point box. Made from 24 x 24 stroke paths; painted by `icons::paint_lines`.
 
+#![allow(clippy::approx_constant)] // 6.28 is a coordinate here
+
 type Line = &'static [(f32, f32)];
 
 /// The lines of the icon of a toolbar item id.

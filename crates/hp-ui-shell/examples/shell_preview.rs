@@ -74,7 +74,9 @@ impl Preview {
                 hp_app::fonts::install(ctx);
                 hp_ui_shell::layout::set_level(&mut state, level);
                 for part in parts {
-                    if part == "grey" {
+                    if part == "plain" {
+                        state.settings.layout.icon_names = false;
+                    } else if part == "grey" {
                         hp_ui_shell::layout::set_hammer_grey(&mut state, true);
                         state.settings.ui.theme = hp_app::settings::ThemeChoice::Light;
                         hp_app::theme::apply(ctx, state.settings.ui.theme, state.settings.ui.ui_scale);

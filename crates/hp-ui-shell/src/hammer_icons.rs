@@ -402,7 +402,7 @@ mod tests {
         let top = 40 + 64 + stride * (h - 1);
         for n in 0..count {
             let x = n * w;
-            b[top + x / 2] |= ((n % 15) as u8 + 1) << if x % 2 == 0 { 4 } else { 0 };
+            b[top + x / 2] |= ((n % 15) as u8 + 1) << if x.is_multiple_of(2) { 4 } else { 0 };
         }
         b
     }
