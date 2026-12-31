@@ -689,6 +689,8 @@ pub struct UiState {
     pub show_replace_textures: bool,
     pub show_texture_window: bool,
     pub show_map_properties: bool,
+    /// CSEET: the Object Properties window (`layout.use_properties_popup`).
+    pub show_properties: bool,
     pub show_entity_report: bool,
     pub show_map_info: bool,
     /// CSEET: open Map information on its Audio tab.

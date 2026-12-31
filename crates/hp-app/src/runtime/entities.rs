@@ -52,4 +52,6 @@ pub struct EntitiesRuntime {
     pub particle_window: bool,
     pub set_max_distance: bool,
     pub rename_references: bool,
+    /// CSEET: the keyvalue chosen in the entity panel or in Object Properties.
+    pub selected_key: Option<String>,
 }

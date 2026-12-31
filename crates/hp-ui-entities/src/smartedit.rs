@@ -312,59 +312,75 @@ impl SmartEdit {
                 .inner;
             let class = if view.classes.len() == 1 { view.classes.first().map(String::as_str) } else { None };
             let label = label.on_hover_ui(|ui| prop_tooltip(ui, row, class));
-            label.context_menu(|ui| {
-                if let Some(p) = &row.prop
-                    && ui.button(t!("entities.reset_default")).clicked()
-                {
-                    ops.push(Op::ResetKey {
-                        target: view.target.clone(),
-                        key: row.key.clone(),
-                        default: p.default_value(),
-                    });
-                    ui.close();
-                }
-                if ui.add_enabled(row.agg.value().is_some(), egui::Button::new(t!("entities.copy_value"))).clicked() {
-                    ui.ctx().copy_text(row.agg.text().to_owned());
-                    ui.close();
-                }
-                if ui.button(t!("entities.copy_key")).clicked() {
-                    ui.ctx().copy_text(row.key.clone());
-                    ui.close();
-                }
-                if ui.add_enabled(row.agg != Agg::Absent, egui::Button::new(t!("entities.remove_key"))).clicked() {
-                    ops.push(Op::RemoveKey { target: view.target.clone(), key: row.key.clone() });
-                    ui.close();
-                }
-                if row.prop.as_ref().is_some_and(|p| p.kind == PropertyType::TargetSource) && !view.target.is_world() {
-                    ui.separator();
-                    let mut on = cx.settings.edit.rename_updates_references;
-                    if ui
-                        .checkbox(&mut on, t!("entities.update_refs"))
-                        .on_hover_text(t!("entities.update_refs_tip"))
-                        .changed()
-                    {
-                        cx.settings.edit.rename_updates_references = on;
-                        *cx.settings_dirty = true;
-                        self.update_references = on;
-                    }
-                    if ui.button(Action::RenameUpdateReferences.label()).clicked() {
-                        cx.request(Action::RenameUpdateReferences);
-                        ui.close();
-                    }
-                }
-            });
+            label.context_menu(|ui| self.row_menu(ui, cx, view, row, ops));
             ui.allocate_ui_with_layout(vec2(widget_w, row_h), Layout::left_to_right(Align::Center), |ui| {
                 ui.set_width(widget_w);
                 self.value_widget(ui, cx, view, names, row, ops);
             });
         });
-        if index % 2 == 1 {
-            let rect = inner.response.rect.expand2(vec2(2.0, 1.0));
+        let rect = inner.response.rect.expand2(vec2(2.0, 1.0));
+        if ui.input(|i| i.pointer.primary_pressed()) && ui.rect_contains_pointer(rect) {
+            cx.runtime.entities.selected_key = Some(row.key.clone());
+        }
+        if is_selected_key(cx, &row.key) {
+            let fill = ui.visuals().selection.bg_fill.gamma_multiply(0.45);
+            ui.painter().set(bg, Shape::rect_filled(rect, 2.0, fill));
+        } else if index % 2 == 1 {
             ui.painter().set(bg, Shape::rect_filled(rect, 2.0, crate::widgets::stripe_color(ui)));
         }
     }
 
-    fn value_widget(
+    /// The right-click menu of a keyvalue.
+    pub(crate) fn row_menu(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut Cx,
+        view: &EntityView,
+        row: &PropRow,
+        ops: &mut Vec<Op>,
+    ) {
+        if let Some(p) = &row.prop
+            && ui.button(t!("entities.reset_default")).clicked()
+        {
+            ops.push(Op::ResetKey {
+                target: view.target.clone(),
+                key: row.key.clone(),
+                default: p.default_value(),
+            });
+            ui.close();
+        }
+        if ui.add_enabled(row.agg.value().is_some(), egui::Button::new(t!("entities.copy_value"))).clicked() {
+            ui.ctx().copy_text(row.agg.text().to_owned());
+            ui.close();
+        }
+        if ui.button(t!("entities.copy_key")).clicked() {
+            ui.ctx().copy_text(row.key.clone());
+            ui.close();
+        }
+        if ui.add_enabled(row.agg != Agg::Absent, egui::Button::new(t!("entities.remove_key"))).clicked() {
+            ops.push(Op::RemoveKey { target: view.target.clone(), key: row.key.clone() });
+            ui.close();
+        }
+        if row.prop.as_ref().is_some_and(|p| p.kind == PropertyType::TargetSource) && !view.target.is_world() {
+            ui.separator();
+            let mut on = cx.settings.edit.rename_updates_references;
+            if ui
+                .checkbox(&mut on, t!("entities.update_refs"))
+                .on_hover_text(t!("entities.update_refs_tip"))
+                .changed()
+            {
+                cx.settings.edit.rename_updates_references = on;
+                *cx.settings_dirty = true;
+                self.update_references = on;
+            }
+            if ui.button(Action::RenameUpdateReferences.label()).clicked() {
+                cx.request(Action::RenameUpdateReferences);
+                ui.close();
+            }
+        }
+    }
+
+    pub(crate) fn value_widget(
         &mut self,
         ui: &mut Ui,
         cx: &mut Cx,
@@ -1111,6 +1127,59 @@ impl SmartEdit {
         }
     }
 
+    /// Name and value of a key to add, with its + button.
+    fn new_key_row(&mut self, ui: &mut Ui, view: &EntityView, key_w: f32, value_w: f32, ops: &mut Vec<Op>) {
+        let key_resp = ui.add(
+            egui::TextEdit::singleline(&mut self.new_key).hint_text(t!("entities.new_key")).desired_width(key_w),
+        );
+        let value_resp = ui.add(
+            egui::TextEdit::singleline(&mut self.new_value)
+                .hint_text(t!("entities.new_value"))
+                .desired_width(value_w),
+        );
+        let enter =
+            (key_resp.lost_focus() || value_resp.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let can_add = is_addable_key(&self.new_key);
+        let add = ui.add_enabled_ui(can_add, |ui| side_button(ui, "+", false)).inner;
+        if (add.on_hover_text(tf!("entities.add_key", key_label(egui::Key::Enter))).clicked() || enter) && can_add {
+            ops.push(Op::SetKey {
+                target: view.target.clone(),
+                key: self.new_key.trim().to_owned(),
+                value: std::mem::take(&mut self.new_value),
+                merge: false,
+            });
+            self.new_key.clear();
+            if enter {
+                key_resp.request_focus();
+            }
+        }
+    }
+
+    /// The key name and value of one keyvalue as plain text, then the fields of a new one.
+    pub(crate) fn raw_editor(&mut self, ui: &mut Ui, view: &EntityView, key: Option<&str>, ops: &mut Vec<Op>) {
+        let row = key.and_then(|k| view.raw.iter().find(|r| r.key.eq_ignore_ascii_case(k)));
+        if let Some(row) = row {
+            let lower = row.key.to_ascii_lowercase();
+            let width = ui.available_width();
+            ui.label(t!("entities.key"));
+            let opts = FieldOpts { width, ..FieldOpts::default() };
+            self.buffers.field(ui, self.salt.with(("raw_key", &lower)), &row.key, opts, || CommitAction::RenameKey {
+                target: view.target.clone(),
+                old: row.key.clone(),
+            });
+            ui.label(t!("common.value"));
+            let hint = if row.agg.is_mixed() { t!("common.multiple_values") } else { "" };
+            let opts = FieldOpts { hint, width, ..FieldOpts::default() };
+            self.buffers.field(ui, self.salt.with(("raw_value", &lower)), row.agg.text(), opts, || {
+                CommitAction::SetKey { target: view.target.clone(), key: row.key.clone() }
+            });
+        }
+        ui.horizontal(|ui| {
+            let half = ((ui.available_width() - BUTTON_W - 2.0 * ui.spacing().item_spacing.x) / 2.0).max(40.0);
+            self.new_key_row(ui, view, half, half, ops);
+        });
+    }
+
     pub fn raw(&mut self, ui: &mut Ui, view: &EntityView, ops: &mut Vec<Op>) {
         fit_scroll_content(ui);
         let full = ui.available_width();
@@ -1149,30 +1218,7 @@ impl SmartEdit {
                 }
                 ui.end_row();
             }
-            let key_resp = ui.add(
-                egui::TextEdit::singleline(&mut self.new_key).hint_text(t!("entities.new_key")).desired_width(key_w),
-            );
-            let value_resp = ui.add(
-                egui::TextEdit::singleline(&mut self.new_value)
-                    .hint_text(t!("entities.new_value"))
-                    .desired_width(value_w),
-            );
-            let enter =
-                (key_resp.lost_focus() || value_resp.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            let can_add = is_addable_key(&self.new_key);
-            let add = ui.add_enabled_ui(can_add, |ui| side_button(ui, "+", false)).inner;
-            if (add.on_hover_text(tf!("entities.add_key", key_label(egui::Key::Enter))).clicked() || enter) && can_add {
-                ops.push(Op::SetKey {
-                    target: view.target.clone(),
-                    key: self.new_key.trim().to_owned(),
-                    value: std::mem::take(&mut self.new_value),
-                    merge: false,
-                });
-                self.new_key.clear();
-                if enter {
-                    key_resp.request_focus();
-                }
-            }
+            self.new_key_row(ui, view, key_w, value_w, ops);
             ui.end_row();
         });
     }
@@ -1261,7 +1307,7 @@ fn left_label(ui: &mut Ui, width: f32, text: RichText) {
     });
 }
 
-fn choice_label(c: &hp_fgd::Choice) -> &str {
+pub(crate) fn choice_label(c: &hp_fgd::Choice) -> &str {
     if c.display.trim().is_empty() { &c.value } else { &c.display }
 }
 
@@ -1276,6 +1322,16 @@ pub(crate) fn is_addable_key(key: &str) -> bool {
 
 fn prop_tooltip(ui: &mut Ui, row: &PropRow, class: Option<&str>) {
     ui.set_max_width(340.0);
+    prop_help(ui, row, class);
+}
+
+/// Whether this keyvalue is the chosen one (`EntitiesRuntime::selected_key`).
+pub(crate) fn is_selected_key(cx: &Cx, key: &str) -> bool {
+    cx.runtime.entities.selected_key.as_deref().is_some_and(|k| k.eq_ignore_ascii_case(key))
+}
+
+/// What a keyvalue does: name, type, FGD text and default.
+pub(crate) fn prop_help(ui: &mut Ui, row: &PropRow, class: Option<&str>) {
     match &row.prop {
         Some(p) => {
             ui.label(RichText::new(p.label()).strong());

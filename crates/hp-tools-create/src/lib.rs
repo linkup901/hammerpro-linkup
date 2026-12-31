@@ -50,6 +50,7 @@ mod tests_support;
 mod tests_wheel;
 
 pub use bevel::{BEVEL_TR, BevelOptions, BevelTool};
+pub use block::primitive_key;
 pub use block::{
     BlockOptions, BlockTool, CreateAs, DEFAULT_DEPTH, FLIP_KEY, Limit, Primitive, ShapeCount, WHEEL_FAST_STEP,
     axis_label, new_depth_range, sync_block_options,
