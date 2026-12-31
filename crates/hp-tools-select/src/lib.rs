@@ -15,6 +15,8 @@ mod tests;
 #[cfg(test)]
 mod tests_contact;
 #[cfg(test)]
+mod tests_light;
+#[cfg(test)]
 mod tests_live;
 #[cfg(test)]
 mod tests_qa;
