@@ -28,6 +28,7 @@ pub(crate) struct Cx<'a> {
     pub pick: &'a mut Option<PickRequest>,
     pub runtime: &'a mut Runtime,
     pub particles: Option<&'a ParticleCatalog>,
+    pub frame: u64,
 }
 
 impl<'a> Cx<'a> {
@@ -58,6 +59,7 @@ impl<'a> Cx<'a> {
             toasts,
             pick,
             runtime,
+            frame,
             ..
         } = state;
         let assets: &'a dyn AssetsApi = &**assets;
@@ -78,6 +80,7 @@ impl<'a> Cx<'a> {
             pick,
             runtime,
             particles,
+            frame: frame.index,
         }
     }
 
@@ -116,6 +119,11 @@ impl<'a> Cx<'a> {
                 }
                 Op::CleanKeys { ids, reset } => {
                     self.clean_keys(&ids, reset);
+                    last = Some(Applied::Changed);
+                    continue;
+                }
+                Op::RemoveLightOrigin { ids } => {
+                    crate::light_origin_ui::remove(self, &ids);
                     last = Some(Applied::Changed);
                     continue;
                 }

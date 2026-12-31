@@ -21,7 +21,7 @@ type Write = Receiver<(PathBuf, Result<(), String>)>;
 
 #[derive(Default)]
 pub(crate) struct State {
-    prefabs: hp_ui_mapping::prefabs::PrefabTab,
+    pub(crate) prefabs: hp_ui_mapping::prefabs::PrefabTab,
     sprinkle: hp_tools_create::SprinkleEditor,
     pending_insert: Option<PendingInsert>,
     writes: Vec<Write>,

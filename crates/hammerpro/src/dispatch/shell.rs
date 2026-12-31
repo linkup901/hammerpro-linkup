@@ -372,6 +372,14 @@ impl HammerProApp {
     }
 
     pub(crate) fn show_panel(&mut self, tab: RightTab) {
+        if tab == RightTab::Entity && self.state.settings.layout.use_properties_popup() {
+            self.state.ui.show_properties = true;
+            return;
+        }
+        if self.state.settings.layout.hammer_dock {
+            self.open_dock_window(tab);
+            return;
+        }
         let ui = &mut self.state.settings.ui;
         match tab {
             RightTab::Textures => ui.show_texture_browser = true,

@@ -1049,10 +1049,13 @@ impl AssetManager {
             data.as_ref().map_or(glam::Vec3::ZERO, |d| ((d.info.bounds_min + d.info.bounds_max) * 0.5).as_vec3())
         };
         let lighting_origin = match (prop.and_then(|p| p.lighting_origin), lighting_origin) {
+            // CSEET: the lit preview follows the point of the map being edited, before the next bake.
+            (_, Some(o)) if world.is_none() => o,
             (Some(o), _) | (None, Some(o)) => o,
             (None, None) => m.transform_point3(center).to_array(),
         };
-        let colors = prop.and_then(|p| p.colors.as_ref()).and_then(|colors| {
+        let from_point = world.is_none() && self.scene.point_lit.contains(&inst.object);
+        let colors = prop.filter(|_| !from_point).and_then(|p| p.colors.as_ref()).and_then(|colors| {
             let data = data.as_ref()?;
             let mut out = Vec::new();
             for part in &data.parts {

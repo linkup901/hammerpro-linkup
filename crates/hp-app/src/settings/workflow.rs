@@ -155,6 +155,8 @@ pub struct WorkflowSettings {
     pub toolbar_rows: u8,
     pub toolbar_order: Vec<String>,
     pub toolbar_hidden: Vec<String>,
+    /// Buttons added by hand to the short toolbar of a layout level.
+    pub toolbar_shown: Vec<String>,
     pub show_status_bar: bool,
     pub show_status_grid: bool,
     pub show_history: bool,
@@ -186,6 +188,7 @@ impl Default for WorkflowSettings {
             toolbar_rows: 1,
             toolbar_order: Vec::new(),
             toolbar_hidden: Vec::new(),
+            toolbar_shown: Vec::new(),
             show_status_bar: true,
             show_status_grid: true,
             show_history: false,
@@ -211,6 +214,7 @@ impl WorkflowSettings {
         self.toolbar_rows = d.toolbar_rows;
         self.toolbar_order = d.toolbar_order;
         self.toolbar_hidden = d.toolbar_hidden;
+        self.toolbar_shown = d.toolbar_shown;
     }
 
     pub fn fly_response_secs(&self) -> f64 {

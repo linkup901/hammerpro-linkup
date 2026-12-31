@@ -98,6 +98,14 @@ impl TextBuffers {
         }
     }
 
+    /// Commits the text being typed, for a window that closes now.
+    pub fn finish(&mut self) -> Vec<(CommitAction, String)> {
+        if let Some(a) = self.active.take().filter(|a| a.text != a.original) {
+            self.pending.push((a.action, a.text));
+        }
+        self.take_commits()
+    }
+
     pub fn take_commits(&mut self) -> Vec<(CommitAction, String)> {
         std::mem::take(&mut self.pending)
     }

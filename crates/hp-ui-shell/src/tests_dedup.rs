@@ -128,6 +128,7 @@ fn the_grid_button_names_the_grid_it_acts_on() {
     let _g = lang_guard();
     hp_app::i18n::set_lang(Lang::En);
     let mut state = state();
+    state.settings.layout.icon_names = false;
     let mut shell = Shell::new();
     let mut bars = Bars::new();
     bars.frames(&mut state, &mut shell);
@@ -138,6 +139,10 @@ fn the_grid_button_names_the_grid_it_acts_on() {
     state.ui.focused_view = Some(2);
     bars.frames(&mut state, &mut shell);
     assert!(bars.find("Grid (Front)").is_some(), "{:?}", bars.texts);
+    state.settings.layout.icon_names = true;
+    bars.frames(&mut state, &mut shell);
+    assert!(bars.find("Grid (Front)").is_some(), "also with names: {:?}", bars.texts);
+    state.settings.layout.icon_names = false;
     assert!(bars.find("12").is_some(), "the field shows the Front grid: {:?}", bars.texts);
     crate::toolbar::set_grid_size(&mut state, 24.0);
     assert_eq!(state.settings.grid.per_view.front.size, 24.0);

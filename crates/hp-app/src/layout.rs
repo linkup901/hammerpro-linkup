@@ -4,7 +4,7 @@
 //! The ids in this file are stable: the in-editor tutorial (branch cseet-tour)
 //! points at them. Never rename an id; add new ones instead.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -97,8 +97,57 @@ impl LayoutPreset {
     }
 }
 
-/// Saved with the settings (`layout`).
+/// How much of the editor is shown. Only shows and hides things: the shortcuts,
+/// the camera and the colours stay as they are (a `LayoutPreset` sets those).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum LayoutLevel {
+    /// The tools and buttons of Valve's Hammer.
+    Beginner,
+    /// Beginner plus the extras of Hammer++.
+    HammerPlusPlus,
+    /// Everything Hammer Pro and CSEET have.
+    #[default]
+    Advanced,
+}
+
+impl LayoutLevel {
+    pub const ALL: [LayoutLevel; 3] = [LayoutLevel::Beginner, LayoutLevel::HammerPlusPlus, LayoutLevel::Advanced];
+
+    /// Stable id (settings, MCP, widget ids).
+    pub fn id(self) -> &'static str {
+        match self {
+            LayoutLevel::Beginner => "beginner",
+            LayoutLevel::HammerPlusPlus => "hammerpp",
+            LayoutLevel::Advanced => "advanced",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<LayoutLevel> {
+        LayoutLevel::ALL.into_iter().find(|l| l.id().eq_ignore_ascii_case(id.trim()))
+    }
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            LayoutLevel::Beginner => "shell.layout.level_beginner",
+            LayoutLevel::HammerPlusPlus => "shell.layout.level_hammerpp",
+            LayoutLevel::Advanced => "shell.layout.level_advanced",
+        }
+    }
+}
+
+/// The hand changes of one level, kept while another level is shown.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LevelState {
+    pub hammerpp_only: bool,
+    pub expanded: BTreeSet<String>,
+}
+
+/// Sizes of the short names under the icons.
+pub const NAME_SIZES: [u8; 3] = [6, 7, 8];
+
+/// Saved with the settings (`layout`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LayoutSettings {
     pub preset: LayoutPreset,
@@ -110,6 +159,77 @@ pub struct LayoutSettings {
     pub hammer_grey: bool,
     /// The last preset applied: what "Reset layout to preset" goes back to.
     pub base: LayoutPreset,
+    /// Read it with `level()`: settings saved before the levels have none.
+    pub level: Option<LayoutLevel>,
+    /// What was opened or folded by hand in the levels not shown now.
+    pub level_states: BTreeMap<LayoutLevel, LevelState>,
+    /// Short names under the icons of the tool palette and the toolbar.
+    pub icon_names: bool,
+    /// Size of those names in points, one of `NAME_SIZES`.
+    pub name_size: u8,
+    /// The explanation box when the mouse rests on an icon.
+    pub hover_help: bool,
+    /// Icons of the user's own Hammer. None: only in Beginner.
+    pub original_icons: Option<bool>,
+    /// The right side like Hammer++ (Select, Current texture, VisGroups, Objects).
+    pub hammer_dock: bool,
+    /// Width of that right side. The width of the normal one (`ui.dock_width`) stays as it is.
+    pub hammer_dock_width: u16,
+    /// Panels opened as windows next to it, by their dock key ("models", "package/history").
+    pub dock_windows: BTreeSet<String>,
+    /// Entity properties in a window of their own. None: on, except in Advanced.
+    pub properties_popup: Option<bool>,
+    /// The toolbar tab shown in Advanced (ids of `hp_ui_shell::toolbar`).
+    pub toolbar_tab: String,
+    /// Place and size of that window: x, y, width, height.
+    pub properties_rect: Option<[i32; 4]>,
+}
+
+/// Width of the Hammer++ right side in egui units.
+pub const HAMMER_DOCK_WIDTH: u16 = 194;
+
+/// The dock key of the panel an action shows, for the actions that only do that.
+pub fn dock_key_of(action: Action) -> Option<&'static str> {
+    Some(match action {
+        Action::ShowTextureBrowser => "textures",
+        Action::ShowEntityProperties => "entity",
+        Action::ShowModelBrowser => "models",
+        Action::ShowVisgroups => "visgroups",
+        Action::ShowOutliner => "outliner",
+        Action::ShowPrefabs => "package/prefabs",
+        Action::ShowHistory => "package/history",
+        Action::ShowLighting => "package/lighting",
+        Action::ShowMapAssets => "package/map_assets",
+        Action::ShowBudget => "package/budget",
+        _ => return None,
+    })
+}
+
+/// The toolbar tab with the buttons of every day.
+pub const TAB_EVERYDAY: &str = "everyday";
+
+impl Default for LayoutSettings {
+    fn default() -> Self {
+        Self {
+            preset: LayoutPreset::default(),
+            hammerpp_only: false,
+            expanded: BTreeSet::new(),
+            hammer_grey: false,
+            base: LayoutPreset::default(),
+            level: None,
+            level_states: BTreeMap::new(),
+            icon_names: true,
+            name_size: 7,
+            hover_help: true,
+            original_icons: None,
+            hammer_dock: true,
+            hammer_dock_width: HAMMER_DOCK_WIDTH,
+            dock_windows: BTreeSet::new(),
+            properties_popup: None,
+            toolbar_tab: TAB_EVERYDAY.to_owned(),
+            properties_rect: None,
+        }
+    }
 }
 
 /// Where a collapsible group lives in the GUI.
@@ -184,7 +304,7 @@ pub const EXTRA_GROUPS: &[ExtraGroup] = &[
         label_key: "shell.layout.group.helper_tools",
         place: GroupPlace::ToolPalette,
         tools: &[ToolId::Measure, ToolId::Deform],
-        actions: &[Action::PropToBrushes, Action::SendToBlender],
+        actions: &[Action::BrushesToProp, Action::PropToBrushes, Action::SendToBlender],
         widgets: &[PALETTE_ISOLATE],
     },
     ExtraGroup {
@@ -230,6 +350,8 @@ pub const EXTRA_GROUPS: &[ExtraGroup] = &[
 
 /// Tools that classic Hammer (Source SDK 2013) does not have; Hammer++ does.
 pub const HAMMERPP_ONLY_TOOLS: &[ToolId] = &[ToolId::Polygon, ToolId::Sprinkle, ToolId::Physics];
+/// Tools that Valve's Hammer keeps elsewhere (paths) or shows as a toolbar button (cordon): not in the Beginner palette.
+pub const NOT_BEGINNER_TOOLS: &[ToolId] = &[ToolId::Path, ToolId::Cordon];
 /// Toolbar buttons that only Hammer++ has (hidden by the classic Hammer preset).
 pub const HAMMERPP_ONLY_TOOLBAR: &[&str] = &["toggle_skybox_3d", "toggle_fog_preview", "toggle_particles"];
 
@@ -243,6 +365,59 @@ pub fn group(id: &str) -> Option<&'static ExtraGroup> {
 }
 
 impl LayoutSettings {
+    pub fn level(&self) -> LayoutLevel {
+        self.level.unwrap_or_else(|| {
+            if !self.hammerpp_only {
+                LayoutLevel::Advanced
+            } else if self.preset == LayoutPreset::ClassicHammer {
+                LayoutLevel::Beginner
+            } else {
+                LayoutLevel::HammerPlusPlus
+            }
+        })
+    }
+
+    /// Shows another level. What was opened or folded by hand comes back with its level.
+    pub fn set_level(&mut self, level: LayoutLevel) {
+        let old = self.level();
+        if old == level {
+            self.level = Some(level);
+            return;
+        }
+        let state = LevelState { hammerpp_only: self.hammerpp_only, expanded: std::mem::take(&mut self.expanded) };
+        self.level_states.insert(old, state);
+        let next = self.level_states.remove(&level).unwrap_or_else(|| LevelState {
+            hammerpp_only: level != LayoutLevel::Advanced,
+            expanded: BTreeSet::new(),
+        });
+        self.hammerpp_only = next.hammerpp_only;
+        self.expanded = next.expanded;
+        self.level = Some(level);
+        self.mark_custom();
+    }
+
+    pub fn use_original_icons(&self) -> bool {
+        self.original_icons.unwrap_or(self.level() == LayoutLevel::Beginner)
+    }
+
+    pub fn use_properties_popup(&self) -> bool {
+        self.properties_popup.unwrap_or(self.level() != LayoutLevel::Advanced)
+    }
+
+    /// Whether the option bar under the toolbar is drawn. In Beginner only for the tools that need it: Hammer
+    /// has none for the others.
+    pub fn option_bar_shown(&self, tool: ToolId) -> bool {
+        use ToolId as T;
+        self.level() != LayoutLevel::Beginner
+            || !matches!(tool, T::Select | T::Camera | T::Decal | T::Overlay | T::Vertex)
+    }
+
+    /// The size of the names in egui units (6 pt is 8 pixels at 100 %), or None while they are switched off.
+    pub fn shown_name_size(&self) -> Option<f32> {
+        let (min, max) = (NAME_SIZES[0], NAME_SIZES[NAME_SIZES.len() - 1]);
+        self.icon_names.then(|| f32::from(self.name_size.clamp(min, max)) * 4.0 / 3.0)
+    }
+
     /// Whether a group is open (drawn).
     pub fn group_shown(&self, id: &str) -> bool {
         !self.hammerpp_only || self.expanded.contains(id)
@@ -261,11 +436,11 @@ impl LayoutSettings {
     }
 
     fn classic_strict(&self) -> bool {
-        self.preset == LayoutPreset::ClassicHammer && self.hammerpp_only
+        self.level() == LayoutLevel::Beginner && self.hammerpp_only
     }
 
     pub fn tool_shown(&self, tool: ToolId) -> bool {
-        if self.classic_strict() && HAMMERPP_ONLY_TOOLS.contains(&tool) {
+        if self.classic_strict() && (HAMMERPP_ONLY_TOOLS.contains(&tool) || NOT_BEGINNER_TOOLS.contains(&tool)) {
             return false;
         }
         !self.folded().any(|g| g.tools.contains(&tool))
@@ -316,6 +491,12 @@ pub fn apply_preset(s: &mut Settings, preset: LayoutPreset) {
     s.layout.preset = preset;
     s.layout.base = preset;
     s.layout.expanded.clear();
+    s.layout.level_states.clear();
+    s.layout.level = Some(match preset {
+        LayoutPreset::HammerPro => LayoutLevel::Advanced,
+        LayoutPreset::ClassicHammer => LayoutLevel::Beginner,
+        _ => LayoutLevel::HammerPlusPlus,
+    });
     s.workflow.keymap_preset = preset.keymap();
     s.workflow.nav_scheme = preset.nav();
     // 2x2 grid of Hammer: 3D top-left, Top top-right, Front bottom-left, Side bottom-right.
@@ -488,12 +669,38 @@ mod tests {
     }
 
     #[test]
+    fn a_level_switch_loses_nothing() {
+        let mut s = Settings::default();
+        assert_eq!(s.layout.level(), LayoutLevel::Advanced);
+        let (keys, nav, theme) = (s.workflow.keymap_preset, s.workflow.nav_scheme, s.ui.theme);
+        s.layout.set_level(LayoutLevel::HammerPlusPlus);
+        assert!(!s.layout.tool_shown(ToolId::Road) && s.layout.tool_shown(ToolId::Polygon));
+        s.layout.set_group_shown("extras.spline_tools", true);
+        s.layout.set_level(LayoutLevel::Beginner);
+        assert!(!s.layout.tool_shown(ToolId::Road) && !s.layout.tool_shown(ToolId::Polygon));
+        assert!(s.layout.use_original_icons() && s.layout.use_properties_popup());
+        s.layout.set_level(LayoutLevel::HammerPlusPlus);
+        assert!(s.layout.tool_shown(ToolId::Road), "the group opened by hand is still open");
+        s.layout.set_level(LayoutLevel::Advanced);
+        assert!(s.layout.folded_ids().is_empty());
+        assert!(!s.layout.use_original_icons() && !s.layout.use_properties_popup());
+        assert_eq!((keys, nav, theme), (s.workflow.keymap_preset, s.workflow.nav_scheme, s.ui.theme));
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.layout, s.layout);
+        for l in LayoutLevel::ALL {
+            assert_eq!(LayoutLevel::from_id(l.id()), Some(l));
+        }
+    }
+
+    #[test]
     fn old_settings_still_load() {
         let l: LayoutSettings = serde_json::from_str(
             r#"{"preset":"HammerPlusPlus","hammerpp_only":true,"hammer_grey":true,"base":"HammerPlusPlus"}"#,
         )
         .unwrap();
         assert_eq!(l.preset, LayoutPreset::HammerPlusPlus);
+        assert_eq!(l.level(), LayoutLevel::HammerPlusPlus);
+        assert!(l.icon_names && l.shown_name_size().is_some_and(|s| (s - 28.0 / 3.0).abs() < 0.01));
         let dark = LayoutSettings {
             preset: LayoutPreset::HammerPlusPlusDark,
             base: LayoutPreset::HammerPlusPlusDark,

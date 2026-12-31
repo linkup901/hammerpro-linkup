@@ -440,6 +440,11 @@ impl SelectTool {
         let line = Stroke::new(1.0, color.gamma_multiply(0.8));
         let origin = state.doc.scene().entity(id).and_then(|n| n.entity.origin());
         for h in &list {
+            if h.kind == crate::handles::HelperKind::LightOrigin {
+                let hovered = self.hover.helper.as_deref() == Some(h.key.as_str());
+                super::light::paint(state, view, painter, h.pos, hovered && self.hover.view == Some(view.index));
+                continue;
+            }
             let Some(s) = view.world_to_screen(h.pos) else { continue };
             match h.kind {
                 crate::handles::HelperKind::VecLine => {
@@ -765,6 +770,9 @@ impl SelectTool {
                     }
                 }
                 DragOp::Pivot { pos } => tf!("seltool.hint.pivot_drag", hp_app::widgets::fmt_vec3(*pos)),
+                DragOp::Helper { handle, pos, .. } if handle.kind == crate::handles::HelperKind::LightOrigin => {
+                    tf!("light_origin.hint_drag", hp_app::widgets::fmt_vec3(*pos))
+                }
                 DragOp::Helper { handle, pos, .. } => {
                     tf!("seltool.hint.helper_drag", handle.key, hp_app::widgets::fmt_vec3(*pos))
                 }
@@ -815,6 +823,9 @@ impl SelectTool {
             return Some(t!("seltool.hint.pivot").to_owned());
         }
         if let Some(key) = &self.hover.helper {
+            if key == hp_app::runtime::light_origin::KEY {
+                return Some(t!("light_origin.hint").to_owned());
+            }
             return Some(tf!("seltool.hint.helper", key));
         }
         if let Some((axis, positive)) = self.hover.stretch {

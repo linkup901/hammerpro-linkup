@@ -4,12 +4,23 @@ use hp_vmf::Entity;
 
 pub const MAX_HANDLES: usize = 16;
 pub const HANDLE_PICK: f32 = 7.0;
+/// CSEET: the light origin circle is larger than the other points.
+pub const LIGHT_PICK: f32 = 12.0;
+pub const LIGHT_RADIUS: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HelperKind {
     Origin,
     VecLine,
     Axis,
+    /// CSEET: the entity named by `lightingorigin`, see `hp_app::runtime::light_origin`.
+    LightOrigin,
+}
+
+impl HelperKind {
+    pub fn pick(self) -> f32 {
+        if self == HelperKind::LightOrigin { LIGHT_PICK } else { HANDLE_PICK }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -86,6 +97,7 @@ pub fn helper_handles(fgd: Option<&ResolvedFgd>, e: &Entity, is_brush: bool) -> 
                     out.push(HelperHandle { key: key.clone(), index: 0, kind, pos });
                 }
             }
+            HelperKind::LightOrigin => {}
         }
         if out.len() >= MAX_HANDLES {
             break;
@@ -106,6 +118,7 @@ pub fn value_with_point(e: &Entity, handle: &HelperHandle, p: DVec3) -> Option<S
             Some(format_axis(points))
         }
         HelperKind::Origin | HelperKind::VecLine => Some(hp_vmf::fmt_vec3(p)),
+        HelperKind::LightOrigin => None,
     }
 }
 

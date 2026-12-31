@@ -480,7 +480,7 @@ fn check_toolbar_ids(path: &str, value: &Value) -> R<()> {
     use hp_ui_shell::toolbar::{TOOLBAR, group_index, is_known_id};
     let groups_only = match path {
         "workflow.toolbar_order" => true,
-        "workflow.toolbar_hidden" => false,
+        "workflow.toolbar_hidden" | "workflow.toolbar_shown" => false,
         _ => return Ok(()),
     };
     for id in value.as_array().into_iter().flatten() {

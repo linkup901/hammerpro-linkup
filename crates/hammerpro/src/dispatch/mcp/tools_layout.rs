@@ -1,4 +1,4 @@
-use hp_app::layout::{LayoutPreset, collapsible_groups};
+use hp_app::layout::{LayoutLevel, LayoutPreset, NAME_SIZES, collapsible_groups};
 use hp_app::{AppState, t};
 use hp_mcp::protocol::ToolResult;
 use serde_json::{Value, json};
@@ -7,6 +7,9 @@ use super::semantic::*;
 use super::tools::{Args, R};
 
 const PRESETS: &[&str] = &["hammerpro", "hammer", "hammerpp", "hammerppdark", "custom"];
+const LEVELS: &[&str] = &["beginner", "hammerpp", "advanced"];
+const AUTO: &[&str] = &["auto", "on", "off"];
+const TABS: &[&str] = &["everyday", "precision", "terrain", "light", "scenes", "checks"];
 
 domain! { "layout";
     get_layout: Read, "GUI layout",
@@ -14,17 +17,29 @@ domain! { "layout";
         custom after a hand change), base (the preset that reset goes back to), hammerpp_only (\"Show only \
         Hammer++ features\": the extras groups are folded), hammer_grey (the Windows grey look), the folded and \
         open group ids, the keymap preset and camera controls, the theme and the 2D/3D background and selection \
-        colours.",
+        colours. Also level (what is shown: beginner, hammerpp or advanced), icon_names and name_size (the short \
+        names under the icons), hover_help, original_icons and properties_popup (auto, on or off, with \
+        original_icons_on and properties_popup_on for what that means now), hammer_dock and toolbar_tab.",
         {}, [];
     set_layout: Editor, "Switch the GUI layout",
         "Apply a layout preset live, like Settings > Interface or the first-run setup: menus, toolbar order, \
         tool palette, 2x2 views (3D top-left, Top, Front, Side), dock, status bar, colours, theme, shortcuts and \
         camera controls. preset custom keeps the current layout and marks it custom. reset true applies the base \
-        preset again (\"Reset layout to preset\") and folds the groups. hammer_grey turns the grey look on or off.",
+        preset again (\"Reset layout to preset\") and folds the groups. hammer_grey turns the grey look on or off. \
+        level only shows and hides things (Beginner, Hammer++, Advanced): shortcuts, camera and colours stay. The \
+        other options are those of Settings > Interface. A preset is applied first, then the options.",
         {
             "preset": choice("Layout preset.", PRESETS),
             "reset": boolean("Apply the base preset again and fold the extras groups."),
             "hammer_grey": boolean("The Windows grey look of Hammer (light theme)."),
+            "level": choice("How much is shown.", LEVELS),
+            "icon_names": boolean("Short names under the icons of the tool palette and the toolbar."),
+            "name_size": integer("Size of the names: 6, 7 or 8.", 6, 8),
+            "hover_help": boolean("The box that explains an icon when the mouse rests on it."),
+            "original_icons": choice("The icons of the user's own Hammer. auto: only in Beginner.", AUTO),
+            "hammer_dock": boolean("The right side like Hammer++."),
+            "properties_popup": choice("Entity properties in their own window. auto: not in Advanced.", AUTO),
+            "toolbar_tab": choice("The toolbar tab of Advanced.", TABS),
         }, [];
     list_layout_groups: Read, "Collapsible extras groups",
         "Every collapsible group of Hammer Pro / CSEET-only GUI: id (stable), label, place (tool_palette, toolbar, \
@@ -44,6 +59,22 @@ domain! { "layout";
         {
             "on": boolean("Show only Hammer++ features."),
         }, ["on"];
+}
+
+fn auto_id(v: Option<bool>) -> &'static str {
+    match v {
+        None => "auto",
+        Some(true) => "on",
+        Some(false) => "off",
+    }
+}
+
+fn opt_auto(a: &Args<'_>, key: &str) -> R<Option<Option<bool>>> {
+    Ok(a.opt_enum(key, AUTO)?.map(|v| match v.as_str() {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    }))
 }
 
 fn layout_json(state: &AppState) -> Value {
@@ -67,6 +98,16 @@ fn layout_json(state: &AppState) -> Value {
         "background_3d": s.view.background_3d,
         "selection_color": s.view.selection_color,
         "toolbar_order": s.workflow.toolbar_order,
+        "level": l.level().id(),
+        "icon_names": l.icon_names,
+        "name_size": l.name_size,
+        "hover_help": l.hover_help,
+        "original_icons": auto_id(l.original_icons),
+        "original_icons_on": l.use_original_icons(),
+        "hammer_dock": l.hammer_dock,
+        "properties_popup": auto_id(l.properties_popup),
+        "properties_popup_on": l.use_properties_popup(),
+        "toolbar_tab": l.toolbar_tab,
     })
 }
 
@@ -78,8 +119,18 @@ fn set_layout(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     let preset = a.opt_enum("preset", PRESETS)?;
     let reset = a.opt_bool("reset")?.unwrap_or(false);
     let grey = a.opt_bool("hammer_grey")?;
-    if preset.is_none() && !reset && grey.is_none() {
-        return Err("give preset, reset or hammer_grey".to_owned());
+    let level = a.opt_enum("level", LEVELS)?.as_deref().and_then(LayoutLevel::from_id);
+    let tab = a.opt_enum("toolbar_tab", TABS)?;
+    let names = a.opt_bool("icon_names")?;
+    let size = a.opt_u64("name_size", u64::from(NAME_SIZES[0]), u64::from(NAME_SIZES[2]))?;
+    let help = a.opt_bool("hover_help")?;
+    let icons = opt_auto(a, "original_icons")?;
+    let dock = a.opt_bool("hammer_dock")?;
+    let popup = opt_auto(a, "properties_popup")?;
+    let options = names.is_some() || size.is_some() || help.is_some() || icons.is_some() || dock.is_some();
+    let options = options || popup.is_some();
+    if preset.is_none() && !reset && grey.is_none() && level.is_none() && tab.is_none() && !options {
+        return Err("give preset, reset, hammer_grey, level, toolbar_tab or an option".to_owned());
     }
     if let Some(p) = preset.as_deref().and_then(LayoutPreset::from_id) {
         hp_ui_shell::layout::apply_layout(state, p);
@@ -89,6 +140,22 @@ fn set_layout(state: &mut AppState, a: &Args<'_>) -> R<ToolResult> {
     }
     if let Some(on) = grey {
         hp_ui_shell::layout::set_hammer_grey(state, on);
+    }
+    if let Some(level) = level {
+        hp_ui_shell::layout::set_level(state, level);
+    }
+    if let Some(tab) = tab {
+        hp_ui_shell::toolbar::set_tab(state, &tab);
+    }
+    if options {
+        let l = &mut state.settings.layout;
+        l.icon_names = names.unwrap_or(l.icon_names);
+        l.name_size = size.and_then(|n| u8::try_from(n).ok()).unwrap_or(l.name_size);
+        l.hover_help = help.unwrap_or(l.hover_help);
+        l.original_icons = icons.unwrap_or(l.original_icons);
+        l.hammer_dock = dock.unwrap_or(l.hammer_dock);
+        l.properties_popup = popup.unwrap_or(l.properties_popup);
+        state.settings_dirty = true;
     }
     Ok(ToolResult::json(layout_json(state)))
 }
@@ -134,6 +201,37 @@ mod tests {
     use serde_json::json;
 
     use super::super::semantic_tests::ok;
+
+    #[test]
+    fn the_level_and_the_icon_options() {
+        let _lang = hp_app::testing::lang_lock();
+        let mut s = hp_app::testing::test_state();
+        let v = ok(&mut s, "get_layout", json!({}));
+        assert_eq!(
+            (&v["level"], &v["original_icons"], &v["name_size"]),
+            (&json!("advanced"), &json!("auto"), &json!(7))
+        );
+        let keys = v["keymap_preset"].clone();
+        let v = ok(&mut s, "set_layout", json!({ "level": "beginner" }));
+        assert_eq!(v["level"], "beginner");
+        assert_eq!(v["keymap_preset"], keys, "a level keeps the shortcuts");
+        assert_eq!((&v["original_icons_on"], &v["properties_popup_on"]), (&json!(true), &json!(true)));
+        let v = ok(
+            &mut s,
+            "set_layout",
+            json!({ "level": "advanced", "toolbar_tab": "scenes", "icon_names": false, "name_size": 8, "hover_help": false,
+                "original_icons": "on", "hammer_dock": false, "properties_popup": "off" }),
+        );
+        assert_eq!((&v["level"], &v["toolbar_tab"]), (&json!("advanced"), &json!("scenes")));
+        assert_eq!((&v["icon_names"], &v["name_size"], &v["hover_help"]), (&json!(false), &json!(8), &json!(false)));
+        assert_eq!((&v["original_icons"], &v["properties_popup"]), (&json!("on"), &json!("off")));
+        assert_eq!(v["hammer_dock"], false);
+        assert!(s.settings_dirty);
+        for tab in super::TABS {
+            assert!(hp_ui_shell::toolbar::set_tab(&mut s, tab), "{tab}");
+        }
+        assert_eq!(super::TABS.len(), hp_ui_shell::toolbar::TABS.len() + 1);
+    }
 
     #[test]
     fn layout_tools() {

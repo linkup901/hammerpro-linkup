@@ -7,6 +7,9 @@ const UI_FONT: &str = "hp-ui";
 const SYMBOL_FONT: &str = "hp-symbols";
 const ICON_FONT: &str = "hp-icons";
 const ICON_FONT_MONO: &str = "hp-icons-mono";
+const NAME_FONT: &str = "hp-names";
+/// PT Sans Caption Bold (SIL OFL): drawn for small sizes, with Latin and Cyrillic.
+const NAME_BYTES: &[u8] = include_bytes!("../../../assets/fonts/hammer-names.ttf");
 const ICON_BYTES: &[u8] = include_bytes!("../../../assets/fonts/hammerpro-icons.ttf");
 
 struct Candidate {
@@ -92,7 +95,18 @@ pub fn definitions_with(ui: Option<Vec<u8>>, symbols: Option<Vec<u8>>) -> FontDe
         defs.font_data.insert(name.to_owned(), Arc::new(data.tweak(crisp())));
         defs.families.entry(family).or_default().insert(0, name.to_owned());
     }
+    defs.font_data.insert(NAME_FONT.to_owned(), Arc::new(FontData::from_static(NAME_BYTES).tweak(crisp())));
+    let mut names = vec![NAME_FONT.to_owned()];
+    names.extend(defs.families.get(&FontFamily::Proportional).into_iter().flatten().cloned());
+    defs.families.insert(FontFamily::Name(NAME_FONT.into()), names);
     defs
+}
+
+/// The font of the short names under the icons (the normal one where ours is not loaded).
+pub fn name_font(ctx: &egui::Context, size: f32) -> egui::FontId {
+    let family = FontFamily::Name(NAME_FONT.into());
+    let known = ctx.fonts(|f| f.definitions().families.contains_key(&family));
+    egui::FontId::new(size, if known { family } else { FontFamily::Proportional })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
