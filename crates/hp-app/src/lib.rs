@@ -70,6 +70,7 @@ pub fn register_translations() {
     i18n::register(games::TR);
     i18n::register(chrome::TR);
     i18n::register(runtime::fog::TR);
+    i18n::register(runtime::light_origin::TR); // CSEET
     i18n::register(runtime::update::TR);
     i18n::register(storage::TR);
     i18n::register(sky_view::TR); // CSEET

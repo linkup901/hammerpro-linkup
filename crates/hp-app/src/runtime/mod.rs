@@ -20,6 +20,7 @@ pub mod soundscape;
 pub use soundscape::SoundscapeRuntime;
 pub mod adapter;
 mod launch;
+pub mod light_origin;
 mod lighting;
 mod livelink;
 mod mcp;
