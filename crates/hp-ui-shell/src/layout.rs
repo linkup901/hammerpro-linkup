@@ -11,7 +11,7 @@
 use egui::{RichText, Ui};
 use hp_app::extend::{SettingsPage, page_order};
 use hp_app::i18n::TrTable;
-use hp_app::layout::{ExtraGroup, GroupPlace, LayoutPreset};
+use hp_app::layout::{ExtraGroup, GroupPlace, LayoutLevel, LayoutPreset};
 use hp_app::{AppState, t};
 
 pub use hp_app::layout::collapsible_groups;
@@ -41,9 +41,18 @@ pub fn reset_layout(state: &mut AppState) {
     apply_layout(state, target);
 }
 
+/// Beginner, Hammer++ or Advanced: only shows and hides things.
+pub fn set_level(state: &mut AppState, level: LayoutLevel) {
+    if state.settings.layout.level() != level {
+        state.settings.layout.set_level(level);
+        state.settings_dirty = true;
+    }
+}
+
 pub fn set_hammerpp_only(state: &mut AppState, on: bool) {
     let l = &mut state.settings.layout;
     if l.hammerpp_only != on {
+        l.level = Some(if on { LayoutLevel::HammerPlusPlus } else { LayoutLevel::Advanced });
         l.hammerpp_only = on;
         l.mark_custom();
         state.settings_dirty = true;
@@ -72,7 +81,8 @@ pub fn set_group_open(state: &mut AppState, id: &str, open: bool) -> bool {
         }
         if !open && !l.hammerpp_only {
             // Folding one group of the full layout: switch to the folded mode,
-            // with every other group open.
+            // with every other group open. The level stays Advanced.
+            l.level = Some(l.level());
             l.hammerpp_only = true;
             l.expanded = hp_app::layout::EXTRA_GROUPS.iter().map(|g| g.id.to_owned()).collect();
         }
@@ -206,6 +216,9 @@ pub(crate) const TR: TrTable = &[
         "Arrange the whole editor like Hammer Pro, classic Hammer or Hammer++: menus, toolbars, tool palette, views, colours and shortcuts.",
         "Disposer tout l'éditeur comme Hammer Pro, Hammer classique ou Hammer++ : menus, barres d'outils, palette d'outils, vues, couleurs et raccourcis.",
     ),
+    ("shell.layout.level_beginner", "Beginner", "Débutant"),
+    ("shell.layout.level_hammerpp", "Hammer++", "Hammer++"),
+    ("shell.layout.level_advanced", "Advanced", "Avancé"),
     ("shell.layout.preset_hammerpro", "Hammer Pro", "Hammer Pro"),
     ("shell.layout.preset_hammer", "Classic Hammer", "Hammer classique"),
     ("shell.layout.preset_hammerpp", "Hammer++", "Hammer++"),
