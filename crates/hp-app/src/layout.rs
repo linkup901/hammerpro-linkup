@@ -173,10 +173,36 @@ pub struct LayoutSettings {
     pub original_icons: Option<bool>,
     /// The right side like Hammer++ (Select, Current texture, VisGroups, Objects).
     pub hammer_dock: bool,
+    /// Width of that right side. The width of the normal one (`ui.dock_width`) stays as it is.
+    pub hammer_dock_width: u16,
+    /// Panels opened as windows next to it, by their dock key ("models", "package/history").
+    pub dock_windows: BTreeSet<String>,
     /// Entity properties in a window of their own. None: on, except in Advanced.
     pub properties_popup: Option<bool>,
     /// The toolbar tab shown in Advanced (ids of `hp_ui_shell::toolbar`).
     pub toolbar_tab: String,
+    /// Place and size of that window: x, y, width, height.
+    pub properties_rect: Option<[i32; 4]>,
+}
+
+/// Width of the Hammer++ right side in egui units.
+pub const HAMMER_DOCK_WIDTH: u16 = 194;
+
+/// The dock key of the panel an action shows, for the actions that only do that.
+pub fn dock_key_of(action: Action) -> Option<&'static str> {
+    Some(match action {
+        Action::ShowTextureBrowser => "textures",
+        Action::ShowEntityProperties => "entity",
+        Action::ShowModelBrowser => "models",
+        Action::ShowVisgroups => "visgroups",
+        Action::ShowOutliner => "outliner",
+        Action::ShowPrefabs => "package/prefabs",
+        Action::ShowHistory => "package/history",
+        Action::ShowLighting => "package/lighting",
+        Action::ShowMapAssets => "package/map_assets",
+        Action::ShowBudget => "package/budget",
+        _ => return None,
+    })
 }
 
 /// The toolbar tab with the buttons of every day.
@@ -197,8 +223,11 @@ impl Default for LayoutSettings {
             hover_help: true,
             original_icons: None,
             hammer_dock: true,
+            hammer_dock_width: HAMMER_DOCK_WIDTH,
+            dock_windows: BTreeSet::new(),
             properties_popup: None,
             toolbar_tab: TAB_EVERYDAY.to_owned(),
+            properties_rect: None,
         }
     }
 }

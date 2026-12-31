@@ -21,6 +21,7 @@ mod panel;
 mod panel_tabs;
 mod particles;
 mod pick;
+mod popup;
 pub mod rename;
 mod smartedit;
 mod sound_browser;
@@ -50,7 +51,7 @@ pub use sound_browser::{SoundBrowser, SoundMode};
 pub const SOUND_TAB: &str = sound_browser::TAB_ID;
 pub const PARTICLE_TAB: &str = particles::TAB_ID;
 pub use names::{MapNames, SPECIAL_TARGETS, match_score, rank, suggest};
-pub use panel::{EntityPanel, EntityTab};
+pub use panel::{EntityPanel, EntityTab, point_class_combo};
 pub use tr::TR;
 pub use view::{
     Agg, CommonConnection, ConnIssues, ConnRow, DocStamp, EditKind, EntityView, SelectionSummary, Target,

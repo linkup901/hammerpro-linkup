@@ -59,6 +59,7 @@ mod export;
 mod files;
 mod gpu_guard;
 mod gpu_recovery;
+mod hammer_dock;
 mod icon;
 mod keyboard;
 mod livelink;

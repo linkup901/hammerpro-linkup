@@ -59,6 +59,22 @@ impl PrefabTab {
         }
     }
 
+    /// Keeps the list of prefabs up to date for the Hammer++ right side.
+    pub fn poll(&mut self, ctx: &egui::Context, state: &mut AppState) {
+        self.update_library(ctx, state);
+    }
+
+    /// The folders of prefabs, with the names shown for them.
+    pub fn categories(&self) -> Vec<((usize, String), String)> {
+        self.library.categories.iter().map(|(r, f)| ((*r, f.clone()), Self::category_label(&self.library, *r, f))).collect()
+    }
+
+    /// Name and file of the prefabs in one folder.
+    pub fn in_category(&self, (root, folder): &(usize, String)) -> Vec<(String, PathBuf)> {
+        let here = self.library.entries.iter().filter(|e| e.root == *root && e.folder == *folder);
+        here.map(|e| (e.name.clone(), e.path.clone())).collect()
+    }
+
     pub fn is_scanning(&self) -> bool {
         self.scanning.is_some()
     }

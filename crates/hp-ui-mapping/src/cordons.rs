@@ -40,6 +40,8 @@ struct Rename {
 #[derive(Debug, Default)]
 pub(crate) struct CordonList {
     rename: Option<Rename>,
+    /// Drawing the small list of the Hammer++ right side: the row buttons are in the right-click menu.
+    compact: bool,
 }
 
 const MAX_SHOWN_NAME: usize = 96;
@@ -91,19 +93,42 @@ impl CordonList {
                     ui.label(RichText::new(tf!(plural(n, "cordons.count_one", "cordons.count"), n)).weak().small());
                 });
             })
-            .body(|ui| {
-                if n == 0 {
-                    ui.label(RichText::new(t!("cordons.empty")).weak().italics());
-                }
-                let target = edited_cordon(state);
-                for i in 0..n.min(MAX_ROWS) {
-                    self.row_ui(ui, state, i, target == Some(i), &mut actions);
-                }
-                if n > MAX_ROWS {
-                    ui.label(RichText::new(tf!("cordons.more", n - MAX_ROWS)).weak());
+            .body(|ui| self.rows_ui(ui, state, &mut actions));
+        self.apply(state, actions);
+    }
+
+    /// The cordons for the Hammer++ right side.
+    pub(crate) fn dock_ui(&mut self, ui: &mut Ui, state: &mut AppState) {
+        let mut actions: Vec<CordonAction> = Vec::new();
+        ui.horizontal(|ui| {
+            let mut on = state.doc.scene().cordons().active;
+            if ui.checkbox(&mut on, t!("cordons.use")).on_hover_text(t!("cordons.use_tip")).changed() {
+                actions.push(CordonAction::SetEnabled(on));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("➕").on_hover_text(t!("cordons.new_tip")).clicked() {
+                    actions.push(CordonAction::New);
                 }
             });
+        });
+        self.compact = true;
+        self.rows_ui(ui, state, &mut actions);
+        self.compact = false;
         self.apply(state, actions);
+    }
+
+    fn rows_ui(&mut self, ui: &mut Ui, state: &AppState, actions: &mut Vec<CordonAction>) {
+        let n = state.doc.scene().cordons().cordons.len();
+        if n == 0 {
+            ui.label(RichText::new(t!("cordons.empty")).weak().italics());
+        }
+        let target = edited_cordon(state);
+        for i in 0..n.min(MAX_ROWS) {
+            self.row_ui(ui, state, i, target == Some(i), actions);
+        }
+        if n > MAX_ROWS {
+            ui.label(RichText::new(tf!("cordons.more", n - MAX_ROWS)).weak());
+        }
     }
 
     fn row_ui(&mut self, ui: &mut Ui, state: &AppState, i: usize, target: bool, actions: &mut Vec<CordonAction>) {
@@ -130,6 +155,7 @@ impl CordonList {
             ui.put(r, egui::Button::new(icon).frame(false)).on_hover_text(tip).clicked()
         };
         let mut right = rect.right() - 2.0;
+        if !self.compact {
         if button(ui, right, "✖", t!("cordons.delete")) {
             actions.push(CordonAction::Delete(i));
         }
@@ -148,6 +174,7 @@ impl CordonList {
             actions.push(CordonAction::SetExclude(i, !c.exclude));
         }
         right -= 26.0;
+        }
         let name_rect =
             egui::Rect::from_min_max(egui::pos2(x, rect.top() + 1.0), egui::pos2(right, rect.bottom() - 1.0));
         let renaming = self.rename.as_ref().is_some_and(|r| r.index == i);

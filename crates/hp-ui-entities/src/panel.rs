@@ -52,6 +52,84 @@ pub struct EntityPanel {
     model_camera_path: Option<String>,
     model_autoplay: bool,
     model_preview: Option<egui::TextureId>,
+    pub(crate) popup: crate::popup::PopupState,
+}
+
+/// What the tabs of the panel and of Object Properties draw from.
+pub(crate) struct Parts<'a> {
+    pub smart: &'a mut SmartEdit,
+    pub io: &'a mut IoEditor,
+    pub tab: &'a mut EntityTab,
+    pub names: &'a MapNames,
+    pub view: &'a EntityView,
+    model_path: Option<&'a str>,
+    model_info: Option<&'a ModelState>,
+    model_camera: &'a mut PreviewCamera,
+    model_autoplay: &'a mut bool,
+    model_preview: Option<egui::TextureId>,
+}
+
+impl Parts<'_> {
+    pub fn has_model(&self) -> bool {
+        self.model_path.is_some()
+    }
+
+    /// Leaves a tab the selection does not have.
+    pub fn settle_tab(&mut self) {
+        let own = matches!(*self.tab, EntityTab::Properties | EntityTab::Raw);
+        let empty = self.view.target.is_world() || self.view.count() == 0;
+        if (empty && !own) || (*self.tab == EntityTab::Model && !self.has_model()) {
+            *self.tab = EntityTab::Properties;
+        }
+    }
+
+    pub fn content(&mut self, ui: &mut Ui, cx: &mut Cx, ops: &mut Vec<Op>) -> Option<IoAction> {
+        let Parts { smart, io, names, view, .. } = self;
+        match *self.tab {
+            EntityTab::Properties => {
+                ScrollArea::vertical()
+                    .id_salt("hp_ui_entities.props_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| smart.properties(ui, cx, view, names, ops));
+            }
+            EntityTab::Flags => {
+                ScrollArea::vertical()
+                    .id_salt("hp_ui_entities.flags_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| smart.flags(ui, view, ops));
+            }
+            EntityTab::Outputs => io.outputs(ui, cx, &mut smart.picks, view, names, ops),
+            EntityTab::Inputs => return io.inputs(ui, view),
+            EntityTab::Raw => {
+                ScrollArea::vertical()
+                    .id_salt("hp_ui_entities.raw_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| smart.raw(ui, view, ops));
+            }
+            EntityTab::Model => {
+                if let (Some(path), Some(info)) = (self.model_path, self.model_info) {
+                    ScrollArea::vertical().id_salt("hp_ui_entities.model_tab_scroll").auto_shrink([false, false]).show(
+                        ui,
+                        |ui| {
+                            crate::widgets::fit_scroll_content(ui);
+                            crate::panel_tabs::model_tab(
+                                ui,
+                                view,
+                                path,
+                                info,
+                                self.model_preview,
+                                self.model_camera,
+                                self.model_autoplay,
+                                ops,
+                            );
+                        },
+                    );
+                }
+            }
+            EntityTab::Visgroups => crate::panel_tabs::visgroups_tab(ui, cx.doc, view, ops),
+        }
+        None
+    }
 }
 
 impl Default for EntityPanel {
@@ -83,6 +161,7 @@ impl EntityPanel {
             model_camera_path: None,
             model_autoplay: false,
             model_preview: None,
+            popup: crate::popup::PopupState::default(),
         }
     }
 
@@ -109,6 +188,17 @@ impl EntityPanel {
     }
 
     pub fn ui_with_fgd(&mut self, ui: &mut Ui, state: &mut AppState, fgd: Option<&ResolvedFgd>) {
+        self.draw(ui, state, fgd, false);
+    }
+
+    /// Draws the panel, or the same editor arranged as Object Properties. Returns whether that window closes.
+    pub(crate) fn draw(
+        &mut self,
+        ui: &mut Ui,
+        state: &mut AppState,
+        fgd: Option<&ResolvedFgd>,
+        popup: bool,
+    ) -> bool {
         self.refresh(state, fgd);
         if self.names_pending {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(crate::names::REFRESH_INTERVAL_S));
@@ -197,6 +287,7 @@ impl EntityPanel {
         let mut cx = Cx::with_particles(state, fgd, thumbs, particles.as_deref());
         let mut ops: Vec<Op> = Vec::new();
         let mut go_to = None;
+        let mut close = false;
         smart.update_references = cx.settings.edit.rename_updates_references;
         smart.begin_frame();
         io.buffers.begin_frame();
@@ -207,85 +298,23 @@ impl EntityPanel {
             world_brushes_ui(ui, &mut cx, summary, tie_class, tie_shortcut.as_deref(), &mut ops);
             real_dims_row(ui, &mut cx);
         } else {
-            header(ui, &mut cx, view, move_shortcut.as_deref(), &mut ops);
-            real_dims_row(ui, &mut cx);
-            let world = view.target.is_world();
-            if !world && !matches!(tab, EntityTab::Properties | EntityTab::Raw) && view.count() == 0 {
-                *tab = EntityTab::Properties;
-            }
-            if world && !matches!(tab, EntityTab::Properties | EntityTab::Raw) {
-                *tab = EntityTab::Properties;
-            }
-            if *tab == EntityTab::Model && model_path.is_none() {
-                *tab = EntityTab::Properties;
-            }
-            let invalid = view.conns.iter().any(|c| c.issues.any());
-            let mut tabs = vec![(EntityTab::Properties, t!("entities.tab_properties").to_owned(), false)];
-            if !world {
-                tabs.push((EntityTab::Flags, t!("entities.tab_flags").to_owned(), false));
-                tabs.push((EntityTab::Outputs, tf!("entities.tab_outputs", view.conns.len()), invalid));
-                tabs.push((EntityTab::Inputs, tf!("entities.tab_inputs", view.inputs.len()), false));
-                if model_path.is_some() {
-                    tabs.push((EntityTab::Model, t!("entities.tab_model").to_owned(), false));
-                }
-                tabs.push((EntityTab::Visgroups, t!("entities.tab_visgroups").to_owned(), false));
-            }
-            tabs.push((EntityTab::Raw, t!("entities.tab_raw").to_owned(), false));
-            tab_bar(ui, tab, &tabs);
-            ui.separator();
-
-            if !world {
-                egui::Panel::bottom(egui::Id::unique("hp_ui_entities.editor_info"))
-                    .resizable(false)
-                    .show_separator_line(true)
-                    .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(0, 4)))
-                    .show(ui, |ui| {
-                        crate::display_color::section(ui, cx.doc, cx.settings, cx.settings_dirty, &mut ops);
-                        editor_info_ui(ui, smart, view);
-                    });
-            }
-            match *tab {
-                EntityTab::Properties => {
-                    ScrollArea::vertical()
-                        .id_salt("hp_ui_entities.props_scroll")
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| smart.properties(ui, &mut cx, view, names, &mut ops));
-                }
-                EntityTab::Flags => {
-                    ScrollArea::vertical()
-                        .id_salt("hp_ui_entities.flags_scroll")
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| smart.flags(ui, view, &mut ops));
-                }
-                EntityTab::Outputs => io.outputs(ui, &mut cx, &mut smart.picks, view, names, &mut ops),
-                EntityTab::Inputs => go_to = io.inputs(ui, view),
-                EntityTab::Raw => {
-                    ScrollArea::vertical()
-                        .id_salt("hp_ui_entities.raw_scroll")
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| smart.raw(ui, view, &mut ops));
-                }
-                EntityTab::Model => {
-                    if let (Some(path), Some(info)) = (model_path.as_deref(), model_info.as_ref()) {
-                        ScrollArea::vertical()
-                            .id_salt("hp_ui_entities.model_tab_scroll")
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| {
-                                crate::widgets::fit_scroll_content(ui);
-                                crate::panel_tabs::model_tab(
-                                    ui,
-                                    view,
-                                    path,
-                                    info,
-                                    *model_preview,
-                                    model_camera,
-                                    model_autoplay,
-                                    &mut ops,
-                                );
-                            });
-                    }
-                }
-                EntityTab::Visgroups => crate::panel_tabs::visgroups_tab(ui, cx.doc, view, &mut ops),
+            let mut parts = Parts {
+                smart: &mut *smart,
+                io: &mut *io,
+                tab,
+                names,
+                view,
+                model_path: model_path.as_deref(),
+                model_info: model_info.as_ref(),
+                model_camera,
+                model_autoplay,
+                model_preview: *model_preview,
+            };
+            parts.settle_tab();
+            if popup {
+                go_to = crate::popup::body(ui, &mut cx, &mut parts, move_shortcut.as_deref(), &mut ops, &mut close);
+            } else {
+                go_to = panel_body(ui, &mut cx, &mut parts, move_shortcut.as_deref(), &mut ops);
             }
         }
 
@@ -303,6 +332,18 @@ impl EntityPanel {
             cx.doc.set_selection(&[ObjRef::Entity(id)]);
             cx.request(Action::Center2dOnSelection);
             cx.request(Action::Center3dOnSelection);
+        }
+        close
+    }
+
+    /// Applies the text being typed, for a window that closes now.
+    pub(crate) fn finish_edits(&mut self, state: &mut AppState, fgd: Option<&ResolvedFgd>) {
+        let mut edits = self.smart.buffers.finish();
+        edits.extend(self.io.buffers.finish());
+        let update = state.settings.edit.rename_updates_references;
+        let ops: Vec<Op> = edits.into_iter().filter_map(|(action, text)| action.into_op(text, update)).collect();
+        if !ops.is_empty() {
+            Cx::new(state, fgd, &self.thumbs).apply_ops(ops);
         }
     }
 
@@ -351,7 +392,46 @@ impl EntityPanel {
     }
 }
 
-fn panel_menu(ui: &mut Ui, cx: &mut Cx, view: &EntityView) {
+fn panel_body(
+    ui: &mut Ui,
+    cx: &mut Cx,
+    p: &mut Parts<'_>,
+    move_shortcut: Option<&str>,
+    ops: &mut Vec<Op>,
+) -> Option<IoAction> {
+    let view = p.view;
+    let world = view.target.is_world();
+    header(ui, cx, view, move_shortcut, ops);
+    real_dims_row(ui, cx);
+    let invalid = view.conns.iter().any(|c| c.issues.any());
+    let mut tabs = vec![(EntityTab::Properties, t!("entities.tab_properties").to_owned(), false)];
+    if !world {
+        tabs.push((EntityTab::Flags, t!("entities.tab_flags").to_owned(), false));
+        tabs.push((EntityTab::Outputs, tf!("entities.tab_outputs", view.conns.len()), invalid));
+        tabs.push((EntityTab::Inputs, tf!("entities.tab_inputs", view.inputs.len()), false));
+        if p.has_model() {
+            tabs.push((EntityTab::Model, t!("entities.tab_model").to_owned(), false));
+        }
+        tabs.push((EntityTab::Visgroups, t!("entities.tab_visgroups").to_owned(), false));
+    }
+    tabs.push((EntityTab::Raw, t!("entities.tab_raw").to_owned(), false));
+    tab_bar(ui, p.tab, &tabs);
+    ui.separator();
+
+    if !world {
+        egui::Panel::bottom(egui::Id::unique("hp_ui_entities.editor_info"))
+            .resizable(false)
+            .show_separator_line(true)
+            .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(0, 4)))
+            .show(ui, |ui| {
+                crate::display_color::section(ui, cx.doc, cx.settings, cx.settings_dirty, ops);
+                editor_info_ui(ui, p.smart, view);
+            });
+    }
+    p.content(ui, cx, ops)
+}
+
+pub(crate) fn panel_menu(ui: &mut Ui, cx: &mut Cx, view: &EntityView) {
     let entry = |ui: &mut Ui, cx: &mut Cx, action: Action, enabled: bool| {
         let mut text = action.label().to_owned();
         if let Some(s) = cx.keys.shortcut(action) {
@@ -400,7 +480,7 @@ fn panel_menu(ui: &mut Ui, cx: &mut Cx, view: &EntityView) {
     entry(ui, cx, Action::ShowShapePreview, true);
 }
 
-fn real_dims_row(ui: &mut Ui, cx: &mut Cx) {
+pub(crate) fn real_dims_row(ui: &mut Ui, cx: &mut Cx) {
     if !cx.settings.placement.show_real_dimensions {
         return;
     }
@@ -423,6 +503,39 @@ fn real_dims_row(ui: &mut Ui, cx: &mut Cx) {
 
 const TIE_PICKER_MIN: f32 = 80.0;
 
+/// The class of the selection, with the list of classes it can become.
+pub(crate) fn class_picker(ui: &mut Ui, cx: &mut Cx, view: &EntityView, width: f32, ops: &mut Vec<Op>) {
+    let class_text = match view.single_class() {
+        Some(c) => c.to_owned(),
+        None => tf!("entities.n_classes", view.classes.len()),
+    };
+    let btn = picker_button(ui, RichText::new(class_text).strong(), width).on_hover_text(t!("entities.class_tip"));
+    if picker_is_open(&btn) {
+        let classes: Vec<&str> = match cx.fgd {
+            Some(f) => match view.kind {
+                EditKind::Brush => f.solid_classes().iter().map(String::as_str).collect(),
+                EditKind::Point => f.point_classes().iter().map(String::as_str).collect(),
+                _ => {
+                    let mut all: Vec<&str> =
+                        f.point_classes().iter().chain(f.solid_classes()).map(String::as_str).collect();
+                    all.sort_unstable_by(|a, b| crate::names::cmp_ignore_case(a, b));
+                    all
+                }
+            },
+            None => Vec::new(),
+        };
+        let fgd = cx.fgd;
+        let picked = picker_popup(&btn, true, classes.len(), |i| {
+            let name = classes.get(i).copied().unwrap_or("");
+            PickerItem { name, detail: fgd.and_then(|f| f.class(name)).map_or("", |c| c.description.as_str()) }
+        });
+        if let Some(class) = picked {
+            let clean = cx.settings.edit.clean_keys_on_class_change;
+            ops.push(Op::ChangeClass { ids: view.target.ids().to_vec(), class, clean });
+        }
+    }
+}
+
 fn header(ui: &mut Ui, cx: &mut Cx, view: &EntityView, move_shortcut: Option<&str>, ops: &mut Vec<Op>) {
     ui.horizontal(|ui| {
         let glyph = match view.kind {
@@ -441,44 +554,35 @@ fn header(ui: &mut Ui, cx: &mut Cx, view: &EntityView, move_shortcut: Option<&st
             ui.add(egui::Label::new(RichText::new(t!("entities.map_properties_hint")).weak()).truncate());
             return;
         }
-        let class_text = match view.single_class() {
-            Some(c) => c.to_owned(),
-            None => tf!("entities.n_classes", view.classes.len()),
-        };
         let buttons_w = 2.0 * (crate::widgets::SIDE_BUTTON_W + ui.spacing().item_spacing.x);
         let width = (ui.available_width() - buttons_w).max(80.0);
-        let btn = picker_button(ui, RichText::new(class_text).strong(), width).on_hover_text(t!("entities.class_tip"));
+        class_picker(ui, cx, view, width, ops);
         let help = crate::widgets::side_button(ui, "?", false).on_hover_text(t!("action.entity_help"));
         if help.clicked() {
             cx.request(Action::EntityHelp);
         }
         crate::widgets::side_menu_button(ui, icon("☰"), |ui| panel_menu(ui, cx, view))
             .on_hover_text(t!("entities.panel_menu"));
-        if picker_is_open(&btn) {
-            let classes: Vec<&str> = match cx.fgd {
-                Some(f) => match view.kind {
-                    EditKind::Brush => f.solid_classes().iter().map(String::as_str).collect(),
-                    EditKind::Point => f.point_classes().iter().map(String::as_str).collect(),
-                    _ => {
-                        let mut all: Vec<&str> =
-                            f.point_classes().iter().chain(f.solid_classes()).map(String::as_str).collect();
-                        all.sort_unstable_by(|a, b| crate::names::cmp_ignore_case(a, b));
-                        all
-                    }
-                },
-                None => Vec::new(),
-            };
-            let fgd = cx.fgd;
-            let picked = picker_popup(&btn, true, classes.len(), |i| {
-                let name = classes.get(i).copied().unwrap_or("");
-                PickerItem { name, detail: fgd.and_then(|f| f.class(name)).map_or("", |c| c.description.as_str()) }
-            });
-            if let Some(class) = picked {
-                let clean = cx.settings.edit.clean_keys_on_class_change;
-                ops.push(Op::ChangeClass { ids: view.target.ids().to_vec(), class, clean });
-            }
-        }
     });
+    header_notes(ui, cx, view, move_shortcut, ops);
+    if !view.description.trim().is_empty() {
+        egui::CollapsingHeader::new(RichText::new(t!("entities.description")).small())
+            .id_salt("hp_ui_entities.description")
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.label(RichText::new(view.description.trim()).small());
+            });
+    }
+}
+
+/// How many are selected, Move to world and the warnings about the class.
+pub(crate) fn header_notes(
+    ui: &mut Ui,
+    cx: &mut Cx,
+    view: &EntityView,
+    move_shortcut: Option<&str>,
+    ops: &mut Vec<Op>,
+) {
     if view.count() > 1 || matches!(view.kind, EditKind::Brush | EditKind::Mixed) {
         ui.horizontal(|ui| {
             if view.count() > 1 {
@@ -512,14 +616,6 @@ fn header(ui: &mut Ui, cx: &mut Cx, view: &EntityView, move_shortcut: Option<&st
     for n in fog_hints(cx, view) {
         let color = if n.warning { theme::warning() } else { ui.visuals().weak_text_color() };
         ui.add(egui::Label::new(RichText::new(n.text).color(color).small()).wrap());
-    }
-    if !view.description.trim().is_empty() {
-        egui::CollapsingHeader::new(RichText::new(t!("entities.description")).small())
-            .id_salt("hp_ui_entities.description")
-            .default_open(false)
-            .show(ui, |ui| {
-                ui.label(RichText::new(view.description.trim()).small());
-            });
     }
 }
 
@@ -605,18 +701,22 @@ fn kind_label(kind: EditKind) -> &'static str {
 }
 
 fn editor_info_ui(ui: &mut Ui, smart: &mut SmartEdit, view: &EntityView) {
-    let ids = view.target.ids();
     egui::CollapsingHeader::new(t!("entities.editor_section"))
         .id_salt("hp_ui_entities.editor_section")
         .default_open(false)
         .show(ui, |ui| {
             ui.label(t!("entities.comments"));
-            let id = egui::Id::unique("hp_ui_entities.comments");
-            let hint =
-                if view.comments.is_mixed() { t!("common.multiple_values") } else { t!("entities.comments_hint") };
-            let opts = FieldOpts { hint, multiline: true, ..FieldOpts::default() };
-            smart.buffers.field(ui, id, view.comments.text(), opts, || CommitAction::Comments { ids: ids.to_vec() });
+            comments_field(ui, smart, view);
         });
+}
+
+pub(crate) fn comments_field(ui: &mut Ui, smart: &mut SmartEdit, view: &EntityView) {
+    let ids = view.target.ids();
+    let id = egui::Id::unique("hp_ui_entities.comments");
+    let hint =
+        if view.comments.is_mixed() { t!("common.multiple_values") } else { t!("entities.comments_hint") };
+    let opts = FieldOpts { hint, multiline: true, ..FieldOpts::default() };
+    smart.buffers.field(ui, id, view.comments.text(), opts, || CommitAction::Comments { ids: ids.to_vec() });
 }
 
 fn world_brushes_ui(
@@ -693,6 +793,25 @@ fn world_brushes_ui(
     });
     ui.add_space(8.0);
     crate::display_color::section(ui, cx.doc, cx.settings, cx.settings_dirty, ops);
+}
+
+/// The point classes of the game in a searchable list. Returns the one picked.
+pub fn point_class_combo(ui: &mut Ui, state: &AppState, current: &str) -> Option<String> {
+    let width = ui.available_width();
+    let button = picker_button(ui, current, width);
+    let fgd = state.assets.fgd();
+    if !picker_is_open(&button) {
+        let about = fgd.and_then(|f| f.class(current)).map_or("", |c| c.description.trim());
+        if !about.is_empty() {
+            button.on_hover_text(about);
+        }
+        return None;
+    }
+    let classes = fgd.map_or(&[][..], |f| f.point_classes());
+    picker_popup(&button, true, classes.len(), |i| {
+        let name = classes.get(i).map_or("", String::as_str);
+        PickerItem { name, detail: fgd.and_then(|f| f.class(name)).map_or("", |c| c.description.as_str()) }
+    })
 }
 
 pub(crate) fn tie_classes(fgd: Option<&ResolvedFgd>) -> Vec<&str> {

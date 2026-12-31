@@ -565,6 +565,25 @@ pub fn tab(ui: &mut Ui, selected: bool, label: &str) -> egui::Response {
     r
 }
 
+/// A tab of a page in a box, like those of the Hammer windows.
+pub fn page_tab(ui: &mut Ui, selected: bool, label: &str, color: Option<egui::Color32>) -> egui::Response {
+    let v = ui.visuals();
+    let ink = color.unwrap_or(if selected { v.strong_text_color() } else { v.text_color() });
+    let fill = if selected { v.extreme_bg_color } else { v.widgets.inactive.weak_bg_fill };
+    let line = v.widgets.noninteractive.bg_stroke;
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, ink);
+    let size = egui::vec2(galley.size().x + 16.0, galley.size().y + 6.0);
+    let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), selected, label));
+    if ui.is_rect_visible(rect) {
+        let fill = if r.hovered() && !selected { ui.visuals().widgets.hovered.weak_bg_fill } else { fill };
+        ui.painter().rect(rect, 0.0, fill, line, egui::StrokeKind::Inside);
+        ui.painter().galley(rect.center() - galley.size() / 2.0, galley, ink);
+    }
+    r
+}
+
 pub fn section_divider(ui: &mut Ui, collapsed: bool, collapse_tip: &str, expand_tip: &str) -> egui::Response {
     let height = 12.0;
     let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::click());

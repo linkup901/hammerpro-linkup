@@ -63,6 +63,17 @@ pub fn align_to_normal(normal: DVec3) -> (DQuat, DVec3) {
     hp_geom::align_to_normal(normal)
 }
 
+/// Whole degrees, 0 to 359.
+fn random_yaw() -> f64 {
+    use std::hash::{BuildHasher, Hasher};
+    (std::hash::RandomState::new().build_hasher().finish() % 360) as f64
+}
+
+/// Turns angles around their own up axis, so a prop that follows a slope keeps following it.
+fn turned(angles: DVec3, yaw: f64) -> DVec3 {
+    hp_geom::quat_to_angles(hp_geom::angles_to_quat(angles) * DQuat::from_rotation_z(yaw.to_radians()))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Ghost {
     view: usize,
@@ -86,6 +97,8 @@ impl Ghost {
 
 pub struct EntityTool {
     pub align_to_normal: bool,
+    /// Turns every placed entity to a direction of its own.
+    pub random_yaw: bool,
     seen: (String, String, u32),
     recent: Vec<String>,
     picker: ClassPicker,
@@ -108,6 +121,7 @@ impl EntityTool {
     pub fn new() -> Self {
         Self {
             align_to_normal: false,
+            random_yaw: false,
             seen: (String::new(), String::new(), 0),
             recent: Vec::new(),
             picker: ClassPicker::default(),
@@ -286,6 +300,9 @@ impl EntityTool {
                 None => state.log(Severity::Warning, t!("create.entity.no_model_warning")),
             }
         }
+        let turns = Self::is_prop(state, &class)
+            || state.assets.fgd().and_then(|f| f.class(&class)).is_some_and(|c| c.property("angles").is_some());
+        let angles = if self.random_yaw && turns { Some(turned(angles.unwrap_or(DVec3::ZERO), random_yaw())) } else { angles };
         if let Some(a) = angles {
             set_kv(&mut kv, "angles", fmt_vec(clean_angles(a)));
         }
@@ -538,6 +555,7 @@ impl Tool for EntityTool {
                 }
             }
             "skin" => v.parse::<u32>().ok().filter(|s| *s <= 255).map(|s| state.current_model_skin = s).is_some(),
+            "random_yaw" => crate::common::option_flag(v).map(|b| self.random_yaw = b).is_some(),
             "align" => crate::common::option_flag(v).map(|b| self.align_to_normal = b).is_some(),
             _ => false,
         };
@@ -565,6 +583,11 @@ impl Tool for EntityTool {
                 crate::common::on_off(self.align_to_normal),
                 "on: props placed on a surface turn to follow its slope",
             ),
+            ToolOption::new(
+                "random_yaw",
+                crate::common::on_off(self.random_yaw),
+                "on: every placed entity gets a direction of its own",
+            ),
         ]
     }
 }
@@ -578,6 +601,25 @@ impl EntityTool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn random_yaw_turns_props_and_keeps_their_slope() {
+        let mut state = crate::tests_support::fgd_state();
+        state.current_entity_class = "prop_physics".to_owned();
+        let mut tool = EntityTool::new();
+        assert!(tool.set_option(&mut state, "random_yaw", "on"));
+        let mut yaws = std::collections::BTreeSet::new();
+        for i in 0..12 {
+            let id = tool.place(&mut state, DVec3::new(f64::from(i) * 64.0, 0.0, 0.0), None, false).expect("placed");
+            let a = state.doc.scene().entity(id).unwrap().entity.angles().expect("angles");
+            assert!(a.x.abs() < 0.01 && a.z.abs() < 0.01, "stays upright: {a}");
+            yaws.insert(a.y.round() as i64);
+        }
+        assert!(yaws.len() > 3, "{yaws:?}");
+        let normal = DVec3::new(0.3, 0.0, 1.0).normalize();
+        let up = hp_geom::angles_to_quat(turned(align_to_normal(normal).1, 70.0)) * DVec3::Z;
+        assert!((up - normal).length() < 0.01, "{up} follows {normal}");
+    }
     use crate::tests_support::{
         fgd_state, fgd_state_with_model_infos, fgd_state_with_models, info_2d, info_3d, info_3d_looking_down, settle,
     };

@@ -108,6 +108,7 @@ pub struct HammerProApp {
     pub(crate) clipboard: Option<arboard::Clipboard>,
     pub(crate) paste_event_text: Option<String>,
     pub(crate) pkg: crate::dispatch::Packages,
+    pub(crate) hammer_dock: crate::hammer_dock::HammerDock,
     pub(crate) not_implemented_seen: HashSet<Action>,
     sidecar_serial: u64,
     keys: KeyRouter,
@@ -171,6 +172,7 @@ pub(crate) fn register_all_translations() {
     hp_app::i18n::register(crate::particle_exit::TR);
     hp_app::i18n::register(crate::collaboration::TR);
     hp_app::i18n::register(crate::collaboration::access::TR);
+    hp_app::i18n::register(crate::hammer_dock::TR);
     crate::dispatch::register_translations();
 }
 
@@ -193,7 +195,7 @@ fn make_tools() -> (Vec<Box<dyn Tool>>, Vec<ToolId>) {
     (tools, ids)
 }
 
-fn tool_panel(ui: &mut egui::Ui, tool: &mut dyn Tool, state: &mut AppState) -> egui::scroll_area::ScrollAreaOutput<()> {
+pub(crate) fn tool_panel(ui: &mut egui::Ui, tool: &mut dyn Tool, state: &mut AppState) -> egui::scroll_area::ScrollAreaOutput<()> {
     let width = ui.available_width() - ui.spacing().scroll.allocated_width();
     egui::ScrollArea::both().id_salt("hp_tool_panel").auto_shrink([false, true]).show(ui, |ui| {
         ui.set_max_width(width);
@@ -208,7 +210,7 @@ fn leave_face_selection(state: &mut AppState, next: ToolId) {
     }
 }
 
-fn tool_index(id: ToolId) -> usize {
+pub(crate) fn tool_index(id: ToolId) -> usize {
     ToolId::ALL.iter().position(|&t| t == id).unwrap_or(0)
 }
 
@@ -225,7 +227,7 @@ pub(crate) fn dock_rank(tab: RightTab) -> u8 {
     }
 }
 
-fn panel_key(tab: RightTab) -> String {
+pub(crate) fn panel_key(tab: RightTab) -> String {
     match tab {
         RightTab::Textures => "textures".to_owned(),
         RightTab::Entity => "entity".to_owned(),
@@ -479,6 +481,7 @@ impl HammerProApp {
             central_size: egui::vec2(1200.0, 800.0),
             clipboard: arboard::Clipboard::new().ok(),
             paste_event_text: None,
+            hammer_dock: crate::hammer_dock::HammerDock::default(),
             pkg: crate::dispatch::Packages::default(),
             not_implemented_seen: HashSet::new(),
             sidecar_serial: 0,
@@ -624,7 +627,9 @@ impl HammerProApp {
             app.state.tool = id;
             app.tools[new].activate(&mut app.state);
         });
-        if self.tools[new].wants_side_panel() {
+        if self.state.settings.layout.hammer_dock {
+            self.hammer_tool_switched(new);
+        } else if self.tools[new].wants_side_panel() {
             self.state.ui.right_tab = RightTab::Tool;
         } else if self.state.ui.right_tab == RightTab::Tool {
             self.state.ui.right_tab = RightTab::Textures;
@@ -898,7 +903,9 @@ impl HammerProApp {
                     ui.set_height(row);
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                     ui.horizontal_centered(|ui| {
-                        if wants_panel {
+                        if wants_panel && self.state.settings.layout.hammer_dock {
+                            self.tool_window_hint(ui);
+                        } else if wants_panel {
                             ui.label(egui::RichText::new(t!("app.options_in_dock")).weak());
                         } else {
                             self.tools[i].options_ui(ui, &mut self.state);
@@ -1025,7 +1032,7 @@ impl HammerProApp {
         self.phases.mark(Phase::Views);
     }
 
-    fn dock_tabs(&self) -> Vec<(RightTab, String)> {
+    pub(crate) fn dock_tabs(&self) -> Vec<(RightTab, String)> {
         let ui = &self.state.settings.ui;
         let mut tabs = Vec::new();
         let i = tool_index(self.state.tool);
@@ -1036,7 +1043,7 @@ impl HammerProApp {
         if ui.show_texture_browser {
             push(RightTab::Textures, "dock.textures");
         }
-        if ui.show_entity_properties {
+        if ui.show_entity_properties && !self.state.settings.layout.use_properties_popup() {
             push(RightTab::Entity, "dock.entity");
         }
         if ui.show_model_browser {
@@ -1046,11 +1053,11 @@ impl HammerProApp {
             push(RightTab::Visgroups, "dock.visgroups");
         }
         let layout = &self.state.settings.layout;
-        if ui.show_outliner && layout.widget_shown("outliner") {
+        if ui.show_outliner && (layout.hammer_dock || layout.widget_shown("outliner")) {
             push(RightTab::Outliner, "dock.outliner");
         }
         for tab in crate::dispatch::dock_tabs(self) {
-            if layout.widget_shown(tab.id) {
+            if layout.hammer_dock || layout.widget_shown(tab.id) {
                 tabs.push((RightTab::Package(tab.id), tab.label));
             }
         }
@@ -1072,6 +1079,17 @@ impl HammerProApp {
     }
 
     fn dock(&mut self, ui: &mut egui::Ui) {
+        // The entity panel is a window of its own now: what asks for its tab gets that window.
+        if self.state.ui.right_tab == RightTab::Entity && self.state.settings.layout.use_properties_popup() {
+            self.state.ui.show_properties = true;
+            self.state.ui.right_tab = self.hammer_dock.tab_before_popup;
+        }
+        self.hammer_dock.tab_before_popup = self.state.ui.right_tab;
+        if self.state.settings.layout.hammer_dock {
+            self.hammer_dock(ui);
+            return;
+        }
+        self.hammer_dock.leave();
         let available = self.dock_tabs();
         let tabs: Vec<_> = available
             .iter()
@@ -1139,7 +1157,7 @@ impl HammerProApp {
         }
     }
 
-    fn dock_panel_ui(&mut self, ui: &mut egui::Ui, tab: RightTab) {
+    pub(crate) fn dock_panel_ui(&mut self, ui: &mut egui::Ui, tab: RightTab) {
         match tab {
             RightTab::Tool => {
                 let i = tool_index(self.state.tool);
@@ -1154,10 +1172,20 @@ impl HammerProApp {
         }
     }
 
-    fn floating_panels(&mut self, ctx: &egui::Context, tabs: &[(RightTab, String)]) {
+    pub(crate) fn floating_panels(&mut self, ctx: &egui::Context, tabs: &[(RightTab, String)]) {
+        // Next to the right side, not over the menus.
+        let screen = ctx.content_rect();
+        let beside = egui::pos2(screen.right() - self.state.ui.dock_size - 450.0, screen.top() + 130.0);
         for (tab, label) in tabs {
+            let place = beside + egui::vec2(-24.0, 24.0) * crate::hammer_dock::panel_step(*tab) as f32;
             let key = panel_key(*tab);
-            if !self.state.settings.ui.floating_panels.contains(&key) {
+            let hammer = self.state.settings.layout.hammer_dock;
+            let windows = if hammer {
+                &self.state.settings.layout.dock_windows
+            } else {
+                &self.state.settings.ui.floating_panels
+            };
+            if !windows.contains(&key) {
                 continue;
             }
             let mut open = true;
@@ -1165,15 +1193,21 @@ impl HammerProApp {
             hp_app::chrome::Window::new(label)
                 .id(egui::Id::unique(("hp_floating_panel", &key)))
                 .open(&mut open)
+                .default_pos(place)
                 .default_size(egui::vec2(420.0, 560.0))
                 .min_width(240.0)
                 .resizable(true)
                 .show(ctx, |ui| {
-                    redock = ui.button(t!("dock.redock")).on_hover_text(t!("dock.redock_tip")).clicked();
-                    ui.separator();
+                    if !hammer {
+                        redock = ui.button(t!("dock.redock")).on_hover_text(t!("dock.redock_tip")).clicked();
+                        ui.separator();
+                    }
                     ui.push_id(&key, |ui| self.dock_panel_ui(ui, *tab));
                 });
-            if !open || redock {
+            if !open && hammer {
+                self.state.settings.layout.dock_windows.remove(&key);
+                self.state.settings_dirty = true;
+            } else if !open || redock {
                 self.state.settings.ui.floating_panels.remove(&key);
                 self.state.ui.right_tab = *tab;
                 self.state.settings_dirty = true;
@@ -1198,6 +1232,7 @@ impl HammerProApp {
         self.shell.dialogs(ctx, &mut self.state);
         self.texture_dialogs.show(ctx, &mut self.state);
         self.entity_dialogs.show(ctx, &mut self.state);
+        self.entity_panel.popup(ctx, &mut self.state);
         self.map_dialogs.show(ctx, &mut self.state);
         self.compile.show(ctx, &mut self.state);
         crate::dispatch::dialogs(self, ctx);
