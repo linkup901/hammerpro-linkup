@@ -314,6 +314,9 @@ impl VisgroupPanel {
         ui.scope_builder(inner, |ui| {
             ui.shrink_clip_rect(tree.shrink(1.0));
             ui.spacing_mut().item_spacing.y = 0.0;
+            if self.dock_tab != DockTab::Auto {
+                ui.spacing_mut().interact_size.y = COMPACT_ROW - 2.0;
+            }
             egui::ScrollArea::vertical().id_salt(("hp_visgroups_dock", self.dock_tab as u8)).auto_shrink([false, false]).show(
                 ui,
                 |ui| match self.dock_tab {
@@ -1109,6 +1112,62 @@ mod tests {
         let _c = state.doc.create_visgroup("Spawns", None, &[ObjRef::Entity(4), ObjRef::Solid(3)]).unwrap_or(0);
         assert!(a > 0 && b > 0);
         state
+    }
+
+    #[test]
+    fn the_small_list_of_the_right_side_fits_shows_and_marks() {
+        let _lang = crate::lang_lock();
+        crate::register_translations();
+        let mut state = hp_app::testing::test_state();
+        let a = state.doc.create_visgroup("a rather long name for a group", None, &[ObjRef::Entity(5)]).unwrap();
+        let b = state.doc.create_visgroup("b", Some(a), &[ObjRef::Entity(4)]).unwrap();
+        state.doc.set_visgroup_visible(b, false).unwrap();
+        let steps = state.doc.history_len().0;
+        let mut panel = VisgroupPanel::new();
+        let ctx = egui::Context::default();
+        let mut frame = |panel: &mut VisgroupPanel, state: &mut AppState, events: Vec<egui::Event>| {
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(600.0, 400.0));
+            let mut edit = false;
+            let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                let area = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), vec2(170.0, 300.0));
+                let mut ui = ui.new_child(UiBuilder::new().max_rect(area));
+                edit = panel.dock_ui(&mut ui, state);
+                assert!(ui.min_rect().right() <= area.right() + 0.5, "{:?}", ui.min_rect());
+            });
+            out.textures_delta.clear();
+            edit
+        };
+        for lang in hp_app::i18n::Lang::ALL {
+            hp_app::i18n::set_lang(lang);
+            for tab in [DockTab::Auto, DockTab::Cordon, DockTab::User] {
+                panel.dock_tab = tab;
+                for _ in 0..3 {
+                    assert!(!frame(&mut panel, &mut state, Vec::new()));
+                }
+            }
+        }
+        hp_app::i18n::set_lang(hp_app::i18n::Lang::En);
+        assert_eq!(state.doc.history_len().0, steps, "drawing never edits");
+        assert!(!panel.compact, "the whole panel keeps its size");
+        let mut click = |panel: &mut VisgroupPanel, state: &mut AppState, x: f32| {
+            let pos = egui::pos2(x, 300.0);
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(panel, state, vec![egui::Event::PointerMoved(pos)]);
+            frame(panel, state, vec![button(true)]);
+            frame(panel, state, vec![button(false)])
+        };
+        assert!(click(&mut panel, &mut state, 70.0), "Edit asks for the whole panel");
+        assert!(!click(&mut panel, &mut state, 25.0));
+        assert!(state.doc.scene().hidden_visgroups().is_empty(), "Show shows every group");
+        panel.focused = Some(b);
+        click(&mut panel, &mut state, 110.0);
+        assert_eq!(state.doc.selected_objects(), [ObjRef::Entity(4)], "Mark selects what is in the group");
     }
 
     #[test]

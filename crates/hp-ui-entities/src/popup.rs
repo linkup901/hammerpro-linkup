@@ -439,7 +439,9 @@ fn editor(ui: &mut Ui, cx: &mut Cx, p: &mut Parts<'_>, ops: &mut Vec<Op>) {
     let (fill, line) = (ui.visuals().extreme_bg_color, ui.visuals().widgets.noninteractive.bg_stroke);
     ui.painter().rect(help, 0.0, fill, line, StrokeKind::Inside);
     ui.scope_builder(UiBuilder::new().max_rect(help.shrink(6.0)).layout(Layout::top_down(Align::Min)), |ui| {
-        ScrollArea::vertical().id_salt(("hp_ui_entities.popup_help", &key)).auto_shrink([false, false]).show(ui, |ui| {
+        ui.shrink_clip_rect(help.shrink(1.0));
+        let area = ScrollArea::vertical().id_salt(("hp_ui_entities.popup_help", &key)).min_scrolled_height(20.0);
+        area.auto_shrink([false, false]).show(ui, |ui| {
             ui.set_max_width(content_width(ui));
             match row {
                 Some(row) => prop_help(ui, row, view.single_class()),
@@ -455,6 +457,7 @@ fn editor(ui: &mut Ui, cx: &mut Cx, p: &mut Parts<'_>, ops: &mut Vec<Op>) {
         ui.label(t!("entities.comments"));
         ScrollArea::vertical()
             .id_salt("hp_ui_entities.popup_comments")
+            .min_scrolled_height(20.0)
             .auto_shrink([false, false])
             .show(&mut ui, |ui| crate::panel::comments_field(ui, p.smart, view));
     }

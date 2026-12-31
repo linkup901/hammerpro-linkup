@@ -1160,18 +1160,21 @@ impl SmartEdit {
         let row = key.and_then(|k| view.raw.iter().find(|r| r.key.eq_ignore_ascii_case(k)));
         if let Some(row) = row {
             let lower = row.key.to_ascii_lowercase();
-            let width = ui.available_width();
-            ui.label(t!("entities.key"));
-            let opts = FieldOpts { width, ..FieldOpts::default() };
-            self.buffers.field(ui, self.salt.with(("raw_key", &lower)), &row.key, opts, || CommitAction::RenameKey {
-                target: view.target.clone(),
-                old: row.key.clone(),
+            let title = 52.0;
+            ui.horizontal(|ui| {
+                left_label(ui, title, t!("entities.key").into());
+                let opts = FieldOpts { width: ui.available_width(), ..FieldOpts::default() };
+                self.buffers.field(ui, self.salt.with(("raw_key", &lower)), &row.key, opts, || {
+                    CommitAction::RenameKey { target: view.target.clone(), old: row.key.clone() }
+                });
             });
-            ui.label(t!("common.value"));
-            let hint = if row.agg.is_mixed() { t!("common.multiple_values") } else { "" };
-            let opts = FieldOpts { hint, width, ..FieldOpts::default() };
-            self.buffers.field(ui, self.salt.with(("raw_value", &lower)), row.agg.text(), opts, || {
-                CommitAction::SetKey { target: view.target.clone(), key: row.key.clone() }
+            ui.horizontal(|ui| {
+                left_label(ui, title, t!("common.value").into());
+                let hint = if row.agg.is_mixed() { t!("common.multiple_values") } else { "" };
+                let opts = FieldOpts { hint, width: ui.available_width(), ..FieldOpts::default() };
+                self.buffers.field(ui, self.salt.with(("raw_value", &lower)), row.agg.text(), opts, || {
+                    CommitAction::SetKey { target: view.target.clone(), key: row.key.clone() }
+                });
             });
         }
         ui.horizontal(|ui| {

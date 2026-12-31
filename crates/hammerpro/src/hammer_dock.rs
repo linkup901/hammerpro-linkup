@@ -288,7 +288,7 @@ impl HammerProApp {
             };
             part(ui, &mut |ui| self.select_part(ui));
             part(ui, &mut |ui| self.texture_part(ui));
-            let free = height - (ui.cursor().top() - top) - self.hammer_dock.below;
+            let free = height - (ui.cursor().top() - top) - self.hammer_dock.below - 1.0;
             part(ui, &mut |ui| self.visgroups_part(ui, free.max(VISGROUPS_MIN)));
             let start = ui.cursor().top();
             part(ui, &mut |ui| self.objects_part(ui));
