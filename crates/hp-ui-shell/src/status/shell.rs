@@ -435,7 +435,7 @@ impl StatusSegment for Grid {
 
 pub fn shows_status_grid(state: &AppState) -> bool {
     state.settings.workflow.show_status_grid
-        || !crate::toolbar::shows_item(&state.settings.workflow, crate::toolbar::ToolbarItem::GridSize)
+        || !crate::toolbar::shows_item(&state.settings, crate::toolbar::ToolbarItem::GridSize)
 }
 
 const WHEEL_NOTCH: f32 = 1.0;

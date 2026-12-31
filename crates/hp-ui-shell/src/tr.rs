@@ -14,6 +14,7 @@ pub const TABLES: &[TrTable] = &[
     crate::grids::TR,
     crate::grid_rotate::TR,
     crate::layout::TR,
+    crate::icon_names::TR,
     crate::privacy_changed::TR, // CSEET
 ];
 

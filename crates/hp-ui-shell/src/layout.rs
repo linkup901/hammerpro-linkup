@@ -7,6 +7,7 @@
 //! - `hp_extras/palette_button` (the "More tools" button of the tool palette)
 //! - `hp_extras/menu` (Tools > CSEET extras)
 //! - `hp_layout/preset/<preset id>` and `hp_layout/hammerpp_only`, `hp_layout/reset`
+//! - `hp_layout/level/<level id>` (the switch at the right of the menu bar)
 
 use egui::{RichText, Ui};
 use hp_app::extend::{SettingsPage, page_order};
@@ -97,6 +98,129 @@ fn sync_theme(state: &AppState) {
     hp_app::theme::set_hammer_grey(state.settings.layout.hammer_grey);
     hp_app::theme::set_monochrome(state.settings.ui.monochrome);
     hp_app::theme::request_reapply();
+}
+
+const LEVEL_FONT: f32 = 12.5;
+const LEVEL_PAD: f32 = 11.0;
+const LEVEL_HEIGHT: f32 = 22.0;
+
+fn level_galley(ui: &Ui, level: LayoutLevel, color: egui::Color32) -> std::sync::Arc<egui::Galley> {
+    let font = egui::FontId::proportional(LEVEL_FONT);
+    ui.painter().layout_no_wrap(t!(level.label_key()).to_owned(), font, color)
+}
+
+/// The room the Beginner / Hammer++ / Advanced switch needs.
+pub fn level_switch_width(ui: &Ui) -> f32 {
+    let text = |l| level_galley(ui, l, egui::Color32::WHITE).size().x + 2.0 * LEVEL_PAD;
+    LayoutLevel::ALL.into_iter().map(text).sum()
+}
+
+fn level_tip(level: LayoutLevel) -> String {
+    let what = match level {
+        LayoutLevel::Beginner => t!("shell.layout.level_tip_beginner"),
+        LayoutLevel::HammerPlusPlus => t!("shell.layout.level_tip_hammerpp"),
+        LayoutLevel::Advanced => t!("shell.layout.level_tip_advanced"),
+    };
+    format!("{what}\n{}", t!("shell.layout.level_note"))
+}
+
+/// Beginner | Hammer++ | Advanced, joined in one outline.
+pub fn level_switch(ui: &mut Ui, state: &mut AppState) -> egui::Rect {
+    let current = state.settings.layout.level();
+    let (all, _) = ui.allocate_exact_size(egui::vec2(level_switch_width(ui), LEVEL_HEIGHT), egui::Sense::hover());
+    let radius = 5;
+    let mut left = all.left();
+    let mut chosen = None;
+    for (i, level) in LayoutLevel::ALL.into_iter().enumerate() {
+        let on = level == current;
+        let weak = ui.visuals().weak_text_color();
+        let width = level_galley(ui, level, weak).size().x + 2.0 * LEVEL_PAD;
+        let rect = egui::Rect::from_min_size(egui::pos2(left, all.top()), egui::vec2(width, all.height()));
+        left = rect.right();
+        let id = ui.scope_id().with(format!("hp_layout/level/{}", level.id()));
+        let r = ui.interact(rect, id, egui::Sense::click());
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, t!(level.label_key())));
+        let corners = egui::CornerRadius {
+            nw: if i == 0 { radius } else { 0 },
+            sw: if i == 0 { radius } else { 0 },
+            ne: if i == 2 { radius } else { 0 },
+            se: if i == 2 { radius } else { 0 },
+        };
+        let ink = if on {
+            ui.painter().rect_filled(rect, corners, egui::Color32::from_rgb(0x3A, 0x6E, 0xB4));
+            egui::Color32::WHITE
+        } else if r.hovered() || r.has_focus() {
+            ui.painter().rect_filled(rect, corners, ui.visuals().widgets.hovered.weak_bg_fill);
+            ui.visuals().strong_text_color()
+        } else {
+            weak
+        };
+        let galley = level_galley(ui, level, ink);
+        let at = rect.center() - galley.size() * 0.5;
+        ui.painter().galley(at, galley, ink);
+        if r.on_hover_text(level_tip(level)).clicked() {
+            chosen = Some(level);
+        }
+    }
+    let line = ui.visuals().widgets.noninteractive.bg_stroke;
+    ui.painter().rect_stroke(all, radius, line, egui::StrokeKind::Inside);
+    if let Some(level) = chosen {
+        set_level(state, level);
+    }
+    all
+}
+
+/// The switch at the right end of the menu bar.
+pub fn menu_level_switch(ui: &mut Ui, state: &mut AppState) {
+    let rect = level_switch(ui, state);
+    hp_app::anchors::record(ui.ctx(), hp_app::anchors::LAYOUT_LEVEL, rect);
+}
+
+/// Automatic, On or Off.
+fn auto_choice(ui: &mut Ui, id: &str, label: &str, tip: &str, value: &mut Option<bool>) -> bool {
+    let before = *value;
+    ui.horizontal(|ui| {
+        ui.label(label).on_hover_text(tip);
+        for (v, key) in [
+            (None, "shell.layout.choice_auto"),
+            (Some(true), "shell.layout.choice_on"),
+            (Some(false), "shell.layout.choice_off"),
+        ] {
+            ui.push_id((id, key), |ui| ui.selectable_value(value, v, t!(key)).on_hover_text(tip));
+        }
+    });
+    *value != before
+}
+
+/// The level, the names and the icons (Settings > Interface).
+fn icons_ui(ui: &mut Ui, state: &mut AppState) {
+    crate::common::heading(ui, t!("shell.layout.level"));
+    level_switch(ui, state);
+    ui.label(RichText::new(level_tip(state.settings.layout.level())).small());
+    crate::common::heading(ui, t!("shell.layout.icons"));
+    let missing = state.settings.layout.use_original_icons() && crate::hammer_icons::missing(ui.ctx(), state);
+    let l = &mut state.settings.layout;
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        changed |= ui.checkbox(&mut l.icon_names, t!("shell.layout.icon_names")).changed();
+        ui.add_enabled_ui(l.icon_names, |ui| {
+            ui.add_space(12.0);
+            ui.label(t!("shell.layout.name_size"));
+            for size in hp_app::layout::NAME_SIZES {
+                changed |= ui.selectable_value(&mut l.name_size, size, size.to_string()).changed();
+            }
+        });
+    });
+    changed |= ui.checkbox(&mut l.hover_help, t!("shell.layout.hover_help")).changed();
+    let (label, tip) = (t!("shell.layout.original_icons"), t!("shell.layout.original_icons_tip"));
+    changed |= auto_choice(ui, "original_icons", label, tip, &mut l.original_icons);
+    if missing {
+        ui.label(RichText::new(t!("shell.layout.original_icons_missing")).small());
+    }
+    changed |= ui.checkbox(&mut l.hammer_dock, t!("shell.layout.hammer_dock")).changed();
+    let (label, tip) = (t!("shell.layout.properties_popup"), t!("shell.layout.properties_popup_tip"));
+    changed |= auto_choice(ui, "properties_popup", label, tip, &mut l.properties_popup);
+    state.settings_dirty |= changed;
 }
 
 fn group_label(g: &ExtraGroup) -> String {
@@ -203,6 +327,7 @@ pub fn interface_ui(ui: &mut Ui, state: &mut AppState) {
         set_hammer_grey(state, grey);
         hp_app::theme::apply(ui.ctx(), state.settings.ui.theme, state.settings.ui.ui_scale);
     }
+    icons_ui(ui, state);
     crate::common::heading(ui, t!("shell.layout.groups"));
     ui.label(RichText::new(t!("shell.layout.groups_intro")).small());
     ui.add_enabled_ui(state.settings.layout.hammerpp_only, |ui| group_checkboxes(ui, state, None));
@@ -219,6 +344,44 @@ pub(crate) const TR: TrTable = &[
     ("shell.layout.level_beginner", "Beginner", "Débutant"),
     ("shell.layout.level_hammerpp", "Hammer++", "Hammer++"),
     ("shell.layout.level_advanced", "Advanced", "Avancé"),
+    ("shell.layout.level", "What to show", "Que montrer"),
+    ("shell.layout.level_tip_beginner", "Only the tools of the old Hammer", "Seulement les outils de l'ancien Hammer"),
+    ("shell.layout.level_tip_hammerpp", "The tools of Hammer and Hammer++", "Les outils de Hammer et Hammer++"),
+    ("shell.layout.level_tip_advanced", "Everything CSEET has", "Tout ce que CSEET contient"),
+    (
+        "shell.layout.level_note",
+        "Your shortcuts, camera and colours stay as they are.",
+        "Vos raccourcis, la caméra et les couleurs ne changent pas.",
+    ),
+    ("shell.layout.icons", "Icons", "Icônes"),
+    ("shell.layout.icon_names", "Names under the icons", "Noms sous les icônes"),
+    ("shell.layout.name_size", "Size of the names", "Taille des noms"),
+    (
+        "shell.layout.hover_help",
+        "Explain an icon when the mouse rests on it",
+        "Expliquer une icône quand la souris s'y arrête",
+    ),
+    ("shell.layout.original_icons", "Icons of the original Hammer", "Icônes du Hammer d'origine"),
+    (
+        "shell.layout.original_icons_tip",
+        "Read from the Hammer on this PC. Automatic: only in Beginner.",
+        "Lues dans le Hammer de ce PC. Automatique : seulement en Débutant.",
+    ),
+    (
+        "shell.layout.original_icons_missing",
+        "No Hammer was found on this PC, so CSEET shows its own icons.",
+        "Aucun Hammer trouvé sur ce PC : CSEET montre ses propres icônes.",
+    ),
+    ("shell.layout.hammer_dock", "Right side like Hammer++", "Côté droit comme Hammer++"),
+    ("shell.layout.properties_popup", "Entity properties in their own window", "Propriétés d'entité dans une fenêtre"),
+    (
+        "shell.layout.properties_popup_tip",
+        "Automatic: on in Beginner and Hammer++, off in Advanced",
+        "Automatique : activé en Débutant et Hammer++, pas en Avancé",
+    ),
+    ("shell.layout.choice_auto", "Automatic", "Automatique"),
+    ("shell.layout.choice_on", "On", "Activé"),
+    ("shell.layout.choice_off", "Off", "Désactivé"),
     ("shell.layout.preset_hammerpro", "Hammer Pro", "Hammer Pro"),
     ("shell.layout.preset_hammer", "Classic Hammer", "Hammer classique"),
     ("shell.layout.preset_hammerpp", "Hammer++", "Hammer++"),

@@ -287,6 +287,7 @@ pub struct Chrome {
     caption: Option<Response>,
     clicked: Option<ChromeButton>,
     title_used: f32,
+    title_right: Option<f32>,
 }
 
 fn geometry_id(viewport: egui::ViewportId) -> Id {
@@ -382,7 +383,7 @@ impl Chrome {
         let stored = (!spec.native).then(|| geom.clone());
         let key = geometry_id(ctx.viewport_id());
         ctx.data_mut(|d| d.insert_temp(key, stored));
-        let mut chrome = Self { title_used: geom.title.left(), spec, geom, focused, caption: None, clicked: None };
+        let mut chrome = Self { title_used: geom.title.left(), title_right: None, spec, geom, focused, caption: None, clicked: None };
         if chrome.spec.native {
             return chrome;
         }
@@ -514,6 +515,11 @@ impl Chrome {
         self.title_used = x;
     }
 
+    /// Keeps the title left of the widgets at the right end of the title bar.
+    pub fn set_title_right(&mut self, x: f32) {
+        self.title_right = Some(x);
+    }
+
     pub fn body<R>(&mut self, ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         if self.spec.native {
             return add(ui);
@@ -555,7 +561,7 @@ impl Chrome {
         }
         let c = colors(self.focused);
         let free_left = self.title_used + 16.0;
-        let free_right = caption.right() - 12.0;
+        let free_right = self.title_right.unwrap_or(caption.right()).min(caption.right()) - 12.0;
         if free_right - free_left < 24.0 {
             return;
         }
