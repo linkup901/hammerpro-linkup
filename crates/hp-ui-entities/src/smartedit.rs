@@ -244,6 +244,7 @@ impl SmartEdit {
 
     pub fn properties(&mut self, ui: &mut Ui, cx: &mut Cx, view: &EntityView, names: &MapNames, ops: &mut Vec<Op>) {
         fit_scroll_content(ui);
+        cx.runtime.entities.show_key(cx.frame);
         ui.horizontal(|ui| {
             let keys_tip = t!("entities.show_keys_tip");
             if ui
@@ -358,10 +359,18 @@ impl SmartEdit {
                 self.value_widget(ui, cx, view, names, row, ops);
             });
         });
-        if index % 2 == 1 {
-            let rect = inner.response.rect.expand2(vec2(2.0, 1.0));
+        let rect = inner.response.rect.expand2(vec2(2.0, 1.0));
+        // CSEET: a press anywhere in a line selects it, like in Hammer.
+        if ui.rect_contains_pointer(rect) && ui.input(|i| i.pointer.any_pressed()) {
+            cx.runtime.entities.select_key(&row.key);
+            ui.ctx().request_repaint();
+        }
+        if cx.runtime.entities.key_selected(&row.key) {
+            ui.painter().set(bg, Shape::rect_filled(rect, 2.0, theme::accent_bg()));
+        } else if index % 2 == 1 {
             ui.painter().set(bg, Shape::rect_filled(rect, 2.0, crate::widgets::stripe_color(ui)));
         }
+        crate::light_origin_ui::notes(ui, cx, view, row);
     }
 
     fn value_widget(
@@ -768,8 +777,10 @@ impl SmartEdit {
             PropertyType::TargetDestination | PropertyType::TargetNameOrClass | PropertyType::FilterClass => {
                 let filter = kind == PropertyType::FilterClass;
                 let opts = TargetOpts { validate: true, dropdown: filter, mode: CompleteMode::Complete };
+                let removable = crate::light_origin_ui::can_remove(cx, view, row);
+                let buttons = if removable { 3.0 } else { 2.0 };
                 let field_w =
-                    (w - 2.0 * (BUTTON_W + spacing)).max(if filter { 24.0 + BUTTON_W + spacing } else { 24.0 });
+                    (w - buttons * (BUTTON_W + spacing)).max(if filter { 24.0 + BUTTON_W + spacing } else { 24.0 });
                 let list = if filter { names.filters() } else { names.names() };
                 self.target_field(ui, id, display, hint, field_w, names, list, opts, set_key);
                 self.pick_button(ui, cx, target, &row.key, PickPurpose::Target, t!("entities.pick_entity"));
@@ -785,6 +796,9 @@ impl SmartEdit {
                 if mark_btn.clicked() {
                     let marked = entities_matching_target(cx.doc, current);
                     mark(cx.doc, cx.requested_actions, &marked);
+                }
+                if removable {
+                    crate::light_origin_ui::remove_button(ui, view, ops);
                 }
             }
             PropertyType::AngleNegativePitch => {

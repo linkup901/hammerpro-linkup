@@ -66,6 +66,7 @@ pub enum Op {
     SetPerEntity { values: Vec<(Id, Vec<(String, String)>)> },
     Visgroup { ids: Vec<Id>, group: Id, add: bool },
     ReplaceAllUses { key: String, old: String, new: String },
+    RemoveLightOrigin { ids: Vec<Id> },
     NameAndSet { named: Id, name: String, target: Target, key: String },
     NameAndConn { named: Id, name: String, rows: Vec<Vec<(Id, usize)>>, field: crate::widgets::ConnText },
 }
@@ -91,6 +92,7 @@ impl Op {
             Op::RemoveKey { .. }
             | Op::SetFlag { .. }
             | Op::CleanKeys { .. }
+            | Op::RemoveLightOrigin { .. }
             | Op::DisplayColor { .. }
             | Op::ConnDelete { .. }
             | Op::MoveToWorld { .. }
@@ -188,6 +190,9 @@ pub fn apply(doc: &mut Document, fgd: Option<&ResolvedFgd>, op: Op) -> EditResul
         Op::SetFlag { ids, key, bit, on } => set_flag(doc, &ids, &key, bit, on).map(changed),
         Op::ChangeClass { ids, class, clean } => change_class(doc, fgd, &ids, &class, clean).map(changed),
         Op::CleanKeys { ids, reset } => apply_clean_keys(doc, fgd, &ids, reset).map(|r| changed(r.any())),
+        Op::RemoveLightOrigin { ids } => {
+            hp_app::runtime::light_origin::remove(doc, &ids).map(|r| changed(r.cleared > 0))
+        }
         Op::Comments { ids, text } => in_tx(doc, LABEL_ENTITY, None, |doc| {
             let mut any = false;
             let value = (!text.trim().is_empty()).then(|| text.clone());
