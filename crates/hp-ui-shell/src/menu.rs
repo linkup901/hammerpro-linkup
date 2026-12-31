@@ -632,13 +632,28 @@ fn team_menu(ui: &mut Ui, state: &mut AppState) {
 }
 
 pub fn title_menus_with(ui: &mut Ui, state: &mut AppState, extensions: &mut [MenuExtension]) -> f32 {
-    egui::MenuBar::new().ui(ui, |ui| menus(ui, state, extensions)).inner
+    egui::MenuBar::new()
+        .ui(ui, |ui| {
+            let end = menus(ui, state, extensions);
+            let free = egui::Rect::from_min_max(egui::pos2(end + 24.0, ui.max_rect().top()), ui.max_rect().max);
+            if free.width() >= crate::layout::level_switch_width(ui) {
+                let layout = egui::Layout::right_to_left(egui::Align::Center);
+                let mut right = ui.new_child(egui::UiBuilder::new().id_salt("hp_level").max_rect(free).layout(layout));
+                crate::layout::menu_level_switch(&mut right, state);
+            }
+            end
+        })
+        .inner
 }
 
 pub fn menu_bar_with(ui: &mut Ui, state: &mut AppState, extensions: &mut [MenuExtension]) {
     egui::MenuBar::new().ui(ui, |ui| {
         menus(ui, state, extensions);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.available_width() >= crate::layout::level_switch_width(ui) {
+                crate::layout::menu_level_switch(ui, state);
+                ui.add_space(8.0);
+            }
             let dirty = state.doc.is_dirty();
             let title = state.map_title();
             let text = if dirty { format!("{DIRTY_MARKER} {title}") } else { title };

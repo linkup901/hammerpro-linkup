@@ -175,7 +175,12 @@ pub struct LayoutSettings {
     pub hammer_dock: bool,
     /// Entity properties in a window of their own. None: on, except in Advanced.
     pub properties_popup: Option<bool>,
+    /// The toolbar tab shown in Advanced (ids of `hp_ui_shell::toolbar`).
+    pub toolbar_tab: String,
 }
+
+/// The toolbar tab with the buttons of every day.
+pub const TAB_EVERYDAY: &str = "everyday";
 
 impl Default for LayoutSettings {
     fn default() -> Self {
@@ -193,6 +198,7 @@ impl Default for LayoutSettings {
             original_icons: None,
             hammer_dock: true,
             properties_popup: None,
+            toolbar_tab: TAB_EVERYDAY.to_owned(),
         }
     }
 }
@@ -269,7 +275,7 @@ pub const EXTRA_GROUPS: &[ExtraGroup] = &[
         label_key: "shell.layout.group.helper_tools",
         place: GroupPlace::ToolPalette,
         tools: &[ToolId::Measure, ToolId::Deform],
-        actions: &[Action::PropToBrushes, Action::SendToBlender],
+        actions: &[Action::BrushesToProp, Action::PropToBrushes, Action::SendToBlender],
         widgets: &[PALETTE_ISOLATE],
     },
     ExtraGroup {
@@ -315,6 +321,8 @@ pub const EXTRA_GROUPS: &[ExtraGroup] = &[
 
 /// Tools that classic Hammer (Source SDK 2013) does not have; Hammer++ does.
 pub const HAMMERPP_ONLY_TOOLS: &[ToolId] = &[ToolId::Polygon, ToolId::Sprinkle, ToolId::Physics];
+/// Tools that Valve's Hammer keeps elsewhere (paths) or shows as a toolbar button (cordon): not in the Beginner palette.
+pub const NOT_BEGINNER_TOOLS: &[ToolId] = &[ToolId::Path, ToolId::Cordon];
 /// Toolbar buttons that only Hammer++ has (hidden by the classic Hammer preset).
 pub const HAMMERPP_ONLY_TOOLBAR: &[&str] = &["toggle_skybox_3d", "toggle_fog_preview", "toggle_particles"];
 
@@ -367,6 +375,14 @@ impl LayoutSettings {
         self.properties_popup.unwrap_or(self.level() != LayoutLevel::Advanced)
     }
 
+    /// Whether the option bar under the toolbar is drawn. In Beginner only for the tools that need it: Hammer
+    /// has none for the others.
+    pub fn option_bar_shown(&self, tool: ToolId) -> bool {
+        use ToolId as T;
+        self.level() != LayoutLevel::Beginner
+            || !matches!(tool, T::Select | T::Camera | T::Decal | T::Overlay | T::Vertex)
+    }
+
     /// The size of the names in egui units (6 pt is 8 pixels at 100 %), or None while they are switched off.
     pub fn shown_name_size(&self) -> Option<f32> {
         let (min, max) = (NAME_SIZES[0], NAME_SIZES[NAME_SIZES.len() - 1]);
@@ -395,7 +411,7 @@ impl LayoutSettings {
     }
 
     pub fn tool_shown(&self, tool: ToolId) -> bool {
-        if self.classic_strict() && HAMMERPP_ONLY_TOOLS.contains(&tool) {
+        if self.classic_strict() && (HAMMERPP_ONLY_TOOLS.contains(&tool) || NOT_BEGINNER_TOOLS.contains(&tool)) {
             return false;
         }
         !self.folded().any(|g| g.tools.contains(&tool))

@@ -1,10 +1,12 @@
 use egui::{Color32, RichText, Ui};
+use hp_app::layout::{LayoutLevel, LayoutSettings, TAB_EVERYDAY};
 use hp_app::settings::{GRID_MAX, GRID_MIN, Models2dSetting, RenderModeSetting, SelectModeSetting, WorkflowSettings};
 use hp_app::{Action, AppState, t, tf};
 
 use crate::common::{
     Check, GRID_SIZES, action_check, action_enabled, action_icon, close_on_escape, fmt_grid, with_action_tooltip,
 };
+use crate::icon_button::{self, Side, Spec};
 use crate::icons::Icon;
 
 const BUTTON_SIZE: egui::Vec2 = egui::vec2(24.0, 24.0);
@@ -18,6 +20,8 @@ pub enum ToolbarItem {
     RenderMode,
     Props2d,
     PrimitiveStats,
+    /// Opens the list of align commands.
+    AlignMenu,
 }
 
 impl ToolbarItem {
@@ -29,6 +33,7 @@ impl ToolbarItem {
             ToolbarItem::RenderMode => "render_mode",
             ToolbarItem::Props2d => "props_2d",
             ToolbarItem::PrimitiveStats => "primitive_stats",
+            ToolbarItem::AlignMenu => "align_menu",
         }
     }
 
@@ -40,6 +45,7 @@ impl ToolbarItem {
             ToolbarItem::RenderMode => t!("menu.render_mode"),
             ToolbarItem::Props2d => t!("shell.toolbar.props_2d"),
             ToolbarItem::PrimitiveStats => t!("shell.toolbar.primitives"),
+            ToolbarItem::AlignMenu => t!("shell.toolbar.align_menu"),
         }
     }
 }
@@ -112,6 +118,132 @@ pub const TOOLBAR: [ToolbarGroup; GROUPS] = {
     ]
 };
 
+/// The buttons of the short toolbar in Beginner. The others stay in the menus and can be added by hand.
+const BEGINNER_BAR: &[&str] = &[
+    "new_map",
+    "open_map",
+    "save_map",
+    "undo",
+    "redo",
+    "cut",
+    "copy",
+    "paste",
+    "toggle_grid",
+    "grid_size",
+    "toggle_snap",
+    "carve",
+    "group",
+    "ungroup",
+    "hide_selected",
+    "unhide_all",
+    "toggle_texture_lock",
+    "compile_button",
+];
+/// What Hammer++ and Advanced (tab Everyday) add to it.
+const HAMMERPP_BAR: &[&str] = &[
+    "hide_unselected",
+    "toggle_ignore_groups",
+    "toggle_models",
+    "props_2d",
+    "toggle_entity_names",
+    "toggle_skybox_3d",
+    "toggle_fog_preview",
+    "toggle_particles",
+];
+
+/// Whether the short toolbar of a level has this button of itself.
+pub fn in_level(level: LayoutLevel, item: ToolbarItem) -> bool {
+    BEGINNER_BAR.contains(&item.id()) || (level != LayoutLevel::Beginner && HAMMERPP_BAR.contains(&item.id()))
+}
+
+/// One extra tab of the toolbar in Advanced, next to Everyday (`hp_app::layout::TAB_EVERYDAY`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ToolbarTab {
+    pub id: &'static str,
+    pub label_key: &'static str,
+    pub items: &'static [ToolbarItem],
+}
+
+pub const TABS: [ToolbarTab; 5] = {
+    use Action as A;
+    use ToolbarItem::{Action as I, AlignMenu};
+    [
+        ToolbarTab {
+            id: "precision",
+            label_key: "shell.toolbar.tab_precision",
+            items: &[
+                I(A::ShowPrecision),
+                AlignMenu,
+                I(A::SettleFloating),
+                I(A::PhysicsPlacement),
+                I(A::TransformDialog),
+                I(A::GridManager),
+                I(A::ToolMeasure),
+            ],
+        },
+        ToolbarTab {
+            id: "terrain",
+            label_key: "shell.toolbar.tab_terrain",
+            items: &[
+                I(A::ToolDisplacement),
+                I(A::SmartSeamless),
+                I(A::DispBlendHeights),
+                I(A::DispNoise),
+                I(A::DispLimitSlope),
+                I(A::DispToMesh),
+            ],
+        },
+        ToolbarTab {
+            id: "light",
+            label_key: "shell.toolbar.tab_light",
+            items: &[I(A::RenderLit), I(A::LightingAudit), I(A::ShowCubemaps), I(A::OpenColorCorrectionEditor)],
+        },
+        ToolbarTab {
+            id: "scenes",
+            label_key: "shell.toolbar.tab_scenes",
+            items: &[
+                I(A::TogglePlayerView),
+                I(A::SceneTimeline),
+                I(A::ToggleTestPlayer),
+                I(A::ShowCinematic),
+                I(A::ToggleSoundscapeView),
+            ],
+        },
+        ToolbarTab {
+            id: "checks",
+            label_key: "shell.toolbar.tab_checks",
+            items: &[
+                I(A::CheckProblems),
+                I(A::ShowBudget),
+                I(A::CheckLeaks),
+                I(A::SmartSeamless),
+                I(A::ShowOptimize),
+                I(A::ShowWorkshop),
+            ],
+        },
+    ]
+};
+
+/// The tab on screen instead of the everyday buttons.
+pub fn open_tab(layout: &LayoutSettings) -> Option<&'static ToolbarTab> {
+    if layout.level() != LayoutLevel::Advanced {
+        return None;
+    }
+    TABS.iter().find(|t| t.id == layout.toolbar_tab)
+}
+
+/// Shows a tab by id (`everyday` or one of `TABS`). Returns false for an unknown id.
+pub fn set_tab(state: &mut AppState, id: &str) -> bool {
+    if id != TAB_EVERYDAY && !TABS.iter().any(|t| t.id == id) {
+        return false;
+    }
+    if state.settings.layout.toolbar_tab != id {
+        id.clone_into(&mut state.settings.layout.toolbar_tab);
+        state.settings_dirty = true;
+    }
+    true
+}
+
 pub const HIDE_ORDER: [usize; GROUPS] = [7, 6, 5, 4, 3, 8, 1, 2, 0, 9];
 
 pub fn group_index(id: &str) -> Option<usize> {
@@ -159,26 +291,66 @@ pub fn visible_items(w: &WorkflowSettings, group: usize) -> Vec<ToolbarItem> {
     TOOLBAR[group].items.iter().copied().filter(|i| !is_hidden(w, i.id())).collect()
 }
 
-/// The items of a group the layout shows (the folded CSEET extras left out).
-pub fn layout_items(w: &WorkflowSettings, layout: &hp_app::layout::LayoutSettings, group: usize) -> Vec<ToolbarItem> {
-    visible_items(w, group).into_iter().filter(|i| layout.widget_shown(i.id())).collect()
+/// Whether a button is on the everyday toolbar: part of the level or added by hand, and not hidden.
+fn on_bar(w: &WorkflowSettings, layout: &LayoutSettings, item: ToolbarItem) -> bool {
+    let added = w.toolbar_shown.iter().any(|s| s == item.id());
+    !is_hidden(w, item.id()) && (added || (layout.widget_shown(item.id()) && in_level(layout.level(), item)))
 }
 
-fn layout_key(layout: &hp_app::layout::LayoutSettings) -> u64 {
+/// The items of a group the layout shows on the toolbar.
+pub fn layout_items(w: &WorkflowSettings, layout: &LayoutSettings, group: usize) -> Vec<ToolbarItem> {
+    visible_items(w, group).into_iter().filter(|i| on_bar(w, layout, *i)).collect()
+}
+
+/// The buttons of a group that Advanced keeps behind the » button.
+fn more_items(w: &WorkflowSettings, layout: &LayoutSettings, group: usize) -> Vec<ToolbarItem> {
+    if layout.level() != LayoutLevel::Advanced {
+        return Vec::new();
+    }
+    let hidden_away = |i: &ToolbarItem| !on_bar(w, layout, *i) && layout.widget_shown(i.id());
+    visible_items(w, group).into_iter().filter(hidden_away).collect()
+}
+
+/// Puts a button on the everyday toolbar or takes it off.
+pub fn set_on_bar(state: &mut AppState, item: ToolbarItem, on: bool) {
+    let id = item.id();
+    let layout = &state.settings.layout;
+    let own = in_level(layout.level(), item) && layout.widget_shown(id);
+    let w = &mut state.settings.workflow;
+    w.toolbar_hidden.retain(|h| h != id);
+    w.toolbar_shown.retain(|s| s != id);
+    if on && !own {
+        w.toolbar_shown.push(id.to_owned());
+    } else if !on && own {
+        w.toolbar_hidden.push(id.to_owned());
+    }
+    state.settings_dirty = true;
+}
+
+fn layout_key(layout: &LayoutSettings, original: bool) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     layout.hammerpp_only.hash(&mut h);
     layout.expanded.hash(&mut h);
-    layout.preset.hash(&mut h);
+    layout.level().hash(&mut h);
+    layout.icon_names.hash(&mut h);
+    layout.name_size.hash(&mut h);
+    original.hash(&mut h);
     h.finish()
 }
 
-pub fn shows_item(w: &WorkflowSettings, item: ToolbarItem) -> bool {
-    w.show_toolbar && (0..GROUPS).any(|g| TOOLBAR[g].items.contains(&item) && visible_items(w, g).contains(&item))
+pub fn shows_item(s: &hp_app::settings::Settings, item: ToolbarItem) -> bool {
+    if !s.workflow.show_toolbar {
+        return false;
+    }
+    if let Some(tab) = open_tab(&s.layout) {
+        return tab.items.contains(&item);
+    }
+    (0..GROUPS).any(|g| TOOLBAR[g].items.contains(&item) && layout_items(&s.workflow, &s.layout, g).contains(&item))
 }
 
 pub fn shows_action(state: &AppState, action: Action) -> bool {
-    shows_item(&state.settings.workflow, ToolbarItem::Action(action))
+    shows_item(&state.settings, ToolbarItem::Action(action))
 }
 
 pub fn set_hidden(state: &mut AppState, id: &str, hidden: bool) {
@@ -224,6 +396,7 @@ fn custom_key(w: &WorkflowSettings) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     w.toolbar_hidden.hash(&mut h);
+    w.toolbar_shown.hash(&mut h);
     w.toolbar_order.hash(&mut h);
     w.toolbar_rows.hash(&mut h);
     h.finish()
@@ -295,20 +468,46 @@ fn is_checked(state: &AppState, action: Action) -> bool {
     matches!(action_check(state, action), Check::Toggle(true) | Check::Radio(true))
 }
 
+/// The size and the drawing of one button with `icon_button`: with its name, or with a picture of Hammer. `None`:
+/// the look without names.
+fn new_button(
+    ui: &mut Ui,
+    state: &mut AppState,
+    id: &str,
+    action: Option<Action>,
+    label: &str,
+    (on, enabled): (bool, bool),
+) -> Option<egui::Response> {
+    let ctx = ui.ctx().clone();
+    let font = icon_button::font(&ctx, state);
+    let face = icon_button::face(&ctx, state, id, action);
+    let drawn = matches!(face, icon_button::Face::Original(_) | icon_button::Face::Lines(_));
+    let size = match &font {
+        Some(font) => icon_button::named_size(ui, id, font, 0.0),
+        None if drawn => BUTTON_SIZE,
+        None => return None,
+    };
+    let tint = match action {
+        Some(a) if a.tool().is_some() => a.tool().map_or(hp_app::theme::Tint::Neutral, crate::tool_strip::tool_tint),
+        _ => hp_app::theme::Tint::Neutral,
+    };
+    let spec = Spec { id, label, size, on, enabled, tint };
+    Some(icon_button::show(ui, state, &spec, |painter, c, color| face.paint(painter, c, color, enabled, 1.0)))
+}
+
+fn row_height(ui: &Ui, state: &AppState) -> f32 {
+    icon_button::font(ui.ctx(), state)
+        .map_or(BUTTON_SIZE.y, |font| icon_button::named_size(ui, "save_map", &font, 0.0).y)
+}
+
 fn action_icon_button(ui: &mut Ui, state: &mut AppState, action: Action, nested: bool) {
     let enabled = action_enabled(state, action);
     let selected = is_checked(state, action);
-    let thumb = if action == Action::ApplyCurrentTexture {
-        hp_app::widgets::current_texture_thumb(&ui.ctx().clone(), state)
-    } else {
-        None
-    };
-    let r = match (thumb, button_icon(action)) {
-        (Some(thumb), _) => {
-            let r = ui.add_enabled(enabled, egui::Button::selectable(selected, "").min_size(BUTTON_SIZE));
-            thumb.paint(ui.painter(), r.rect.shrink(5.0), enabled);
-            r
-        }
+    let r = match (
+        new_button(ui, state, action.id(), Some(action), action.label(), (selected, enabled)),
+        button_icon(action),
+    ) {
+        (Some(r), _) => r,
         (None, None) => ui.add_enabled(
             enabled,
             egui::Button::selectable(selected, RichText::new(button_glyph(action)).size(15.0)).min_size(BUTTON_SIZE),
@@ -321,7 +520,9 @@ fn action_icon_button(ui: &mut Ui, state: &mut AppState, action: Action, nested:
         }
     };
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, action.label()));
+    let helped = icon_button::help(&r, state, action.id(), Some(action), action.label(), None, Side::Below);
     let r = match toolbar_hint(action) {
+        _ if helped => r,
         Some(hint) => {
             let tip = crate::common::action_tooltip(state, action);
             let show = |ui: &mut Ui| {
@@ -427,19 +628,19 @@ impl ToolbarWidths {
         Self { key, groups: [None; GROUPS], separator: None }
     }
 
-    fn widths(&self, items: &[Vec<ToolbarItem>; GROUPS]) -> [f32; GROUPS] {
-        std::array::from_fn(|i| self.groups[i].unwrap_or_else(|| estimate_width(&items[i])))
+    fn widths(&self, items: &[Vec<ToolbarItem>; GROUPS], button: f32) -> [f32; GROUPS] {
+        std::array::from_fn(|i| self.groups[i].unwrap_or_else(|| estimate_width(&items[i], button)))
     }
 }
 
-fn estimate_width(group: &[ToolbarItem]) -> f32 {
+fn estimate_width(group: &[ToolbarItem], button: f32) -> f32 {
     group
         .iter()
         .map(|item| match item {
             ToolbarItem::GridSize => 160.0,
             ToolbarItem::Compile => 100.0,
             ToolbarItem::RenderMode => 150.0,
-            _ => BUTTON_SIZE.x + 1.0,
+            _ => button + 1.0,
         })
         .sum()
 }
@@ -451,7 +652,12 @@ fn toolbar_spacing(ui: &mut Ui) {
 }
 
 fn group_items(ui: &mut Ui, state: &mut AppState, group: &[ToolbarItem], nested: bool) {
-    for item in group {
+    for (n, item) in group.iter().enumerate() {
+        // A line between the clipboard and undo, and between the extras of Hammer++ and the rest.
+        let own_part = [ToolbarItem::Action(Action::Cut), ToolbarItem::Action(Action::ToggleSkybox3d)].contains(item);
+        if n > 0 && own_part && !nested && state.settings.layout.icon_names {
+            ui.separator();
+        }
         match *item {
             ToolbarItem::Action(a) => action_icon_button(ui, state, a, nested),
             ToolbarItem::GridSize => grid_controls(ui, state, nested),
@@ -462,11 +668,11 @@ fn group_items(ui: &mut Ui, state: &mut AppState, group: &[ToolbarItem], nested:
             ToolbarItem::Props2d => {
                 props_2d_button(ui, state);
             }
+            ToolbarItem::AlignMenu => align_button(ui, state),
             ToolbarItem::PrimitiveStats => {
                 let on = state.settings.render.primitive_stats;
-                let r = ui
-                    .add(egui::Button::selectable(on, "Σ").min_size(BUTTON_SIZE))
-                    .on_hover_text(t!("shell.toolbar.primitives_tip"));
+                let tip = t!("shell.toolbar.primitives_tip");
+                let r = item_button(ui, state, *item, on, "Σ", tip);
                 if r.clicked() {
                     state.settings.render.primitive_stats = !on;
                     state.settings_dirty = true;
@@ -477,6 +683,48 @@ fn group_items(ui: &mut Ui, state: &mut AppState, group: &[ToolbarItem], nested:
             }
         }
     }
+}
+
+/// A button that is not an action: with its name and hover box, or a plain text button with a tooltip.
+fn item_button(
+    ui: &mut Ui,
+    state: &mut AppState,
+    item: ToolbarItem,
+    on: bool,
+    glyph: &str,
+    tip: &str,
+) -> egui::Response {
+    let (id, label) = (item.id(), item.label());
+    let r = new_button(ui, state, id, None, label, (on, true))
+        .unwrap_or_else(|| ui.add(egui::Button::selectable(on, glyph).min_size(BUTTON_SIZE)));
+    if icon_button::help(&r, state, id, None, label, None, Side::Below) { r } else { r.on_hover_text(tip) }
+}
+
+const ALIGN: [Action; 6] = [
+    Action::AlignLeft,
+    Action::AlignCenterHorizontal,
+    Action::AlignRight,
+    Action::AlignTop,
+    Action::AlignCenterVertical,
+    Action::AlignBottom,
+];
+
+fn align_button(ui: &mut Ui, state: &mut AppState) {
+    let item = ToolbarItem::AlignMenu;
+    let r = item_button(ui, state, item, false, "⊟", item.label());
+    egui::Popup::menu(&r).show(|ui| {
+        for action in ALIGN {
+            let mut b = egui::Button::new(action.label());
+            if let Some(sc) = state.keys.shortcut(action) {
+                b = b.shortcut_text(hp_app::actions::shortcut_label(&sc));
+            }
+            if ui.add_enabled(action_enabled(state, action), b).clicked() {
+                state.request(action);
+                ui.close();
+            }
+        }
+        close_on_escape(ui);
+    });
 }
 
 fn measured_group(ui: &mut Ui, state: &mut AppState, group: &[ToolbarItem], nested: bool) -> f32 {
@@ -491,10 +739,74 @@ pub fn toolbar_overflow_id() -> egui::Id {
     egui::Id::unique("hp_shell_toolbar_overflow")
 }
 
+/// The tab row of Advanced.
+fn tab_row(ui: &mut Ui, state: &mut AppState) {
+    let open = open_tab(&state.settings.layout).map_or(TAB_EVERYDAY, |t| t.id);
+    let tabs =
+        std::iter::once((TAB_EVERYDAY, "shell.toolbar.tab_everyday")).chain(TABS.iter().map(|t| (t.id, t.label_key)));
+    let mut chosen = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        for (id, key) in tabs {
+            let on = id == open;
+            let visuals = ui.visuals();
+            let idle = visuals.weak_text_color();
+            let ink = if on { visuals.strong_text_color() } else { idle };
+            let galley = ui.painter().layout_no_wrap(t!(key).to_owned(), egui::FontId::proportional(13.0), ink);
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(galley.size().x + 26.0, 24.0), egui::Sense::hover());
+            let r = ui.interact(rect, egui::Id::unique(("hp_toolbar_tab", id)), egui::Sense::click());
+            ui.painter().galley(rect.center() - galley.size() * 0.5, galley, ink);
+            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, t!(key)));
+            if on || r.hovered() {
+                let line = if on { hp_app::theme::accent() } else { idle.gamma_multiply(0.5) };
+                ui.painter().hline(r.rect.x_range(), r.rect.bottom() - 1.0, egui::Stroke::new(2.0, line));
+            }
+            if r.clicked() {
+                chosen = Some(id);
+            }
+        }
+    });
+    if let Some(id) = chosen {
+        set_tab(state, id);
+    }
+}
+
+/// The buttons of one tab, with Compile at the right end.
+fn tab_toolbar(ui: &mut Ui, state: &mut AppState, tab: &ToolbarTab) {
+    let height = row_height(ui, state);
+    let compile = !layout_items(&state.settings.workflow, &state.settings.layout, COMPILE_GROUP).is_empty();
+    let background = ui
+        .scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
+            ui.horizontal(|ui| {
+                toolbar_spacing(ui);
+                ui.set_min_height(height);
+                group_items(ui, state, tab.items, false);
+                if compile {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        group_items(ui, state, &[ToolbarItem::Compile], false);
+                    });
+                }
+            });
+        })
+        .response;
+    customize_popup(&background, state);
+}
+
 pub fn toolbar(ui: &mut Ui, state: &mut AppState) {
     if !state.settings.workflow.show_toolbar {
         return;
     }
+    if state.settings.layout.level() == LayoutLevel::Advanced {
+        ui.spacing_mut().item_spacing.y = ROW_GAP;
+        tab_row(ui, state);
+        if let Some(tab) = open_tab(&state.settings.layout) {
+            return tab_toolbar(ui, state, tab);
+        }
+    }
+    let height = row_height(ui, state);
+    let button = icon_button::font(ui.ctx(), state)
+        .map_or(BUTTON_SIZE.x, |font| icon_button::named_size(ui, "save_map", &font, 0.0).x + 4.0);
+    let original = crate::hammer_icons::icon(ui.ctx(), state, "save_map").is_some();
     let w = &state.settings.workflow;
     let rows = if w.toolbar_two_rows() { 2 } else { 1 };
     let layout = &state.settings.layout;
@@ -502,15 +814,28 @@ pub fn toolbar(ui: &mut Ui, state: &mut AppState) {
     let order: Vec<usize> = group_order(w).into_iter().filter(|g| !items[*g].is_empty()).collect();
     let compile = !items[COMPILE_GROUP].is_empty();
     let memo_id = toolbar_widths_id();
-    let key = (hp_app::i18n::lang(), ui.ctx().pixels_per_point().to_bits(), custom_key(w) ^ layout_key(layout));
+    let key =
+        (hp_app::i18n::lang(), ui.ctx().pixels_per_point().to_bits(), custom_key(w) ^ layout_key(layout, original));
     let mut memo: ToolbarWidths =
         ui.data(|d| d.get_temp::<ToolbarWidths>(memo_id)).filter(|m| m.key == key).unwrap_or(ToolbarWidths::new(key));
     let separator = memo.separator.unwrap_or(SEPARATOR_ESTIMATE);
-    let widths = memo.widths(&items);
+    let widths = memo.widths(&items, button);
+    // What Advanced keeps behind the » button; the groups that do not fit join it.
+    let more: [Vec<ToolbarItem>; GROUPS] = std::array::from_fn(|i| more_items(w, layout, i));
+    let has_more = more.iter().any(|m| !m.is_empty());
+    let always = if has_more { OVERFLOW_WIDTH } else { 0.0 };
     let available = ui.available_width();
     let reserved = if compile { widths[COMPILE_GROUP] + separator } else { 0.0 };
-    let plan =
-        plan_rows(&order, &widths, &HIDE_ORDER, separator, available - reserved, available, rows, OVERFLOW_WIDTH);
+    let plan = plan_rows(
+        &order,
+        &widths,
+        &HIDE_ORDER,
+        separator,
+        available - reserved - always,
+        available - always,
+        rows,
+        OVERFLOW_WIDTH,
+    );
     let background = ui
         .scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
             ui.spacing_mut().item_spacing.y = ROW_GAP;
@@ -518,7 +843,7 @@ pub fn toolbar(ui: &mut Ui, state: &mut AppState) {
             for r in 0..row_count {
                 ui.horizontal(|ui| {
                     toolbar_spacing(ui);
-                    ui.set_min_height(BUTTON_SIZE.y);
+                    ui.set_min_height(height);
                     let row = plan.rows.get(r).map(Vec::as_slice).unwrap_or_default();
                     for (n, &g) in row.iter().enumerate() {
                         if n > 0 {
@@ -528,8 +853,8 @@ pub fn toolbar(ui: &mut Ui, state: &mut AppState) {
                         }
                         memo.groups[g] = Some(measured_group(ui, state, &items[g], false));
                     }
-                    if r + 1 == row_count && !plan.hidden.is_empty() {
-                        overflow_button(ui, state, &plan.hidden, &items, &mut memo);
+                    if r + 1 == row_count && (has_more || !plan.hidden.is_empty()) {
+                        overflow_button(ui, state, &plan.hidden, &items, &more, &mut memo);
                     }
                     if r == 0 && compile {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -552,11 +877,12 @@ fn overflow_button(
     state: &mut AppState,
     hidden: &[usize],
     items: &[Vec<ToolbarItem>; GROUPS],
+    more: &[Vec<ToolbarItem>; GROUPS],
     memo: &mut ToolbarWidths,
 ) {
     let button = ui.add(egui::Button::new(RichText::new("»").size(15.0).strong()).min_size(BUTTON_SIZE));
     let button = crate::common::lazy_hover_text(button, || {
-        let count: usize = hidden.iter().map(|i| items[*i].len()).sum();
+        let count: usize = hidden.iter().map(|i| items[*i].len()).chain(more.iter().map(Vec::len)).sum();
         tf!("shell.toolbar.more_tip", count)
     });
     egui::Popup::menu(&button)
@@ -567,6 +893,12 @@ fn overflow_button(
                 ui.horizontal(|ui| {
                     toolbar_spacing(ui);
                     memo.groups[i] = Some(measured_group(ui, state, &items[i], true));
+                });
+            }
+            for group in more.iter().filter(|m| !m.is_empty()) {
+                ui.horizontal(|ui| {
+                    toolbar_spacing(ui);
+                    group_items(ui, state, group, true);
                 });
             }
             close_on_escape(ui);
@@ -627,9 +959,13 @@ fn group_menu(ui: &mut Ui, state: &mut AppState, group: usize, pos: usize, movab
     ui.separator();
     ui.add_enabled_ui(on, |ui| {
         for item in TOOLBAR[group].items {
-            let mut shown = !is_hidden(&state.settings.workflow, item.id());
-            if ui.checkbox(&mut shown, item.label()).changed() {
-                set_hidden(state, item.id(), !shown);
+            let mut shown = on_bar(&state.settings.workflow, &state.settings.layout, *item);
+            let r = ui.checkbox(&mut shown, item.label());
+            if r.changed() {
+                set_on_bar(state, *item, shown);
+            }
+            if !in_level(state.settings.layout.level(), *item) {
+                r.on_hover_text(t!("shell.toolbar.not_in_level"));
             }
         }
     });
@@ -690,9 +1026,7 @@ fn grid_edit_id() -> egui::Id {
 
 fn props_2d_button(ui: &mut Ui, state: &mut AppState) -> egui::Response {
     let on = state.settings.render.models_in_2d != Models2dSetting::Boxes;
-    let response = ui
-        .add(egui::Button::selectable(on, "2D").min_size(BUTTON_SIZE))
-        .on_hover_text(t!("shell.toolbar.props_2d_tip"));
+    let response = item_button(ui, state, ToolbarItem::Props2d, on, "2D", t!("shell.toolbar.props_2d_tip"));
     if response.clicked() {
         state.settings.render.models_in_2d = if on { Models2dSetting::Boxes } else { Models2dSetting::Wireframe };
         state.settings_dirty = true;
@@ -738,7 +1072,9 @@ pub fn selection_bar(ui: &mut Ui, state: &mut AppState) {
 
 pub fn mcp_pill(ui: &mut Ui, state: &mut AppState) -> egui::Response {
     if state.settings.privacy.offline_only {
-        let r = ui.add(egui::Label::new(RichText::new(t!("shell.privacy.badge_offline")).small()).sense(egui::Sense::click()));
+        let r = ui.add(
+            egui::Label::new(RichText::new(t!("shell.privacy.badge_offline")).small()).sense(egui::Sense::click()),
+        );
         return r.on_hover_text(t!("shell.privacy.badge_offline_tip"));
     }
     let mcp = &state.runtime.mcp;
@@ -783,6 +1119,8 @@ fn grid_controls(ui: &mut Ui, state: &mut AppState, nested: bool) {
     let target = state.target_grid();
     let label = crate::grids::source_label(&target);
     let custom = matches!(target.source, hp_app::grid::GridSource::Map(_) | hp_app::grid::GridSource::Preset(_));
+    // With names on, the grid button says what this is: only the field and its list, unless another grid is in use.
+    let short = state.settings.layout.icon_names && !nested;
     let text = RichText::new(label);
     let text = if custom { text.strong() } else { text.color(ui.visuals().weak_text_color()) };
     if nested {
@@ -793,7 +1131,7 @@ fn grid_controls(ui: &mut Ui, state: &mut AppState, nested: bool) {
             })
             .response;
         crate::common::lazy_hover_text(button, || crate::grids::source_tip(state, &target));
-    } else {
+    } else if !short || target.source != hp_app::grid::GridSource::Global {
         let button = ui
             .scope(|ui| {
                 ui.spacing_mut().button_padding.x = 2.0;
@@ -806,23 +1144,26 @@ fn grid_controls(ui: &mut Ui, state: &mut AppState, nested: bool) {
         });
         crate::common::lazy_hover_text(button, || crate::grids::source_tip(state, &target));
     }
-    let smaller = ui.add_enabled(
-        state.grid_size() > GRID_MIN + 1e-9,
-        egui::Button::new(RichText::new("−").strong()).min_size(egui::vec2(20.0, 24.0)),
-    );
-    if with_action_tooltip(smaller, state, Action::GridSmaller).clicked() {
-        state.request(Action::GridSmaller);
+    if !short {
+        let smaller = ui.add_enabled(
+            state.grid_size() > GRID_MIN + 1e-9,
+            egui::Button::new(RichText::new("−").strong()).min_size(egui::vec2(20.0, 24.0)),
+        );
+        if with_action_tooltip(smaller, state, Action::GridSmaller).clicked() {
+            state.request(Action::GridSmaller);
+        }
     }
     let current = state.grid_size();
     let id = grid_edit_id();
     let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| fmt_grid(current));
+    let width = if short { 36.0 } else { 48.0 };
     let field = ui.add(
         egui::TextEdit::singleline(&mut text)
             .id(id.with("field"))
             .font(egui::TextStyle::Monospace)
             .align(egui::Align2::CENTER_CENTER)
-            .min_size(egui::vec2(48.0, BUTTON_SIZE.y))
-            .desired_width(48.0),
+            .min_size(egui::vec2(width, BUTTON_SIZE.y))
+            .desired_width(width),
     );
     if field.has_focus() {
         ui.data_mut(|d| d.insert_temp(id, text.clone()));
@@ -859,6 +1200,9 @@ fn grid_controls(ui: &mut Ui, state: &mut AppState, nested: bool) {
         .on_hover_text(t!("shell.toolbar.grid_size"));
     if let Some(g) = chosen {
         set_grid_size(state, g);
+    }
+    if short {
+        return;
     }
     let larger = ui.add_enabled(
         state.grid_size() < GRID_MAX - 1e-9,
@@ -1248,6 +1592,18 @@ pub(crate) const TR: hp_app::i18n::TrTable = &[
         "When the window is too narrow, the toolbar continues on a second row instead of moving buttons into the » menu",
         "Quand la fenêtre est trop étroite, la barre d'outils continue sur une deuxième ligne au lieu de ranger des boutons dans le menu »",
     ),
+    ("shell.toolbar.tab_everyday", "Everyday", "Tous les jours"),
+    ("shell.toolbar.tab_precision", "Precision", "Précision"),
+    ("shell.toolbar.tab_terrain", "Terrain", "Terrain"),
+    ("shell.toolbar.tab_light", "Light", "Lumière"),
+    ("shell.toolbar.tab_scenes", "Scenes", "Scènes"),
+    ("shell.toolbar.tab_checks", "Checks", "Contrôles"),
+    ("shell.toolbar.align_menu", "Align", "Aligner"),
+    (
+        "shell.toolbar.not_in_level",
+        "This button is not in the short toolbar: tick it to add it",
+        "Ce bouton n'est pas dans la barre courte : cochez-le pour l'ajouter",
+    ),
     ("shell.toolbar.customize", "Customize toolbar", "Personnaliser la barre d'outils"),
     ("shell.toolbar.show_group", "Show this group", "Afficher ce groupe"),
     ("shell.toolbar.move_left", "Move left", "Déplacer vers la gauche"),
@@ -1320,7 +1676,8 @@ mod tests {
                     });
                     out.textures_delta.clear();
                 }
-                assert!(height < 40.0, "{lang:?}, width {width}: toolbar wrapped to {height} points");
+                // The tab row, then one row of buttons with their names.
+                assert!(height < 72.0, "{lang:?}, width {width}: toolbar wrapped to {height} points");
                 assert!(right <= width, "{lang:?}, width {width}: toolbar extends to {right}");
             }
         }
@@ -1645,6 +2002,11 @@ mod tests {
         crate::register_translations();
         let mut state = hp_app::testing::test_state();
         state.settings.workflow.toolbar_rows = 2;
+        state.settings.layout.icon_names = false;
+        state.settings.layout.set_level(LayoutLevel::HammerPlusPlus);
+        for item in TOOLBAR.iter().flat_map(|g| g.items) {
+            set_on_bar(&mut state, *item, true);
+        }
         let (row, buttons) = toolbar_frames(&mut state, egui::vec2(1280.0, 800.0));
         assert!(row.height() > BUTTON_SIZE.y * 1.8 && row.height() < BUTTON_SIZE.y * 3.0, "{row:?}");
         assert!(!buttons.iter().any(|b| b.0 == "»"), "no » button: {buttons:?}");
@@ -1653,6 +2015,60 @@ mod tests {
         }
         let (wide, _) = toolbar_frames(&mut state, egui::vec2(2400.0, 800.0));
         assert!(wide.height() < BUTTON_SIZE.y * 2.0, "a wide window stays on one row: {wide:?}");
+    }
+
+    #[test]
+    fn each_level_has_its_buttons_and_loses_no_custom_one() {
+        let _lang = hp_app::testing::lang_lock();
+        crate::register_translations();
+        let mut state = hp_app::testing::test_state();
+        state.settings.workflow.toolbar_order = vec!["hide".into(), "file".into()];
+        let order = state.settings.workflow.toolbar_order.clone();
+        let names = |state: &mut AppState, level| {
+            crate::layout::set_level(state, level);
+            let (_, mut buttons) = toolbar_frames(state, egui::vec2(1920.0, 1080.0));
+            buttons.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+            buttons.into_iter().map(|b| b.0).collect::<Vec<_>>()
+        };
+        let has = |all: &[String], a: Action| all.iter().any(|b| b == a.label());
+        let beginner = names(&mut state, LayoutLevel::Beginner);
+        assert!(has(&beginner, Action::Carve) && has(&beginner, Action::ToggleTextureLock));
+        assert!(!has(&beginner, Action::ToggleFogPreview) && !beginner.iter().any(|b| b == "»"), "{beginner:?}");
+        assert!(beginner[0] == Action::HideSelected.label(), "the custom order comes first: {beginner:?}");
+        set_on_bar(&mut state, ToolbarItem::Action(Action::ToggleCordon), true);
+        assert!(has(&names(&mut state, LayoutLevel::Beginner), Action::ToggleCordon), "added by hand");
+        let pp = names(&mut state, LayoutLevel::HammerPlusPlus);
+        assert!(has(&pp, Action::ToggleFogPreview) && has(&pp, Action::ToggleCordon) && !has(&pp, Action::ShowBudget));
+        let advanced = names(&mut state, LayoutLevel::Advanced);
+        assert!(has(&advanced, Action::ToggleParticles) && advanced.iter().any(|b| b == "»"), "{advanced:?}");
+        assert!(!shows_action(&state, Action::ShowBudget));
+        assert!(set_tab(&mut state, "checks") && !set_tab(&mut state, "nonsense"));
+        let checks = names(&mut state, LayoutLevel::Advanced);
+        assert!(has(&checks, Action::ShowBudget) && !has(&checks, Action::SaveMap), "{checks:?}");
+        assert!(checks.iter().any(|b| b == t!("shell.toolbar.compile")));
+        assert!(shows_action(&state, Action::ShowBudget) && !shows_action(&state, Action::ToggleSnap));
+        assert!(has(&names(&mut state, LayoutLevel::Beginner), Action::SaveMap), "tabs are only in Advanced");
+        names(&mut state, LayoutLevel::Advanced);
+        assert_eq!(open_tab(&state.settings.layout).map(|t| t.id), Some("checks"), "the tab is remembered");
+        assert_eq!(state.settings.workflow.toolbar_order, order);
+        state.settings.workflow.reset_toolbar();
+        assert!(state.settings.workflow.toolbar_shown.is_empty());
+    }
+
+    #[test]
+    fn every_tab_button_runs_a_ready_action() {
+        let mut ids = std::collections::HashSet::new();
+        for tab in &TABS {
+            assert!(ids.insert(tab.id) && tab.id != TAB_EVERYDAY);
+            for item in tab.items {
+                if let ToolbarItem::Action(a) = item {
+                    assert!(a.is_ready(), "{a:?}");
+                }
+            }
+        }
+        for a in ALIGN {
+            assert!(a.is_ready());
+        }
     }
 
     #[test]
@@ -1674,6 +2090,9 @@ mod tests {
         assert_eq!(order[GROUPS - 3..], [8, 7], "render moved left of show");
         assert!(!shows_action(&state, Action::Cut) && shows_action(&state, Action::Copy));
         assert!(!shows_action(&state, Action::ToggleCordon));
+        for item in [Action::CheckProblems, Action::ToggleHelpers, Action::ToggleCordon] {
+            set_on_bar(&mut state, ToolbarItem::Action(item), true);
+        }
         let (_, buttons) = toolbar_frames(&mut state, egui::vec2(2400.0, 800.0));
         let has = |label: &str| buttons.iter().any(|b| b.0 == label);
         assert!(!has(Action::Cut.label()) && has(Action::Copy.label()) && !has(Action::ToolCordon.label()));
@@ -1760,7 +2179,9 @@ mod tests {
         let _lang = hp_app::testing::lang_lock();
         crate::register_translations();
         let mut state = hp_app::testing::test_state();
-        let items: [Vec<ToolbarItem>; GROUPS] = std::array::from_fn(|i| TOOLBAR[i].items.to_vec());
+        let bar = |i| layout_items(&state.settings.workflow, &state.settings.layout, i);
+        let items: [Vec<ToolbarItem>; GROUPS] = std::array::from_fn(bar);
+        let groups = items.iter().filter(|g| !g.is_empty()).count();
         for lang in hp_app::i18n::Lang::ALL {
             hp_app::i18n::set_lang(lang);
             for width in [640.0f32, 900.0, 1024.0, 1280.0, 1600.0, 2400.0] {
@@ -1782,17 +2203,11 @@ mod tests {
                     out.textures_delta.clear();
                     overflow = egui::Popup::is_id_open(&ctx, toolbar_overflow_id());
                 }
-                assert!(row.height() < BUTTON_SIZE.y * 2.0, "{lang:?} {width}: the toolbar wraps ({row:?})");
+                assert!(row.height() < 76.0, "{lang:?} {width}: the toolbar wraps ({row:?})");
                 let memo: ToolbarWidths = ctx.data(|d| d.get_temp(toolbar_widths_id())).expect("widths are remembered");
                 let measured = memo.groups.iter().filter(|g| g.is_some()).count();
-                let w = memo.widths(&items);
-                let total: f32 = w.iter().sum::<f32>() + memo.separator.unwrap_or(0.0) * (GROUPS - 1) as f32;
-                if total <= width - 20.0 {
-                    assert!(!overflow || measured == GROUPS, "{lang:?} {width}");
-                } else {
-                    assert!(overflow, "{lang:?} {width}: the hidden buttons are in the overflow menu");
-                }
-                assert_eq!(measured, GROUPS, "{lang:?} {width}: every group was drawn");
+                assert!(overflow, "{lang:?} {width}: Advanced always has more buttons behind »");
+                assert_eq!(measured, groups, "{lang:?} {width}: every group was drawn");
             }
         }
         hp_app::i18n::set_lang(hp_app::i18n::Lang::En);
@@ -1840,7 +2255,9 @@ mod tests {
                         .min_size(220.0)
                         .show(ui, |ui| selection_bar(ui, &mut state));
                     widths.push(r.response.rect.width());
-                }).textures_delta.clear();
+                })
+                .textures_delta
+                .clear();
             }
             let last = *widths.last().expect("frames");
             hp_app::i18n::set_lang(hp_app::i18n::Lang::En);

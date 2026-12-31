@@ -26,6 +26,8 @@ pub const LAYOUT_RESET: &str = "layout.reset";
 pub const LAYOUT_PALETTE_EXTRAS: &str = "layout.palette_extras";
 /// cseet-layout: Tools > CSEET extras submenu (only while menus are folded).
 pub const LAYOUT_MENU_EXTRAS: &str = "layout.menu_extras";
+/// The Beginner / Hammer++ / Advanced switch at the right of the menu bar.
+pub const LAYOUT_LEVEL: &str = "layout.level";
 /// cseet-layout: each extras group checkbox records under its group id (hp_app::layout::collapsible_groups()).
 
 /// CSEET: the "Repeat instead of scale" choice in the selection tool's Transform menu.

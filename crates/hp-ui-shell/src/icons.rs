@@ -135,6 +135,16 @@ impl Pen<'_> {
     }
 }
 
+/// Draws the open lines of `icon_lines`.
+pub(crate) fn paint_lines(painter: &Painter, center: Pos2, color: Color32, lines: &[&[P]], scale: f32) {
+    let c = hp_app::widgets::crisp_center(painter, center);
+    let stroke = hp_app::widgets::crisp_stroke(painter, 1.3 * scale.max(0.75), color);
+    for line in lines {
+        let points = line.iter().map(|(x, y)| pos2(c.x + x * scale, c.y + y * scale)).collect();
+        painter.add(Shape::line(points, stroke));
+    }
+}
+
 pub fn paint(painter: &Painter, center: Pos2, color: Color32, icon: Icon, scale: f32) {
     let c = hp_app::widgets::crisp_center(painter, center);
     let pen = Pen {

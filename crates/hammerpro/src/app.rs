@@ -842,6 +842,9 @@ impl HammerProApp {
         let menus_end = chrome.title_bar(ui, |ui| self.shell.title_menus(ui, &mut self.state));
         if let Some(x) = menus_end {
             chrome.set_title_left(x);
+            if let Some(r) = hp_app::anchors::lookup(ui.ctx(), hp_app::anchors::LAYOUT_LEVEL) {
+                chrome.set_title_right(r.left());
+            }
         }
         let in_title = menus_end.is_some();
         chrome.body(ui, |ui| {
@@ -858,6 +861,9 @@ impl HammerProApp {
                 self.shell.menu_bar(ui, &mut self.state);
             }
             self.shell.toolbar(ui, &mut self.state);
+            if !self.state.settings.layout.option_bar_shown(self.state.tool) {
+                return;
+            }
             let i = tool_index(self.state.tool);
             ui.separator();
             let row = ui.spacing().interact_size.y.max(OPTIONS_FIRST_ROW);

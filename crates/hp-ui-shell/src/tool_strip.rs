@@ -3,6 +3,7 @@ use hp_app::theme::Tint;
 use hp_app::{Action, AppState, ToolId, t};
 
 use crate::common::{action_enabled, tooltip_with_shortcut};
+use crate::icon_button::Side;
 
 const BUTTON: egui::Vec2 = egui::vec2(34.0, 32.0);
 const MIN_BUTTON_HEIGHT: f32 = 26.0;
@@ -179,6 +180,114 @@ pub fn strip_rows(items: &[PaletteItem], columns: u8) -> Vec<StripRow> {
     out
 }
 
+/// The palette while names are shown: the tools of Hammer first, then what the other editors added.
+pub fn sections(layout: &hp_app::layout::LayoutSettings) -> Vec<(&'static str, Vec<PaletteItem>)> {
+    use PaletteItem::{Action as A, Tool as T};
+    use ToolId as I;
+    let all: [(&'static str, &[PaletteItem]); 4] = [
+        (
+            "shell.strip.section_hammer",
+            &[
+                T(I::Select),
+                T(I::Camera),
+                T(I::Entity),
+                T(I::Block),
+                T(I::Texture),
+                A(Action::ApplyCurrentTexture),
+                T(I::Decal),
+                T(I::Overlay),
+                T(I::Clip),
+                T(I::Vertex),
+                T(I::Displacement),
+            ],
+        ),
+        (
+            "shell.strip.section_more",
+            &[T(I::Polygon), T(I::Sprinkle), T(I::Physics), T(I::Path), T(I::Cordon), PaletteItem::Isolate],
+        ),
+        (
+            "shell.strip.section_shape",
+            &[T(I::Extrude), T(I::Bevel), T(I::LoopCut), T(I::Knife), T(I::Slice), T(I::Deform)],
+        ),
+        (
+            "shell.strip.section_build",
+            &[
+                T(I::Road),
+                T(I::Pipe),
+                T(I::Catwalk),
+                T(I::Curve),
+                T(I::Spline),
+                T(I::Foliage),
+                T(I::Measure),
+                A(Action::BrushesToProp),
+                A(Action::PropToBrushes),
+                A(Action::SendToBlender),
+            ],
+        ),
+    ];
+    let shown = shown_items_for(layout);
+    all.into_iter()
+        .map(|(title, items)| (title, items.iter().copied().filter(|i| shown.contains(i)).collect::<Vec<_>>()))
+        .filter(|(_, items)| !items.is_empty())
+        .collect()
+}
+
+fn item_id(item: PaletteItem) -> &'static str {
+    match item {
+        PaletteItem::Tool(tool) => tool.action().id(),
+        PaletteItem::Action(action) => action.id(),
+        PaletteItem::Isolate => hp_app::layout::PALETTE_ISOLATE,
+        PaletteItem::Separator => "",
+    }
+}
+
+const NAMED_GAP: f32 = 1.0;
+const TITLE_HEIGHT: f32 = 16.0;
+const SECTION_GAP: f32 = 7.0;
+/// Height of the "More tools" button under the named palette.
+const NAMED_MORE: f32 = 20.0;
+
+/// The palette with names: every button has the same size, two columns when one is too tall for the window.
+struct Named {
+    sections: Vec<(&'static str, Vec<PaletteItem>)>,
+    size: egui::Vec2,
+    more: bool,
+}
+
+impl Named {
+    fn new(ui: &Ui, state: &AppState) -> Option<Self> {
+        let font = crate::icon_button::font(ui.ctx(), state)?;
+        let sections = sections(&state.settings.layout);
+        let original = crate::hammer_icons::icon(ui.ctx(), state, ToolId::Select.action().id());
+        let icon = original.map_or(0.0, |i| i.height(ui.pixels_per_point()));
+        let size = sections
+            .iter()
+            .flat_map(|s| &s.1)
+            .map(|i| crate::icon_button::named_size(ui, item_id(*i), &font, icon))
+            .fold(egui::vec2(43.0, 0.0), egui::Vec2::max);
+        Some(Self { sections, size, more: state.settings.layout.hammerpp_only })
+    }
+
+    fn height(&self, columns: usize, button: f32) -> f32 {
+        let rows: usize = self.sections.iter().map(|s| s.1.len().div_ceil(columns)).sum();
+        let between = self.sections.len() as f32;
+        let titles = if columns > 1 { between * TITLE_HEIGHT } else { (between - 1.0).max(0.0) * SECTION_GAP };
+        rows as f32 * (button + NAMED_GAP) + titles + if self.more { NAMED_MORE + SECTION_GAP } else { 0.0 }
+    }
+
+    fn columns(&self, state: &AppState, available: f32) -> u8 {
+        let wanted = palette_columns(&state.settings.workflow);
+        if wanted == 1 && self.height(1, self.size.y) <= available { 1 } else { 2 }
+    }
+
+    fn width(&self, columns: u8) -> f32 {
+        let n = f32::from(columns);
+        n * self.size.x + (n - 1.0) * NAMED_GAP + 2.0 * NAMED_MARGIN + 1.0
+    }
+}
+
+const NAMED_MARGIN: f32 = 4.0;
+
 pub fn button_height(available: f32, buttons: usize, separators: usize) -> f32 {
     if buttons == 0 {
         return BUTTON.y;
@@ -191,9 +300,19 @@ pub fn tool_strip(ui: &mut Ui, state: &mut AppState) -> Option<egui::Rect> {
     if !state.settings.workflow.show_tool_palette {
         return None;
     }
-    let width = strip_width(palette_columns(&state.settings.workflow));
-    let frame =
-        egui::Frame::new().fill(strip_fill(ui.visuals())).inner_margin(egui::Margin::symmetric(MARGIN_X, MARGIN_Y));
+    let named = Named::new(ui, state);
+    let (width, one, two) = match &named {
+        Some(n) => {
+            let columns = n.columns(state, ui.available_height() - 2.0 * NAMED_MARGIN);
+            (n.width(columns), n.width(1), n.width(2))
+        }
+        None => (strip_width(palette_columns(&state.settings.workflow)), strip_width(1), strip_width(2)),
+    };
+    let margin = match named {
+        Some(_) => egui::Margin::same(NAMED_MARGIN as i8),
+        None => egui::Margin::symmetric(MARGIN_X, MARGIN_Y),
+    };
+    let frame = egui::Frame::new().fill(strip_fill(ui.visuals())).inner_margin(margin);
     let r = egui::Panel::left(PANEL_ID)
         .resizable(false)
         .exact_size(width)
@@ -208,17 +327,13 @@ pub fn tool_strip(ui: &mut Ui, state: &mut AppState) -> Option<egui::Rect> {
     if edge.dragged()
         && let Some(pos) = edge.interact_pointer_pos()
     {
-        set_palette_columns(state, columns_for_width(pos.x - rect.left()));
+        set_palette_columns(state, if pos.x - rect.left() > (one + two) / 2.0 { 2 } else { 1 });
     }
     Some(rect)
 }
 
 pub const RESIZE_ID: &str = "hp_tools_resize";
 const EDGE_GRAB: f32 = 4.0;
-
-pub fn columns_for_width(width: f32) -> u8 {
-    if width > (strip_width(1) + strip_width(2)) / 2.0 { 2 } else { 1 }
-}
 
 pub fn strip_fill(visuals: &egui::Visuals) -> Color32 {
     visuals.faint_bg_color
@@ -253,6 +368,9 @@ fn palette_menu(ui: &mut Ui, state: &mut AppState) {
 }
 
 pub fn tool_palette(ui: &mut Ui, state: &mut AppState) {
+    if let Some(named) = Named::new(ui, state) {
+        return named_palette(ui, state, named);
+    }
     let columns = palette_columns(&state.settings.workflow);
     let rows = strip_rows(&shown_items_for(&state.settings.layout), columns);
     let extras = state.settings.layout.hammerpp_only;
@@ -285,12 +403,7 @@ pub fn tool_palette(ui: &mut Ui, state: &mut AppState) {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing = egui::vec2(GAP, 0.0);
                             for item in items {
-                                let r = match item {
-                                    PaletteItem::Tool(tool) => tool_button(ui, state, tool, size),
-                                    PaletteItem::Action(action) => action_button(ui, state, action, size),
-                                    PaletteItem::Isolate => isolate_button(ui, state, size),
-                                    PaletteItem::Separator => continue,
-                                };
+                                let r = palette_button(ui, state, item, size);
                                 r.context_menu(|ui| palette_menu(ui, state));
                             }
                         });
@@ -303,6 +416,60 @@ pub fn tool_palette(ui: &mut Ui, state: &mut AppState) {
         })
         .response;
     background.context_menu(|ui| palette_menu(ui, state));
+}
+
+fn named_palette(ui: &mut Ui, state: &mut AppState, named: Named) {
+    let two = ui.available_width() >= 2.0 * named.size.x + NAMED_GAP;
+    let columns = if two { 2 } else { 1 };
+    let line = columns as f32 * (named.size.x + NAMED_GAP) - NAMED_GAP;
+    // A very low window: the buttons move closer together before the palette scrolls.
+    let spare = ui.available_height() - named.height(columns, named.size.y);
+    let rows: usize = named.sections.iter().map(|s| s.1.len().div_ceil(columns)).sum();
+    let closer = (-spare / rows.max(1) as f32).ceil().clamp(0.0, 5.0);
+    let size = named.size - egui::vec2(0.0, closer);
+    let background = ui
+        .scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("hp_tool_strip")
+                .auto_shrink([false, false])
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing = egui::Vec2::splat(NAMED_GAP);
+                    for (n, (title, items)) in named.sections.iter().enumerate() {
+                        if two {
+                            let (rect, _) = ui
+                                .allocate_exact_size(egui::vec2(line, TITLE_HEIGHT - NAMED_GAP), egui::Sense::hover());
+                            let color = ui.visuals().weak_text_color();
+                            let font = egui::FontId::proportional(11.0);
+                            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, t!(title), font, color);
+                        } else if n > 0 {
+                            ui.add_space(SECTION_GAP - NAMED_GAP);
+                        }
+                        for row in items.chunks(columns) {
+                            ui.horizontal(|ui| {
+                                for item in row {
+                                    let r = palette_button(ui, state, *item, size);
+                                    r.context_menu(|ui| palette_menu(ui, state));
+                                }
+                            });
+                        }
+                    }
+                    if named.more {
+                        ui.add_space(SECTION_GAP - NAMED_GAP);
+                        crate::layout::palette_extras_button(ui, state, egui::vec2(line, NAMED_MORE));
+                    }
+                });
+        })
+        .response;
+    background.context_menu(|ui| palette_menu(ui, state));
+}
+
+fn palette_button(ui: &mut Ui, state: &mut AppState, item: PaletteItem, size: egui::Vec2) -> egui::Response {
+    match item {
+        PaletteItem::Tool(tool) => tool_button(ui, state, tool, size),
+        PaletteItem::Action(action) => action_button(ui, state, action, size),
+        PaletteItem::Isolate | PaletteItem::Separator => isolate_button(ui, state, size),
+    }
 }
 
 fn group_line(ui: &mut Ui, width: f32) {
@@ -371,25 +538,47 @@ fn strip_button(
     .inner
 }
 
-fn icon(icon: crate::icons::Icon) -> impl FnOnce(&egui::Painter, egui::Pos2, Color32, f32) {
-    move |painter, c, color, scale| crate::icons::paint(painter, c, color, icon, scale)
-}
-
-fn glyph(glyph: &'static str) -> impl FnOnce(&egui::Painter, egui::Pos2, Color32, f32) {
-    move |painter, c, color, scale| {
-        painter.text(c, egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(ICON_SIZE * scale), color);
+/// Draws one button, in the look the settings ask for.
+fn any_button(
+    ui: &mut Ui,
+    state: &mut AppState,
+    spec: &crate::icon_button::Spec<'_>,
+    action: Option<Action>,
+    old_icon: crate::icons::Icon,
+) -> egui::Response {
+    let ctx = ui.ctx().clone();
+    let face = crate::icon_button::face(&ctx, state, spec.id, action);
+    let enabled = spec.enabled;
+    if state.settings.layout.icon_names {
+        // Next to the big pictures of Hammer the drawn icons grow with the button.
+        let scale = if spec.size.y > 45.0 { 1.35 } else { 1.0 };
+        let paint = |painter: &egui::Painter, c, color| face.paint(painter, c, color, enabled, scale);
+        return crate::icon_button::show(ui, state, spec, paint);
     }
+    strip_button(ui, spec.size, spec.on, enabled, spec.label, spec.tint, |painter, c, color, scale| match face {
+        crate::icon_button::Face::Original(i) => i.paint_in(painter, c, spec.size - egui::vec2(4.0, 2.0), enabled),
+        crate::icon_button::Face::Texture(thumb) => {
+            let side = ICON_SIZE * scale + 2.0;
+            thumb.paint(painter, egui::Rect::from_center_size(c, egui::vec2(side, side)), enabled);
+        }
+        _ => crate::icons::paint(painter, c, color, old_icon, scale),
+    })
 }
 
 fn tool_button(ui: &mut Ui, state: &mut AppState, tool: ToolId, size: egui::Vec2) -> egui::Response {
     let on = state.tool == tool || state.requested_tool == Some(tool);
+    let action = tool.action();
     let name = t!(tool.label_key());
-    let r = strip_button(ui, size, on, true, name, tool_tint(tool), icon(crate::icons::Icon::Tool(tool)));
-    let r = r.on_hover_ui(|ui| {
-        let tip = tooltip_with_shortcut(name, state.keys.shortcut(tool.action()));
-        ui.label(RichText::new(tip).strong());
-        ui.label(RichText::new(tool.action().label()).small().color(ui.visuals().weak_text_color()));
-    });
+    let spec =
+        crate::icon_button::Spec { id: action.id(), label: name, size, on, enabled: true, tint: tool_tint(tool) };
+    let mut r = any_button(ui, state, &spec, Some(action), crate::icons::Icon::Tool(tool));
+    if !crate::icon_button::help(&r, state, action.id(), Some(action), name, None, Side::Right) {
+        r = r.on_hover_ui(|ui| {
+            let tip = tooltip_with_shortcut(name, state.keys.shortcut(action));
+            ui.label(RichText::new(tip).strong());
+            ui.label(RichText::new(action.label()).small().color(ui.visuals().weak_text_color()));
+        });
+    }
     if r.clicked() {
         state.set_tool(tool);
     }
@@ -398,39 +587,21 @@ fn tool_button(ui: &mut Ui, state: &mut AppState, tool: ToolId, size: egui::Vec2
 
 fn action_button(ui: &mut Ui, state: &mut AppState, action: Action, size: egui::Vec2) -> egui::Response {
     let enabled = action_enabled(state, action);
-    let thumb = if action == Action::ApplyCurrentTexture {
-        hp_app::widgets::current_texture_thumb(&ui.ctx().clone(), state)
-    } else {
-        None
-    };
-    let r = match (thumb, crate::icons::action_icon(action)) {
-        (Some(thumb), _) => {
-            strip_button(ui, size, false, enabled, action.label(), action_tint(action), move |painter, c, _, scale| {
-                let side = ICON_SIZE * scale + 2.0;
-                thumb.paint(painter, egui::Rect::from_center_size(c, egui::vec2(side, side)), enabled);
-            })
-        }
-        (None, Some(i)) => strip_button(ui, size, false, enabled, action.label(), action_tint(action), icon(i)),
-        (None, None) => strip_button(
-            ui,
-            size,
-            false,
-            enabled,
-            action.label(),
-            action_tint(action),
-            glyph(crate::toolbar::button_glyph(action)),
-        ),
-    };
-    let tip = crate::common::action_tooltip(state, action);
-    let r = r.on_hover_ui(|ui| {
-        ui.label(RichText::new(&tip).strong());
-    });
-    let r = r.on_disabled_hover_ui(|ui| {
-        ui.label(RichText::new(&tip).strong());
-        if let Some(why) = disabled_hint(action) {
-            ui.label(RichText::new(why).small().color(ui.visuals().weak_text_color()));
-        }
-    });
+    let tint = action_tint(action);
+    let spec = crate::icon_button::Spec { id: action.id(), label: action.label(), size, on: false, enabled, tint };
+    let old_icon = crate::icons::action_icon(action).unwrap_or(crate::icons::Icon::ApplyTexture);
+    let mut r = any_button(ui, state, &spec, Some(action), old_icon);
+    let why = disabled_hint(action).filter(|_| !enabled);
+    if !crate::icon_button::help(&r, state, action.id(), Some(action), action.label(), why, Side::Right) {
+        let tip = crate::common::action_tooltip(state, action);
+        let show = |ui: &mut Ui| {
+            ui.label(RichText::new(&tip).strong());
+            if let Some(why) = why {
+                ui.label(RichText::new(why).small().color(ui.visuals().weak_text_color()));
+            }
+        };
+        r = r.on_hover_ui(show).on_disabled_hover_ui(show);
+    }
     if r.clicked() {
         state.request(action);
     }
@@ -462,11 +633,17 @@ fn isolate_button(ui: &mut Ui, state: &mut AppState, size: egui::Vec2) -> egui::
     let action = if isolated { Action::UnhideAll } else { Action::HideUnselected };
     let enabled = isolated || !state.doc.selection().objects.is_empty();
     let tip = if isolated { t!("shell.toolbar.isolate_off") } else { t!("shell.toolbar.isolate_on") };
-    let r = strip_button(ui, size, isolated, enabled, tip, Tint::Neutral, icon(crate::icons::Icon::Eye));
-    let r = r.on_hover_ui(|ui| {
-        ui.label(RichText::new(tooltip_with_shortcut(tip, state.keys.shortcut(action))).strong());
-    });
-    let r = r.on_disabled_hover_text(t!("shell.toolbar.isolate_none"));
+    let id = hp_app::layout::PALETTE_ISOLATE;
+    let spec = crate::icon_button::Spec { id, label: tip, size, on: isolated, enabled, tint: Tint::Neutral };
+    let mut r = any_button(ui, state, &spec, None, crate::icons::Icon::Eye);
+    let why = (!enabled).then(|| t!("shell.toolbar.isolate_none"));
+    let name = if isolated { tip } else { t!("shell.icon.palette_isolate") };
+    if !crate::icon_button::help(&r, state, id, Some(action), name, why, Side::Right) {
+        r = r.on_hover_ui(|ui| {
+            ui.label(RichText::new(tooltip_with_shortcut(tip, state.keys.shortcut(action))).strong());
+        });
+        r = r.on_disabled_hover_text(t!("shell.toolbar.isolate_none"));
+    }
     if r.clicked() {
         state.request(action);
     }
@@ -476,12 +653,102 @@ fn isolate_button(ui: &mut Ui, state: &mut AppState, size: egui::Vec2) -> egui::
 pub(crate) const TR: hp_app::i18n::TrTable = &[
     ("shell.strip.one_column", "One column", "Une colonne"),
     ("shell.strip.two_columns", "Two columns", "Deux colonnes"),
+    ("shell.strip.section_hammer", "Hammer", "Hammer"),
+    ("shell.strip.section_more", "More", "Plus"),
+    ("shell.strip.section_shape", "Shape", "Forme"),
+    ("shell.strip.section_build", "Build", "Bâtir"),
     ("shell.strip.hide", "Hide the tool palette", "Masquer la palette d'outils"),
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The look without names.
+    fn plain_state() -> AppState {
+        let mut state = hp_app::testing::test_state();
+        state.settings.layout.icon_names = false;
+        state
+    }
+
+    #[test]
+    fn the_named_sections_hold_every_button_once() {
+        let layout = hp_app::layout::LayoutSettings::default();
+        let mut named: Vec<String> =
+            sections(&layout).iter().flat_map(|s| &s.1).map(|i| item_id(*i).to_owned()).collect();
+        let mut all: Vec<String> = shown_items_for(&layout)
+            .into_iter()
+            .filter(|i| *i != PaletteItem::Separator)
+            .map(|i| item_id(i).to_owned())
+            .collect();
+        named.sort();
+        all.sort();
+        assert_eq!(named, all);
+    }
+
+    #[test]
+    fn the_levels_show_the_tools_of_their_editor() {
+        use hp_app::layout::LayoutLevel as L;
+        let ids = |level: L| -> Vec<Vec<&str>> {
+            let mut layout = hp_app::layout::LayoutSettings::default();
+            layout.set_level(level);
+            sections(&layout).iter().map(|s| s.1.iter().map(|i| item_id(*i)).collect()).collect()
+        };
+        let beginner = ids(L::Beginner);
+        assert_eq!(beginner.len(), 1);
+        assert_eq!(beginner[0].len(), 11);
+        assert_eq!(beginner[0][9..], ["tool_vertex", "tool_displacement"]);
+        let pp = ids(L::HammerPlusPlus);
+        assert_eq!(pp.len(), 2);
+        assert_eq!(pp[1], ["tool_polygon", "tool_sprinkle", "tool_physics", "tool_path", "tool_cordon"]);
+        assert_eq!(ids(L::Advanced).len(), 4);
+    }
+
+    #[test]
+    fn the_named_palette_fits_a_full_hd_window() {
+        use hp_app::layout::LayoutLevel as L;
+        let _lang = hp_app::testing::lang_lock();
+        crate::register_translations();
+        for lang in hp_app::i18n::Lang::ALL {
+            hp_app::i18n::set_lang(lang);
+            for (level, columns) in [(L::Beginner, 1), (L::HammerPlusPlus, 1), (L::Advanced, 2)] {
+                for size in hp_app::layout::NAME_SIZES {
+                    let mut state = hp_app::testing::test_state();
+                    state.settings.layout.set_level(level);
+                    state.settings.layout.name_size = size;
+                    // 1080 pixels less the title bar, the toolbar and the status bar.
+                    let ctx = egui::Context::default();
+                    let mut strip = egui::Rect::NOTHING;
+                    let mut buttons = Vec::new();
+                    ctx.enable_accesskit();
+                    for _ in 0..2 {
+                        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 900.0));
+                        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+                        let mut out = ctx.run_ui(input, |ui| strip = tool_strip(ui, &mut state).expect("shown"));
+                        out.textures_delta.clear();
+                        let tree = out.platform_output.accesskit_update.expect("tree");
+                        buttons = tree
+                            .nodes
+                            .iter()
+                            .filter(|(_, n)| n.role() == egui::Role::Button)
+                            .filter_map(|(_, n)| n.bounds())
+                            .collect();
+                    }
+                    let what = format!("{lang:?} {level:?} size {size}: {strip:?}");
+                    let expected: usize = sections(&state.settings.layout).iter().map(|s| s.1.len()).sum();
+                    assert!(buttons.len() >= expected, "{what}: {} of {expected}", buttons.len());
+                    let mut lefts: Vec<i32> = buttons.iter().map(|b| b.x0 as i32).collect();
+                    lefts.sort_unstable();
+                    lefts.dedup();
+                    assert_eq!(lefts.len(), columns, "{what}: {lefts:?}");
+                    for b in &buttons {
+                        assert!(b.y1 <= 900.0 && b.x1 <= f64::from(strip.right()), "{what}: {b:?} is cut off");
+                    }
+                }
+            }
+        }
+        hp_app::i18n::set_lang(hp_app::i18n::Lang::En);
+    }
 
     #[test]
     fn strip_groups_keep_hammer_order() {
@@ -599,7 +866,7 @@ mod tests {
     fn strip_is_its_own_panel_left_of_the_views() {
         let _lang = hp_app::testing::lang_lock();
         crate::register_translations();
-        let mut state = hp_app::testing::test_state();
+        let mut state = plain_state();
         let ctx = egui::Context::default();
         let l = layout(&mut state, egui::vec2(1600.0, 960.0), &ctx);
         let strip = l.strip.expect("the strip is shown");
@@ -668,7 +935,7 @@ mod tests {
     fn small_window_keeps_every_button() {
         let _lang = hp_app::testing::lang_lock();
         crate::register_translations();
-        let mut state = hp_app::testing::test_state();
+        let mut state = plain_state();
         let ctx = egui::Context::default();
         let l = layout(&mut state, egui::vec2(960.0, 600.0), &ctx);
         assert!(l.strip.expect("the strip is shown").height() < 560.0);
@@ -685,7 +952,7 @@ mod tests {
     fn buttons_have_accessible_names() {
         let _lang = hp_app::testing::lang_lock();
         crate::register_translations();
-        let mut state = hp_app::testing::test_state();
+        let mut state = plain_state();
         state.tool = ToolId::Block;
         let buttons = strip_buttons(&mut state, egui::vec2(1600.0, 1500.0));
         let button = |label: &str| buttons.iter().find(|b| b.0 == label).unwrap_or_else(|| panic!("{label}")).clone();
@@ -701,7 +968,7 @@ mod tests {
     fn propper_buttons_are_in_the_strip() {
         let _lang = hp_app::testing::lang_lock();
         crate::register_translations();
-        let mut state = hp_app::testing::test_state();
+        let mut state = plain_state();
         let ctx = egui::Context::default();
         let frame = |state: &mut AppState| {
             let input = egui::RawInput {
@@ -753,7 +1020,7 @@ mod tests {
     fn two_columns_make_a_wider_shorter_strip() {
         let _lang = hp_app::testing::lang_lock();
         crate::register_translations();
-        let mut state = hp_app::testing::test_state();
+        let mut state = plain_state();
         set_palette_columns(&mut state, 2);
         assert!(state.settings_dirty && state.settings.workflow.tool_palette_two_columns());
         let ctx = egui::Context::default();
@@ -784,7 +1051,7 @@ mod tests {
     fn dragging_the_strip_edge_switches_the_columns() {
         let _lang = hp_app::testing::lang_lock();
         crate::register_translations();
-        let mut state = hp_app::testing::test_state();
+        let mut state = plain_state();
         set_palette_columns(&mut state, 1);
         let ctx = egui::Context::default();
         let drag = |state: &mut AppState, from: f32, to: f32| {
@@ -820,15 +1087,13 @@ mod tests {
         assert_eq!(palette_columns(&state.settings.workflow), 2);
         drag(&mut state, strip_width(2) - 1.5, strip_width(1) - 10.0);
         assert_eq!(palette_columns(&state.settings.workflow), 1);
-        assert_eq!(columns_for_width(strip_width(1)), 1);
-        assert_eq!(columns_for_width(strip_width(2)), 2);
     }
 
     #[test]
     fn right_click_offers_the_columns() {
         let _lang = hp_app::testing::lang_lock();
         crate::register_translations();
-        let mut state = hp_app::testing::test_state();
+        let mut state = plain_state();
         let ctx = egui::Context::default();
         let mut shapes = Vec::new();
         let pos = egui::pos2(STRIP_WIDTH * 0.5, 30.0);

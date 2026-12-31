@@ -13,6 +13,8 @@ struct Preview {
     shot_requested: bool,
     shot_done: Arc<AtomicBool>,
     wizard_step: Option<usize>,
+    /// Where the mouse rests, for a picture of a hover box.
+    pointer: Option<egui::Pos2>,
 }
 
 impl Preview {
@@ -51,6 +53,7 @@ impl Preview {
                     "viewport" => SettingsTab::Viewport,
                     "editing" => SettingsTab::Editing,
                     "compile" => SettingsTab::Compile,
+                    "interface" => SettingsTab::from_id(hp_ui_shell::layout::PAGE_ID),
                     "keyboard" => SettingsTab::Keyboard,
                     _ => SettingsTab::General,
                 };
@@ -63,6 +66,25 @@ impl Preview {
                 });
                 shell.open_settings(&mut state, tab);
             }
+            // "level-beginner", "level-hammerpp-grey", "level-advanced-scenes": the three layouts of the shell.
+            s if s.starts_with("level-") => {
+                let mut parts = s.split('-').skip(1);
+                let level = parts.next().and_then(hp_app::layout::LayoutLevel::from_id).unwrap_or_default();
+                state.doc.clear_selection();
+                hp_app::fonts::install(ctx);
+                hp_ui_shell::layout::set_level(&mut state, level);
+                for part in parts {
+                    if part == "plain" {
+                        state.settings.layout.icon_names = false;
+                    } else if part == "grey" {
+                        hp_ui_shell::layout::set_hammer_grey(&mut state, true);
+                        state.settings.ui.theme = hp_app::settings::ThemeChoice::Light;
+                        hp_app::theme::apply(ctx, state.settings.ui.theme, state.settings.ui.ui_scale);
+                    } else {
+                        hp_ui_shell::toolbar::set_tab(&mut state, part);
+                    }
+                }
+            }
             _ => {}
         }
         Self {
@@ -73,11 +95,18 @@ impl Preview {
             shot_requested: false,
             shot_done: Arc::new(AtomicBool::new(false)),
             wizard_step,
+            pointer: None,
         }
     }
 }
 
 impl eframe::App for Preview {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+        if let Some(pos) = self.pointer {
+            input.events.push(egui::Event::PointerMoved(pos));
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.frames += 1;
@@ -115,7 +144,7 @@ impl eframe::App for Preview {
             state.console.info(format!("open: {}", path.display()));
         }
         if let Some(path) = self.screenshot.clone() {
-            if self.frames == 30 && !self.shot_requested {
+            if self.frames == 90 && !self.shot_requested {
                 self.shot_requested = true;
                 let done = self.shot_done.clone();
                 ctx.request_screenshot(move |image| {
@@ -144,23 +173,39 @@ fn main() -> eframe::Result<()> {
     let mut scene = "main".to_owned();
     let mut fr = false;
     let mut screenshot = None;
+    let mut pointer = None;
+    let mut size = [1280.0, 800.0];
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--fr" => fr = true,
             "--screenshot" => screenshot = args.next().map(PathBuf::from),
+            "--mouse" => {
+                let mut xy = args.next().unwrap_or_default().split(',').map(str::parse::<f32>).collect::<Vec<_>>();
+                if let (Some(Ok(y)), Some(Ok(x))) = (xy.pop(), xy.pop()) {
+                    pointer = Some(egui::pos2(x, y));
+                }
+            }
+            "--size" => {
+                let xy: Vec<f32> = args.next().unwrap_or_default().split(',').filter_map(|v| v.parse().ok()).collect();
+                if let [x, y] = xy[..] {
+                    size = [x, y];
+                }
+            }
             other => scene = other.to_owned(),
         }
     }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1280.0, 800.0])
-            .with_title("Hammer Pro shell preview"),
+        viewport: egui::ViewportBuilder::default().with_inner_size(size).with_title("Hammer Pro shell preview"),
         ..Default::default()
     };
     eframe::run_native(
         "hp-shell-preview",
         options,
-        Box::new(move |cc| Ok(Box::new(Preview::new(&scene, fr, screenshot, &cc.egui_ctx)))),
+        Box::new(move |cc| {
+            let mut preview = Preview::new(&scene, fr, screenshot, &cc.egui_ctx);
+            preview.pointer = pointer;
+            Ok(Box::new(preview))
+        }),
     )
 }
